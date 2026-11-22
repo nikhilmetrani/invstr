@@ -24,7 +24,7 @@ from invstr.api import (
 )
 from invstr.app_settings import get_app_settings
 from invstr.config import Config
-from invstr.data.ibkr import IbkrSource
+from invstr.data.ibkr import IbkrPortfolio, IbkrSource
 from invstr.data.types import BarSource, SymbolRef
 from invstr.data.yahoo import YahooSource
 from invstr.data.yahoo import search_symbols as yahoo_search_symbols
@@ -56,6 +56,7 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     symbol_search: Callable[[str], list[SymbolRef]] | None = None,
     gateway_ping: Callable[[], bool] | None = None,
+    portfolio_reader: Callable[[str | None], IbkrPortfolio] | None = None,
 ) -> FastAPI:
     tz = ZoneInfo(config.tz)
     clock = clock or (lambda: datetime.now(tz))
@@ -67,7 +68,7 @@ def create_app(
         weekday = get_app_settings(s).relogin_weekday
 
     # IB Gateway rejects a second connection on a client id already in use, so the runs'
-    # data source (ib_client_id), the gateway ping (+1) and symbol search (+2) differ.
+    # data source (ib_client_id), the gateway ping (+1), symbol search (+2) and import (+3) differ.
     # Without "ibkr" in DATA_SOURCES (local development) the app never contacts IB Gateway:
     # no gateway checks, and symbol search goes to Yahoo.
     ibkr_enabled = "ibkr" in config.data_sources
@@ -80,6 +81,9 @@ def create_app(
         symbol_search = (
             IbkrSource(config.ib_host, config.ib_port, config.ib_client_id + 2).search_symbols
             if ibkr_enabled else yahoo_search_symbols)
+    if portfolio_reader is None and ibkr_enabled:
+        portfolio_reader = IbkrSource(
+            config.ib_host, config.ib_port, config.ib_client_id + 3).read_portfolio
     sources = _build_sources(config) if sources is None else sources
 
     @asynccontextmanager
@@ -102,6 +106,7 @@ def create_app(
     app.state.monitor = monitor
     app.state.symbol_search = symbol_search
     app.state.ibkr_enabled = ibkr_enabled
+    app.state.portfolio_reader = portfolio_reader
     app.state.run_thread = None
 
     for module in (routes_dashboard, routes_accounts, routes_account, routes_orders,

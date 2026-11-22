@@ -17,11 +17,13 @@ class InsufficientCash(Exception):
     pass
 
 
-def deposit(s: Session, amount_cad: Decimal, on: date, note: str = "", *,
-            account_id: int) -> CashEntry:
-    if amount_cad <= 0:
+def deposit(s: Session, amount: Decimal, on: date, note: str = "", *,
+            account_id: int, currency: str = "CAD") -> CashEntry:
+    if currency not in CURRENCIES:
+        raise ValueError(f"unknown currency {currency}")
+    if amount <= 0:
         raise ValueError("deposit must be positive")
-    e = CashEntry(account_id=account_id, date=on, currency="CAD", amount=cash(amount_cad),
+    e = CashEntry(account_id=account_id, date=on, currency=currency, amount=cash(amount),
                   kind="DEPOSIT", note=note)
     s.add(e)
     s.flush()

@@ -1,0 +1,166 @@
+"""Seed an account from real holdings: parse, preview, and import (or re-import) a snapshot."""
+
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_FLOOR, Decimal, InvalidOperation
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from invstr.data.store import last_close_on_or_before
+from invstr.models import AccountFlow, Order, Position, Symbol
+from invstr.money import cash as to_cash
+from invstr.money import px
+from invstr.paper.cash import CURRENCIES, balances, deposit, withdraw
+from invstr.paper.valuation import fx_on_or_before, snapshot
+
+HEADER = ["ticker", "exchange", "currency", "shares", "avg_cost"]
+NO_RATE = "no USD/CAD rate available yet; run a daily update first"
+
+
+class NoRate(ValueError):
+    pass
+
+
+@dataclass
+class ImportRow:
+    ticker: str
+    exchange: str
+    currency: str
+    shares: Decimal
+    avg_cost: Decimal
+
+
+@dataclass
+class PreviewRow:
+    row: ImportRow
+    symbol_id: int | None
+    shares: int
+    status: Literal["OK", "FLOORED", "UNMATCHED", "INVALID"]
+    note: str = ""
+
+
+def parse_template_csv(text: str) -> list[ImportRow]:
+    reader = csv.reader(io.StringIO(text.lstrip("﻿")))
+    header = next(reader, None)
+    if header is None or sorted(h.strip().lower() for h in header) != sorted(HEADER):
+        raise ValueError("CSV header must be ticker,exchange,currency,shares,avg_cost")
+    cols = [h.strip().lower() for h in header]
+    rows = []
+    for n, rec in enumerate(reader, start=2):
+        if not any(c.strip() for c in rec):
+            continue
+        if len(rec) != len(cols):
+            raise ValueError(f"line {n}: expected {len(cols)} columns")
+        d = dict(zip(cols, (c.strip() for c in rec), strict=True))
+        try:
+            shares, avg = Decimal(d["shares"]), Decimal(d["avg_cost"])
+            if not (shares.is_finite() and avg.is_finite()):
+                raise InvalidOperation
+        except InvalidOperation:
+            raise ValueError(f"line {n}: shares and avg_cost must be numbers") from None
+        rows.append(ImportRow(d["ticker"].upper(), d["exchange"], d["currency"].upper(),
+                              shares, avg))
+    return rows
+
+
+def _fmt(x: Decimal) -> str:
+    return format(x.normalize(), "f")
+
+
+def preview(s: Session, rows: list[ImportRow]) -> list[PreviewRow]:
+    out = []
+    for r in rows:
+        whole = int(r.shares.to_integral_value(rounding=ROUND_FLOOR))
+        if r.currency not in CURRENCIES:
+            out.append(PreviewRow(r, None, 0, "INVALID", f"currency {r.currency or '?'} not supported"))
+            continue
+        if whole < 1:
+            out.append(PreviewRow(r, None, 0, "INVALID", "less than one whole share"))
+            continue
+        if r.avg_cost <= 0:
+            out.append(PreviewRow(r, None, whole, "INVALID", "average cost must be positive"))
+            continue
+        sid = s.scalar(select(Symbol.id).where(Symbol.ticker == r.ticker.upper(),
+                                               Symbol.currency == r.currency))
+        if sid is None:
+            out.append(PreviewRow(r, None, whole, "UNMATCHED", "symbol not found; search for it"))
+        elif whole != r.shares:
+            out.append(PreviewRow(r, sid, whole, "FLOORED", f"{_fmt(r.shares)} → {whole}"))
+        else:
+            out.append(PreviewRow(r, sid, whole, "OK", ""))
+    return out
+
+
+def _holdings_cad(s: Session, items: list[tuple[int, int, Decimal]], on: date) -> Decimal:
+    """Value of (symbol_id, shares, avg_cost) at the last close <= on, else avg_cost, in CAD."""
+    total = Decimal(0)
+    fx = None
+    for sid, shares, avg in items:
+        ccy = s.get(Symbol, sid).currency
+        b = last_close_on_or_before(s, sid, on)
+        price = px(b.close) if b is not None else avg
+        value = shares * price
+        if ccy == "USD":
+            fx = fx or fx_on_or_before(s, on)
+            if fx is None:
+                raise NoRate(NO_RATE)
+            value *= fx.rate
+        total += value
+    return to_cash(total)
+
+
+def _is_empty(s: Session, account_id: int) -> bool:
+    has_pos = s.scalar(select(Position.id).where(
+        Position.account_id == account_id, Position.status == "OPEN").limit(1)) is not None
+    return not has_pos and all(v == 0 for v in balances(s, account_id=account_id).values())
+
+
+def import_snapshot(s: Session, *, account_id: int, rows: list[PreviewRow],
+                    cash: dict[str, Decimal], on: date, replace: bool) -> None:
+    if not _is_empty(s, account_id) and not replace:
+        raise ValueError("account is not empty; confirm re-import")
+    new = [r for r in rows if r.status in ("OK", "FLOORED")]
+    for r in new:
+        if r.symbol_id is None:
+            raise ValueError(f"{r.row.ticker} has no symbol")
+    new_items = [(r.symbol_id, r.shares, px(r.row.avg_cost)) for r in new]
+    new_value = _holdings_cad(s, new_items, on)
+    usd_cash = cash.get("USD", Decimal(0))
+    old = list(s.scalars(select(Position).where(
+        Position.account_id == account_id, Position.status == "OPEN")))
+    old_value = _holdings_cad(s, [(p.symbol_id, p.shares, p.avg_cost) for p in old], on)
+    if usd_cash > 0 and fx_on_or_before(s, on) is None:
+        raise NoRate(NO_RATE)
+
+    if old or not _is_empty(s, account_id):
+        for o in s.scalars(select(Order).where(Order.account_id == account_id,
+                                               Order.status == "PENDING")):
+            o.status, o.note = "CANCELLED", "cancelled by re-import"
+        for p in old:
+            p.status, p.closed_on = "REPLACED", on
+        for ccy, bal in balances(s, account_id=account_id).items():
+            if bal > 0:
+                withdraw(s, ccy, bal, on, "re-import", account_id=account_id)
+        s.add(AccountFlow(account_id=account_id, date=on, amount_cad=-old_value,
+                          kind="REIMPORT", note="re-import"))
+
+    for sid, shares, avg in new_items:
+        s.add(Position(account_id=account_id, strategy_id=None, symbol_id=sid, shares=shares,
+                       avg_cost=avg, stop_price=None, opened_on=on, status="OPEN",
+                       source="IMPORT"))
+    for ccy in CURRENCIES:
+        amt = cash.get(ccy, Decimal(0))
+        if amt > 0:
+            deposit(s, amt, on, "imported cash", account_id=account_id, currency=ccy)
+    s.add(AccountFlow(account_id=account_id, date=on, amount_cad=new_value, kind="IMPORT",
+                      note="imported holdings"))
+    s.flush()
+    fx = fx_on_or_before(s, on)
+    if fx is not None:
+        snapshot(s, on, fx, account_id=account_id)

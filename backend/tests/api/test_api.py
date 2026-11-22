@@ -837,10 +837,13 @@ def test_ibkr_client_ids_are_distinct(tmp_path, monkeypatch):
         def search_symbols(self, q):
             return []
 
+        def read_portfolio(self, code):
+            return None
+
     monkeypatch.setattr(app_mod, "IbkrSource", Spy)
     config = Config(db_path=str(tmp_path / "ids.db"), data_sources=["ibkr"], ib_client_id=17)
     app = create_app(config, start_jobs=False, clock=lambda: SAT)
-    assert sorted(seen) == [17, 18, 19] and len(set(seen)) == 3
+    assert sorted(seen) == [17, 18, 19, 20] and len(set(seen)) == 4
     # run source gets the configured id
     assert app.state.sources[0].client_id == 17
 
@@ -886,3 +889,68 @@ def test_yahoo_only_mode_never_touches_ibkr(tmp_path, monkeypatch):
         assert c.get("/api/symbols/search", params={"q": "shop"}).json()[0]["ticker"] == "SHOP"
         r = c.put("/api/settings", json={"relogin_weekday": 2})
         assert r.status_code == 200
+
+
+def _holdings_body(sid, replace=False, shares=10):
+    return {"rows": [{"symbol_id": sid, "shares": shares, "avg_cost": "10"}],
+            "cash": {"CAD": "100", "USD": "0"}, "replace": replace}
+
+
+def test_import_endpoint_409_when_not_empty(client):
+    sid = new_symbol_id(client)
+    acc = client.post("/api/accounts", json={"name": "Empty"}).json()["id"]
+    url = f"/api/accounts/{acc}/import"
+    assert client.post(url, json=_holdings_body(sid)).status_code == 200
+    r = client.post(url, json=_holdings_body(sid))
+    assert r.status_code == 409 and r.json()["detail"] == "account is not empty; confirm re-import"
+    assert client.post(url, json=_holdings_body(sid, replace=True)).status_code == 200
+    assert client.post(url, json=_holdings_body(9999, replace=True)).status_code == 422
+    with db(client) as s:
+        assert len(s.scalars(select(Position).where(
+            Position.status == "OPEN", Position.account_id == acc)).all()) == 1
+
+
+def new_symbol_id(client, ticker="IMP", ccy="CAD") -> int:
+    with db(client) as s:
+        sym = Symbol(ticker=ticker, currency=ccy, exchange="", name=ticker)
+        s.add(sym)
+        s.commit()
+        return sym.id
+
+
+def test_import_preview_and_ibkr_endpoints(tmp_path):
+    from invstr.data.ibkr import IbkrPortfolio
+    from invstr.paper.imports import ImportRow
+
+    def reader(code):
+        if code is None:
+            return IbkrPortfolio(["U1", "U2"])
+        return IbkrPortfolio(["U1", "U2"], [ImportRow("IMP", "", "CAD", Decimal("2.5"), Decimal(4))],
+                             {"CAD": Decimal(7), "USD": Decimal(0)})
+
+    config = Config(db_path=str(tmp_path / "i.db"), data_sources=["ibkr"])
+    app = create_app(config, sources=[], start_jobs=False, clock=lambda: SAT,
+                     gateway_ping=lambda: True, portfolio_reader=reader)
+    with TestClient(app) as c:
+        new_symbol_id(c)
+        r = c.post(f"{A}/import/preview", json={"csv": "ticker,exchange,currency,shares,avg_cost\nimp,,CAD,2.5,4\n"})
+        assert r.json()[0]["status"] == "FLOORED" and r.json()[0]["shares"] == 2
+        assert c.post(f"{A}/import/preview", json={"csv": "x\n"}).status_code == 422
+        assert c.post(f"{A}/import/preview", json={}).status_code == 422
+        r = c.post(f"{A}/import/ibkr", json={}).json()
+        assert r["accounts"] == ["U1", "U2"] and r["preview"] == []
+        r = c.post(f"{A}/import/ibkr", json={"account_code": "U2"}).json()
+        assert r["preview"][0]["status"] == "FLOORED" and r["cash"]["CAD"] == "7"
+
+    def down(code):
+        raise SourceUnavailable("x")
+
+    app = create_app(config, sources=[], start_jobs=False, clock=lambda: SAT,
+                     gateway_ping=lambda: True, portfolio_reader=down)
+    with TestClient(app) as c:
+        assert c.post(f"{A}/import/ibkr", json={}).status_code == 503
+
+    off = Config(db_path=str(tmp_path / "o.db"), data_sources=["yahoo"])
+    with TestClient(create_app(off, sources=[], start_jobs=False, clock=lambda: SAT)) as c:
+        r = c.post(f"{A}/import/ibkr", json={})
+        assert (r.status_code, r.json()["detail"]) == (409, "IBKR not enabled")

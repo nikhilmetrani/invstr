@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
@@ -13,9 +15,25 @@ from invstr.accounts import (
     update_account,
 )
 from invstr.api.deps import AccountDep, SessionDep, today_of
-from invstr.api.schemas import AccountBody, AccountSettingsBody, jsonable
-from invstr.models import Strategy
+from invstr.api.schemas import (
+    AccountBody,
+    AccountSettingsBody,
+    IbkrImportBody,
+    ImportCommitBody,
+    ImportPreviewBody,
+    jsonable,
+)
+from invstr.data.types import SourceUnavailable
+from invstr.models import Strategy, Symbol
 from invstr.money import cash
+from invstr.paper.imports import (
+    ImportRow,
+    NoRate,
+    PreviewRow,
+    import_snapshot,
+    parse_template_csv,
+    preview,
+)
 from invstr.paper.valuation import all_accounts_summary
 
 router = APIRouter(prefix="/api/accounts")
@@ -85,5 +103,56 @@ def write_settings(account_id: AccountDep, body: AccountSettingsBody, s: Session
     except ValueError as e:
         s.rollback()
         raise HTTPException(422, str(e)) from e
+    s.commit()
+    return _settings_view(s, account_id)
+
+
+@router.post("/{account_id}/import/preview")
+def import_preview(account_id: AccountDep, body: ImportPreviewBody, s: SessionDep):
+    if body.csv is not None:
+        try:
+            rows = parse_template_csv(body.csv)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+    else:
+        rows = [ImportRow(r.ticker.upper(), r.exchange, r.currency.upper(), r.shares, r.avg_cost)
+                for r in body.rows or []]
+    return jsonable(preview(s, rows))
+
+
+@router.post("/{account_id}/import/ibkr")
+def import_ibkr(account_id: AccountDep, body: IbkrImportBody, request: Request, s: SessionDep):
+    reader = request.app.state.portfolio_reader
+    if not request.app.state.ibkr_enabled:
+        raise HTTPException(409, "IBKR not enabled")
+    try:
+        pf = reader(body.account_code)
+    except SourceUnavailable as e:
+        raise HTTPException(503, "IBKR gateway not connected") from e
+    return jsonable({"accounts": pf.accounts, "preview": preview(s, pf.rows), "cash": pf.cash})
+
+
+@router.post("/{account_id}/import")
+def import_holdings(account_id: AccountDep, body: ImportCommitBody, request: Request,
+                    s: SessionDep):
+    symbols = {sym.id: sym for sym in s.scalars(
+        select(Symbol).where(Symbol.id.in_({r.symbol_id for r in body.rows})))}
+    if len(symbols) != len({r.symbol_id for r in body.rows}):
+        raise HTTPException(422, "unknown symbol_id")
+    if len({r.symbol_id for r in body.rows}) != len(body.rows):
+        raise HTTPException(422, "duplicate symbol in rows")
+    rows = [PreviewRow(ImportRow(symbols[r.symbol_id].ticker, symbols[r.symbol_id].exchange,
+                                 symbols[r.symbol_id].currency, Decimal(r.shares), r.avg_cost),
+                       r.symbol_id, r.shares, "OK") for r in body.rows]
+    try:
+        import_snapshot(s, account_id=account_id, rows=rows,
+                        cash={"CAD": body.cash.CAD, "USD": body.cash.USD},
+                        on=today_of(request), replace=body.replace)
+    except NoRate as e:
+        s.rollback()
+        raise HTTPException(422, str(e)) from e
+    except ValueError as e:  # not empty without replace
+        s.rollback()
+        raise HTTPException(409, str(e)) from e
     s.commit()
     return _settings_view(s, account_id)

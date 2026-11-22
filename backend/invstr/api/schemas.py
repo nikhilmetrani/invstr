@@ -264,3 +264,49 @@ def recent_closed_views(s: Session, today: date, *, account_id: int, days: int =
 
 def finite(x: float | None) -> float | None:
     return None if x is None or not math.isfinite(x) else x
+
+
+class ImportRowBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticker: Annotated[str, Field(min_length=1, max_length=20)]
+    exchange: Annotated[str, Field(max_length=50)] = ""
+    currency: Annotated[str, Field(max_length=10)]
+    shares: Annotated[Decimal, Field(allow_inf_nan=False, lt=Decimal("1e12"))]
+    avg_cost: Annotated[Decimal, Field(allow_inf_nan=False, lt=Decimal("1e9"))]
+
+
+class ImportPreviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    csv: str | None = None
+    rows: list[ImportRowBody] | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        if (self.csv is None) == (self.rows is None):
+            raise ValueError("give either csv or rows")
+        return self
+
+
+class IbkrImportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_code: Annotated[str, Field(min_length=1, max_length=50)] | None = None
+
+
+class ImportCommitRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol_id: int
+    shares: Annotated[int, Field(ge=1, lt=10**12)]
+    avg_cost: Price
+
+
+class ImportCash(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    CAD: Annotated[Decimal, Field(ge=0, lt=Decimal("1e12"), allow_inf_nan=False)] = Decimal(0)
+    USD: Annotated[Decimal, Field(ge=0, lt=Decimal("1e12"), allow_inf_nan=False)] = Decimal(0)
+
+
+class ImportCommitBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rows: list[ImportCommitRow]
+    cash: ImportCash = ImportCash()
+    replace: bool = False

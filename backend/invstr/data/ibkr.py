@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TypeVar
@@ -48,6 +49,13 @@ def _merge_adjusted(trades, adjusted, start: date, end: date) -> list[Bar]:
         vol = b.volume if b.volume is not None and b.volume >= 0 else 0
         out.append(Bar(d, *map(float, vals), float(a), int(vol)))
     return out
+
+
+@dataclass
+class IbkrPortfolio:
+    accounts: list[str]
+    rows: list = field(default_factory=list)  # list[ImportRow]
+    cash: dict[str, Decimal] = field(default_factory=dict)
 
 
 class IbkrSource:
@@ -144,6 +152,32 @@ class IbkrSource:
                     SymbolRef(c.symbol, c.currency, c.primaryExchange or "", c.conId or None)
                 )
             return out
+
+        return self._run(work)
+
+    def read_portfolio(self, account_code: str | None) -> IbkrPortfolio:
+        """Read-only: positions and cash of one IBKR account (never places orders)."""
+        from invstr.paper.imports import ImportRow
+
+        async def work(ib) -> IbkrPortfolio:
+            accounts = list(ib.managedAccounts())
+            if account_code is None and len(accounts) > 1:
+                return IbkrPortfolio(accounts)
+            code = account_code or (accounts[0] if accounts else "")
+            if code not in accounts:
+                raise SourceUnavailable(f"ibkr: unknown account {code!r}")
+            rows = []
+            for p in ib.positions(code):
+                c = p.contract
+                if c.secType != "STK" or c.currency not in _CURRENCIES or not p.position:
+                    continue
+                rows.append(ImportRow(c.symbol, c.primaryExchange or "", c.currency,
+                                      Decimal(str(p.position)), Decimal(str(p.avgCost))))
+            bal = {"CAD": Decimal(0), "USD": Decimal(0)}
+            for v in ib.accountValues(code):
+                if v.account == code and v.tag == "CashBalance" and v.currency in bal:
+                    bal[v.currency] = Decimal(v.value)
+            return IbkrPortfolio(accounts, rows, bal)
 
         return self._run(work)
 
