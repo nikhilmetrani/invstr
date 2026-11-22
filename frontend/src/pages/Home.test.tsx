@@ -14,19 +14,19 @@ vi.mock("../components/OrderTicket", () => ({
 
 const sig = (over: Partial<SignalRow> = {}): SignalRow => ({
   id: 11, run_date: "2026-11-20", strategy_id: 1, strategy_name: "RSI", symbol_id: 7, ticker: "AMD",
-  currency: "USD", side: "BUY", close: "142.10", indicator_value: 27.4, rank_score: 1, late: false,
+  currency: "USD", exchange: "NASDAQ", indicator_label: "RSI", side: "BUY", close: "142.10", indicator_value: 27.4, rank_score: 1, late: false,
   status: "NEW", position_id: null, fundable: true, cost_cad: "7000", sizing: null,
   suggested_shares: 40, max_shares: 52, stop_price: "127.89", run_days_ago: 0, unfundable_reason: null, ...over,
 });
 const pos = (over: Partial<PositionView> = {}): PositionView => ({
-  id: 5, source: "APP", strategy_id: 1, strategy_name: "RSI", symbol_id: 9, ticker: "AAPL", currency: "USD",
+  id: 5, source: "APP", strategy_id: 1, strategy_name: "RSI", symbol_id: 9, ticker: "AAPL", currency: "USD", exchange: "NASDAQ",
   shares: 30, avg_cost: "190.00", stop_price: "171.00", opened_on: "2026-10-01", last_price: "194.00",
   market_value: "5820.00", unrealized_pnl: "120.00", ...over,
 });
 function dash(over: Partial<Dashboard> = {}): Dashboard {
   return {
     account: { total_cad: "104320.18", cad_cash: "61880.00", usd_cash: "5.00", buying_power: { CAD: "1", USD: "1" },
-      fx_fees_cad: "412.90", change_pct: "4.32", today_change_cad: "312.40", usd_cad: "1.37", stale_fx: false },
+      fx_fees_cad: "412.90", change_pct: "4.32", today_change_cad: "312.40", since_start_cad: "4000.00", usd_cad: "1.37", stale_fx: false },
     gateway: null, ibkr_enabled: false,
     last_run: { id: 1, market_date: "2026-11-20", started_at: "", finished_at: "", status: "OK",
       sources: [{ symbol: "AMD", source: "ibkr" }], late: false, missing_symbols: [], message: "" },
@@ -59,8 +59,21 @@ describe("Home", () => {
   it("shows total and since-start change", async () => {
     setup(dash());
     expect(await screen.findByText("$104,320.18")).toBeInTheDocument();
-    expect(document.querySelector(".chg")).toHaveTextContent("▲ $4,320.01 (4.32%) since start · ▲ $312.40 today");
+    expect(document.querySelector(".chg")).toHaveTextContent("▲ $4,000.00 (+4.32%) since start · ▲ $312.40 today");
     expect(screen.getByText("OK · IBKR")).toBeInTheDocument();
+  });
+
+  it("since-start dollars come from the API and take its sign", async () => {
+    const base = dash();
+    setup(dash({ account: { ...base.account, since_start_cad: "-250.50", change_pct: "4.32" } }));
+    await screen.findByText("$104,320.18");
+    expect(document.querySelector(".chg")).toHaveTextContent("▼ $250.50 (+4.32%) since start");
+    expect(document.querySelector(".chg .dn")).not.toBeNull();
+  });
+
+  it("signal detail uses the strategy's indicator label", async () => {
+    setup(dash({ buy_signals: [sig({ indicator_label: "SMA 50", indicator_value: 142.5 })] }));
+    expect(await screen.findByText("Buy · SMA 50 142.5 · 40 sh suggested")).toBeInTheDocument();
   });
 
   it("clicking signal opens ticket prefilled", async () => {

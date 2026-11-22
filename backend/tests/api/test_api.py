@@ -963,3 +963,38 @@ def test_import_preview_and_ibkr_endpoints(tmp_path):
     with TestClient(create_app(off, sources=[], start_jobs=False, clock=lambda: SAT)) as c:
         r = c.post(f"{A}/import/ibkr", json={})
         assert (r.status_code, r.json()["detail"]) == (409, "IBKR not enabled")
+
+
+def test_since_start_excludes_deposits(client):
+    a = client.get(f"{A}/dashboard").json()["account"]
+    assert a["since_start_cad"] == "0.00"
+    client.post(f"{A}/deposit", json={"amount_cad": "500"})
+    a = client.get(f"{A}/dashboard").json()["account"]
+    assert a["total_cad"] == "100500.00" and a["since_start_cad"] == "0.00"
+
+
+def test_signal_indicator_label_and_exchange(client):
+    new_signal(client)
+    with db(client) as s:
+        st = s.scalar(select(Strategy))
+        assert client.get(f"{A}/dashboard").json()["buy_signals"][0]["indicator_label"] == "RSI"
+        d = dict(st.definition)
+        d["buy_all"] = [{**d["buy_all"][0],
+                         "left": {"kind": "indicator", "indicator": "sma", "params": {"period": 50}}}]
+        st.definition = d
+        s.commit()
+    row = client.get(f"{A}/dashboard").json()["buy_signals"][0]
+    assert row["indicator_label"] == "SMA 50" and row["exchange"] == ""
+    with db(client) as s:
+        st = s.scalar(select(Strategy))
+        d = dict(st.definition)
+        d["buy_all"] = [{**d["buy_all"][0], "left": {"kind": "indicator", "indicator": "close"}}]
+        st.definition = d
+        s.commit()
+    assert client.get(f"{A}/dashboard").json()["buy_signals"][0]["indicator_label"] == "Close"
+
+
+def test_position_rows_carry_exchange(client):
+    new_signal(client, side="SELL")
+    pos = client.get(f"{A}/dashboard").json()["positions"]
+    assert pos and pos[0]["exchange"] == ""

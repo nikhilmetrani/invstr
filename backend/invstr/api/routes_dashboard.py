@@ -22,6 +22,7 @@ from invstr.models import AccountSnapshot, CashEntry, Position, Run, Signal, Str
 from invstr.money import cash, px
 from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
 from invstr.paper.valuation import account_value, twr
+from invstr.strategy.rules import StrategyDef
 
 router = APIRouter(prefix="/api")
 
@@ -66,6 +67,24 @@ def _run_days_ago(d: date, latest: date | None) -> int | None:
     return len(run_days(d, latest)) - 1
 
 
+def indicator_label(definition: dict) -> str:
+    """What `indicator_value` is: the first buy rule's left operand, e.g. "RSI", "SMA 50", "Close"."""
+    try:
+        left = StrategyDef.model_validate(definition).buy_all[0].left
+    except ValueError:
+        return "Indicator"
+    if left.kind != "indicator":
+        return "Value"
+    name = left.indicator
+    if name == "rsi":
+        return "RSI"
+    if name in ("sma", "ema"):
+        return f"{name.upper()} {left.params.get('period', 20)}"
+    if name == "avg_volume":
+        return f"Avg volume {left.params.get('period', 20)}"
+    return name.capitalize()
+
+
 def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | None) -> dict:
     sym = s.get(Symbol, sig.symbol_id)
     st = s.get(Strategy, sig.strategy_id)
@@ -73,7 +92,8 @@ def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | No
     row = {
         "id": sig.id, "run_date": sig.run_date, "strategy_id": sig.strategy_id,
         "strategy_name": st.name, "symbol_id": sig.symbol_id, "ticker": sym.ticker,
-        "currency": sym.currency, "side": sig.side, "close": sig.close,
+        "currency": sym.currency, "exchange": sym.exchange,
+        "indicator_label": indicator_label(st.definition), "side": sig.side, "close": sig.close,
         "indicator_value": sig.indicator_value, "rank_score": sig.rank_score,
         "late": sig.late, "status": sig.status, "position_id": sig.position_id,
         "fundable": view.fundable, "unfundable_reason": view.unfundable_reason,
@@ -145,6 +165,7 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
             "buying_power": {c: bal[c] - held_back[c] for c in CURRENCIES},
             "fx_fees_cad": fx_charges_total(s, account_id=account_id),
             "change_pct": cash(change),
+            "since_start_cad": cash(val.total_cad - net_deposits_cad(s, today, account_id=account_id)),
             "today_change_cad": _today_change(s, today, val.total_cad, account_id=account_id),
             "usd_cad": val.usd_cad if val.usd_cad > 0 else None, "stale_fx": val.stale_fx,
         },

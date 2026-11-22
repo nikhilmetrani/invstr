@@ -24,7 +24,9 @@ export interface Sizing {
 }
 export interface SignalRow {
   id: number; run_date: string; strategy_id: number; strategy_name: string;
-  symbol_id: number; ticker: string; currency: Currency; side: "BUY" | "SELL";
+  symbol_id: number; ticker: string; currency: Currency; exchange: string;
+  /** What indicator_value is, e.g. "RSI", "SMA 50", "Close". */
+  indicator_label: string; side: "BUY" | "SELL";
   close: string; indicator_value: number | null; rank_score: number | null;
   late: boolean; status: string; position_id: number | null;
   fundable: boolean; cost_cad: string | null; sizing: Sizing | null;
@@ -44,7 +46,7 @@ export interface Trade {
 }
 export interface PositionView {
   id: number; source: string; strategy_id: number | null; strategy_name: string | null;
-  symbol_id: number; ticker: string; currency: Currency; shares: number; avg_cost: string;
+  symbol_id: number; ticker: string; currency: Currency; exchange: string; shares: number; avg_cost: string;
   /** Null for imported holdings without a stop. */
   stop_price: string | null; opened_on: string; last_price: string | null;
   market_value: string | null; unrealized_pnl: string | null;
@@ -80,6 +82,8 @@ export interface AccountDashboard {
   total_cad: string; cad_cash: string; usd_cash: string;
   buying_power: Record<Currency, string>; fx_fees_cad: string;
   change_pct: string; today_change_cad: string;
+  /** Profit in CAD excluding deposits and imports. */
+  since_start_cad: string;
   usd_cad: string | null; stale_fx: boolean;
 }
 export interface Dashboard {

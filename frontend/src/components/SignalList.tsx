@@ -2,7 +2,7 @@ import type { SignalRow } from "../api";
 
 function detail(s: SignalRow): string {
   const parts = [s.side === "BUY" ? "Buy" : "Sell"];
-  if (s.indicator_value != null) parts.push(`RSI ${s.indicator_value.toFixed(1)}`);
+  if (s.indicator_value != null) parts.push(`${s.indicator_label} ${s.indicator_value.toFixed(1)}`);
   if (s.side === "SELL") parts.push(`you hold ${s.shares ?? s.suggested_shares ?? 0}`);
   else if (!s.fundable && s.unfundable_reason) parts.push(s.unfundable_reason);
   else if (s.suggested_shares != null) parts.push(`${s.suggested_shares} sh suggested`);

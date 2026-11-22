@@ -224,7 +224,7 @@ def position_view(s: Session, pos: Position, sym: Symbol, today: date) -> dict:
     return {
         "id": pos.id, "source": pos.source, "strategy_id": pos.strategy_id,
         "strategy_name": st.name if st else None, "symbol_id": pos.symbol_id,
-        "ticker": sym.ticker, "currency": sym.currency, "shares": pos.shares,
+        "ticker": sym.ticker, "currency": sym.currency, "exchange": sym.exchange, "shares": pos.shares,
         "avg_cost": pos.avg_cost, "stop_price": pos.stop_price, "opened_on": pos.opened_on,
         "last_price": last,
         "market_value": None if last is None else cash(last * pos.shares),

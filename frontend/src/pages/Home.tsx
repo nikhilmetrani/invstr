@@ -26,12 +26,6 @@ function shortDate(iso: string) {
   return `${d.getUTCDate()} ${d.toLocaleString("en-US", { month: "short", timeZone: "UTC" })}`;
 }
 
-/** Display only. Since-start dollars from the time-weighted percent: total * p / (100 + p). */
-function sinceStartCad(total: string, pctPoints: string): string {
-  const t = Number(total), p = Number(pctPoints);
-  return String(t * p / (100 + p));
-}
-
 function Change({ cad, suffix }: { cad: string; suffix?: string }) {
   const n = Number(cad);
   return <span className={n < 0 ? "dn" : "up"}>{n < 0 ? "▼" : "▲"} {price(String(Math.abs(n)))}{suffix}</span>;
@@ -138,7 +132,7 @@ export default function Home() {
         <div>
           <div className="big">{price(a.total_cad)}</div>
           <div className="chg">
-            <Change cad={sinceStartCad(a.total_cad, a.change_pct)} suffix={` (${Math.abs(Number(a.change_pct)).toFixed(2)}%)`} />
+            <Change cad={a.since_start_cad} suffix={` (${Number(a.change_pct) < 0 ? "-" : "+"}${Math.abs(Number(a.change_pct)).toFixed(2)}%)`} />
             {" since start · "}<Change cad={a.today_change_cad} />{" today"}
           </div>
         </div>
@@ -190,7 +184,7 @@ export default function Home() {
           <SignalList signals={signals} selectedId={selectedSignal} busy={skip.isPending}
             onSkip={(s) => skip.mutate(s.id)}
             onOpen={(s) => setTicket({
-              symbol: { id: s.symbol_id, ticker: s.ticker, currency: s.currency, exchange: "", last_close: s.close },
+              symbol: { id: s.symbol_id, ticker: s.ticker, currency: s.currency, exchange: s.exchange, last_close: s.close },
               side: s.side, signalId: s.id, positionId: s.position_id, key: `sig-${s.id}`,
             })} />
           {d.pending_orders.length > 0 && (
@@ -205,7 +199,7 @@ export default function Home() {
           <HoldingsList positions={d.positions} selectedId={selectedPosition}
             onSaveStop={(p, price) => stop.mutateAsync({ id: p.id, price })}
             onSell={(p) => setTicket({
-              symbol: { id: p.symbol_id, ticker: p.ticker, currency: p.currency, exchange: "", last_close: p.last_price },
+              symbol: { id: p.symbol_id, ticker: p.ticker, currency: p.currency, exchange: p.exchange, last_close: p.last_price },
               side: "SELL", positionId: p.id, key: `pos-${p.id}`,
             })} />
         </div>
