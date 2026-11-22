@@ -30,10 +30,10 @@ from sqlalchemy.orm import Session
 from invstr.accounts import list_accounts
 from invstr.calendar import is_run_day, latest_completed_session, run_days
 from invstr.data.breaker import ibkr_tripped, with_ibkr_breaker
-from invstr.data.store import ensure_bars, ensure_fx
+from invstr.data.store import ensure_bars, ensure_fx, last_close_on_or_before
 from invstr.data.types import BarSource
 from invstr.engine.signals import generate_signals, universe
-from invstr.models import Order, Position, Run, Symbol
+from invstr.models import Bar, Order, Position, Run, Symbol
 from invstr.paper.orders import fill_orders_for
 from invstr.paper.positions import apply_split
 from invstr.paper.stops import process_stops
@@ -85,6 +85,26 @@ def _day_symbols(s: Session) -> list[Symbol]:
     if not ids:
         return []
     return list(s.scalars(select(Symbol).where(Symbol.id.in_(ids)).order_by(Symbol.id)))
+
+
+def backfill_bars(s: Session, symbols: list[Symbol], through: date,
+                  sources: list[BarSource]) -> list[str]:
+    """Fetch history through `through` for the symbols that have no stored bar yet.
+
+    Returns the tickers still without any bar on or before `through`. Flushes; the caller
+    commits. The caller must hold RUN_LOCK: the fetch uses the runs' data sources (the
+    runs' IBKR client id). A symbol with no stored bar has nothing to split-adjust, so no
+    position or order is touched.
+    """
+    missing: list[str] = []
+    for sym in symbols:
+        if last_close_on_or_before(s, sym.id, through) is not None:
+            continue
+        if s.scalar(select(Bar.date).where(Bar.symbol_id == sym.id).limit(1)) is None:
+            ensure_bars(s, sym, through, sources)
+        if last_close_on_or_before(s, sym.id, through) is None:
+            missing.append(sym.ticker)
+    return missing
 
 
 def _ratio_label(r) -> str:

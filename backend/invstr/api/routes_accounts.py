@@ -14,7 +14,7 @@ from invstr.accounts import (
     set_account_strategies,
     update_account,
 )
-from invstr.api.deps import AccountDep, SessionDep, today_of
+from invstr.api.deps import AccountDep, SessionDep, now_of, today_of
 from invstr.api.schemas import (
     AccountBody,
     AccountSettingsBody,
@@ -23,8 +23,10 @@ from invstr.api.schemas import (
     ImportPreviewBody,
     jsonable,
 )
+from invstr.calendar import latest_completed_session
 from invstr.data.ibkr import UnknownIbkrAccount
 from invstr.data.types import SourceUnavailable
+from invstr.engine.daily_run import RUN_LOCK, backfill_bars
 from invstr.models import Strategy, Symbol
 from invstr.money import cash
 from invstr.paper.imports import (
@@ -144,6 +146,19 @@ def import_holdings(account_id: AccountDep, body: ImportCommitBody, request: Req
         raise HTTPException(422, "unknown symbol_id")
     if len({r.symbol_id for r in body.rows}) != len(body.rows):
         raise HTTPException(422, "duplicate symbol in rows")
+    # Value the holdings at market, not avg_cost: fetch history for symbols without any
+    # bar first (under RUN_LOCK, as it uses the runs' data sources and client id).
+    if not RUN_LOCK.acquire():
+        raise HTTPException(409, "a daily run is in progress, try again shortly")
+    try:
+        through = latest_completed_session(now_of(request)) or today_of(request)
+        missing = backfill_bars(s, [symbols[r.symbol_id] for r in body.rows], through,
+                                request.app.state.sources)
+        s.commit()  # keep fetched bars even if the import itself is refused
+    finally:
+        RUN_LOCK.release()
+    if missing:
+        raise HTTPException(422, f"no price data for: {', '.join(missing)}")
     rows = [PreviewRow(ImportRow(symbols[r.symbol_id].ticker, symbols[r.symbol_id].exchange,
                                  symbols[r.symbol_id].currency, Decimal(r.shares), r.avg_cost),
                        r.symbol_id, r.shares, "OK") for r in body.rows]

@@ -898,6 +898,9 @@ def _holdings_body(sid, replace=False, shares=10):
 
 def test_import_endpoint_409_when_not_empty(client):
     sid = new_symbol_id(client)
+    with db(client) as s:
+        load_bars(s, s.get(Symbol, sid), [bar(FRI, 10)])
+        s.commit()
     acc = client.post("/api/accounts", json={"name": "Empty"}).json()["id"]
     url = f"/api/accounts/{acc}/import"
     assert client.post(url, json=_holdings_body(sid)).status_code == 200
@@ -998,3 +1001,64 @@ def test_position_rows_carry_exchange(client):
     new_signal(client, side="SELL")
     pos = client.get(f"{A}/dashboard").json()["positions"]
     assert pos and pos[0]["exchange"] == ""
+
+
+# --- final review fixes -------------------------------------------------------------------
+
+
+def _flat_source(ticker="NEW", close=80.0) -> FakeSource:
+    return FakeSource("fake", bars={ticker: make_bars(date(2026, 11, 2), [close] * 16)})
+
+
+def _import_new(c, sid, shares=100, avg="50", cash_="1000"):
+    acc = c.post("/api/accounts", json={"name": "Real"}).json()["id"]
+    r = c.post(f"/api/accounts/{acc}/import", json={
+        "rows": [{"symbol_id": sid, "shares": shares, "avg_cost": avg}],
+        "cash": {"CAD": cash_, "USD": "0"}})
+    return acc, r
+
+
+def test_import_backfills_bars_so_twr_does_not_jump(tmp_path):  # Critical 1
+    from invstr.models import AccountFlow
+    from invstr.paper.valuation import snapshot, twr
+    from tests.paper.helpers import fx_for
+
+    src = _flat_source()
+    with make_client(tmp_path, sources=[src]) as c:
+        sid = new_symbol_id(c, "NEW")
+        with db(c) as s:
+            s.add(FxRate(date=FRI, usd_cad=Decimal("1.40"), source="t"))
+            s.commit()
+        acc, r = _import_new(c, sid)
+        assert r.status_code == 200, r.text
+        with db(c) as s:
+            flow = s.scalar(select(AccountFlow).where(AccountFlow.account_id == acc))
+            assert flow.amount_cad == Decimal("8000.00")  # market price, not avg_cost
+            snapshot(s, MON, fx_for(MON), account_id=acc)  # the next run, market flat
+            assert twr(s, date(2026, 11, 1), MON, account_id=acc) == 0
+        a = c.get(f"/api/accounts/{acc}/dashboard").json()["account"]
+        assert a["since_start_cad"] == "0.00"
+
+
+def test_import_409_while_a_run_holds_the_lock(tmp_path):  # Critical 1
+    with make_client(tmp_path, sources=[_flat_source()]) as c:
+        sid = new_symbol_id(c, "NEW")
+        assert daily_run.RUN_LOCK.acquire()
+        try:
+            _, r = _import_new(c, sid)
+        finally:
+            daily_run.RUN_LOCK.release()
+        assert (r.status_code, r.json()["detail"]) == (
+            409, "a daily run is in progress, try again shortly")
+
+
+def test_import_422_names_symbols_without_price_data(tmp_path):  # Critical 1
+    with make_client(tmp_path, sources=[_flat_source()]) as c:
+        a, b = new_symbol_id(c, "ZZZ"), new_symbol_id(c, "YYY")
+        acc = c.post("/api/accounts", json={"name": "Real"}).json()["id"]
+        r = c.post(f"/api/accounts/{acc}/import", json={
+            "rows": [{"symbol_id": a, "shares": 1, "avg_cost": "5"},
+                     {"symbol_id": b, "shares": 1, "avg_cost": "5"}]})
+        assert (r.status_code, r.json()["detail"]) == (422, "no price data for: ZZZ, YYY")
+        with db(c) as s:
+            assert s.scalar(select(Position).where(Position.account_id == acc)) is None
