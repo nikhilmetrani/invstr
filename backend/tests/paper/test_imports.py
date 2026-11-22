@@ -8,6 +8,7 @@ from invstr.paper.cash import balances, net_deposits_cad
 from invstr.paper.imports import (
     ImportRow,
     import_snapshot,
+    normalize_listing,
     parse_template_csv,
     preview,
 )
@@ -163,3 +164,23 @@ def test_import_cancels_pending_orders_even_on_empty_account(s):
     s.flush()
     do_import(s, [row()], {})
     assert s.scalar(select(Order.status)) == "CANCELLED"
+
+
+@pytest.mark.parametrize("raw, want", [
+    (("cnq.to", "", "CAD"), ("CNQ", "TSE", "CAD")),
+    (("CNQ.TO", "", "USD"), ("CNQ", "TSE", "CAD")),  # the suffix names the listing's currency
+    (("RCI-B.TO", "", "CAD"), ("RCI.B", "TSE", "CAD")),
+    (("ABC.V", "", "CAD"), ("ABC", "VENTURE", "CAD")),
+    (("XYZ.NE", "", "CAD"), ("XYZ", "NEO", "CAD")),
+    (("QQQ", "NASDAQ", "USD"), ("QQQ", "NASDAQ", "USD")),
+    (("RCI.B", "TSE", "CAD"), ("RCI.B", "TSE", "CAD")),  # a class share, not a suffix
+])
+def test_listing_suffixes_normalise(raw, want):
+    assert normalize_listing(*raw) == want
+
+
+def test_suffixed_tickers_match_existing_symbols(s):
+    symbol(s, "CNQ")
+    [p] = preview(s, [row("CNQ.TO")])
+    assert p.status == "OK" and p.symbol_id is not None
+    assert (p.row.ticker, p.row.exchange, p.row.currency) == ("CNQ", "TSE", "CAD")

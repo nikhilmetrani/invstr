@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
 from invstr.money import cash, px
-from invstr.paper.imports import ImportRow
+from invstr.paper.imports import ImportRow, normalize_listing
 
 REQUIRED = {"account_id", "account_name", "activity_type", "activity_sub_type", "description",
             "symbol", "currency", "quantity", "unit_price", "net_cash_amount"}
@@ -88,6 +88,7 @@ def parse_activities(text: str) -> list[WsAccount]:
     holdings: dict[str, dict[tuple[str, str], _Holding]] = defaultdict(dict)
     oversold: dict[str, set[str]] = defaultdict(set)
     other: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    exchanges: dict[str, dict[tuple[str, str], str]] = defaultdict(dict)
 
     for n, r in enumerate(reader, start=2):
         r = {k: (v or "").strip() for k, v in r.items() if k}
@@ -109,17 +110,24 @@ def parse_activities(text: str) -> list[WsAccount]:
             elif kind == "Trade":
                 other[acct][f"Trade {sub or '?'}"] += 1
             continue
-        ticker = r["symbol"].upper()
+        # "CNQ.TO" -> CNQ on the TSX in CAD, so it merges with rows written "CNQ".
+        ticker, exch, listed = normalize_listing(r["symbol"], "", "")
         qty = abs(_num(r["quantity"], n, "quantity"))
         price = _num(r["unit_price"], n, "unit_price")
         m = FX_RATE.search(r["description"])
-        if m:
-            rate = Decimal(m.group(1))
-            if rate <= 0:
-                raise ValueError(f"line {n}: FX rate must be positive")
+        rate = Decimal(m.group(1)) if m else None
+        if rate is not None and rate <= 0:
+            raise ValueError(f"line {n}: FX rate must be positive")
+        if listed == "CAD":  # a Canadian listing named by its suffix
+            hold_ccy = "CAD"
+            if ccy == "USD" and rate is not None:
+                price = price * rate  # bought from USD cash through a conversion
+        elif rate is not None:
             hold_ccy, price = "USD", price / rate
         else:
             hold_ccy = ccy
+        if exch:
+            exchanges[acct][(ticker, hold_ccy)] = exch
         h = holdings[acct].setdefault((ticker, hold_ccy), _Holding())
         if sub == "BUY":
             h.shares += qty
@@ -138,7 +146,8 @@ def parse_activities(text: str) -> list[WsAccount]:
         a.cash = {c: cash(cash_by[acct].get(c, ZERO)) for c in ("CAD", "USD")}
         for (ticker, ccy), h in sorted(holdings[acct].items()):
             if h.shares > 0:
-                a.rows.append(ImportRow(ticker, "", ccy, h.shares, px(h.cost / h.shares)))
+                a.rows.append(ImportRow(ticker, exchanges[acct].get((ticker, ccy), ""), ccy,
+                                        h.shares, px(h.cost / h.shares)))
         for t in sorted(oversold[acct]):
             a.notes.append(f"{t}: more shares sold than bought in this file; it was bought earlier, "
                            "so export the full history or add it by hand")

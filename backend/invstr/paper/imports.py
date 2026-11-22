@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Literal
@@ -72,6 +72,22 @@ def parse_template_csv(text: str) -> list[ImportRow]:
     return rows
 
 
+# Yahoo-style listing suffixes (as in Wealthsimple exports) -> (exchange, currency).
+_SUFFIXES = {".TO": ("TSE", "CAD"), ".V": ("VENTURE", "CAD"), ".VN": ("VENTURE", "CAD"),
+             ".NE": ("NEO", "CAD"), ".CN": ("CSE", "CAD")}
+
+
+def normalize_listing(ticker: str, exchange: str, currency: str) -> tuple[str, str, str]:
+    """"CNQ.TO" -> ("CNQ", "TSE", "CAD"); a Yahoo class share "RCI-B.TO" -> "RCI.B".
+
+    Tickers without a known suffix are only upper-cased ("RCI.B" stays a class share)."""
+    t = ticker.strip().upper()
+    for suffix, (exch, ccy) in _SUFFIXES.items():
+        if t.endswith(suffix) and len(t) > len(suffix):
+            return t[: -len(suffix)].replace("-", "."), exch, ccy
+    return t, exchange, currency.upper()
+
+
 def _fmt(x: Decimal) -> str:
     return format(x.normalize(), "f")
 
@@ -79,6 +95,9 @@ def _fmt(x: Decimal) -> str:
 def preview(s: Session, rows: list[ImportRow]) -> list[PreviewRow]:
     out = []
     for r in rows:
+        if r.symbol_id is None:  # an already-resolved row keeps its symbol as is
+            r = replace(r, **dict(zip(("ticker", "exchange", "currency"),
+                                      normalize_listing(r.ticker, r.exchange, r.currency))))
         whole = qty(r.shares)
         if r.currency not in CURRENCIES:
             out.append(PreviewRow(r, None, Decimal(0), "INVALID",

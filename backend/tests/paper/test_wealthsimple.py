@@ -90,3 +90,11 @@ def test_cad_and_usd_sides_of_one_account_merge():
     assert a.key == "H123" and ref_of(a.key) == "wealthsimple:H123"
     assert a.cash == {"CAD": Decimal("1000.00"), "USD": Decimal("200.00")}
     assert account_key("CAD") == "CAD"  # nothing left to strip: keep it
+
+
+def test_suffixed_symbols_merge_with_plain_ones_as_canadian_listings():
+    text = HEAD + buy("CNQ.TO", "10", "40") + buy("CNQ", "10", "50") + buy("rci-b.to", "2", "60")
+    [a] = parse_activities(text)
+    assert [(r.ticker, r.exchange, r.currency, r.shares, r.avg_cost) for r in a.rows] == [
+        ("CNQ", "TSE", "CAD", Decimal(20), Decimal("45.0000")),
+        ("RCI.B", "TSE", "CAD", Decimal(2), Decimal("60.0000"))]
