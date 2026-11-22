@@ -62,7 +62,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     let detail = res.statusText || `HTTP ${res.status}`;
     try {
       const body = await res.json();
-      if (typeof body?.detail === "string") detail = body.detail;
+      const d = body?.detail;
+      if (typeof d === "string") detail = d;
+      else if (Array.isArray(d))
+        detail = d.map((e: { loc?: unknown[]; msg?: string }) => {
+          const field = (e.loc ?? []).filter((x) => x !== "body").join(".");
+          return field ? `${field}: ${e.msg}` : String(e.msg);
+        }).join("; ");
     } catch { /* non-JSON error body */ }
     throw new ApiError(res.status, detail);
   }
@@ -82,3 +88,66 @@ export const actOnSignal = (id: number, overrides?: ActOverrides) =>
   post(`/api/signals/${id}/act`, overrides && Object.keys(overrides).length ? overrides : undefined);
 export const skipSignal = (id: number) => post(`/api/signals/${id}/skip`);
 export const cancelOrder = (id: number) => request<void>(`/api/orders/${id}`, { method: "DELETE" });
+
+// --- account ---
+export interface AccountDetail {
+  cad_cash: string; usd_cash: string; holdings_cad: string; total_cad: string;
+  usd_cad: string | null; stale_fx: boolean; fx_charges_total: string;
+  positions: { CAD: PositionView[]; USD: PositionView[] };
+}
+export interface LedgerRow {
+  type: "cash" | "trade"; id: number; date: string; currency: Currency;
+  amount?: string; kind?: string; note?: string;
+  side?: "BUY" | "SELL"; shares?: number; price?: string; reason?: string; ticker?: string;
+}
+export interface HistoryPoint { date: string; total_cad: string; net_deposits_cad: string }
+export interface ConvertBody { from_ccy: Currency; to_ccy: Currency; amount: string; amount_is: "from" | "to" }
+export interface SymbolRef { ticker: string; currency: Currency; exchange: string; con_id: number | null }
+export interface SymbolView { id: number; ticker: string; currency: Currency; exchange: string; con_id: number | null; name: string }
+export interface Watchlist { id: number; name: string; items: SymbolView[] }
+export interface ImportResult { added: number; skipped: { row: number; reason: string }[] }
+export interface AppSettings {
+  risk_pct: string; concentration_pct: string; stop_pct: string; fx_charge_pct: string;
+  commission_per_trade: string; starting_cash_cad: string; relogin_weekday: number;
+}
+export interface RunRow {
+  id: number; market_date: string; started_at: string; finished_at: string | null;
+  status: string; sources: { symbol: string; source: string }[] | Record<string, unknown>;
+  late: boolean; missing_symbols: string[]; message: string;
+}
+
+export const getAccount = () => request<AccountDetail>("/api/account");
+export const getLedger = () => request<LedgerRow[]>("/api/account/ledger");
+export const getHistory = () => request<HistoryPoint[]>("/api/account/history");
+export const deposit = (amount_cad: string) => post("/api/account/deposit", { amount_cad });
+export const convert = (body: ConvertBody) => post("/api/account/convert", body);
+export const searchSymbols = (q: string) =>
+  request<SymbolRef[]>(`/api/symbols/search?q=${encodeURIComponent(q)}`);
+export const placeOrder = (body: { symbol_id: number; side: "BUY" | "SELL"; position_id?: number }) =>
+  post("/api/orders", body);
+
+export const getWatchlists = () => request<Watchlist[]>("/api/watchlists");
+export const createWatchlist = (name: string) => request<Watchlist>("/api/watchlists", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+});
+export const deleteWatchlist = (id: number) => request<void>(`/api/watchlists/${id}`, { method: "DELETE" });
+export const addWatchlistItem = (id: number, ref: SymbolRef) =>
+  request<Watchlist>(`/api/watchlists/${id}/items`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticker: ref.ticker, currency: ref.currency, exchange: ref.exchange,
+      ...(ref.con_id != null ? { con_id: ref.con_id } : {}) }),
+  });
+export const removeWatchlistItem = (id: number, symbolId: number) =>
+  request<Watchlist>(`/api/watchlists/${id}/items/${symbolId}`, { method: "DELETE" });
+export const importCsv = (id: number, csv: string) =>
+  request<ImportResult>(`/api/watchlists/${id}/import`, {
+    method: "POST", headers: { "Content-Type": "text/csv" }, body: csv,
+  });
+
+export const getSettings = () => request<AppSettings>("/api/settings");
+export const putSettings = (body: Partial<Record<keyof AppSettings, string | number>>) =>
+  request<AppSettings>("/api/settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+export const getRuns = () => request<RunRow[]>("/api/runs?limit=30");
+export const startRun = () => post("/api/runs");

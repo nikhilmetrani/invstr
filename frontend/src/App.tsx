@@ -1,5 +1,8 @@
 import { NavLink, Route, Routes } from "react-router-dom";
+import Account from "./pages/Account";
 import Dashboard from "./pages/Dashboard";
+import Settings from "./pages/Settings";
+import Watchlists from "./pages/Watchlists";
 
 const nav = [
   { to: "/", label: "Dashboard" },
@@ -7,8 +10,6 @@ const nav = [
   { to: "/watchlists", label: "Watchlists" },
   { to: "/settings", label: "Settings" },
 ];
-
-const Soon = ({ name }: { name: string }) => <p className="muted">{name}: coming soon.</p>;
 
 export default function App() {
   return (
@@ -24,9 +25,9 @@ export default function App() {
       <main>
         <Routes>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/paper" element={<Soon name="Paper account" />} />
-          <Route path="/watchlists" element={<Soon name="Watchlists" />} />
-          <Route path="/settings" element={<Soon name="Settings" />} />
+          <Route path="/paper" element={<Account />} />
+          <Route path="/watchlists" element={<Watchlists />} />
+          <Route path="/settings" element={<Settings />} />
         </Routes>
       </main>
     </div>
