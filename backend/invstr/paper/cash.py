@@ -132,8 +132,10 @@ def convert(
     entries = [
         CashEntry(account_id=account_id, date=on, currency=from_ccy, amount=-from_amt, kind="FX_CONVERT", note=note),
         CashEntry(account_id=account_id, date=on, currency=to_ccy, amount=to_amt, kind="FX_CONVERT", note=note),
-        CashEntry(account_id=account_id, date=on, currency="CAD", amount=-charge, kind="FX_CHARGE", note=note),
     ]
+    if charge > 0:  # a zero fee (PCT 0 or FIXED 0) leaves no FX_CHARGE row
+        entries.append(CashEntry(account_id=account_id, date=on, currency="CAD", amount=-charge,
+                                 kind="FX_CHARGE", note=note))
     s.add_all(entries)
     s.flush()
     return entries

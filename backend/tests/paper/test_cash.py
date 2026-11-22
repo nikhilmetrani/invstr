@@ -102,6 +102,16 @@ def test_convert_fixed_fee_records_fx_charge(s):
     assert fx_charges_total(s, account_id=two) == D("0.00")
 
 
+@pytest.mark.parametrize("fee", [FxFee("PCT", D("0")), FxFee("FIXED", D("0"))])
+def test_convert_with_zero_fee_writes_no_fx_charge(s, fee):  # Minor 2
+    deposit(s, D("1000"), d0, account_id=1)
+    entries = convert(s, account_id=1, from_ccy="CAD", to_ccy="USD", amount=D("100"),
+                      amount_is="to", rate=D("1.40"), fee=fee, on=d0)
+    assert [e.kind for e in entries] == ["FX_CONVERT", "FX_CONVERT"]
+    assert s.query(CashEntry).filter_by(kind="FX_CHARGE").count() == 0
+    assert balances(s, account_id=1) == {"CAD": D("860.00"), "USD": D("100.00")}
+
+
 def test_convert_checks_only_its_own_account(s):
     two = create_account(s, "Second").id
     deposit(s, D("1000"), d0, account_id=two)
