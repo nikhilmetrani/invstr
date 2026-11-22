@@ -153,6 +153,42 @@ def twr(s: Session, start: date, end: date, *, account_id: int) -> Decimal:
     return _chain([(x.total_cad, x.net_deposits_cad) for x in snaps])
 
 
+Point = tuple[Decimal, Decimal]  # (total_cad, net_deposits_cad)
+
+
+def _points_with_live(s: Session, d: date, account_id: int,
+                      live: Point | None = None) -> tuple[dict[date, Point], dict[date, Point]]:
+    """(snapshot points on or before d, the same plus a live point for d if d has none).
+
+    The live point is `live` if given, else account_value and net_deposits_cad on d."""
+    pts = {
+        x.date: (x.total_cad, x.net_deposits_cad)
+        for x in s.scalars(
+            select(AccountSnapshot)
+            .where(AccountSnapshot.account_id == account_id, AccountSnapshot.date <= d)
+        )
+    }
+    if d in pts:
+        return pts, pts
+    if live is None:
+        v = account_value(s, d, account_id=account_id)
+        live = (v.total_cad, net_deposits_cad(s, d, account_id=account_id))
+    return pts, {**pts, d: live}
+
+
+def _since_start(pts: dict[date, Point], pts_with_d: dict[date, Point]) -> Decimal | None:
+    if not pts:  # no first snapshot on or before d
+        return None
+    return _chain([pts_with_d[k] for k in sorted(pts_with_d)]) * 100
+
+
+def since_start_pct(s: Session, d: date, *, account_id: int,
+                    live: Point | None = None) -> Decimal | None:
+    """Time-weighted return in percent from the account's first snapshot to d, with a live
+    point for d when it has no snapshot (as all_accounts_summary). None without one."""
+    return _since_start(*_points_with_live(s, d, account_id, live))
+
+
 def all_accounts_summary(s: Session, d: date) -> list[dict]:
     """Per-account value on `d` and its since-start return, plus a total row.
 
@@ -166,27 +202,12 @@ def all_accounts_summary(s: Session, d: date) -> list[dict]:
     series: list[dict[date, tuple[Decimal, Decimal]]] = []
     snap_dates: list[set[date]] = []
     for acc in s.scalars(select(Account).order_by(Account.id)):
-        pts = {
-            x.date: (x.total_cad, x.net_deposits_cad)
-            for x in s.scalars(
-                select(AccountSnapshot)
-                .where(AccountSnapshot.account_id == acc.id, AccountSnapshot.date <= d)
-            )
-        }
-        if d not in pts:
-            v = account_value(s, d, account_id=acc.id)
-            live = (v.total_cad, net_deposits_cad(s, d, account_id=acc.id))
-            pts_with_d = {**pts, d: live}
-        else:
-            pts_with_d = pts
+        pts, pts_with_d = _points_with_live(s, d, acc.id)
         series.append(pts_with_d)
         snap_dates.append(set(pts))
-        change = None
-        if pts:  # a first snapshot exists on or before d
-            ordered = [pts_with_d[k] for k in sorted(pts_with_d)]
-            change = _chain(ordered) * 100
         rows.append({"account_id": acc.id, "name": acc.name, "platform": acc.platform,
-                     "total_cad": pts_with_d[d][0], "change_pct": change})
+                     "total_cad": pts_with_d[d][0],
+                     "change_pct": _since_start(pts, pts_with_d)})
     first_snap = min((k for pts in snap_dates for k in pts), default=None)
     dates = sorted({k for pts in series for k in pts})
     total_points = []

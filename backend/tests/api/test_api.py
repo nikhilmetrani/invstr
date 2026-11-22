@@ -1133,3 +1133,23 @@ def test_ledger_lists_import_and_reimport_flows(client):  # Important 6
     assert flows[0]["note"] == "imported holdings"
     assert client.get(f"{A}/ledger").json() == [
         r for r in client.get(f"{A}/ledger").json() if r["type"] != "flow"]
+
+
+def test_dashboard_change_pct_matches_accounts_list(tmp_path):  # Minor 3
+    from invstr.paper.valuation import snapshot
+    from tests.paper.helpers import fx_for
+
+    mon_noon = datetime(2026, 11, 23, 12, 0, tzinfo=TORONTO)  # latest session FRI
+    with make_client(tmp_path, now=mon_noon) as c:
+        with db(c) as s:
+            sym = Symbol(ticker="AAA", currency="CAD", exchange="", name="AAA")
+            s.add(sym)
+            s.flush()
+            hold(s, sym, 100, "40", on=FRI)
+            load_bars(s, sym, [bar(FRI, 40)])
+            snapshot(s, FRI, fx_for(FRI), account_id=1)
+            load_bars(s, sym, [bar(FRI, 40), bar(MON, 50)])  # today's price, no snapshot yet
+            s.commit()
+        header = c.get(f"{A}/dashboard").json()["account"]["change_pct"]
+        listed = next(r for r in c.get("/api/accounts").json() if r["id"] == 1)["change_pct"]
+        assert header == listed == "1.00"  # 1000 on 100000

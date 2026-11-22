@@ -21,7 +21,7 @@ from invstr.engine.signals import fundable_flags, visible_signals
 from invstr.models import AccountSnapshot, CashEntry, Position, Run, Signal, Strategy, Symbol
 from invstr.money import cash, px
 from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
-from invstr.paper.valuation import account_value, twr
+from invstr.paper.valuation import account_value, since_start_pct
 from invstr.strategy.rules import StrategyDef
 
 router = APIRouter(prefix="/api")
@@ -140,9 +140,9 @@ def _today_change(s: Session, today: date, total: Decimal, *, account_id: int) -
 def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
     today = today_of(request)
     val = account_value(s, today, account_id=account_id, fx_fresh_on=fx_fresh_on(request))
-    first = s.scalar(select(func.min(AccountSnapshot.date)).where(
-        AccountSnapshot.account_id == account_id))
-    change = twr(s, first, today, account_id=account_id) * 100 if first is not None else Decimal(0)
+    net = net_deposits_cad(s, today, account_id=account_id)
+    # The same since-start return as the Accounts list (live point for today included).
+    change = since_start_pct(s, today, account_id=account_id, live=(val.total_cad, net))
     held_back = reserved(s, account_id=account_id)
     bal = balances(s, as_of=today, account_id=account_id)
 
@@ -164,8 +164,8 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
             "total_cad": val.total_cad, "cad_cash": val.cad_cash, "usd_cash": val.usd_cash,
             "buying_power": {c: bal[c] - held_back[c] for c in CURRENCIES},
             "fx_fees_cad": fx_charges_total(s, account_id=account_id),
-            "change_pct": cash(change),
-            "since_start_cad": cash(val.total_cad - net_deposits_cad(s, today, account_id=account_id)),
+            "change_pct": cash(change or 0),
+            "since_start_cad": cash(val.total_cad - net),
             "today_change_cad": _today_change(s, today, val.total_cad, account_id=account_id),
             "usd_cad": val.usd_cad if val.usd_cad > 0 else None, "stale_fx": val.stale_fx,
         },
