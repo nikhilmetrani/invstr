@@ -1,9 +1,10 @@
 # ruff: noqa: RUF059
 from datetime import date, timedelta
 
-from invstr.app_settings import AppSettings
+import pytest
+
 from invstr.engine.signals import fundable_flags, generate_signals, universe
-from invstr.models import FxRate, Order, Signal, Watchlist, WatchlistItem
+from invstr.models import Account, FxRate, Order, Signal, Watchlist, WatchlistItem
 from invstr.money import D
 from invstr.paper.cash import deposit
 from invstr.strategy.rules import SEED_RSI_DEF
@@ -11,6 +12,12 @@ from tests.fakes import make_bars
 from tests.paper.helpers import hold, load_bars, strategy, symbol
 
 START = date(2026, 9, 1)
+
+
+@pytest.fixture(autouse=True)
+def account_one(s):
+    s.add(Account(id=1, name="Paper account"))
+    s.flush()
 
 
 def _days(closes):
@@ -60,7 +67,7 @@ def test_no_buy_if_strategy_already_holds(s):
 
 def test_no_buy_if_pending_buy(s):
     st, sym, days = _setup(s)
-    s.add(Order(strategy_id=st.id, symbol_id=sym.id, side="BUY", fill_on=days[-1],
+    s.add(Order(account_id=1, shares=1, strategy_id=st.id, symbol_id=sym.id, side="BUY", fill_on=days[-1],
                 status="PENDING"))
     s.flush()
     assert generate_signals(s, days[-1], late=False) == []
@@ -80,7 +87,7 @@ def test_sell_only_for_owning_strategy(s):
 def test_no_sell_if_pending_sell(s):
     st, sym, days = _setup(s, RISE)
     pos = hold(s, sym, 5, "60", strategy_id=st.id)
-    s.add(Order(strategy_id=st.id, symbol_id=sym.id, side="SELL", position_id=pos.id,
+    s.add(Order(account_id=1, shares=5, strategy_id=st.id, symbol_id=sym.id, side="SELL", position_id=pos.id,
                 fill_on=days[-1], status="PENDING"))
     s.flush()
     assert generate_signals(s, days[-1], late=False) == []
@@ -145,8 +152,8 @@ def test_fundable_flags_rank_order(s):
     today = days[-1]
     sigs = generate_signals(s, today, late=False)
     assert len(sigs) == 2
-    deposit(s, D("1500"), today)
-    views = fundable_flags(s, sigs, today, AppSettings())
+    deposit(s, D("1500"), today, account_id=1)
+    views = fundable_flags(s, sigs, today, account_id=1)
     by = {v.signal.symbol_id: v for v in views}
     stronger = max(sigs, key=lambda g: g.rank_score)
     weaker = min(sigs, key=lambda g: g.rank_score)
@@ -162,11 +169,11 @@ def test_unfundable_for_cash_says_so(s):  # M7
     st, sym, days = _setup(s, FALL)
     today = days[-1]
     [sig] = generate_signals(s, today, late=False)
-    deposit(s, D("100000"), today)
+    deposit(s, D("100000"), today, account_id=1)
     other = symbol(s, "BIG", "CAD")
     load_bars(s, other, make_bars(START, [100.0] * 40))
     hold(s, other, 990, "100", on=today)  # 1000 CAD cash left
-    v = fundable_flags(s, [sig], today, AppSettings())[0]
+    v = fundable_flags(s, [sig], today, account_id=1)[0]
     assert not v.fundable and v.sizing.shares > 0
     assert v.unfundable_reason == "not enough cash"
 
@@ -175,11 +182,11 @@ def test_unfundable_for_risk_limits_says_so(s):  # M7
     st, sym, days = _setup(s, FALL)
     today = days[-1]
     [sig] = generate_signals(s, today, late=False)
-    deposit(s, D("100000"), today)
+    deposit(s, D("100000"), today, account_id=1)
     # An existing position (another strategy) already uses the symbol's whole cap.
     hold(s, sym, 10000, "60", on=today)
-    deposit(s, D("600000"), today)
-    v = fundable_flags(s, [sig], today, AppSettings())[0]
+    deposit(s, D("600000"), today, account_id=1)
+    v = fundable_flags(s, [sig], today, account_id=1)[0]
     assert not v.fundable and v.sizing is not None and v.sizing.shares == 0
     assert v.unfundable_reason == "no room under risk limits"
 
@@ -188,9 +195,9 @@ def test_fundable_usd_includes_fx_charge(s):
     st, sym, days = _setup(s, FALL, "UUU", "USD")
     today = days[-1]
     s.add(FxRate(date=today, usd_cad=D("1.40"), source="fake"))
-    deposit(s, D("100000"), today)
+    deposit(s, D("100000"), today, account_id=1)
     sig = generate_signals(s, today, late=False)[0]
-    v = fundable_flags(s, [sig], today, AppSettings())[0]
+    v = fundable_flags(s, [sig], today, account_id=1)[0]
     assert v.fundable
     assert v.cost_cad == (sig.close * v.sizing.shares * D("1.40") * D("1.015")).quantize(D("0.01"))
 
@@ -199,5 +206,5 @@ def test_sells_always_fundable(s):
     st, sym, days = _setup(s, RISE)
     hold(s, sym, 5, "60", strategy_id=st.id)
     sig = generate_signals(s, days[-1], late=False)[0]
-    v = fundable_flags(s, [sig], days[-1], AppSettings())[0]
+    v = fundable_flags(s, [sig], days[-1], account_id=1)[0]
     assert v.fundable and v.sizing is None

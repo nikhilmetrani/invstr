@@ -10,16 +10,25 @@ from decimal import Decimal
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from invstr.app_settings import AppSettings
+from invstr.accounts import account_settings
 from invstr.data.store import get_frame
-from invstr.models import Order, Signal, Strategy, Symbol, WatchlistItem
+from invstr.fees import cad_needed_for_usd, fx_fee_of
+from invstr.models import Order, Position, Signal, Strategy, Symbol, WatchlistItem
 from invstr.money import D, cash, px
 from invstr.paper.cash import balances
-from invstr.paper.orders import NO_CASH, NO_ROOM, _usd_conversion, max_affordable_shares
-from invstr.paper.positions import exposure_for_symbol, open_positions
+from invstr.paper.orders import NO_CASH, max_affordable_shares
+from invstr.paper.positions import exposure_for_symbol
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import Sizing, SizingInput, size_position
 from invstr.strategy.rules import StrategyDef, buy_mask, operand_series, sell_mask, strength
+
+NO_ROOM = "no room under risk limits"
+
+
+def _open_positions_of_strategy(s: Session, strategy_id: int) -> list[Position]:
+    """OPEN positions of the strategy in any account."""
+    return list(s.scalars(select(Position).where(
+        Position.status == "OPEN", Position.strategy_id == strategy_id).order_by(Position.id)))
 
 
 def universe(s: Session) -> list[Symbol]:
@@ -72,7 +81,7 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
         sd = StrategyDef.model_validate(st.definition)
         first_left = sd.buy_all[0].left
 
-        held = {p.symbol_id for p in open_positions(s, st.id)}
+        held = {p.symbol_id for p in _open_positions_of_strategy(s, st.id)}
         pending_buys = set(s.scalars(select(Order.symbol_id).where(
             Order.status == "PENDING", Order.side == "BUY", Order.strategy_id == st.id)))
         pending_sell_pos = set(s.scalars(select(Order.position_id).where(
@@ -94,7 +103,7 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
                 s, d, st.id, sym.id, "BUY", close=px(D(str(df.loc[d, "close"]))),
                 indicator_value=ind, rank_score=rank, late=late, position_id=None))
 
-        for pos in open_positions(s, st.id):
+        for pos in _open_positions_of_strategy(s, st.id):
             if pos.id in pending_sell_pos:
                 continue
             df = get_frame(s, pos.symbol_id, d)
@@ -118,13 +127,15 @@ class SignalView:
     unfundable_reason: str | None = None
 
 
-def fundable_flags(s: Session, signals: list[Signal], today: date,
-                   settings: AppSettings) -> list[SignalView]:
-    """Walk NEW buys strongest first, spending a copy of the cash balances."""
-    bal = balances(s, as_of=today)
+def fundable_flags(s: Session, signals: list[Signal], today: date, *,
+                   account_id: int) -> list[SignalView]:
+    """Walk NEW buys strongest first, spending a copy of the account's cash balances."""
+    settings = account_settings(s, account_id)
+    fee = fx_fee_of(s, account_id)
+    bal = balances(s, as_of=today, account_id=account_id)
     fxr = fx_on_or_before(s, today)
     rate = fxr.rate if fxr is not None else None
-    portfolio = account_value(s, today).total_cad
+    portfolio = account_value(s, today, account_id=account_id).total_cad
     commission = cash(settings.commission_per_trade)
     views: dict[int, SignalView] = {}
 
@@ -142,7 +153,9 @@ def fundable_flags(s: Session, signals: list[Signal], today: date,
             views[i] = SignalView(sig, None, None, False)
             continue
         fx_to_cad = rate if usd else Decimal(1)
-        planned, exposure = exposure_for_symbol(s, sym.id, sig.close, fx_to_cad)
+        planned, exposure = exposure_for_symbol(s, sym.id, sig.close, fx_to_cad,
+                                                account_id=account_id,
+                                                stop_pct=settings.stop_pct)
         try:
             sizing = size_position(SizingInput(
                 portfolio_value_cad=portfolio, risk_pct=settings.risk_pct,
@@ -157,7 +170,7 @@ def fundable_flags(s: Session, signals: list[Signal], today: date,
             views[i] = SignalView(sig, sizing, None, False, NO_ROOM)
             continue
         if max_affordable_shares(sig.close, sym.currency, bal, rate or Decimal(1),
-                                 settings.fx_charge_pct, commission) < n:
+                                 fee, commission) < n:
             views[i] = SignalView(sig, sizing, None, False, NO_CASH)
             continue
         need = cash(sig.close * n) + commission
@@ -167,8 +180,7 @@ def fundable_flags(s: Session, signals: list[Signal], today: date,
         else:
             from_usd = min(need, bal["USD"])
             shortfall = need - from_usd
-            conv = _usd_conversion(shortfall, rate, settings.fx_charge_pct) if shortfall > 0 \
-                else Decimal(0)
+            conv = cad_needed_for_usd(shortfall, rate, fee) if shortfall > 0 else Decimal(0)
             bal["USD"] -= from_usd
             bal["CAD"] -= conv
             cost_cad = cash(from_usd * rate) + conv

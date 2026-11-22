@@ -6,8 +6,9 @@ from invstr.accounts import create_account
 from invstr.models import AccountFlow, AccountSnapshot, FxRate, Trade
 from invstr.money import D
 from invstr.paper.cash import deposit
+from invstr.paper.positions import sell_shares
 from invstr.paper.valuation import account_value, all_accounts_summary, snapshot, twr
-from tests.paper.helpers import FRI, MON, bar, cash_entry, fx_for, hold, load_bars, symbol
+from tests.paper.helpers import FRI, MON, TUE, bar, cash_entry, fx_for, hold, load_bars, symbol
 
 
 def test_twr_ignores_deposits(s):
@@ -179,3 +180,19 @@ def test_exposure_null_stop_uses_notional(s):
     two = create_account(s, "Second").id
     assert exposure_for_symbol(s, sym.id, D("50"), D("1"), account_id=two,
                                stop_pct=D("10")) == (0, 0)
+
+
+def test_past_value_counts_shares_sold_later(s):
+    deposit(s, D("10000"), FRI, account_id=1)
+    sym = symbol(s, "AAA", "CAD")
+    load_bars(s, sym, [bar(FRI, 50.0), bar(MON, 50.0), bar(TUE, 50.0)])
+    pos = hold(s, sym, 100, "50")  # 5000 cash + 5000 held, flat prices
+    sell_shares(s, pos, 40, price=D("50"), on=MON, reason="MANUAL", commission=D(0),
+                fx_rate=D(1))
+    sell_shares(s, pos, 60, price=D("50"), on=TUE, reason="MANUAL", commission=D(0),
+                fx_rate=D(1))
+    for d in (FRI, MON, TUE):
+        assert account_value(s, d, fx_for(d), account_id=1).total_cad == D("10000.00")
+    assert account_value(s, FRI, fx_for(FRI), account_id=1).holdings_cad == D("5000.00")
+    assert account_value(s, MON, fx_for(MON), account_id=1).holdings_cad == D("3000.00")
+    assert account_value(s, TUE, fx_for(TUE), account_id=1).holdings_cad == D("0.00")

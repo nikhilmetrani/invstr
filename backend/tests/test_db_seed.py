@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select, text
 
 from invstr.app_settings import get_app_settings, update_app_settings
-from invstr.models import CashEntry, Strategy, Watchlist
+from invstr.models import Account, CashEntry, Strategy, Watchlist
 from invstr.money import D
 from invstr.seed import seed
 
@@ -28,7 +28,8 @@ def test_seed_creates_active_rsi_strategy_and_main_watchlist(s):
 
 
 def test_decimal_roundtrip(s):
-    s.add(CashEntry(date=date(2026, 11, 23), currency="CAD", amount=D("0.10") + D("0.20"),
+    s.add(Account(id=1, name="Paper account"))
+    s.add(CashEntry(account_id=1, date=date(2026, 11, 23), currency="CAD", amount=D("0.10") + D("0.20"),
                     kind="DEPOSIT", note=""))
     s.commit()
     s.expire_all()
@@ -42,11 +43,11 @@ def test_foreign_keys_on(s):
 
 
 def test_settings_defaults_and_validation(s):
-    assert get_app_settings(s).risk_pct == Decimal("1.0")
-    assert update_app_settings(s, risk_pct=Decimal(2)).risk_pct == Decimal(2)
-    assert get_app_settings(s).risk_pct == Decimal(2)
+    assert get_app_settings(s).starting_cash_cad == Decimal(100000)
+    assert update_app_settings(s, starting_cash_cad=Decimal(2)).starting_cash_cad == Decimal(2)
+    assert get_app_settings(s).starting_cash_cad == Decimal(2)
     with pytest.raises(ValueError):
-        update_app_settings(s, risk_pct=Decimal(0))
+        update_app_settings(s, starting_cash_cad="lots")
     with pytest.raises(ValueError):
         update_app_settings(s, bogus=1)
 

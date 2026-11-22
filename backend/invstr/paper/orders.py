@@ -1,27 +1,42 @@
-"""Paper orders: placing, cancelling and filling at the next open."""
+"""Paper orders: placing a ticket, cancelling it, and filling it on a later daily bar.
+
+Shares typed on the ticket are the shares ordered; a buy is cut down only when cash is
+short. A market order fills at the open. A limit buy fills when the day's low reaches the
+limit, at min(open, limit); a limit sell when the high reaches it, at max(open, limit).
+A DAY limit not reached on a session with a bar expires; a GTC one waits. No bar on the
+day (a data gap) always waits.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import ROUND_FLOOR, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invstr.app_settings import AppSettings
+from invstr.accounts import account_settings, account_strategy_ids
 from invstr.calendar import next_fill_date
 from invstr.data.store import FxResult, bar_on
+from invstr.data.types import Bar
 from invstr.fees import FxFee, cad_needed_for_usd, fx_fee_of
-from invstr.models import CashEntry, Order, Position, Signal, Symbol, Trade
+from invstr.models import CashEntry, Order, Position, Signal, SignalAction, Symbol, Trade
 from invstr.money import D, cash, px
 from invstr.paper.cash import InsufficientCash, convert, spendable
-from invstr.paper.positions import close_position, exposure_for_symbol
-from invstr.paper.valuation import account_value, fx_on_or_before
-from invstr.sizing import SizingInput, size_position, stop_for
+from invstr.paper.positions import sell_shares
+from invstr.sizing import stop_for
 
-NO_ROOM = "no room under risk limits"
 NO_CASH = "not enough cash"
+LIMIT_NOT_REACHED = "limit not reached"
+STOP_ABOVE_FILL = "stop above fill price ignored"
+POSITION_CLOSED = "position already closed"
+
+SIDES = ("BUY", "SELL")
+ORDER_TYPES = ("MARKET", "LIMIT")
+TIFS = ("DAY", "GTC")
+STOP_MODES = ("PCT", "PRICE", "NONE")
+_ZERO, _HUNDRED = Decimal(0), Decimal(100)
 
 
 class DuplicateOrder(Exception):
@@ -37,73 +52,142 @@ class FillResult:
     note: str
 
 
+@dataclass(frozen=True)
+class OrderRequest:
+    """An order ticket. Checks that need no database run on construction."""
+
+    side: str
+    symbol_id: int
+    shares: int
+    order_type: str = "MARKET"
+    limit_price: Decimal | None = None
+    tif: str = "DAY"
+    stop_mode: str = "PCT"  # PCT with no value means the account's stop_pct
+    stop_value: Decimal | None = None
+    position_id: int | None = None
+    signal_id: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.side not in SIDES:
+            raise ValueError(f"unknown side: {self.side!r}")
+        if isinstance(self.shares, bool) or not isinstance(self.shares, int) or self.shares < 1:
+            raise ValueError("shares must be a whole number >= 1")
+        if self.order_type not in ORDER_TYPES:
+            raise ValueError(f"unknown order type: {self.order_type!r}")
+        if self.order_type == "LIMIT":
+            if self.limit_price is None or not D(self.limit_price) > _ZERO:
+                raise ValueError("a LIMIT order needs a limit price > 0")
+        elif self.limit_price is not None:
+            raise ValueError("a MARKET order takes no limit price")
+        if self.tif not in TIFS:
+            raise ValueError(f"unknown time in force: {self.tif!r}")
+        if self.stop_mode not in STOP_MODES:
+            raise ValueError(f"unknown stop mode: {self.stop_mode!r}")
+        v = self.stop_value
+        if self.stop_mode == "PCT" and v is not None and not _ZERO < D(v) < _HUNDRED:
+            raise ValueError("a PCT stop must be in (0, 100)")
+        if self.stop_mode == "PRICE" and (v is None or not D(v) > _ZERO):
+            raise ValueError("a PRICE stop needs a stop price > 0")
+        if self.stop_mode == "NONE" and v is not None:
+            raise ValueError("stop mode NONE takes no stop value")
+
+
 # --- placing / cancelling ---------------------------------------------------------------
 
 
-def place_order(
-    s: Session,
-    *,
-    side: str,
-    symbol_id: int,
-    strategy_id: int | None,
-    now: datetime,
-    signal_id: int | None = None,
-    position_id: int | None = None,
-    rank_score: float | None = None,
-    risk_pct: Decimal | None = None,
-    concentration_pct: Decimal | None = None,
-) -> Order:
-    if side not in ("BUY", "SELL"):
-        raise ValueError(f"unknown side: {side!r}")
-    sym = s.get(Symbol, symbol_id)
-    if sym is None:
-        raise ValueError(f"unknown symbol: {symbol_id}")
-    if side == "SELL":
-        pos = s.get(Position, position_id) if position_id is not None else None
-        if pos is None or pos.status != "OPEN":
-            raise ValueError("SELL requires an OPEN position_id")
-        if pos.symbol_id != symbol_id:
-            raise ValueError("position does not hold this symbol")
+def _signal_for(s: Session, req: OrderRequest, account_id: int) -> Signal | None:
+    if req.signal_id is None:
+        return None
+    sig = s.get(Signal, req.signal_id)
+    if sig is None:
+        raise ValueError(f"unknown signal: {req.signal_id}")
+    if sig.side != req.side or sig.symbol_id != req.symbol_id:
+        raise ValueError("signal does not match the order's side and symbol")
+    if req.side == "BUY" and sig.strategy_id not in account_strategy_ids(s, account_id):
+        raise ValueError("the signal's strategy is not assigned to this account")
+    if req.side == "SELL" and sig.position_id != req.position_id:
+        raise ValueError("signal is for a different position")
+    return sig
 
-    sig = s.get(Signal, signal_id) if signal_id is not None else None
-    if signal_id is not None and sig is None:
-        raise ValueError(f"unknown signal: {signal_id}")
 
-    pending = select(Order.id).where(Order.status == "PENDING")
-    strategy_match = (
-        Order.strategy_id.is_(None) if strategy_id is None else Order.strategy_id == strategy_id
-    )
-    dup = s.scalar(
-        pending.where(Order.side == side, Order.symbol_id == symbol_id, strategy_match)
-    )
-    if dup is None and position_id is not None:
-        dup = s.scalar(pending.where(Order.position_id == position_id))
+def _position_to_sell(s: Session, req: OrderRequest, account_id: int) -> Position:
+    pos = s.get(Position, req.position_id) if req.position_id is not None else None
+    if pos is None or pos.account_id != account_id or pos.status != "OPEN":
+        raise ValueError("SELL requires a position_id OPEN in this account")
+    if pos.symbol_id != req.symbol_id:
+        raise ValueError("position does not hold this symbol")
+    if req.shares > pos.shares:
+        raise ValueError(f"cannot sell {req.shares} shares: position holds {pos.shares}")
+    dup = s.scalar(select(Order.id).where(
+        Order.account_id == account_id, Order.position_id == pos.id,
+        Order.side == "SELL", Order.status == "PENDING"))
     if dup is not None:
-        raise DuplicateOrder(f"order {dup} is already pending")
+        raise DuplicateOrder(f"sell order {dup} is already pending for this position")
+    return pos
+
+
+def _act_on_signal(s: Session, signal_id: int, account_id: int,
+                   position_id: int | None) -> None:
+    action = s.get(SignalAction, (signal_id, account_id))
+    if action is None:
+        s.add(SignalAction(signal_id=signal_id, account_id=account_id, status="ACTED",
+                           position_id=position_id))
+    else:
+        action.status = "ACTED"
+        action.position_id = position_id if position_id is not None else action.position_id
+
+
+def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime) -> Order:
+    """Record a PENDING order to fill from the next session's bar. Only flushes."""
+    settings = account_settings(s, account_id)
+    sym = s.get(Symbol, req.symbol_id)
+    if sym is None:
+        raise ValueError(f"unknown symbol: {req.symbol_id}")
+    sig = _signal_for(s, req, account_id)
+    if req.side == "SELL":
+        pos = _position_to_sell(s, req, account_id)
+        strategy_id, position_id = pos.strategy_id, pos.id
+        stop_mode, stop_value = "NONE", None
+    else:
+        if req.position_id is not None:
+            raise ValueError("position_id is only for SELL orders")
+        strategy_id = sig.strategy_id if sig is not None else None
+        position_id = None
+        stop_mode, stop_value = req.stop_mode, req.stop_value
+        if stop_mode == "PCT" and stop_value is None:
+            stop_value = settings.stop_pct
+        if stop_value is not None:
+            stop_value = D(stop_value)
 
     order = Order(
-        side=side, symbol_id=symbol_id, strategy_id=strategy_id, position_id=position_id,
-        signal_id=signal_id, rank_score=rank_score,
-        risk_pct=None if risk_pct is None else D(risk_pct),
-        concentration_pct=None if concentration_pct is None else D(concentration_pct),
+        account_id=account_id, side=req.side, symbol_id=sym.id, strategy_id=strategy_id,
+        shares=req.shares, order_type=req.order_type,
+        limit_price=None if req.limit_price is None else px(req.limit_price),
+        tif=req.tif, stop_mode=stop_mode, stop_value=stop_value, position_id=position_id,
+        signal_id=req.signal_id, rank_score=sig.rank_score if sig is not None else None,
         fill_on=next_fill_date(now, sym.currency), status="PENDING",
     )
     s.add(order)
     if sig is not None:
-        sig.status = "ACTED"
+        _act_on_signal(s, sig.id, account_id, position_id)
     s.flush()
     return order
 
 
-def cancel_order(s: Session, order_id: int) -> None:
+def cancel_order(s: Session, order_id: int, *, account_id: int) -> None:
+    """Cancel a PENDING order of the account; its signal becomes actionable again."""
     order = s.get(Order, order_id)
-    if order is None or order.status != "PENDING":
-        raise ValueError(f"order {order_id} is not pending")
+    if order is None or order.account_id != account_id or order.status != "PENDING":
+        raise ValueError(f"order {order_id} is not pending in this account")
     order.status = "CANCELLED"
+    s.flush()
     if order.signal_id is not None:
-        sig = s.get(Signal, order.signal_id)
-        if sig is not None:
-            sig.status = "NEW"
+        still_used = s.scalar(select(Order.id).where(
+            Order.account_id == account_id, Order.signal_id == order.signal_id,
+            Order.status.in_(("PENDING", "FILLED"))).limit(1))
+        action = s.get(SignalAction, (order.signal_id, account_id))
+        if still_used is None and action is not None:
+            s.delete(action)
     s.flush()
 
 
@@ -130,8 +214,9 @@ def max_affordable_shares(
 ) -> int:
     """Most shares cash can pay for, including commission and any FX conversion fee.
 
-    For USD: usable = USD + CAD / (rate x (1 + pct)), or USD + (CAD - fixed) / rate. The estimate is then checked with
-    the ledger's exact rounding so neither balance can end up negative.
+    For USD: usable = USD + CAD / (rate x (1 + pct)), or USD + (CAD - fixed) / rate. The
+    estimate is then checked with the ledger's exact rounding so neither balance can end
+    up negative.
     """
     if price <= 0:
         return 0
@@ -160,69 +245,81 @@ def _finish(order: Order, status: str, note: str, shares: int = 0, price=None) -
     return FillResult(order.id, status, shares, price, note)
 
 
-def _fill_sell(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResult,
-               settings: AppSettings) -> FillResult:
+def _fill_price(order: Order, b: Bar) -> Decimal | None:
+    """The price `order` fills at on bar `b`, or None if its limit was not reached."""
+    open_ = px(b.open)
+    if order.order_type == "MARKET":
+        return open_
+    limit = px(order.limit_price)
+    if order.side == "BUY":
+        return min(open_, limit) if px(b.low) <= limit else None
+    return max(open_, limit) if px(b.high) >= limit else None
+
+
+def _stop_at_fill(order: Order, price: Decimal) -> tuple[Decimal | None, str]:
+    if order.stop_mode == "PCT":
+        return stop_for(price, order.stop_value), ""
+    if order.stop_mode == "PRICE":
+        stop = px(order.stop_value)
+        return (None, STOP_ABOVE_FILL) if stop >= price else (stop, "")
+    return None, ""
+
+
+def _fill_sell(s: Session, order: Order, price: Decimal, d: date, fx: FxResult,
+               commission: Decimal) -> FillResult:
     pos = s.get(Position, order.position_id) if order.position_id is not None else None
     if pos is None or pos.status != "OPEN":
-        return _finish(order, "REJECTED", "position already closed")
-    trade = close_position(
-        s, pos, price=price, on=d, reason="SIGNAL" if order.signal_id else "MANUAL",
-        commission=settings.commission_per_trade, fx_rate=fx.rate,
+        return _finish(order, "REJECTED", POSITION_CLOSED)
+    n = min(order.shares, pos.shares)
+    note = f"reduced from {order.shares} shares: position holds {n}" if n < order.shares else ""
+    trade = sell_shares(
+        s, pos, n, price=price, on=d, reason="SIGNAL" if order.signal_id else "MANUAL",
+        commission=commission, fx_rate=fx.rate,
     )
-    return _finish(order, "FILLED", "", trade.shares, trade.price)
+    return _finish(order, "FILLED", note, trade.shares, trade.price)
 
 
-def _fill_buy(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResult,
-              settings: AppSettings, portfolio_cad: Decimal) -> FillResult:
-    usd = sym.currency == "USD"
-    fx_to_cad = fx.rate if usd else Decimal(1)
-    planned, exposure = exposure_for_symbol(s, sym.id, price, fx_to_cad)
-    try:
-        sizing = size_position(SizingInput(
-            portfolio_value_cad=portfolio_cad,
-            risk_pct=order.risk_pct if order.risk_pct is not None else settings.risk_pct,
-            concentration_pct=(order.concentration_pct if order.concentration_pct is not None
-                               else settings.concentration_pct),
-            stop_pct=settings.stop_pct, price=price, fx_to_cad=fx_to_cad,
-            existing_planned_loss_cad=planned, existing_exposure_cad=exposure,
-        ))
-    except ValueError:
-        return _finish(order, "REJECTED", f"invalid fill price {price}")
-    if sizing.shares <= 0:
-        return _finish(order, "REJECTED", NO_ROOM)
-
-    commission = cash(settings.commission_per_trade)
-    fee = fx_fee_of(s, order.account_id)
-    # Never fund a fill on d with cash dated after d, nor spend cash a later entry needs.
-    # convert() checks all-time balances, which are >= these, so it cannot then refuse.
-    bal = spendable(s, d)
-    affordable = max_affordable_shares(price, sym.currency, bal, fx.rate,
-                                       fee, commission)
-    n = min(sizing.shares, affordable)
-    if n <= 0:
-        return _finish(order, "REJECTED", NO_CASH)
-    note = f"reduced from {sizing.shares} shares: {NO_CASH}" if n < sizing.shares else ""
-
-    # Position: merge into the strategy's open one for this symbol, or open a new one.
+def _merge_target(s: Session, order: Order) -> Position | None:
+    """The account's OPEN app-made position in the symbol for the order's strategy."""
     strategy_match = (Position.strategy_id.is_(None) if order.strategy_id is None
                       else Position.strategy_id == order.strategy_id)
-    pos = s.scalar(select(Position).where(
-        Position.status == "OPEN", Position.symbol_id == sym.id, strategy_match))
+    return s.scalar(select(Position).where(
+        Position.account_id == order.account_id, Position.status == "OPEN",
+        Position.source == "APP", Position.symbol_id == order.symbol_id, strategy_match,
+    ).order_by(Position.id).limit(1))
+
+
+def _fill_buy(s: Session, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResult,
+              commission: Decimal, fee: FxFee) -> FillResult:
+    usd = sym.currency == "USD"
+    # Never fund a fill on d with cash dated after d, nor spend cash a later entry needs.
+    # convert() checks all-time balances, which are >= these, so it cannot then refuse.
+    bal = spendable(s, d, account_id=order.account_id)
+    n = min(order.shares, max_affordable_shares(price, sym.currency, bal, fx.rate, fee,
+                                                 commission))
+    if n <= 0:
+        return _finish(order, "REJECTED", NO_CASH)
+    notes = [f"reduced from {order.shares} shares: {NO_CASH}"] if n < order.shares else []
+    stop, stop_note = _stop_at_fill(order, price)
+    if stop_note:
+        notes.append(stop_note)
+
+    pos = _merge_target(s, order)
     if pos is None:
-        pos = Position(strategy_id=order.strategy_id, symbol_id=sym.id, shares=0,
-                       avg_cost=price, stop_price=stop_for(price, settings.stop_pct),
-                       opened_on=d, status="OPEN")
+        pos = Position(account_id=order.account_id, strategy_id=order.strategy_id,
+                       symbol_id=sym.id, shares=0, avg_cost=price, opened_on=d,
+                       status="OPEN", source="APP")
         s.add(pos)
     total = pos.shares + n
     pos.avg_cost = px((pos.avg_cost * pos.shares + price * n) / total)
     pos.shares = total
-    pos.stop_price = stop_for(pos.avg_cost, settings.stop_pct)
+    pos.stop_price = stop  # the newest ticket's stop replaces the position's
     s.flush()
 
     trade = Trade(
         position_id=pos.id, side="BUY", shares=n, price=price, currency=sym.currency,
         fill_date=d, reason="SIGNAL" if order.signal_id else "MANUAL",
-        commission=commission, fx_rate=fx_to_cad,
+        commission=commission, fx_rate=fx.rate if usd else Decimal(1),
     )
     s.add(trade)
     s.flush()
@@ -234,53 +331,52 @@ def _fill_buy(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResul
             # Guaranteed by max_affordable_shares; re-checked against spendable CAD first.
             if bal["CAD"] - cad_needed_for_usd(shortfall, fx.rate, fee) < 0:
                 raise InsufficientCash(f"shortfall conversion for trade {trade.id} unaffordable")
-            for e in convert(s, from_ccy="CAD", to_ccy="USD", amount=cash(shortfall),
-                             amount_is="to", rate=fx.rate, fee=fee,
+            for e in convert(s, account_id=order.account_id, from_ccy="CAD", to_ccy="USD",
+                             amount=cash(shortfall), amount_is="to", rate=fx.rate, fee=fee,
                              on=d, note=f"auto-convert for trade {trade.id}"):
                 e.trade_id = trade.id
-    s.add(CashEntry(date=d, currency=sym.currency, amount=-cost, kind="BUY",
-                    trade_id=trade.id))
+    s.add(CashEntry(account_id=order.account_id, date=d, currency=sym.currency, amount=-cost,
+                    kind="BUY", trade_id=trade.id))
     if commission > 0:
-        s.add(CashEntry(date=d, currency=sym.currency, amount=-commission, kind="COMMISSION",
-                        trade_id=trade.id))
+        s.add(CashEntry(account_id=order.account_id, date=d, currency=sym.currency,
+                        amount=-commission, kind="COMMISSION", trade_id=trade.id))
     order.position_id = pos.id
     if order.signal_id is not None:
-        sig = s.get(Signal, order.signal_id)
-        if sig is not None:
-            sig.position_id = pos.id
+        _act_on_signal(s, order.signal_id, order.account_id, pos.id)
     s.flush()
-    return _finish(order, "FILLED", note, n, price)
+    return _finish(order, "FILLED", "; ".join(notes), n, price)
 
 
-def fill_orders_for(
-    s: Session, d: date, fx: FxResult, settings: AppSettings
-) -> list[FillResult]:
-    """Fill PENDING orders due by `d` at `d`'s open; orders without a bar on `d` wait.
+def fill_orders_for(s: Session, d: date, fx: FxResult, *, account_id: int) -> list[FillResult]:
+    """Fill the account's PENDING orders due by `d` on `d`'s bar; no bar on `d` waits.
 
-    Sells first (freeing cash), then buys: manual (NULL rank) first, then strongest first.
-    Only flushes; the caller owns the transaction.
+    Sells first (freeing cash), then buys in placement order. A limit not reached
+    expires a DAY order and leaves a GTC one pending. Only flushes; the caller owns the
+    transaction.
     """
+    settings = account_settings(s, account_id)
+    commission = cash(settings.commission_per_trade)
+    fee = fx_fee_of(s, account_id)
     due = s.execute(
         select(Order, Symbol)
         .join(Symbol, Symbol.id == Order.symbol_id)
-        .where(Order.status == "PENDING", Order.fill_on <= d)
+        .where(Order.account_id == account_id, Order.status == "PENDING", Order.fill_on <= d)
         .order_by(Order.id)
     ).all()
-    ready = []
-    for order, sym in due:
-        b = bar_on(s, sym.id, d)
-        if b is not None:
-            ready.append((order, sym, px(b.open)))
+    ready = [(o, sym, b) for o, sym in due if (b := bar_on(s, sym.id, d)) is not None]
     sells = [r for r in ready if r[0].side == "SELL"]
     buys = [r for r in ready if r[0].side == "BUY"]
-    buys.sort(key=lambda r: (r[0].rank_score is not None, -(r[0].rank_score or 0.0)))
 
-    results = [_fill_sell(s, o, sym, p, d, fx, settings) for o, sym, p in sells]
-    if buys:
-        # Portfolio value as at the close before d: previous run day's holdings and rate,
-        # plus any cash recorded on non-trading days since (e.g. a weekend deposit).
-        before = d - timedelta(days=1)
-        portfolio = account_value(s, before, fx_on_or_before(s, before) or fx).total_cad
-        results += [_fill_buy(s, o, sym, p, d, fx, settings, portfolio) for o, sym, p in buys]
+    results: list[FillResult] = []
+    for order, sym, b in sells + buys:
+        price = _fill_price(order, b)
+        if price is None:
+            if order.tif == "DAY":
+                results.append(_finish(order, "EXPIRED", LIMIT_NOT_REACHED))
+            continue
+        if order.side == "SELL":
+            results.append(_fill_sell(s, order, price, d, fx, commission))
+        else:
+            results.append(_fill_buy(s, order, sym, price, d, fx, commission, fee))
     s.flush()
     return results

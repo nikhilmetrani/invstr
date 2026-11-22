@@ -47,3 +47,15 @@ def test_risk_limited():
 def test_zero_stop_rejected():
     with pytest.raises(ValueError):
         size_position(_i(stop_pct=D("0")))
+
+
+def test_stop_price_overrides_stop_pct():
+    r = size_position(_i(stop_price=D("48")))  # risk 2/share: 1000 / 2 = 500, cap 200
+    assert r.stop_price == D("48.0000") and r.by_risk == 500 and r.shares == 200
+
+
+def test_stop_price_not_below_price_rejected():
+    with pytest.raises(ValueError):
+        size_position(_i(stop_price=D("50")))
+    with pytest.raises(ValueError):
+        size_position(_i(stop_price=D("51")))

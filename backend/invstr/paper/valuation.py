@@ -35,15 +35,33 @@ def fx_on_or_before(s: Session, d: date) -> FxResult | None:
     return FxResult(row.usd_cad, row.date, row.date < d, row.source)
 
 
-def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, int, str]]:
-    """(position, shares held at end of d, currency) for positions open at the end of d."""
-    later_buys = dict(
+def _later_shares(s: Session, d: date, side: str) -> dict[int, int]:
+    """Shares traded on `side` after `d`, per position."""
+    return dict(
         s.execute(
             select(Trade.position_id, func.sum(Trade.shares))
-            .where(Trade.side == "BUY", Trade.fill_date > d)
+            .where(Trade.side == side, Trade.fill_date > d)
             .group_by(Trade.position_id)
         ).all()
     )
+
+
+def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, int, str]]:
+    """(position, shares held at end of d, currency) for positions open at the end of d.
+
+    A position holds its shares less later buys plus later partial sells. A closing sell
+    leaves the position's shares as they were, so it is not added back.
+    """
+    later_buys = _later_shares(s, d, "BUY")
+    later_sells = _later_shares(s, d, "SELL")
+    closing = dict(s.execute(
+        select(Trade.position_id, Trade.shares)
+        .join(Position, Position.id == Trade.position_id)
+        .where(Position.account_id == account_id, Position.status == "CLOSED",
+               Trade.side == "SELL", Trade.fill_date > d,
+               Trade.id.in_(select(func.max(Trade.id)).where(Trade.side == "SELL")
+                            .group_by(Trade.position_id)))
+    ).all())
     rows = s.execute(
         select(Position, Symbol.currency)
         .join(Symbol, Symbol.id == Position.symbol_id)
@@ -57,7 +75,8 @@ def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, int, 
     ).all()
     out = []
     for pos, ccy in rows:
-        shares = pos.shares - (later_buys.get(pos.id) or 0)
+        partial_sells = (later_sells.get(pos.id) or 0) - closing.get(pos.id, 0)
+        shares = pos.shares + partial_sells - (later_buys.get(pos.id) or 0)
         if shares > 0:
             out.append((pos, shares, ccy))
     return out

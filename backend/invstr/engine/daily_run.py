@@ -1,9 +1,10 @@
 """The daily run for one market date, and catch-up over every missed run day.
 
-Each day is processed in date order: fetch FX and bars, fill pending orders (sells, then
-buys by rank), process stops, generate signals, snapshot the account. A day that ended
-OK is never processed again, so re-running a day cannot duplicate fills, signals or
-snapshots; PARTIAL and FAILED days are retried by the next catch-up.
+Each day is processed in date order: fetch FX and bars; for each account in id order, fill
+its pending orders (sells, then buys in placement order) and process its stops; generate
+signals once; snapshot every account. A day that ended OK is never processed again, so
+re-running a day cannot duplicate fills, signals or snapshots; PARTIAL and FAILED days
+are retried by the next catch-up.
 
 Splits: bars are split-adjusted, so when ensure_bars rewrites a symbol's history and
 reports a clean split ratio, every OPEN position in it is re-expressed in post-split units
@@ -24,7 +25,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invstr.app_settings import get_app_settings
+from invstr.accounts import list_accounts
 from invstr.calendar import is_run_day, latest_completed_session, run_days
 from invstr.data.breaker import ibkr_tripped, with_ibkr_breaker
 from invstr.data.store import ensure_bars, ensure_fx
@@ -105,9 +106,10 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
     runs with RUN_LOCK and keeps days in order.
 
     Market data (FX, bars) is committed as it is fetched, so the write lock is never held
-    across network calls and a retry need not refetch. The ledger work (fills, stops,
-    signals, snapshot) and the Run row commit together in one short transaction. On any
-    error that transaction is rolled back, a FAILED Run is written, and the error re-raised.
+    across network calls and a retry need not refetch. The ledger work (every account's
+    fills, stops and snapshot, plus signals) and the Run row commit together in one short
+    transaction. On any error that transaction is rolled back, a FAILED Run is written,
+    and the error re-raised.
     """
     if not is_run_day(d):
         raise ValueError(f"{d} is not a run day")
@@ -148,11 +150,14 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
         open_ids = set(s.scalars(select(Position.symbol_id).where(Position.status == "OPEN")))
         changed = [sym for sym in changed if sym.id in open_ids]
 
-        settings = get_app_settings(s)
-        fill_orders_for(s, d, fx, settings)
-        process_stops(s, d, settings, fx, skip_symbols={sym.id for sym in changed})
+        accounts = [a.id for a in list_accounts(s)]
+        skip = {sym.id for sym in changed}
+        for account_id in accounts:
+            fill_orders_for(s, d, fx, account_id=account_id)
+            process_stops(s, d, fx, account_id=account_id, skip_symbols=skip)
         generate_signals(s, d, late=late)
-        snapshot(s, d, fx)
+        for account_id in accounts:
+            snapshot(s, d, fx, account_id=account_id)
 
         problems = []
         if missing:

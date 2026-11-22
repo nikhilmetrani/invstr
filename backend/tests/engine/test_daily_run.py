@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
+from invstr.accounts import create_account
 from invstr.calendar import TORONTO, is_run_day
 from invstr.db import make_session_factory
 from invstr.engine import daily_run
@@ -12,6 +13,7 @@ from invstr.models import (
     AccountSnapshot,
     CashEntry,
     Order,
+    Position,
     Run,
     Signal,
     Symbol,
@@ -54,8 +56,9 @@ def _world(s, closes=FALL, ticker="AAA", watch=True) -> tuple[Symbol, FakeSource
     return sym, src
 
 
-def _buy_order(s, sym: Symbol, fill_on: date) -> Order:
-    o = Order(strategy_id=None, symbol_id=sym.id, side="BUY", fill_on=fill_on, status="PENDING")
+def _buy_order(s, sym: Symbol, fill_on: date, shares: int = 100, account_id: int = 1) -> Order:
+    o = Order(account_id=account_id, strategy_id=None, symbol_id=sym.id, side="BUY",
+              shares=shares, fill_on=fill_on, status="PENDING")
     s.add(o)
     s.commit()
     return o
@@ -82,10 +85,32 @@ def test_run_day_end_to_end(s):
     assert run.started_at is not None and run.finished_at >= run.started_at
     sig = s.scalar(select(Signal).where(Signal.run_date == D_LAST))
     assert sig.side == "BUY" and sig.symbol_id == sym.id and sig.late is False
-    snap = s.get(AccountSnapshot, D_LAST)
+    snap = s.get(AccountSnapshot, (1, D_LAST))
     assert snap.total_cad == Decimal("100000.00")
     # committed: visible from a different connection
     assert s.get(Run, run.id) is not None
+
+
+def test_run_day_processes_each_account(s):
+    sym, src = _world(s)
+    acc2 = create_account(s, "Second", starting_cash_cad=Decimal(1000), on=START)
+    s.commit()
+    acc3 = create_account(s, "Empty")
+    s.commit()
+    o1 = _buy_order(s, sym, D_LAST, shares=10, account_id=1)
+    o2 = _buy_order(s, sym, D_LAST, shares=100, account_id=acc2.id)  # cash for 16 @ 61
+
+    run = run_day(s, D_LAST, [src], late=False)
+
+    assert run.status == "OK"
+    assert (o1.status, o2.status) == ("FILLED", "FILLED")
+    by_acc = {p.account_id: p.shares for p in s.scalars(select(Position))}
+    assert by_acc == {1: 10, acc2.id: 16}
+    assert o2.note == "reduced from 100 shares: not enough cash"
+    snaps = {x.account_id: x.total_cad for x in s.scalars(select(AccountSnapshot))}
+    assert snaps == {1: Decimal("100000.00"), acc2.id: Decimal("1000.00"),
+                     acc3.id: Decimal("0.00")}
+    assert _count(s, Signal) == 1  # signals once, not per account
 
 
 def test_run_day_rejects_non_run_day(s):
@@ -375,7 +400,7 @@ def test_later_dated_debit_does_not_fail_usd_fill(s):  # F1
                      fx=_fx())
     _buy_order(s, usd, D_LAST)
     # A manual convert dated after D_LAST (made during an outage) used most of the CAD.
-    s.add(CashEntry(date=date(2026, 12, 31), currency="CAD", amount=Decimal("-99000.00"),
+    s.add(CashEntry(account_id=1, date=date(2026, 12, 31), currency="CAD", amount=Decimal("-99000.00"),
                     kind="FX_CONVERT"))
     s.commit()
 

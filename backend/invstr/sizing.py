@@ -21,6 +21,7 @@ class SizingInput:
     fx_to_cad: Decimal
     existing_planned_loss_cad: Decimal = _ZERO
     existing_exposure_cad: Decimal = _ZERO
+    stop_price: Decimal | None = None  # overrides stop_pct; must be below price
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ def _floor_shares(amount: Decimal, per_share: Decimal) -> int:
 
 
 def size_position(i: SizingInput) -> Sizing:
-    stop = stop_for(i.price, i.stop_pct)
+    stop = stop_for(i.price, i.stop_pct) if i.stop_price is None else px(i.stop_price)
     risk_per_share = i.price - stop
     if i.price <= 0 or risk_per_share <= 0:
         raise ValueError("price and price - stop must be positive")
