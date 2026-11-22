@@ -25,6 +25,8 @@ def process_stops(
     """
     trades: list[Trade] = []
     for pos in open_positions(s):
+        if pos.opened_on > d:  # replaying an earlier day: not held yet
+            continue
         b = bar_on(s, pos.symbol_id, d)
         if b is None or px(b.low) > pos.stop_price:
             continue

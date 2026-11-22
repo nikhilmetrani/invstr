@@ -67,3 +67,12 @@ def test_usd_stop_records_fx_and_keeps_proceeds_in_usd(s):
     assert (t.currency, t.fx_rate, t.commission, t.realized_pnl) == (
         "USD", D("1.40"), D("1.00"), D("-501.00"))
     assert balances(s)["USD"] == usd_before + D("4500.00") - D("1.00")
+
+
+def test_position_opened_after_day_not_stopped(s):
+    """Replaying an earlier day never stops out a position bought later."""
+    deposit(s, D("100000"), FRI)
+    sym = symbol(s, "AAA")
+    load_bars(s, sym, [bar(FRI, 40.0, low=30.0), bar(MON, 50.0)])
+    hold(s, sym, 100, "50", on=MON)  # stop 45, bought Monday
+    assert process_stops(s, FRI, SETTINGS) == []

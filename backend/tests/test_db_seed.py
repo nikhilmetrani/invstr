@@ -49,3 +49,8 @@ def test_settings_defaults_and_validation(s):
         update_app_settings(s, risk_pct=Decimal(0))
     with pytest.raises(ValueError):
         update_app_settings(s, bogus=1)
+
+
+def test_busy_timeout_set(engine):
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000

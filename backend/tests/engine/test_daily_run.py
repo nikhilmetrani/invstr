@@ -1,0 +1,308 @@
+from datetime import date, datetime, time
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+from invstr.calendar import TORONTO, is_run_day
+from invstr.db import make_session_factory
+from invstr.engine import daily_run
+from invstr.engine.daily_run import RUN_LOCK, catch_up, days_to_run, run_day
+from invstr.models import (
+    AccountSnapshot,
+    CashEntry,
+    Order,
+    Run,
+    Signal,
+    Symbol,
+    Trade,
+    Watchlist,
+    WatchlistItem,
+)
+from invstr.seed import seed
+from tests.fakes import FakeSource, make_bars
+from tests.paper.helpers import bar, hold
+
+START = date(2026, 9, 1)
+FALL = [100 - i for i in range(40)]
+ALL_DAYS = [b.date for b in make_bars(START, FALL)]
+RUN_DAYS = [d for d in ALL_DAYS if is_run_day(d)]
+D_LAST = RUN_DAYS[-1]
+MISSED = RUN_DAYS[-6:]  # six trading days the app was down for
+DAY0 = RUN_DAYS[-7]  # last OK run before the outage
+
+
+def _at(d: date, hh: int = 18) -> datetime:
+    return datetime.combine(d, time(hh), tzinfo=TORONTO)
+
+
+def _fx() -> dict[date, Decimal]:
+    return {d: Decimal("1.40") for d in ALL_DAYS}
+
+
+def _world(s, closes=FALL, ticker="AAA", watch=True) -> tuple[Symbol, FakeSource]:
+    """Seeded DB (RSI strategy, Main watchlist, 100k CAD) plus one CAD symbol."""
+    seed(s, START)
+    sym = Symbol(ticker=ticker, currency="CAD", exchange="", name=ticker)
+    s.add(sym)
+    s.flush()
+    if watch:
+        wl = s.scalar(select(Watchlist).where(Watchlist.name == "Main"))
+        s.add(WatchlistItem(watchlist_id=wl.id, symbol_id=sym.id))
+    s.commit()
+    src = FakeSource("fake", bars={ticker: make_bars(START, closes)}, fx=_fx())
+    return sym, src
+
+
+def _buy_order(s, sym: Symbol, fill_on: date) -> Order:
+    o = Order(strategy_id=None, symbol_id=sym.id, side="BUY", fill_on=fill_on, status="PENDING")
+    s.add(o)
+    s.commit()
+    return o
+
+
+def _count(s, model) -> int:
+    return len(s.scalars(select(model)).all())
+
+
+@pytest.fixture
+def session_factory(engine):
+    return make_session_factory(engine)
+
+
+# --- run_day ------------------------------------------------------------------------------
+
+
+def test_run_day_end_to_end(s):
+    sym, src = _world(s)
+    run = run_day(s, D_LAST, [src], late=False)
+    assert run.status == "OK" and run.market_date == D_LAST and not run.late
+    assert run.missing_symbols == [] and run.message == ""
+    assert {"symbol": "AAA", "source": "fake"} in run.sources
+    assert run.started_at is not None and run.finished_at >= run.started_at
+    sig = s.scalar(select(Signal).where(Signal.run_date == D_LAST))
+    assert sig.side == "BUY" and sig.symbol_id == sym.id and sig.late is False
+    snap = s.get(AccountSnapshot, D_LAST)
+    assert snap.total_cad == Decimal("100000.00")
+    # committed: visible from a different connection
+    assert s.get(Run, run.id) is not None
+
+
+def test_run_day_rejects_non_run_day(s):
+    _, src = _world(s)
+    with pytest.raises(ValueError):
+        run_day(s, date(2026, 10, 24), [src], late=False)  # Saturday
+
+
+def test_run_day_idempotent(s):  # Review Focus 3
+    sym, src = _world(s)
+    _buy_order(s, sym, D_LAST)
+    first = run_day(s, D_LAST, [src], late=False)
+    signals = _count(s, Signal)
+    second = run_day(s, D_LAST, [src], late=False)
+    assert second.id == first.id
+    assert _count(s, Trade) == 1
+    assert _count(s, Signal) == signals == 1
+    assert _count(s, AccountSnapshot) == 1
+    assert _count(s, Run) == 1
+
+
+def test_partial_when_symbol_missing(s):
+    sym, src = _world(s)
+    other = Symbol(ticker="BBB", currency="CAD", exchange="", name="BBB")
+    s.add(other)
+    s.commit()
+    src.bars["BBB"] = make_bars(START, FALL)[:-1]  # no bar on D_LAST
+    _buy_order(s, sym, D_LAST)
+    late_order = _buy_order(s, other, D_LAST)
+
+    run = run_day(s, D_LAST, [src], late=False)
+
+    assert run.status == "PARTIAL" and run.missing_symbols == ["BBB"]
+    assert "BBB" in run.message
+    trades = s.scalars(select(Trade)).all()
+    assert len(trades) == 1 and trades[0].price == Decimal("61.0000")
+    assert s.get(Order, late_order.id).status == "PENDING"
+
+
+def test_partial_day_rerun_fills_late_bar(s):
+    sym, src = _world(s)
+    other = Symbol(ticker="BBB", currency="CAD", exchange="", name="BBB")
+    s.add(other)
+    s.commit()
+    src.bars["BBB"] = make_bars(START, FALL)[:-1]
+    _buy_order(s, sym, D_LAST)
+    late_order = _buy_order(s, other, D_LAST)
+    assert run_day(s, D_LAST, [src], late=False).status == "PARTIAL"
+
+    src.bars["BBB"] = make_bars(START, FALL)  # the bar arrives
+    run = run_day(s, D_LAST, [src], late=False)
+
+    assert run.status == "OK" and run.missing_symbols == []
+    assert s.get(Order, late_order.id).status == "FILLED"
+    trades = s.scalars(select(Trade).order_by(Trade.id)).all()
+    assert len(trades) == 2  # AAA's earlier fill is not repeated
+    assert {t.fill_date for t in trades} == {D_LAST}
+    assert len({t.position_id for t in trades}) == 2
+    assert _count(s, AccountSnapshot) == 1
+
+
+def test_stale_fx_is_partial(s):
+    _, src = _world(s)
+    src.fx = {d: r for d, r in _fx().items() if d < D_LAST}
+    run = run_day(s, D_LAST, [src], late=False)
+    assert run.status == "PARTIAL"
+    assert f"stale FX rate from {RUN_DAYS[-2].isoformat()}" in run.message
+
+
+def test_failed_run_recorded_and_rolled_back(s):
+    sym, _ = _world(s)
+    _buy_order(s, sym, D_LAST)
+    down = FakeSource("fake", down=True)  # no fx history at all -> ensure_fx raises
+    with pytest.raises(RuntimeError, match="no USD/CAD rate"):
+        run_day(s, D_LAST, [down], late=False)
+    run = s.scalars(select(Run)).one()
+    assert run.status == "FAILED" and "no USD/CAD rate" in run.message
+    assert run.finished_at is not None
+    assert _count(s, Trade) == 0 and _count(s, AccountSnapshot) == 0
+
+
+def test_failure_after_fills_rolls_back_fills(s, monkeypatch):
+    sym, src = _world(s)
+    order = _buy_order(s, sym, D_LAST)
+
+    def boom(*a, **k):
+        raise RuntimeError("signal engine exploded")
+
+    monkeypatch.setattr(daily_run, "generate_signals", boom)
+    with pytest.raises(RuntimeError, match="exploded"):
+        run_day(s, D_LAST, [src], late=False)
+    assert _count(s, Trade) == 0
+    assert s.scalars(select(CashEntry).where(CashEntry.kind == "BUY")).all() == []
+    assert s.get(Order, order.id).status == "PENDING"
+    assert s.scalars(select(Run)).one().status == "FAILED"
+
+    monkeypatch.undo()
+    assert run_day(s, D_LAST, [src], late=False).status == "OK"
+    assert _count(s, Trade) == 1
+
+
+# --- days_to_run / catch_up ---------------------------------------------------------------
+
+
+def _ok_run(s, d: date) -> None:
+    now = datetime(2026, 1, 1)
+    s.add(Run(market_date=d, started_at=now, finished_at=now, status="OK", sources=[],
+              late=False, missing_symbols=[], message=""))
+    s.commit()
+
+
+def test_days_to_run_window(s):
+    assert days_to_run(s, _at(D_LAST)) == [D_LAST]  # never run: latest session only
+    _ok_run(s, DAY0)
+    assert days_to_run(s, _at(D_LAST)) == MISSED
+    assert days_to_run(s, _at(D_LAST, 9)) == MISSED[:-1]  # before 17:00: not complete yet
+
+
+def test_catch_up_processes_stops_in_date_order(session_factory):  # Review Focus 2
+    with session_factory() as s:
+        seed(s, START)
+        sym = Symbol(ticker="STP", currency="CAD", exchange="", name="STP")
+        s.add(sym)
+        s.flush()
+        hold(s, sym, 100, "50", on=DAY0)  # stop 45
+        _ok_run(s, DAY0)
+    history = [b for b in make_bars(START, [50.0] * 40) if b.date <= DAY0]
+    lows = [bar(MISSED[0], 47.0, low=46.0), bar(MISSED[1], 46.0, low=44.0, close=45.0)]
+    lows += [bar(d, 35.0, low=30.0, close=32.0) for d in MISSED[2:]]
+    src = FakeSource("fake", bars={"STP": history + lows}, fx=_fx())
+
+    runs = catch_up(session_factory, _at(D_LAST), [src])
+
+    assert [r.market_date for r in runs] == MISSED
+    assert all(r.status == "OK" for r in runs)
+    with session_factory() as s:
+        trades = s.scalars(select(Trade)).all()
+        assert len(trades) == 1
+        t = trades[0]
+        assert (t.reason, t.price, t.fill_date) == ("STOP", Decimal("45.0000"), MISSED[1])
+        snaps = s.scalars(select(AccountSnapshot).order_by(AccountSnapshot.date)).all()
+        assert [x.date for x in snaps] == MISSED
+
+
+def test_catch_up_marks_late(session_factory):
+    with session_factory() as s:
+        _, src = _world(s)
+        _ok_run(s, DAY0)
+    runs = catch_up(session_factory, _at(D_LAST), [src])
+    assert [r.market_date for r in runs] == MISSED
+    assert [r.late for r in runs] == [True] * 5 + [False]
+    with session_factory() as s:
+        first = s.scalar(select(Signal).where(Signal.run_date == MISSED[0]))
+        last = s.scalar(select(Signal).where(Signal.run_date == MISSED[-1]))
+        assert first.late is True and last.late is False
+
+
+def test_first_ever_run_only_latest_session(session_factory):
+    with session_factory() as s:
+        _, src = _world(s)
+    runs = catch_up(session_factory, _at(D_LAST), [src])
+    assert [(r.market_date, r.late, r.status) for r in runs] == [(D_LAST, False, "OK")]
+    assert catch_up(session_factory, _at(D_LAST), [src]) == []  # nothing left to do
+
+
+class FailOn(FakeSource):
+    def __init__(self, *a, fail_on: date, **k):
+        super().__init__(*a, **k)
+        self.fail_on = fail_on
+
+    def fetch_bars(self, ref, start, end):
+        if end == self.fail_on:
+            raise RuntimeError(f"boom on {end}")
+        return super().fetch_bars(ref, start, end)
+
+
+def test_catch_up_stops_at_failed_day(session_factory):
+    with session_factory() as s:
+        _, ok_src = _world(s)
+        _ok_run(s, DAY0)
+    bad = FailOn("fake", bars=ok_src.bars, fx=_fx(), fail_on=MISSED[2])
+
+    runs = catch_up(session_factory, _at(D_LAST), [bad])
+
+    assert [(r.market_date, r.status) for r in runs] == [
+        (MISSED[0], "OK"), (MISSED[1], "OK"), (MISSED[2], "FAILED")]
+    assert "boom" in runs[-1].message
+    with session_factory() as s:
+        assert {r.market_date for r in s.scalars(select(Run))} <= {DAY0, *MISSED[:3]}
+        assert s.scalar(select(Signal).where(Signal.run_date > MISSED[2])) is None
+
+    # the next attempt resumes from the failed day, in order
+    runs = catch_up(session_factory, _at(D_LAST), [ok_src])
+    assert [(r.market_date, r.status) for r in runs] == [(d, "OK") for d in MISSED[2:]]
+
+
+def test_catch_up_skipped_when_locked(session_factory):
+    with session_factory() as s:
+        _, src = _world(s)
+    assert RUN_LOCK.acquire()
+    try:
+        assert catch_up(session_factory, _at(D_LAST), [src]) == []
+        assert RUN_LOCK.locked()
+    finally:
+        RUN_LOCK.release()
+    assert len(catch_up(session_factory, _at(D_LAST), [src])) == 1
+    assert not RUN_LOCK.locked()
+
+
+def test_partial_rerun_keeps_on_time_flag(session_factory):
+    """A day that first ran on time stays on time when catch-up retries it as PARTIAL."""
+    with session_factory() as s:
+        _, src = _world(s)
+    src.fx = {d: r for d, r in _fx().items() if d < MISSED[-2]}  # stale on the day
+    [first] = catch_up(session_factory, _at(MISSED[-2]), [src])
+    assert first.status == "PARTIAL" and not first.late
+    src.fx = _fx()
+    runs = catch_up(session_factory, _at(D_LAST), [src])
+    assert [(r.market_date, r.status, r.late) for r in runs] == [
+        (MISSED[-2], "OK", False), (D_LAST, "OK", False)]

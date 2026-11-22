@@ -9,6 +9,9 @@ from alembic import command
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
+BUSY_TIMEOUT_MS = 5000  # scheduler and API write concurrently; wait for the lock, don't fail
+
+
 def make_engine(db_path: str) -> Engine:
     engine = create_engine(f"sqlite:///{db_path}")
 
@@ -17,6 +20,7 @@ def make_engine(db_path: str) -> Engine:
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
         cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         cur.close()
 
     return engine
