@@ -422,3 +422,29 @@ def test_upsert_symbol_creates_without_watchlist_items(client):
     assert again.status_code == 200 and again.json()["id"] == r.json()["id"]
     after = len(client.app.state.session_factory().scalars(select(WatchlistItem)).all())
     assert after == before
+
+
+def test_sell_signal_hidden_once_position_closed(client):  # F3
+    sid = new_signal(client, side="SELL")
+    assert [r["id"] for r in client.get("/api/dashboard").json()["sell_signals"]] == [sid]
+    with db(client) as s:
+        # Closed without going through close_position (e.g. legacy data): safety net.
+        pos = s.get(Position, s.get(Signal, sid).position_id)
+        pos.status = "CLOSED"
+        pos.closed_on = FRI
+        s.commit()
+    assert client.get("/api/dashboard").json()["sell_signals"] == []
+
+
+def test_stop_out_removes_sell_signal_from_dashboard(client):  # F3
+    from invstr.app_settings import AppSettings
+    from invstr.paper.stops import process_stops
+
+    sid = new_signal(client, side="SELL")  # 10 shares @ 40, stop 36
+    with db(client) as s:
+        sym_id = s.get(Signal, sid).symbol_id
+        load_bars(s, s.get(Symbol, sym_id), [bar(FRI, 40.0), bar(MON, 37.0, low=35.0)])
+        process_stops(s, MON, AppSettings())
+        s.commit()
+        assert s.get(Signal, sid).status == "SUPERSEDED"
+    assert client.get("/api/dashboard").json()["sell_signals"] == []

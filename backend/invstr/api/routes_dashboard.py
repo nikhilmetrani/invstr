@@ -79,6 +79,14 @@ def _signal_row(s: Session, sig: Signal, view, today) -> dict:
     return row
 
 
+def _stale_sell(s: Session, sig: Signal) -> bool:
+    """A SELL signal whose position is gone or no longer OPEN (safety net)."""
+    if sig.side != "SELL":
+        return False
+    pos = s.get(Position, sig.position_id) if sig.position_id is not None else None
+    return pos is None or pos.status != "OPEN"
+
+
 def _recording_since(s: Session, runs: dict) -> date | None:
     starts = [s.scalar(select(func.min(CashEntry.date)))]
     starts.append(min(runs) if runs else None)
@@ -106,9 +114,10 @@ def dashboard(request: Request, s: SessionDep):
     runs = _latest_runs(s)
     last_run = runs[max(runs)] if runs else None
 
-    sigs = list(s.scalars(
+    sigs = [sig for sig in s.scalars(
         select(Signal).where(Signal.status == "NEW")
-        .order_by(Signal.rank_score.desc(), Signal.id)))
+        .order_by(Signal.rank_score.desc(), Signal.id))
+        if not _stale_sell(s, sig)]
     views = fundable_flags(s, sigs, today, settings)
     rows = [_signal_row(s, sig, v, today) for sig, v in zip(sigs, views, strict=True)]
 

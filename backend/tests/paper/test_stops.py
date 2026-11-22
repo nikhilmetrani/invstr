@@ -1,11 +1,11 @@
 from sqlalchemy import select
 
 from invstr.app_settings import AppSettings
-from invstr.models import CashEntry, Trade
+from invstr.models import CashEntry, Signal, Trade
 from invstr.money import D
 from invstr.paper.cash import balances, deposit
 from invstr.paper.stops import process_stops
-from tests.paper.helpers import FRI, MON, bar, fx_for, hold, load_bars, symbol
+from tests.paper.helpers import FRI, MON, bar, fx_for, hold, load_bars, strategy, symbol
 
 SETTINGS = AppSettings()
 
@@ -76,3 +76,17 @@ def test_position_opened_after_day_not_stopped(s):
     load_bars(s, sym, [bar(FRI, 40.0, low=30.0), bar(MON, 50.0)])
     hold(s, sym, 100, "50", on=MON)  # stop 45, bought Monday
     assert process_stops(s, FRI, SETTINGS) == []
+
+
+def test_stop_out_supersedes_open_sell_signal(s):  # F3
+    sym, pos = _setup(s, bar(MON, 47.0, low=44.0))
+    st = strategy(s, "A")
+    sig = Signal(run_date=FRI, strategy_id=st.id, symbol_id=sym.id, side="SELL",
+                 close=D("50"), indicator_value=75.0, rank_score=0.0, status="NEW",
+                 position_id=pos.id)
+    s.add(sig)
+    s.flush()
+
+    process_stops(s, MON, SETTINGS)
+
+    assert sig.status == "SUPERSEDED"

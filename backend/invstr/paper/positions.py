@@ -8,10 +8,10 @@ from decimal import Decimal
 from fractions import Fraction
 from types import EllipsisType
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from invstr.models import CashEntry, Position, Symbol, Trade
+from invstr.models import CashEntry, Position, Signal, Symbol, Trade
 from invstr.money import cash, px
 from invstr.paper.cash import spendable
 
@@ -82,6 +82,13 @@ def close_position(
                         trade_id=trade.id))
     pos.status = "CLOSED"
     pos.closed_on = on
+    # A sell signal for a position that no longer exists is no longer actionable.
+    s.execute(
+        update(Signal)
+        .where(Signal.position_id == pos.id, Signal.status == "NEW")
+        .values(status="SUPERSEDED")
+        .execution_options(synchronize_session="fetch")
+    )
     s.flush()
     return trade
 
