@@ -13,7 +13,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invstr.app_settings import get_app_settings
@@ -29,6 +29,12 @@ from invstr.paper.valuation import snapshot
 log = logging.getLogger(__name__)
 
 FX_SYMBOL = "USD.CAD"
+PARTIAL_RETRY_DAYS = 5  # PARTIAL days are retried only within the last 5 run days
+_RECENT_SEARCH_DAYS = 20  # calendar days that always contain 5 run days
+
+
+class RunInProgress(Exception):
+    """catch_up was skipped because another run holds the lock."""
 
 
 class RunLock:
@@ -68,6 +74,9 @@ def _day_symbols(s: Session) -> list[Symbol]:
 
 def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run:
     """Process market date `d`; returns its Run. Commits on success.
+
+    Takes no lock: callers (scheduler, API) must go through `catch_up`, which serializes
+    runs with RUN_LOCK and keeps days in order.
 
     Market data (FX, bars) is committed as it is fetched, so the write lock is never held
     across network calls and a retry need not refetch. The ledger work (fills, stops,
@@ -132,24 +141,38 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
         raise
 
 
-def days_to_run(s: Session, now: datetime) -> list[date]:
-    """Run days from the day after the last OK run through the latest completed session.
+def _latest_attempts(s: Session) -> dict[date, str]:
+    """Status of the most recent attempt for each market date."""
+    out: dict[date, str] = {}
+    for d, status in s.execute(select(Run.market_date, Run.status).order_by(Run.id)):
+        out[d] = status
+    return out
 
-    PARTIAL and FAILED days after the last OK run fall inside the window, so they are
-    retried. With no OK run ever, the window starts at the first attempted day; with no
-    run at all, only the latest completed session runs (no backfill of history).
-    Days older than the newest OK run are never revisited.
+
+def days_to_run(s: Session, now: datetime) -> list[date]:
+    """Outstanding run days through the latest completed session, ascending.
+
+    The window starts after the newest market date whose latest attempt is OK or PARTIAL,
+    so FAILED days after it are retried (and block later days, see catch_up). PARTIAL days
+    are re-included only within the last PARTIAL_RETRY_DAYS run days, which bounds the work
+    when a symbol never gets a bar. If every attempt so far FAILED, the window starts at
+    the first attempted day; with no run at all, only the latest completed session runs.
     """
     latest = latest_completed_session(now)
     if latest is None:
         return []
-    last_ok = s.scalar(select(func.max(Run.market_date)).where(Run.status == "OK"))
-    if last_ok is not None:
-        start = last_ok + timedelta(days=1)
+    attempts = _latest_attempts(s)
+    done = [d for d, st in attempts.items() if st in ("OK", "PARTIAL")]
+    if done:
+        start = max(done) + timedelta(days=1)
+    elif attempts:
+        start = min(attempts)
     else:
-        first = s.scalar(select(func.min(Run.market_date)))
-        start = first if first is not None else latest
-    return run_days(start, latest)
+        start = latest
+    days = set(run_days(start, latest))
+    recent = run_days(latest - timedelta(days=_RECENT_SEARCH_DAYS), latest)
+    days |= {d for d in recent[-PARTIAL_RETRY_DAYS:] if attempts.get(d) == "PARTIAL"}
+    return sorted(days)
 
 
 def _ran_on_time(s: Session, d: date) -> bool:
@@ -162,12 +185,12 @@ def catch_up(session_factory: Callable[[], Session], now: datetime,
     """Run every outstanding day in ascending order, each in its own session.
 
     All but the last day are late (unless the day already ran on time and is being
-    retried). Stops at the first FAILED day so later days never run before it. Returns []
-    without doing anything if another catch-up is in progress.
+    retried). Stops at the first FAILED day so later days never run before it. Raises
+    RunInProgress, doing nothing, if another catch-up holds the lock.
     """
     if not RUN_LOCK.acquire():
         log.info("catch-up skipped: a run is already in progress")
-        return []
+        raise RunInProgress("a run is already in progress")
     try:
         with session_factory() as s:
             days = days_to_run(s, now)

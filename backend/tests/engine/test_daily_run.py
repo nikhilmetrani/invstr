@@ -7,7 +7,7 @@ from sqlalchemy import select
 from invstr.calendar import TORONTO, is_run_day
 from invstr.db import make_session_factory
 from invstr.engine import daily_run
-from invstr.engine.daily_run import RUN_LOCK, catch_up, days_to_run, run_day
+from invstr.engine.daily_run import RUN_LOCK, RunInProgress, catch_up, days_to_run, run_day
 from invstr.models import (
     AccountSnapshot,
     CashEntry,
@@ -264,8 +264,9 @@ class FailOn(FakeSource):
 
 def test_catch_up_stops_at_failed_day(session_factory):
     with session_factory() as s:
-        _, ok_src = _world(s)
+        sym, ok_src = _world(s)
         _ok_run(s, DAY0)
+        _buy_order(s, sym, MISSED[3])  # would fill on a day after the failure
     bad = FailOn("fake", bars=ok_src.bars, fx=_fx(), fail_on=MISSED[2])
 
     runs = catch_up(session_factory, _at(D_LAST), [bad])
@@ -274,12 +275,18 @@ def test_catch_up_stops_at_failed_day(session_factory):
         (MISSED[0], "OK"), (MISSED[1], "OK"), (MISSED[2], "FAILED")]
     assert "boom" in runs[-1].message
     with session_factory() as s:
-        assert {r.market_date for r in s.scalars(select(Run))} <= {DAY0, *MISSED[:3]}
-        assert s.scalar(select(Signal).where(Signal.run_date > MISSED[2])) is None
+        assert sorted(r.market_date for r in s.scalars(select(Run))) == [DAY0, *MISSED[:3]]
+        assert s.scalar(select(Signal).where(Signal.run_date >= MISSED[2])) is None
+        assert _count(s, Trade) == 0
+        snaps = s.scalars(select(AccountSnapshot.date).order_by(AccountSnapshot.date)).all()
+        assert snaps == MISSED[:2]
 
     # the next attempt resumes from the failed day, in order
     runs = catch_up(session_factory, _at(D_LAST), [ok_src])
     assert [(r.market_date, r.status) for r in runs] == [(d, "OK") for d in MISSED[2:]]
+    with session_factory() as s:
+        [t] = s.scalars(select(Trade)).all()
+        assert t.fill_date == MISSED[3]
 
 
 def test_catch_up_skipped_when_locked(session_factory):
@@ -287,8 +294,11 @@ def test_catch_up_skipped_when_locked(session_factory):
         _, src = _world(s)
     assert RUN_LOCK.acquire()
     try:
-        assert catch_up(session_factory, _at(D_LAST), [src]) == []
+        with pytest.raises(RunInProgress):
+            catch_up(session_factory, _at(D_LAST), [src])
         assert RUN_LOCK.locked()
+        with session_factory() as s:
+            assert _count(s, Run) == 0
     finally:
         RUN_LOCK.release()
     assert len(catch_up(session_factory, _at(D_LAST), [src])) == 1
@@ -306,3 +316,51 @@ def test_partial_rerun_keeps_on_time_flag(session_factory):
     runs = catch_up(session_factory, _at(D_LAST), [src])
     assert [(r.market_date, r.status, r.late) for r in runs] == [
         (MISSED[-2], "OK", False), (D_LAST, "OK", False)]
+
+
+def _run_row(s, d: date, status: str) -> None:
+    now = datetime(2026, 1, 1)
+    s.add(Run(market_date=d, started_at=now, finished_at=now, status=status, sources=[],
+              late=False, missing_symbols=[], message=""))
+    s.commit()
+
+
+def test_partial_retried_only_within_last_five_run_days(s):
+    for d in RUN_DAYS[-10:-1]:
+        _run_row(s, d, "OK")
+    _run_row(s, RUN_DAYS[-8], "PARTIAL")  # 7 run days before the latest session: settled
+    _run_row(s, RUN_DAYS[-4], "PARTIAL")  # 3 run days before: retried
+    _run_row(s, RUN_DAYS[-3], "PARTIAL")
+    _run_row(s, RUN_DAYS[-3], "OK")  # latest attempt OK: not retried
+    assert days_to_run(s, _at(D_LAST)) == [RUN_DAYS[-4], D_LAST]
+
+
+def test_window_starts_after_latest_partial(s):
+    _run_row(s, RUN_DAYS[-12], "OK")
+    _run_row(s, RUN_DAYS[-11], "PARTIAL")  # newest OK-or-PARTIAL day anchors the window
+    _run_row(s, RUN_DAYS[-10], "FAILED")
+    assert days_to_run(s, _at(D_LAST)) == RUN_DAYS[-10:]
+
+
+def test_only_failed_attempts_start_at_first_attempt(s):
+    _run_row(s, RUN_DAYS[-3], "FAILED")
+    assert days_to_run(s, _at(D_LAST)) == RUN_DAYS[-3:]
+
+
+def test_permanently_missing_symbol_does_not_grow_catch_up(session_factory):
+    with session_factory() as s:
+        _, src = _world(s)
+        # USD: NYSE is open every day in the window (TSX closes for Thanksgiving 10-12)
+        gone = Symbol(ticker="GONE", currency="USD", exchange="", name="GONE")
+        s.add(gone)
+        s.flush()
+        wl = s.scalar(select(Watchlist).where(Watchlist.name == "Main"))
+        s.add(WatchlistItem(watchlist_id=wl.id, symbol_id=gone.id))
+        s.commit()
+    sizes = []
+    for d in RUN_DAYS[-12:]:
+        runs = catch_up(session_factory, _at(d), [src])
+        assert [r.market_date for r in runs] == sorted(r.market_date for r in runs)
+        assert all(r.status == "PARTIAL" and r.missing_symbols == ["GONE"] for r in runs)
+        sizes.append(len(runs))
+    assert max(sizes) == 5 and sizes[-1] == 5

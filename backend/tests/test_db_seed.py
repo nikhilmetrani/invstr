@@ -51,6 +51,15 @@ def test_settings_defaults_and_validation(s):
         update_app_settings(s, bogus=1)
 
 
-def test_busy_timeout_set(engine):
-    with engine.connect() as conn:
-        assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000
+def test_busy_timeout_set(tmp_path, monkeypatch):
+    # The driver's own default (timeout=5.0) is 5000 ms; use another value so the test
+    # proves make_engine sets it.
+    from invstr import db
+
+    monkeypatch.setattr(db, "BUSY_TIMEOUT_MS", 7000)
+    eng = db.make_engine(str(tmp_path / "b.db"))
+    try:
+        with eng.connect() as conn:
+            assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == 7000
+    finally:
+        eng.dispose()
