@@ -25,7 +25,8 @@ Config is env-only, no prefix (`backend/invstr/config.py`): `DB_PATH`, `IB_HOST`
 
 FastAPI + SQLite backend with a React SPA (served from `STATIC_DIR` in production). Daily stock signals and CAD/USD paper trading.
 
-- **Daily run pipeline**, in order: ensure_fx, ensure_bars, fill pending orders (sells first, then buys by rank), stops, signals, snapshot. It runs inside `catch_up` under `RunLock`, one transaction per day, with bounded PARTIAL retries.
+- **Daily run pipeline**, in order: ensure_fx, ensure_bars, then per account (id order) fill pending orders (sells first, then buys in placement order) and stops, then signals once, then a snapshot per account. It runs inside `catch_up` under `RunLock`, one transaction per day, with bounded PARTIAL retries.
+- **Bar backfill**: `backfill_bars` fetches history for symbols with no stored bar, always under `RUN_LOCK` (it uses the runs' sources and client id): after each `catch_up`, on `POST /api/symbols` (background thread, skipped if a run holds the lock) and before an import (409 if busy, 422 if a symbol still has no price).
 - **Money** is `Decimal`, stored as TEXT in SQLite, quantized with `cash()` / `px()`. Never use float for money.
 - **Transactions**: engine functions `flush`; callers `commit`.
 - **Accounts**: every ledger table (cash, positions, orders, trades, snapshots) carries `account_id`, and every ledger query filters by it. Risk %, concentration %, stop %, commission and the FX fee are per account. Bars and FX are fetched once; fills, stops and snapshots run per account.
