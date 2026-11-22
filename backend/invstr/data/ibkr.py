@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TypeVar
 
@@ -25,6 +25,29 @@ def _duration(start: date, end: date) -> str:
 
 def _to_date(v) -> date:
     return v.date() if isinstance(v, datetime) else v
+
+
+def _merge_adjusted(trades, adjusted, start: date, end: date) -> list[Bar]:
+    """Merge TRADES (raw) with ADJUSTED_LAST (adj_close) bars within [start, end].
+
+    Never substitutes the raw close: a missing/empty adjusted series, or one lacking
+    any TRADES date in range, raises SourceUnavailable.
+    """
+    adj_by_date = {_to_date(b.date): b.close for b in adjusted}
+    out: list[Bar] = []
+    for b in trades:
+        d = _to_date(b.date)
+        if not (start <= d <= end):
+            continue
+        vals = (b.open, b.high, b.low, b.close)
+        if any(v is None or math.isnan(v) for v in vals):
+            continue
+        a = adj_by_date.get(d)
+        if a is None or math.isnan(a):
+            raise SourceUnavailable(f"ibkr: no ADJUSTED_LAST bar for {d}")
+        vol = b.volume if b.volume is not None and b.volume >= 0 else 0
+        out.append(Bar(d, *map(float, vals), float(a), int(vol)))
+    return out
 
 
 class IbkrSource:
@@ -73,10 +96,12 @@ class IbkrSource:
 
     @staticmethod
     async def _hist(ib, contract, start: date, end: date, what: str):
+        # ADJUSTED_LAST requires an empty endDateTime (now), so every request ends
+        # "now" and covers start..today; callers trim to [start, end].
         return await ib.reqHistoricalDataAsync(
             contract,
-            endDateTime=datetime.combine(end, time(23, 59, 59)),
-            durationStr=_duration(start, end),
+            endDateTime="",
+            durationStr=_duration(start, date.today()),
             barSizeSetting="1 day",
             whatToShow=what,
             useRTH=True,
@@ -89,21 +114,7 @@ class IbkrSource:
             contract = self._contract(ref)
             raw = await self._hist(ib, contract, start, end, "TRADES")
             adj = await self._hist(ib, contract, start, end, "ADJUSTED_LAST")
-            adj_by_date = {_to_date(b.date): b.close for b in (adj or [])}
-            out: list[Bar] = []
-            for b in raw or []:
-                d = _to_date(b.date)
-                if not (start <= d <= end):
-                    continue
-                vals = (b.open, b.high, b.low, b.close)
-                if any(v is None or math.isnan(v) for v in vals):
-                    continue
-                a = adj_by_date.get(d, b.close)
-                if a is None or math.isnan(a):
-                    a = b.close
-                vol = b.volume if b.volume is not None and b.volume >= 0 else 0
-                out.append(Bar(d, *map(float, vals), float(a), int(vol)))
-            return out
+            return _merge_adjusted(raw or [], adj or [], start, end)
 
         return self._run(work)
 

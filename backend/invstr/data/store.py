@@ -82,16 +82,19 @@ def ensure_bars(s: Session, symbol: Symbol, through: date, sources: list[BarSour
             continue
         if not bars:
             continue
-        used = src.name
         if stored and _adjusted(stored, bars):
             # Split/dividend adjustment: stored history is stale, replace it all.
+            # If the full refetch fails, leave the cache untouched (so the next run
+            # re-detects the mismatch) and try the next source.
             try:
                 full = [b for b in src.fetch_bars(ref, full_start, through) if _finite(b)]
             except SourceUnavailable:
-                full = []
-            if full:
-                s.execute(delete(Bar).where(Bar.symbol_id == symbol.id))
-                bars = full
+                continue
+            if not full:
+                continue
+            s.execute(delete(Bar).where(Bar.symbol_id == symbol.id))
+            bars = full
+        used = src.name
         for b in bars:
             if b.date not in stored:
                 new_bars += 1

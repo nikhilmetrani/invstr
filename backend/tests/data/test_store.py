@@ -129,3 +129,28 @@ def test_fx_uses_last_known_and_flags_stale(s):
 def test_fx_with_no_history_raises(s):
     with pytest.raises(RuntimeError, match="no USD/CAD rate available"):
         store.ensure_fx(s, date(2026, 11, 23), [FakeSource("ibkr", down=True)])
+
+
+def test_failed_full_refetch_leaves_cache_untouched_and_self_heals(s, aapl):
+    old = make_bars(date(2026, 11, 2), [100] * 10)
+    store.ensure_bars(s, aapl, date(2026, 11, 13), [FakeSource("ibkr", bars={"AAPL": old})])
+    new = make_bars(date(2026, 11, 2), [100] * 10, adj=[50] * 10)
+
+    class FlakyFull(FakeSource):
+        def fetch_bars(self, ref, start, end):
+            if len(self.calls) >= 1:  # second call = full refetch
+                self.calls.append((ref.ticker, start, end))
+                from invstr.data.types import SourceUnavailable
+
+                raise SourceUnavailable("full refetch failed")
+            return super().fetch_bars(ref, start, end)
+
+    r = store.ensure_bars(s, aapl, date(2026, 11, 13), [FlakyFull("ibkr", bars={"AAPL": new})])
+    assert r.source is None and r.new_bars == 0
+    assert all(x.adj_close == 100 for x in s.execute(select(Bar)).scalars())
+
+    good = FakeSource("ibkr", bars={"AAPL": new})
+    r = store.ensure_bars(s, aapl, date(2026, 11, 13), [good])
+    assert r.source == "ibkr" and len(good.calls) == 2
+    assert good.calls[1][1] == date(2026, 11, 13) - timedelta(days=3650)
+    assert all(x.adj_close == 50 for x in s.execute(select(Bar)).scalars())
