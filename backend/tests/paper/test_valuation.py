@@ -1,21 +1,13 @@
 from datetime import date, timedelta
 
-import pytest
 from sqlalchemy import select
 
 from invstr.accounts import create_account
-from invstr.models import Account, AccountFlow, AccountSnapshot, FxRate, Trade
+from invstr.models import AccountFlow, AccountSnapshot, FxRate, Trade
 from invstr.money import D
 from invstr.paper.cash import deposit
 from invstr.paper.valuation import account_value, all_accounts_summary, snapshot, twr
 from tests.paper.helpers import FRI, MON, bar, cash_entry, fx_for, hold, load_bars, symbol
-
-
-@pytest.fixture(autouse=True)
-def account_one(s):
-    """A fresh database has no accounts; seed() normally creates account 1."""
-    s.add(Account(id=1, name="Paper account"))
-    s.flush()
 
 
 def test_twr_ignores_deposits(s):
@@ -145,20 +137,33 @@ def test_valuation_is_per_account(s):
 
 def test_all_accounts_summary_totals(s):
     two = create_account(s, "Second", platform="IBKR").id
-    deposit(s, D("1000"), FRI, account_id=1)
-    deposit(s, D("500"), FRI, account_id=two)
-    snapshot(s, FRI, fx_for(FRI), account_id=1)
-    snapshot(s, FRI, fx_for(FRI), account_id=two)
+    tue, wed = date(2026, 11, 24), date(2026, 11, 25)
     sym = symbol(s, "AAA", "CAD")
-    load_bars(s, sym, [bar(FRI, 10.0), bar(MON, 11.0)])
-    hold(s, sym, 100, "10", on=MON)  # account 1: pays 1000, holds 100 x 11 = 1100
-    rows = all_accounts_summary(s, MON)
+    load_bars(s, sym, [bar(FRI, 100.0), bar(MON, 110.0), bar(tue, 99.0), bar(wed, 108.9)])
+    deposit(s, D("100000"), FRI, account_id=1)
+    deposit(s, D("1000"), FRI, account_id=two)
+    hold(s, sym, 1000, "100", on=FRI)  # account 1: 1000 x close
+    for day in (FRI, MON, tue):
+        snapshot(s, day, fx_for(day), account_id=1)
+        snapshot(s, day, fx_for(day), account_id=two)
+    rows = all_accounts_summary(s, wed)  # wed is not snapshotted: built live
     assert [r["account_id"] for r in rows] == [1, two, None]
-    assert [r["total_cad"] for r in rows] == [D("1100.00"), D("500.00"), D("1600.00")]
     assert rows[1]["platform"] == "IBKR"
-    assert rows[0]["change_pct"] == D("10")
+    assert [r["total_cad"] for r in rows] == [D("108900.00"), D("1000.00"), D("109900.00")]
+    # Account 1 is 100000 -> 110000 -> 99000 -> 108900: 1.1 * 0.9 * 1.1 - 1 = 8.9%
+    # (the one-day change would be +10%).
+    assert rows[0]["change_pct"] == D("8.9")
     assert rows[1]["change_pct"] == D("0")
-    assert rows[2]["change_pct"] == D("1600") / D("1500") * 100 - 100
+    # Total chains the summed series: 101000, 111000, 100000, 109900.
+    expected = (D("111000") / D("101000") * D("100000") / D("111000")
+                * D("109900") / D("100000") - 1) * 100
+    assert rows[2]["change_pct"] == expected
+    assert rows[2]["change_pct"] != (D("109900") / D("100000") - 1) * 100
+
+
+def test_all_accounts_summary_without_snapshots_has_no_change(s):
+    rows = all_accounts_summary(s, FRI)
+    assert [(r["account_id"], r["change_pct"]) for r in rows] == [(1, None), (None, None)]
 
 
 def test_exposure_null_stop_uses_notional(s):

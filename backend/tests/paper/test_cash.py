@@ -4,7 +4,7 @@ import pytest
 
 from invstr.accounts import create_account
 from invstr.fees import FxFee, cad_needed_for_usd
-from invstr.models import Account, AccountFlow, CashEntry, Order
+from invstr.models import AccountFlow, CashEntry, Order
 from invstr.money import D
 from invstr.paper.cash import (
     InsufficientCash,
@@ -22,14 +22,7 @@ d0 = date(2026, 11, 23)
 PCT = FxFee("PCT", D("1.5"))
 
 
-@pytest.fixture(autouse=True)
-def account_one(s):
-    """A fresh database has no accounts; seed() normally creates account 1."""
-    s.add(Account(id=1, name="Paper account"))
-    s.flush()
-
-
-def test_deposit_and_balances(s, account_id=1):
+def test_deposit_and_balances(s):
     deposit(s, D("100000"), d0, account_id=1)
     assert balances(s, account_id=1) == {"CAD": D("100000.00"), "USD": D("0.00")}
 
