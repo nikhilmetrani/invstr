@@ -96,3 +96,34 @@ def test_nothing_scheduled_past_deadline(result):
         minutes=1))
     job()
     assert sched.added == []
+
+
+# --- F5: PARTIAL runs that may still improve get a same-evening retry --------------------
+
+
+def test_partial_with_missing_symbols_schedules_retry():
+    job, sched = _job([Run(status="PARTIAL", missing_symbols=["AAA"],
+                           message="missing bars: AAA")])
+    job()
+    assert sched.added[0][2]["run_date"] == WALL + RETRY_DELAY
+
+
+def test_partial_with_stale_fx_only_schedules_retry():
+    job, sched = _job([Run(status="PARTIAL", missing_symbols=[],
+                           message="stale FX rate from 2026-11-19")])
+    job()
+    assert sched.added[0][2]["run_date"] == WALL + RETRY_DELAY
+
+
+def test_partial_without_fetchable_problem_does_not_retry():
+    job, sched = _job([Run(status="PARTIAL", missing_symbols=[],
+                           message="price history changed for AAA — check position")])
+    job()
+    assert sched.added == []
+
+
+def test_partial_retry_respects_deadline():
+    late = datetime(2026, 11, 21, 8, 45, tzinfo=TORONTO)
+    job, sched = _job([Run(status="PARTIAL", missing_symbols=["AAA"])], now=late)
+    job()
+    assert sched.added == []

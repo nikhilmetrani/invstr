@@ -38,6 +38,7 @@ from invstr.paper.valuation import snapshot
 log = logging.getLogger(__name__)
 
 FX_SYMBOL = "USD.CAD"
+STALE_FX = "stale FX rate from"
 PARTIAL_RETRY_DAYS = 5  # PARTIAL days are retried only within the last 5 run days
 _RECENT_SEARCH_DAYS = 20  # calendar days that always contain 5 run days
 
@@ -152,7 +153,7 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
         if missing:
             problems.append(f"missing bars: {', '.join(missing)}")
         if fx.stale:
-            problems.append(f"stale FX rate from {fx.rate_date.isoformat()}")
+            problems.append(f"{STALE_FX} {fx.rate_date.isoformat()}")
         problems += [f"price history changed for {sym.ticker} — check position"
                      for sym in changed]
         run = Run(
@@ -177,6 +178,14 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             s.rollback()
             log.exception("could not record FAILED run for %s", d)
         raise
+
+
+def worth_retrying(run: Run) -> bool:
+    """FAILED, or PARTIAL for a reason a later fetch may fix (missing bars, stale FX)."""
+    if run.status == "FAILED":
+        return True
+    return run.status == "PARTIAL" and (
+        bool(run.missing_symbols) or STALE_FX in (run.message or ""))
 
 
 def _latest_attempts(s: Session) -> dict[date, str]:

@@ -194,3 +194,47 @@ def test_unclean_ratio_flags_history_changed(s, aapl):
 def test_no_refetch_reports_nothing(s, aapl):
     r = _refetch(s, aapl, [100] * 10, [100] * 10, [100] * 10)
     assert r.split_ratio is None and not r.history_changed
+
+
+# --- F5: a missing tail is sought from the next source -----------------------------------
+
+
+def test_missing_tail_filled_from_fallback(s, aapl):
+    bars = make_bars(date(2026, 11, 16), [100, 101, 102, 103, 104])  # Mon-Fri
+    ibkr = FakeSource("ibkr", bars={"AAPL": bars[:3]})  # lacks Thu, Fri
+    yahoo = FakeSource("yahoo", bars={"AAPL": bars})
+    r = store.ensure_bars(s, aapl, date(2026, 11, 20), [ibkr, yahoo])
+    assert not r.missing and r.new_bars == 5
+    assert r.source == "ibkr+yahoo"
+    assert yahoo.calls == [("AAPL", date(2026, 11, 19), date(2026, 11, 20))]
+    src = {x.date: x.source for x in s.execute(select(Bar)).scalars()}
+    assert src == {**{b.date: "ibkr" for b in bars[:3]}, **{b.date: "yahoo" for b in bars[3:]}}
+
+
+def test_tail_never_overwrites_overlap_from_other_source(s, aapl):
+    ib = make_bars(date(2026, 11, 16), [100, 101, 102])
+    other = make_bars(date(2026, 11, 16), [900, 901, 902, 903, 904])  # disagrees on overlap
+    yahoo = FakeSource("yahoo", bars={"AAPL": other})
+    store.ensure_bars(s, aapl, date(2026, 11, 20), [FakeSource("ibkr", bars={"AAPL": ib}), yahoo])
+    rows = {x.date: x for x in s.execute(select(Bar)).scalars()}
+    assert [rows[b.date].close for b in ib] == [100, 101, 102]
+    assert rows[date(2026, 11, 20)].source == "yahoo"
+
+
+def test_no_tail_fetch_when_through_present_or_exchange_closed(s, aapl):
+    bars = make_bars(date(2026, 11, 16), [100, 101, 102, 103, 104])
+    yahoo = FakeSource("yahoo", bars={"AAPL": bars})
+    store.ensure_bars(s, aapl, date(2026, 11, 20), [FakeSource("ibkr", bars={"AAPL": bars}), yahoo])
+    assert yahoo.calls == []
+    # Thanksgiving: ibkr has through-1 only, nothing is missing, so no tail fetch.
+    store.ensure_bars(s, aapl, date(2026, 11, 26),
+                      [FakeSource("ibkr", bars={"AAPL": bars}), yahoo])
+    assert yahoo.calls == []
+
+
+def test_tail_still_missing_when_fallback_lacks_it(s, aapl):
+    bars = make_bars(date(2026, 11, 16), [100, 101, 102])
+    r = store.ensure_bars(s, aapl, date(2026, 11, 20),
+                          [FakeSource("ibkr", bars={"AAPL": bars}),
+                           FakeSource("yahoo", down=True)])
+    assert r.missing and r.source == "ibkr"

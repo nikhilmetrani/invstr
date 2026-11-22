@@ -94,6 +94,33 @@ def _split_check(raw: dict[date, float], full: list[DataBar]) -> tuple[Fraction 
     return split_from_closes(raw[d], new[d])
 
 
+def _fill_tail(s: Session, symbol: Symbol, ref: SymbolRef, through: date,
+               sources: list[BarSource]) -> tuple[int, list[str]]:
+    """Seek bars after the newest stored one, through `through`, from later sources.
+
+    Only appends: a bar is stored only if it is newer than everything already stored, so a
+    different source never overwrites overlapping history (adjustment integrity). Stops
+    once `through` is stored. Returns (bars added, names of sources that added any).
+    """
+    added, names = 0, []
+    for src in sources:
+        last = s.execute(select(func.max(Bar.date)).where(Bar.symbol_id == symbol.id)).scalar()
+        if last is None or last >= through:
+            break
+        try:
+            bars = [b for b in src.fetch_bars(ref, last + timedelta(days=1), through)
+                    if _finite(b) and last < b.date <= through]
+        except SourceUnavailable:
+            continue
+        for b in bars:
+            s.add(_to_row(symbol.id, b, src.name))
+        if bars:
+            added += len(bars)
+            names.append(src.name)
+            s.flush()
+    return added, names
+
+
 def ensure_bars(s: Session, symbol: Symbol, through: date, sources: list[BarSource]) -> FetchResult:
     rows = s.execute(
         select(Bar.date, Bar.adj_close, Bar.close).where(Bar.symbol_id == symbol.id)
@@ -108,7 +135,8 @@ def ensure_bars(s: Session, symbol: Symbol, through: date, sources: list[BarSour
     split_ratio: Fraction | None = None
     history_changed = False
 
-    for src in sources:
+    rest: list[BarSource] = []
+    for i, src in enumerate(sources):
         try:
             bars = [b for b in src.fetch_bars(ref, start, through) if _finite(b)]
         except SourceUnavailable:
@@ -133,11 +161,18 @@ def ensure_bars(s: Session, symbol: Symbol, through: date, sources: list[BarSour
             if b.date not in stored:
                 new_bars += 1
             s.merge(_to_row(symbol.id, b, src.name))
+        rest = sources[i + 1:]
         break
 
     s.flush()
+    expected = exchange_open(symbol.currency, through)
+    if used is not None and expected and s.get(Bar, (symbol.id, through)) is None:
+        added, tail_used = _fill_tail(s, symbol, ref, through, rest)
+        new_bars += added
+        if tail_used:
+            used = "+".join([used, *tail_used])
     has_through = s.get(Bar, (symbol.id, through)) is not None
-    missing = not has_through and exchange_open(symbol.currency, through)
+    missing = not has_through and expected
     return FetchResult(source=used, new_bars=new_bars, missing=missing,
                        split_ratio=split_ratio, history_changed=history_changed)
 

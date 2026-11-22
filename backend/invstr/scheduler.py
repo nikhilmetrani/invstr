@@ -17,14 +17,14 @@ from sqlalchemy.orm import Session
 from invstr.calendar import latest_completed_session
 from invstr.config import Config
 from invstr.data.types import BarSource
-from invstr.engine.daily_run import RunInProgress, catch_up
+from invstr.engine.daily_run import RunInProgress, catch_up, worth_retrying
 from invstr.gateway import GatewayMonitor
 from invstr.models import Run
 
 log = logging.getLogger(__name__)
 
 STARTUP_DELAY = timedelta(seconds=5)
-RETRY_DELAY = timedelta(minutes=30)  # after a FAILED run
+RETRY_DELAY = timedelta(minutes=30)  # after a FAILED run, or a PARTIAL one worth retrying
 FOLLOW_UP_DELAY = timedelta(minutes=2)  # after a run skipped because another held the lock
 RETRY_UNTIL = time(9, 0)  # retries stop at 09:00 the day after the failed session
 GATEWAY_CHECK_MINUTES = 5
@@ -44,8 +44,9 @@ def may_retry(now: datetime, delay: timedelta, tz: ZoneInfo) -> bool:
 
 class CatchUpJob:
     """The catch-up job body. Schedules its own one-off follow-up on `scheduler`:
-    RETRY_DELAY after a FAILED run (or a crash), FOLLOW_UP_DELAY after a lock skip,
-    in both cases only while the follow-up is before the retry deadline."""
+    RETRY_DELAY after a FAILED run, a PARTIAL one with missing bars or stale FX, or a
+    crash; FOLLOW_UP_DELAY after a lock skip; in every case only while the follow-up is
+    before the retry deadline."""
 
     def __init__(
         self,
@@ -70,7 +71,7 @@ class CatchUpJob:
         now = self.clock()
         try:
             runs = self.catch_up_fn(self.session_factory, now, self.sources)
-            delay = RETRY_DELAY if any(r.status == "FAILED" for r in runs) else None
+            delay = RETRY_DELAY if any(worth_retrying(r) for r in runs) else None
         except RunInProgress:
             delay = FOLLOW_UP_DELAY
         except Exception:
