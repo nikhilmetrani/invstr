@@ -64,8 +64,11 @@ def create_app(
         seed(s, clock().astimezone(tz).date())
         weekday = get_app_settings(s).relogin_weekday
 
-    ibkr = IbkrSource(config.ib_host, config.ib_port, config.ib_client_id)
-    monitor = GatewayMonitor(gateway_ping or ibkr.ping, weekday, clock)
+    # IB Gateway rejects a second connection on a client id already in use, so the runs'
+    # data source (ib_client_id), the gateway ping (+1) and symbol search (+2) differ.
+    monitor_ibkr = IbkrSource(config.ib_host, config.ib_port, config.ib_client_id + 1)
+    search_ibkr = IbkrSource(config.ib_host, config.ib_port, config.ib_client_id + 2)
+    monitor = GatewayMonitor(gateway_ping or monitor_ibkr.ping, weekday, clock)
     sources = _build_sources(config) if sources is None else sources
 
     @asynccontextmanager
@@ -86,7 +89,7 @@ def create_app(
     app.state.sources = sources
     app.state.clock = clock
     app.state.monitor = monitor
-    app.state.symbol_search = symbol_search or ibkr.search_symbols
+    app.state.symbol_search = symbol_search or search_ibkr.search_symbols
     app.state.run_thread = None
 
     for module in (routes_dashboard, routes_account, routes_orders, routes_watchlists,

@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import csv
 import io
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from invstr.api.deps import SessionDep
-from invstr.api.schemas import SymbolBody, WatchlistBody, jsonable
+from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
 from invstr.data.types import SourceUnavailable
 from invstr.models import Symbol, Watchlist, WatchlistItem
 
@@ -108,11 +109,15 @@ def remove_item(watchlist_id: int, symbol_id: int, s: SessionDep):
 
 
 @router.post("/watchlists/{watchlist_id}/import")
-async def import_csv(watchlist_id: int, request: Request, s: SessionDep):
+def import_csv(watchlist_id: int, body: Annotated[bytes, Body(media_type="text/csv")],
+               s: SessionDep):
     """CSV body with header `ticker,currency[,exchange]`. `row` is the file line number
     (the header is row 1), so it matches what a spreadsheet shows."""
     wl = _get(s, watchlist_id)
-    text = (await request.body()).decode("utf-8-sig", errors="replace")
+    try:
+        text = body.decode("utf-8-sig")
+    except UnicodeDecodeError as e:
+        raise HTTPException(422, "CSV must be UTF-8 text") from e
     reader = csv.DictReader(io.StringIO(text))
     fields = {(f or "").strip().lower() for f in reader.fieldnames or []}
     if not {"ticker", "currency"} <= fields:
@@ -125,6 +130,8 @@ async def import_csv(watchlist_id: int, request: Request, s: SessionDep):
         ticker, ccy = r.get("ticker", "").upper(), r.get("currency", "").upper()
         if not ticker:
             skipped.append({"row": n, "reason": "missing ticker"})
+        elif len(ticker) > TICKER_MAX:
+            skipped.append({"row": n, "reason": f"ticker longer than {TICKER_MAX} characters"})
         elif ccy not in CURRENCIES:
             skipped.append({"row": n, "reason": f"unsupported currency {ccy or '(blank)'!r}"})
         else:

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from invstr.api.deps import SessionDep, today_of
+from invstr.api.deps import SessionDep, now_of, today_of
 from invstr.api.schemas import (
     auto_closed_views,
     jsonable,
@@ -16,10 +16,10 @@ from invstr.api.schemas import (
     run_view,
 )
 from invstr.app_settings import get_app_settings
-from invstr.calendar import run_days
+from invstr.calendar import latest_completed_session, run_days
 from invstr.data.store import last_close_on_or_before
 from invstr.engine.signals import fundable_flags
-from invstr.models import AccountSnapshot, Position, Run, Signal, Strategy, Symbol
+from invstr.models import AccountSnapshot, CashEntry, Position, Run, Signal, Strategy, Symbol
 from invstr.money import cash, px
 from invstr.paper.valuation import account_value, twr
 
@@ -36,16 +36,26 @@ def _latest_runs(s: Session) -> dict:
     return out
 
 
-def problems_for(runs: dict, today) -> list[str]:
-    window = run_days(today - timedelta(days=21), today)[-PROBLEM_RUN_DAYS:]
+def problems_for(runs: dict, latest: date | None, since: date | None) -> list[str]:
+    """Problems among the last 10 run days up to `latest` (the latest completed session).
+
+    `since` is when the app started recording (days before it are not "missed")."""
+    if latest is None:
+        return []
+    window = run_days(latest - timedelta(days=21), latest)[-PROBLEM_RUN_DAYS:]
     out = []
     for d in window:
         r = runs.get(d)
-        if r is None or r.status == "OK":
+        if r is None:
+            if since is not None and d >= since:
+                out.append(f"missed: {d.isoformat()} not processed yet")
             continue
-        detail = f": {r.message}" if r.message else ""
-        label = {"FAILED": "run failed", "PARTIAL": "run incomplete"}.get(r.status, r.status)
-        out.append(f"{d.isoformat()} {label}{detail}")
+        if r.status != "OK":
+            detail = f": {r.message}" if r.message else ""
+            label = {"FAILED": "run failed", "PARTIAL": "run incomplete"}.get(r.status, r.status)
+            out.append(f"{d.isoformat()} {label}{detail}")
+        if r.late:
+            out.append(f"caught up late: {d.isoformat()}")
     return out
 
 
@@ -69,6 +79,13 @@ def _signal_row(s: Session, sig: Signal, view, today) -> dict:
     return row
 
 
+def _recording_since(s: Session, runs: dict) -> date | None:
+    starts = [s.scalar(select(func.min(CashEntry.date)))]
+    starts.append(min(runs) if runs else None)
+    starts = [x for x in starts if x is not None]
+    return min(starts) if starts else None
+
+
 @router.get("/health")
 def health():
     return {"ok": True}
@@ -84,7 +101,7 @@ def dashboard(request: Request, s: SessionDep):
     positions = open_position_views(s, today)
 
     monitor = request.app.state.monitor
-    gateway = monitor.status or monitor.check()
+    gateway = monitor.status  # None until the scheduler's first check; never pings here
 
     runs = _latest_runs(s)
     last_run = runs[max(runs)] if runs else None
@@ -103,7 +120,8 @@ def dashboard(request: Request, s: SessionDep):
         },
         "gateway": gateway,
         "last_run": None if last_run is None else run_view(last_run),
-        "problems": problems_for(runs, today),
+        "problems": problems_for(runs, latest_completed_session(now_of(request)),
+                                 _recording_since(s, runs)),
         "buy_signals": [r for r in rows if r["side"] == "BUY"],
         "sell_signals": [r for r in rows if r["side"] == "SELL"],
         "auto_closed": auto_closed_views(s, today),

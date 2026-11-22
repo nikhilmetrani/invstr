@@ -10,7 +10,7 @@ from invstr.calendar import TORONTO
 from invstr.config import Config
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.engine import daily_run
-from invstr.models import FxRate, Position, Run, Signal, Strategy, Symbol, Trade
+from invstr.models import CashEntry, FxRate, Position, Run, Signal, Strategy, Symbol, Trade
 from tests.engine.test_daily_run import D_LAST, FALL, START, _fx
 from tests.fakes import FakeSource, make_bars
 from tests.paper.helpers import FRI, MON, bar, hold, load_bars
@@ -64,11 +64,14 @@ def test_dashboard_fresh_db(client):
     assert d["last_run"] is None and d["problems"] == []
     assert d["buy_signals"] == d["sell_signals"] == d["positions"] == []
     assert d["pending_orders"] == [] and d["auto_closed"] == []
-    assert d["gateway"]["connected"] is True
+    assert d["gateway"] is None  # not checked yet; the dashboard never pings
+    client.app.state.monitor.check()
+    assert client.get("/api/dashboard").json()["gateway"]["connected"] is True
 
 
 def test_dashboard_gateway_down(tmp_path):
     with make_client(tmp_path, ping=lambda: False) as c:
+        c.app.state.monitor.check()
         assert c.get("/api/dashboard").json()["gateway"]["connected"] is False
 
 
@@ -343,3 +346,67 @@ def test_money_is_never_a_float(client):
     assert isinstance(d["buy_signals"][0]["close"], str)
     assert isinstance(d["buy_signals"][0]["sizing"]["stop_price"], str)
 
+
+
+def test_problems_report_missed_days_after_app_start(client):
+    with db(client) as s:
+        c = s.scalar(select(CashEntry))
+        c.date = date(2026, 11, 16)  # app started Monday; Mon-Fri never processed
+        s.commit()
+    p = client.get("/api/dashboard").json()["problems"]
+    assert p == [f"missed: 2026-11-{d} not processed yet" for d in (16, 17, 18, 19, 20)]
+    with db(client) as s:
+        s.add(Run(market_date=date(2026, 11, 16), started_at=datetime(2026, 11, 17), status="OK"))
+        s.commit()
+    assert "missed: 2026-11-16 not processed yet" not in client.get(
+        "/api/dashboard").json()["problems"]
+
+
+def test_problems_report_late_catch_up(client):
+    with db(client) as s:
+        s.add(Run(market_date=FRI, started_at=datetime(2026, 11, 21), status="OK", late=True))
+        s.commit()
+    assert client.get("/api/dashboard").json()["problems"] == ["caught up late: 2026-11-20"]
+
+
+def test_ibkr_client_ids_are_distinct(tmp_path, monkeypatch):
+    from invstr.api import app as app_mod
+
+    seen = []
+
+    class Spy:
+        name = "ibkr"
+
+        def __init__(self, host, port, client_id):
+            self.client_id = client_id
+            seen.append(client_id)
+
+        def ping(self):
+            return True
+
+        def search_symbols(self, q):
+            return []
+
+    monkeypatch.setattr(app_mod, "IbkrSource", Spy)
+    config = Config(db_path=str(tmp_path / "ids.db"), data_sources=["ibkr"], ib_client_id=17)
+    app = create_app(config, start_jobs=False, clock=lambda: SAT)
+    assert sorted(seen) == [17, 18, 19] and len(set(seen)) == 3
+    # run source gets the configured id
+    assert app.state.sources[0].client_id == 17
+
+
+@pytest.mark.parametrize("path,body", [
+    ("/api/account/deposit", {"amount_cad": "1e40"}),
+    ("/api/account/convert", {"from_ccy": "CAD", "to_ccy": "USD", "amount": "1e40"}),
+])
+def test_huge_amounts_are_422(client, path, body):
+    assert client.post(path, json=body).status_code == 422
+
+
+def test_csv_import_rejects_bad_bytes_and_long_tickers(client):
+    wid = client.get("/api/watchlists").json()[0]["id"]
+    url = f"/api/watchlists/{wid}/import"
+    assert client.post(url, content=b"ticker,currency\n\xff\xfe,USD\n").status_code == 422
+    r = client.post(url, content=f"ticker,currency\n{'A' * 21},USD\nOK,USD\n")
+    assert r.json()["added"] == 1 and r.json()["skipped"][0]["row"] == 2
+    assert "longer" in r.json()["skipped"][0]["reason"]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -18,6 +18,17 @@ from invstr.money import cash, px
 
 Pct = Annotated[Decimal, Field(gt=0, le=100, allow_inf_nan=False)]
 Positive = Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+
+
+def money(v: Decimal) -> Decimal:
+    """cash() as a validator step: out-of-range amounts become a 422, not a 500."""
+    try:
+        v = cash(v)
+    except InvalidOperation as e:
+        raise ValueError("amount out of range") from e
+    if v <= 0:
+        raise ValueError("amount rounds to zero")
+    return v
 
 
 def jsonable(x):
@@ -57,10 +68,7 @@ class DepositBody(BaseModel):
     @field_validator("amount_cad")
     @classmethod
     def _quantize(cls, v: Decimal) -> Decimal:
-        v = cash(v)
-        if v <= 0:
-            raise ValueError("amount rounds to zero")
-        return v
+        return money(v)
 
 
 class ConvertBody(BaseModel):
@@ -72,10 +80,7 @@ class ConvertBody(BaseModel):
     @field_validator("amount")
     @classmethod
     def _quantize(cls, v: Decimal) -> Decimal:
-        v = cash(v)
-        if v <= 0:
-            raise ValueError("amount rounds to zero")
-        return v
+        return money(v)
 
     @model_validator(mode="after")
     def _distinct(self):
@@ -96,8 +101,11 @@ class WatchlistBody(BaseModel):
         return v
 
 
+TICKER_MAX = 20
+
+
 class SymbolBody(BaseModel):
-    ticker: Annotated[str, Field(min_length=1, max_length=20)]
+    ticker: Annotated[str, Field(min_length=1, max_length=TICKER_MAX)]
     currency: Literal["CAD", "USD"]
     exchange: str = ""
     con_id: int | None = None
