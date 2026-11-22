@@ -11,7 +11,7 @@ from sqlalchemy import select
 from invstr.api.deps import AccountDep, SessionDep, today_of
 from invstr.api.schemas import ConvertBody, DepositBody, jsonable, trade_view
 from invstr.fees import fx_fee_of
-from invstr.models import AccountSnapshot, CashEntry, Position, Symbol, Trade
+from invstr.models import AccountFlow, AccountSnapshot, CashEntry, Position, Symbol, Trade
 from invstr.paper.cash import InsufficientCash, balances, convert, deposit
 from invstr.paper.valuation import fx_on_or_before
 
@@ -22,6 +22,7 @@ RANGE_DAYS = {"1W": 7, "1M": 30, "3M": 91, "1Y": 365}
 
 @router.get("/ledger")
 def ledger(account_id: AccountDep, s: SessionDep, limit: int = Query(200, ge=1, le=1000)):
+    """Cash entries, trades and import flows (IMPORT / REIMPORT markers), newest first."""
     cash_rows = s.scalars(
         select(CashEntry).where(CashEntry.account_id == account_id)
         .order_by(CashEntry.date.desc(), CashEntry.id.desc()).limit(limit))
@@ -36,6 +37,11 @@ def ledger(account_id: AccountDep, s: SessionDep, limit: int = Query(200, ge=1, 
         .order_by(Trade.fill_date.desc(), Trade.id.desc()).limit(limit)).all()
     out += [{"type": "trade", "date": t.fill_date, **trade_view(t, sym)}
             for t, sym in trade_rows]
+    flow_rows = s.scalars(
+        select(AccountFlow).where(AccountFlow.account_id == account_id)
+        .order_by(AccountFlow.date.desc(), AccountFlow.id.desc()).limit(limit))
+    out += [{"type": "flow", "id": f.id, "date": f.date, "kind": f.kind,
+             "amount_cad": f.amount_cad, "note": f.note} for f in flow_rows]
     out.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
     return jsonable(out[:limit])
 

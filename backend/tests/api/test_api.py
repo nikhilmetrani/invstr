@@ -1115,3 +1115,21 @@ def test_import_preview_accepts_symbol_id_per_row(client):  # Important 3
     rows[0]["symbol_id"] = 9999
     r = client.post(f"{A}/import/preview", json={"rows": rows})
     assert (r.status_code, r.json()["detail"]) == (422, "unknown symbol_id")
+
+
+def test_ledger_lists_import_and_reimport_flows(client):  # Important 6
+    sid = new_symbol_id(client)
+    with db(client) as s:
+        load_bars(s, s.get(Symbol, sid), [bar(FRI, 12)])
+        s.commit()
+    acc = client.post("/api/accounts", json={"name": "Real"}).json()["id"]
+    url = f"/api/accounts/{acc}/import"
+    assert client.post(url, json=_holdings_body(sid)).status_code == 200
+    assert client.post(url, json=_holdings_body(sid, replace=True, shares=5)).status_code == 200
+    flows = [r for r in client.get(f"/api/accounts/{acc}/ledger").json() if r["type"] == "flow"]
+    assert [(r["kind"], r["amount_cad"], r["date"]) for r in flows] == [
+        ("IMPORT", "60.00", "2026-11-21"), ("REIMPORT", "-120.00", "2026-11-21"),
+        ("IMPORT", "120.00", "2026-11-21")]
+    assert flows[0]["note"] == "imported holdings"
+    assert client.get(f"{A}/ledger").json() == [
+        r for r in client.get(f"{A}/ledger").json() if r["type"] != "flow"]
