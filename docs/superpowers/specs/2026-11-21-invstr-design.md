@@ -137,3 +137,8 @@ These were not discussed explicitly. They're reasonable defaults chosen so the d
 - How the backend detects gateway login state and the re-login countdown.
 - Test strategy (the sizing, FX and backtest engines need thorough unit tests; correctness of the money maths matters most).
 - Build order. Suggested: data layer and IBKR/Yahoo fetch → indicators and signal engine → sizing and paper ledger → dashboard → strategy builder and backtester → screener → Docker packaging for the NAS.
+
+## Known limitations (v1)
+
+- Dividends are not credited to paper positions.
+- Split handling adjusts open positions (shares floored, average cost and stop divided by the ratio) only for clean ratios (p/q with q up to 10). Other history changes are flagged for a manual check and that day's stop is skipped for the symbol.

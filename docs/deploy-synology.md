@@ -36,7 +36,7 @@ Then point a VNC client at `localhost:5900` with the `VNC_SERVER_PASSWORD`.
 
 ### Startup order
 
-`depends_on` only waits for the gateway container to start, not for login and 2FA. The app therefore starts before the gateway is logged in. That is safe: IBKR connection failures are treated as the source being unavailable, runs fall back to Yahoo data, and the dashboard shows the gateway as disconnected. A run that happens before you approve 2FA may use Yahoo data; the dashboard shows the gateway as disconnected until login completes.
+`depends_on` only waits for the gateway container to start, not for login and 2FA. The app therefore starts before the gateway is logged in. That is safe: IBKR connection failures are treated as the source being unavailable and runs fall back to Yahoo data. A run that happens before you approve 2FA may use Yahoo data; the dashboard's Last run card lists the data sources each run used. Until its first health check (within a few seconds of start, then every 5 minutes) the dashboard shows the gateway as "not checked yet"; after that it shows it as disconnected until login completes.
 
 ### Live mode, read-only
 
@@ -44,7 +44,7 @@ Then point a VNC client at `localhost:5900` with the `VNC_SERVER_PASSWORD`.
 
 ### Running as root
 
-Both containers run as root; changing that is fragile with Synology bind-mount ownership, so it is left alone.
+The app container runs as root; changing that is fragile with Synology bind-mount ownership, so it is left alone.
 
 ## 6. Open the app
 
@@ -67,6 +67,11 @@ In the IBKR portal, Settings, Market Data Subscriptions, confirm you have subscr
 ## Memory (2 GB RAM)
 
 The DS220+ has 2 GB. Realistic budget: the gateway is capped at 1200 MB (768 MB Java heap plus overhead) and the app at 512 MB (typically much less), which leaves little for DSM itself. It works but is tight; if the NAS swaps (check Resource Monitor), upgrade the RAM (the DS220+ takes one SO-DIMM, up to 6 GB total) and avoid other heavy containers.
+
+## Known limitations
+
+- Dividends are not credited to paper positions; the paper account receives cash only from deposits and sells.
+- Stock splits adjust open positions (shares, average cost, stop) only when the split ratio is clean (p/q with q up to 10). Any other unexplained change in price history is flagged on the dashboard as "price history changed for X — check position", and that symbol's stop is not processed that day.
 
 ## Upgrading
 
