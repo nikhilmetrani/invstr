@@ -118,8 +118,17 @@ def import_preview(account_id: AccountDep, body: ImportPreviewBody, s: SessionDe
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
     else:
-        rows = [ImportRow(r.ticker.upper(), r.exchange, r.currency.upper(), r.shares, r.avg_cost)
-                for r in body.rows or []]
+        rows = []
+        for r in body.rows or []:
+            if r.symbol_id is None:
+                rows.append(ImportRow(r.ticker.upper(), r.exchange, r.currency.upper(),
+                                      r.shares, r.avg_cost))
+                continue
+            sym = s.get(Symbol, r.symbol_id)
+            if sym is None:
+                raise HTTPException(422, "unknown symbol_id")
+            rows.append(ImportRow(sym.ticker, sym.exchange, sym.currency, r.shares,
+                                  r.avg_cost, sym.id))
     return jsonable(preview(s, rows))
 
 

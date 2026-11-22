@@ -273,6 +273,7 @@ class ImportRowBody(BaseModel):
     currency: Annotated[str, Field(max_length=10)]
     shares: Annotated[Decimal, Field(allow_inf_nan=False, lt=Decimal("1e12"))]
     avg_cost: Annotated[Decimal, Field(allow_inf_nan=False, lt=Decimal("1e9"))]
+    symbol_id: int | None = None  # a symbol already resolved by search; wins over ticker
 
 
 class ImportPreviewBody(BaseModel):

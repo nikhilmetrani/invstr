@@ -1102,3 +1102,16 @@ def test_preview_without_price_says_it_is_being_fetched(client):  # Important 1c
                                                  "order_type": "MARKET"})
     assert (r.status_code, r.json()["detail"]) == (
         422, "prices are being fetched; try again in a moment")
+
+
+def test_import_preview_accepts_symbol_id_per_row(client):  # Important 3
+    sid = new_symbol_id(client, "BRK.B", "USD")
+    rows = [{"ticker": "BRK B", "currency": "USD", "shares": "2", "avg_cost": "300",
+             "symbol_id": sid}]
+    r = client.post(f"{A}/import/preview", json={"rows": rows})
+    assert r.status_code == 200, r.text
+    [p] = r.json()
+    assert (p["status"], p["symbol_id"], p["row"]["ticker"]) == ("OK", sid, "BRK.B")
+    rows[0]["symbol_id"] = 9999
+    r = client.post(f"{A}/import/preview", json={"rows": rows})
+    assert (r.status_code, r.json()["detail"]) == (422, "unknown symbol_id")

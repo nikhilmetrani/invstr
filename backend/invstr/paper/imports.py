@@ -34,6 +34,7 @@ class ImportRow:
     currency: str
     shares: Decimal
     avg_cost: Decimal
+    symbol_id: int | None = None  # already resolved (typed rows picked from search)
 
 
 @dataclass
@@ -86,8 +87,8 @@ def preview(s: Session, rows: list[ImportRow]) -> list[PreviewRow]:
         if r.avg_cost <= 0:
             out.append(PreviewRow(r, None, whole, "INVALID", "average cost must be positive"))
             continue
-        sid = s.scalar(select(Symbol.id).where(Symbol.ticker == r.ticker.upper(),
-                                               Symbol.currency == r.currency))
+        sid = r.symbol_id if r.symbol_id is not None else s.scalar(select(Symbol.id).where(
+            Symbol.ticker == r.ticker.upper(), Symbol.currency == r.currency))
         if sid is None:
             out.append(PreviewRow(r, None, whole, "UNMATCHED", "symbol not found; search for it"))
         elif whole != r.shares:
