@@ -1,0 +1,161 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import OrderTicket from "./OrderTicket";
+import type { Currency, OrderPreview, PreviewHolding } from "../api";
+
+const amd = { id: 7, ticker: "AMD", currency: "USD" as Currency, exchange: "NASDAQ", last_close: "142.10" };
+const shop = { id: 8, ticker: "SHOP", currency: "CAD" as Currency, exchange: "TSX", last_close: "100.00" };
+
+function preview(over: Partial<OrderPreview> = {}): OrderPreview {
+  return {
+    price_basis: "142.1000", suggested_shares: 40, max_shares: 52, stop_price: "127.89",
+    est_cost: "5684.00", currency: "USD", convert_cad: "7831.30", fx_fee_cad: "115.73",
+    total_cad: "7947.03", buying_power_after_cad: "2000.00", warnings: [], holdings: [], ...over,
+  };
+}
+
+function setup(
+  over: Partial<OrderPreview> = {},
+  props: Partial<React.ComponentProps<typeof OrderTicket>> = {},
+  symbol = amd,
+) {
+  const calls: { url: string; body: any }[] = [];
+  const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+    const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    if (url.endsWith("/settings")) return ok({ stop_pct: "10.00" });
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ url, body });
+    if (url.endsWith("/orders/preview")) return ok(preview(over));
+    if (url.endsWith("/orders")) return ok({ id: 1 });
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", fetchFn);
+  const onDone = vi.fn(); const onClose = vi.fn();
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <OrderTicket accountId={1} symbol={symbol} onDone={onDone} onClose={onClose} {...props} />
+    </QueryClientProvider>,
+  );
+  return { calls, onDone, onClose };
+}
+
+const held = (rows: PreviewHolding[]) => ({ holdings: rows });
+
+describe("OrderTicket", () => {
+  it("prefills suggested shares", async () => {
+    setup();
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    expect(screen.getByText("Risk rules suggest 40 (max 52)")).toBeInTheDocument();
+  });
+
+  it("limit shows price field and note", async () => {
+    setup();
+    expect(screen.queryByLabelText("Limit price")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Limit" }));
+    await userEvent.type(screen.getByLabelText("Limit price"), "140");
+    expect(screen.getByText("Fills on the next trading day if AMD trades at or below $140.00.")).toBeInTheDocument();
+  });
+
+  it("market day order shows next open note", async () => {
+    setup();
+    expect(screen.getByText("Fills at the next open.")).toBeInTheDocument();
+  });
+
+  it("over-limit warning shown but button enabled", async () => {
+    setup({ warnings: ["over your risk limit (max 52)"] });
+    expect(await screen.findByText("over your risk limit (max 52)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled();
+  });
+
+  it("USD buy shows convert and fee rows", async () => {
+    setup();
+    expect(await screen.findByText("Convert from CAD")).toBeInTheDocument();
+    expect(screen.getByText("FX fee")).toBeInTheDocument();
+    expect(screen.getByText("Total in CAD")).toBeInTheDocument();
+    expect(screen.getByText("Buying power after")).toBeInTheDocument();
+  });
+
+  it("CAD buy hides convert and fee rows", async () => {
+    setup({ currency: "CAD" }, {}, shop);
+    expect(await screen.findByText("Total in CAD")).toBeInTheDocument();
+    expect(screen.queryByText("Convert from CAD")).not.toBeInTheDocument();
+    expect(screen.queryByText("FX fee")).not.toBeInTheDocument();
+  });
+
+  it("sell is disabled without holdings", async () => {
+    setup();
+    await screen.findByText("Total in CAD");
+    expect(screen.getByRole("button", { name: "Sell" })).toBeDisabled();
+  });
+
+  it("sell with two holdings requires picking one", async () => {
+    setup(held([
+      { id: 11, source: "APP", strategy_name: "RSI swing", shares: 30 },
+      { id: 12, source: "IMPORT", strategy_name: null, shares: 10 },
+    ]));
+    await screen.findByText("Total in CAD");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sell" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Sell" }));
+    expect(screen.getByRole("button", { name: "Review sell" })).toBeDisabled();
+    expect(screen.queryByLabelText("Stop loss")).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Holding"), "12");
+    expect(screen.getByRole("option", { name: "RSI swing · 30 sh" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(10));
+    expect(screen.getByRole("button", { name: "Review sell" })).toBeEnabled();
+  });
+
+  it("sell above holding shares warns and blocks review", async () => {
+    setup(held([{ id: 11, source: "APP", strategy_name: "RSI swing", shares: 30 }]),
+      { side: "SELL", positionId: 11 });
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(30));
+    const sh = screen.getByLabelText("Shares");
+    await userEvent.clear(sh); await userEvent.type(sh, "31");
+    expect(screen.getByText("you hold only 30 shares")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review sell" })).toBeDisabled();
+  });
+
+  it("warns when a no-stop buy removes an existing stop", async () => {
+    setup(held([{ id: 11, source: "APP", strategy_name: "RSI swing", shares: 30 }]));
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    await userEvent.selectOptions(screen.getByLabelText("Stop loss"), "NONE");
+    expect(await screen.findByText("this removes the stop on your existing AMD holding")).toBeInTheDocument();
+  });
+
+  it("confirm places order with typed shares and stop mode", async () => {
+    const { calls, onDone } = setup({}, { signalId: 5 });
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    const sh = screen.getByLabelText("Shares");
+    await userEvent.clear(sh); await userEvent.type(sh, "25");
+    await userEvent.selectOptions(screen.getByLabelText("Stop loss"), "PCT_CUSTOM");
+    await userEvent.type(screen.getByLabelText("Stop %"), "8");
+    await userEvent.click(screen.getByRole("button", { name: "Review buy" }));
+    await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const placed = calls.find((c) => c.url.endsWith("/api/accounts/1/orders"))!;
+    expect(placed.body).toMatchObject({
+      side: "BUY", symbol_id: 7, shares: 25, order_type: "MARKET", tif: "DAY",
+      stop_mode: "PCT", stop_value: "8", signal_id: 5,
+    });
+  });
+
+  it("shows the server message when placing fails", async () => {
+    setup();
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    const base = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+    vi.stubGlobal("fetch", async (u: string, i?: RequestInit) =>
+      u.endsWith("/api/accounts/1/orders") && i?.method === "POST"
+        ? new Response(JSON.stringify({ detail: "shares must be positive" }), { status: 422 })
+        : base(u, i));
+    await userEvent.click(screen.getByRole("button", { name: "Review buy" }));
+    await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
+    expect(await screen.findByText("shares must be positive")).toBeInTheDocument();
+  });
+
+  it("close button calls onClose", async () => {
+    const { onClose } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Close ticket" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+});

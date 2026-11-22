@@ -1,0 +1,244 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  getAccountSettings, placeOrder, previewOrder,
+  type Currency, type OrderRequest, type OrderSide, type OrderType, type PreviewHolding, type Tif,
+} from "../api";
+import { money, price } from "../format";
+
+export interface TicketSymbol {
+  id: number; ticker: string; currency: Currency; exchange: string; last_close: string | null;
+}
+interface Props {
+  accountId: number;
+  symbol: TicketSymbol;
+  side?: OrderSide;
+  signalId?: number | null;
+  positionId?: number | null;
+  onDone: () => void;
+  onClose: () => void;
+}
+type StopChoice = "DEFAULT" | "PCT_CUSTOM" | "PRICE" | "NONE";
+
+const WIDE = "(min-width: 1100px)";
+const subscribeWide = (cb: () => void) => {
+  if (typeof window.matchMedia !== "function") return () => {};
+  const mq = window.matchMedia(WIDE);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+};
+/** Without matchMedia (tests) the ticket is treated as the desktop column. */
+const isWide = () => typeof window.matchMedia !== "function" || window.matchMedia(WIDE).matches;
+
+function holdingLabel(h: PreviewHolding) {
+  return `${h.source === "APP" ? (h.strategy_name ?? "App") : h.source} · ${h.shares} sh`;
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
+
+function Seg<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: { value: T; text: string; disabled?: boolean }[]; onChange: (v: T) => void;
+}) {
+  return (
+    <div className="seg" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" aria-pressed={o.value === value} disabled={o.disabled}
+          className={o.value === value ? "on" : undefined} onClick={() => onChange(o.value)}>{o.text}</button>
+      ))}
+    </div>
+  );
+}
+
+export default function OrderTicket({ accountId, symbol, side: initialSide, signalId, positionId, onDone, onClose }: Props) {
+  const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
+  const [side, setSide] = useState<OrderSide>(initialSide ?? "BUY");
+  const [orderType, setOrderType] = useState<OrderType>("MARKET");
+  const [limit, setLimit] = useState("");
+  const [shares, setShares] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [stopChoice, setStopChoice] = useState<StopChoice>("DEFAULT");
+  const [stopValue, setStopValue] = useState("");
+  const [tif, setTif] = useState<Tif>("DAY");
+  const [chosen, setChosen] = useState<number | null>(positionId ?? null);
+  const [confirming, setConfirming] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const settings = useQuery({ queryKey: ["account-settings", accountId], queryFn: () => getAccountSettings(accountId) });
+  const defaultPct = settings.data ? `${Number(settings.data.stop_pct)}%` : "Default";
+
+  const [holdings, setHoldings] = useState<PreviewHolding[]>([]);
+  const selected = side === "SELL"
+    ? holdings.find((h) => h.id === chosen) ?? (holdings.length === 1 ? holdings[0] : undefined)
+    : undefined;
+
+  const sharesN = /^\d+$/.test(shares) ? Number(shares) : 0;
+  const limitOk = orderType === "MARKET" || Number(limit) > 0;
+  const stopOk = side === "SELL" || stopChoice === "DEFAULT" || stopChoice === "NONE" || Number(stopValue) > 0;
+
+  const buildRequest = (n: number): OrderRequest => {
+    const req: OrderRequest = {
+      side, symbol_id: symbol.id, shares: n, order_type: orderType,
+      limit_price: orderType === "LIMIT" ? limit : null, tif, signal_id: signalId ?? null,
+      position_id: side === "SELL" ? (selected?.id ?? null) : null,
+    };
+    if (side === "SELL") req.stop_mode = "NONE";
+    else if (stopChoice === "NONE") req.stop_mode = "NONE";
+    else if (stopChoice === "PRICE") { req.stop_mode = "PRICE"; req.stop_value = stopValue || null; }
+    else { req.stop_mode = "PCT"; req.stop_value = stopChoice === "PCT_CUSTOM" && stopValue ? stopValue : null; }
+    return req;
+  };
+
+  const previewReq = buildRequest(sharesN || 1);
+  const key = JSON.stringify(previewReq);
+  const debounced = useDebounced(key, 300);
+  const preview = useQuery({
+    queryKey: ["order-preview", accountId, debounced],
+    queryFn: () => previewOrder(accountId, JSON.parse(debounced) as OrderRequest),
+    enabled: limitOk,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const p = preview.data;
+
+  useEffect(() => { if (p) setHoldings(p.holdings); }, [p]);
+
+  // Default the share count until the user types one.
+  useEffect(() => {
+    if (touched) return;
+    if (side === "SELL") { if (selected) setShares(String(selected.shares)); }
+    else if (p?.suggested_shares != null) setShares(String(p.suggested_shares));
+  }, [touched, side, selected, p]);
+
+  const canSell = holdings.length > 0;
+  const switchSide = (s: OrderSide) => {
+    setSide(s); setTouched(false); setShares(""); setConfirming(false); setError(null);
+    if (s === "SELL" && holdings.length !== 1) setChosen((c) => (holdings.some((h) => h.id === c) ? c : null));
+  };
+
+  const warnings = [...(p?.warnings ?? [])];
+  const overHeld = side === "SELL" && selected != null && sharesN > selected.shares;
+  if (overHeld) warnings.push(`you hold only ${selected!.shares} shares`);
+  if (side === "BUY" && stopChoice === "NONE" && holdings.some((h) => h.source === "APP"))
+    warnings.push(`this removes the stop on your existing ${symbol.ticker} holding`);
+
+  const blocked = sharesN < 1 || !limitOk || !stopOk || (side === "SELL" && !selected) || overHeld;
+  const verb = side === "BUY" ? "buy" : "sell";
+
+  const change = (fn: () => void) => () => { fn(); setConfirming(false); setError(null); };
+  const place = async () => {
+    setPlacing(true); setError(null);
+    try { await placeOrder(accountId, buildRequest(sharesN)); onDone(); }
+    catch (e) { setError(e instanceof Error ? e.message : "could not place order"); }
+    finally { setPlacing(false); }
+  };
+
+  const note = orderType === "LIMIT"
+    ? (Number(limit) > 0
+      ? `Fills on the next trading day if ${symbol.ticker} trades at or ${side === "BUY" ? "below" : "above"} ${price(limit)}.`
+      : null)
+    : "Fills at the next open.";
+  const usd = (p?.currency ?? symbol.currency) === "USD";
+  const lastLine = symbol.last_close ? ` · last close ${price(symbol.last_close, symbol.currency)}` : "";
+
+  const body = (
+    <div className={wide ? "ticket" : "ticket sheet"} role="region" aria-label="Order ticket">
+      <div className="tk-head">
+        <div>
+          <div className="tk-t">{symbol.ticker}</div>
+          <div className="tk-s">{symbol.exchange}{lastLine}</div>
+        </div>
+        <button type="button" className="tk-close" aria-label="Close ticket" onClick={onClose}>×</button>
+      </div>
+      <Seg label="Side" value={side} onChange={(v) => switchSide(v)}
+        options={[{ value: "BUY", text: "Buy" }, { value: "SELL", text: "Sell", disabled: !canSell }]} />
+      <Seg label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
+        options={[{ value: "MARKET", text: "Market" }, { value: "LIMIT", text: "Limit" }]} />
+
+      {orderType === "LIMIT" && (
+        <label className="fld"><span>Limit price</span>
+          <input type="number" min="0" step="0.01" inputMode="decimal" value={limit}
+            onChange={(e) => change(() => setLimit(e.target.value))()} /></label>
+      )}
+      {side === "SELL" && holdings.length > 1 && (
+        <label className="fld"><span>Holding</span>
+          <select value={chosen ?? ""} onChange={(e) => change(() => {
+            setChosen(e.target.value ? Number(e.target.value) : null); setTouched(false); setShares("");
+          })()}>
+            <option value="">Choose a holding</option>
+            {holdings.map((h) => <option key={h.id} value={h.id}>{holdingLabel(h)}</option>)}
+          </select></label>
+      )}
+      <label className="fld"><span>Shares</span>
+        <input type="number" min="1" step="1" inputMode="numeric" value={shares}
+          onChange={(e) => change(() => { setShares(e.target.value); setTouched(true); })()} /></label>
+      {side === "BUY" && p?.suggested_shares != null && (
+        <div className="hint">Risk rules suggest {p.suggested_shares} (max {p.max_shares})</div>
+      )}
+      {side === "BUY" && (
+        <>
+          <label className="fld"><span>Stop loss</span>
+            <select value={stopChoice} onChange={(e) => change(() => {
+              setStopChoice(e.target.value as StopChoice); setStopValue("");
+            })()}>
+              <option value="DEFAULT">{defaultPct}</option>
+              <option value="PCT_CUSTOM">Custom %</option>
+              <option value="PRICE">Price</option>
+              <option value="NONE">None</option>
+            </select></label>
+          {stopChoice === "PCT_CUSTOM" && (
+            <label className="fld"><span>Stop %</span>
+              <input type="number" min="0" step="0.1" value={stopValue}
+                onChange={(e) => change(() => setStopValue(e.target.value))()} /></label>
+          )}
+          {stopChoice === "PRICE" && (
+            <label className="fld"><span>Stop price</span>
+              <input type="number" min="0" step="0.01" value={stopValue}
+                onChange={(e) => change(() => setStopValue(e.target.value))()} /></label>
+          )}
+        </>
+      )}
+      <label className="fld"><span>Good for</span>
+        <select value={tif} onChange={(e) => change(() => setTif(e.target.value as Tif))()}>
+          <option value="DAY">Day</option>
+          <option value="GTC">Until cancelled</option>
+        </select></label>
+
+      {p && (
+        <div className="sum">
+          <div><span>{side === "BUY" ? "Est. cost" : "Est. proceeds"}</span><span>{price(p.est_cost, p.currency)}</span></div>
+          {side === "BUY" && usd && (
+            <>
+              <div><span>Convert from CAD</span><span>{price(p.convert_cad, "CAD")}</span></div>
+              <div><span>FX fee</span><span>{price(p.fx_fee_cad, "CAD")}</span></div>
+            </>
+          )}
+          <div><b>{side === "BUY" ? "Total in CAD" : "Net proceeds in CAD"}</b>
+            <b>{price(side === "BUY" ? p.total_cad : p.total_cad.replace(/^-/, ""), "CAD")}</b></div>
+          <div><span>Buying power after</span><span>{money(p.buying_power_after_cad, "CAD")}</span></div>
+        </div>
+      )}
+      {preview.error && <div className="tk-warn" role="alert">{(preview.error as Error).message}</div>}
+      {warnings.length > 0 && (
+        <ul className="tk-warn plain">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+      )}
+
+      {!confirming ? (
+        <button type="button" className="go" disabled={blocked} onClick={() => setConfirming(true)}>Review {verb}</button>
+      ) : (
+        <div className="confirm">
+          <button type="button" className="go" disabled={blocked || placing} onClick={place}>Place {verb} order</button>
+          <button type="button" className="link" onClick={() => setConfirming(false)}>Back</button>
+        </div>
+      )}
+      {error && <div className="tk-warn" role="alert">{error}</div>}
+      {note && <div className="note">{note}</div>}
+    </div>
+  );
+  return wide ? body : createPortal(body, document.body);
+}
