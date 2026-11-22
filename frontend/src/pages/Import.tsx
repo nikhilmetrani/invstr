@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import {
-  ApiError, getAccountSettings, getDashboard, importCommit, importIbkr, importPreview,
+  ApiError, getAccountSettings, getDashboard, importCommit, importIbkr, importPreview, importWealthsimple,
+  isWealthsimpleCsv, type WsAccount,
   searchSymbols, upsertSymbol, type ImportPreviewRow, type ImportRowIn, type SymbolRef,
 } from "../api";
 
@@ -58,7 +59,12 @@ export default function Import() {
   const [cad, setCad] = useState("0");
   const [usd, setUsd] = useState("0");
   const [typed, setTyped] = useState<Typed[]>([{ key: 0, ref: null, symbolId: null, shares: "", avg_cost: "" }]);
-  const [cashFromIbkr, setCashFromIbkr] = useState(false);
+  // Cash that came with the rows (IBKR, Wealthsimple) belongs to them, not to a later CSV or typed import.
+  const [cashFromSource, setCashFromSource] = useState(false);
+  const [wsCsv, setWsCsv] = useState("");
+  const [wsAccounts, setWsAccounts] = useState<WsAccount[]>([]);
+  const [wsAccount, setWsAccount] = useState("");
+  const [wsNotes, setWsNotes] = useState<string[] | null>(null);
   const [ibkrAccounts, setIbkrAccounts] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -74,8 +80,8 @@ export default function Import() {
     mutationFn: (body: { csv: string } | { rows: ImportRowIn[] }) => importPreview(accountId, body),
     onSuccess: (rows) => {
       show(rows);
-      // IBKR's cash belongs to the IBKR holdings, not to a CSV or typed import.
-      if (cashFromIbkr) { setCad("0"); setUsd("0"); setCashFromIbkr(false); }
+      if (cashFromSource) { setCad("0"); setUsd("0"); setCashFromSource(false); }
+      setWsNotes(null);
     },
     onError: fail,
   });
@@ -85,9 +91,21 @@ export default function Import() {
       setIbkrAccounts(r.accounts);
       if (r.preview.length === 0 && r.accounts.length > 1) { setItems(null); return; }
       show(r.preview);
-      setCad(r.cash.CAD ?? "0"); setUsd(r.cash.USD ?? "0"); setCashFromIbkr(true);
+      setCad(r.cash.CAD ?? "0"); setUsd(r.cash.USD ?? "0"); setCashFromSource(true); setWsNotes(null);
     },
     onError: (e) => fail(e instanceof ApiError && e.status === 503 ? "IBKR gateway not connected" : e),
+  });
+  const ws = useMutation({
+    mutationFn: ({ csv, account }: { csv: string; account?: string }) => importWealthsimple(accountId, csv, account),
+    onSuccess: (r) => {
+      setWsAccounts(r.accounts);
+      if (r.account === null) { setItems(null); setWsNotes(null); return; }
+      setWsAccount(r.account);
+      show(r.preview);
+      setCad(r.cash.CAD ?? "0"); setUsd(r.cash.USD ?? "0"); setCashFromSource(true);
+      setWsNotes(r.notes);
+    },
+    onError: fail,
   });
   const resolve = useMutation({
     mutationFn: ({ key, ref }: { key: number; ref: SymbolRef }) => upsertSymbol(ref).then((s) => ({ key, ref, id: s.id })),
@@ -107,6 +125,7 @@ export default function Import() {
     ? dash.data.positions.length === 0 && Number(dash.data.account.cad_cash) === 0 && Number(dash.data.account.usd_cash) === 0
     : false;
   const importable = (items ?? []).filter((it) => !it.excluded && it.symbolId != null && it.p.status !== "INVALID");
+  const negativeCash = Number(cad) < 0 || Number(usd) < 0;
   const pending = (items ?? []).filter((it) => !it.excluded && it.symbolId == null && it.p.status !== "INVALID");
 
   const commit = useMutation({
@@ -130,7 +149,10 @@ export default function Import() {
   const readFile = async (f: File | undefined) => {
     if (!f) return;
     setError("");
-    preview.mutate({ csv: await f.text() });
+    const text = await f.text();
+    setWsAccounts([]); setWsAccount("");
+    if (isWealthsimpleCsv(text)) { setWsCsv(text); ws.mutate({ csv: text }); }
+    else { setWsCsv(""); preview.mutate({ csv: text }); }
   };
   const onFile = (e: ChangeEvent<HTMLInputElement>) => readFile(e.target.files?.[0]);
   const setItem = (key: number, patch: Partial<Item>) =>
@@ -191,7 +213,18 @@ export default function Import() {
             <b>Choose a CSV file</b>or drop it here
           </label>
           <p className="note"><a href={TEMPLATE_HREF} download="invstr-import-template.csv">Download the template</a></p>
-          <p className="note">Columns: ticker, exchange, currency, shares, avg_cost. The Wealthsimple format will be added once a sample export is available.</p>
+          <p className="note">Accepts a Wealthsimple activities export, or the template with columns
+            ticker, exchange, currency, shares, avg_cost.</p>
+          {wsAccounts.length > 1 && (
+            <div className="row">
+              <select aria-label="Wealthsimple account" value={wsAccount} onChange={(e) => setWsAccount(e.target.value)}>
+                <option value="">Choose an account</option>
+                {wsAccounts.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+              </select>
+              <button className="primary" disabled={!wsAccount || ws.isPending}
+                onClick={() => { setError(""); ws.mutate({ csv: wsCsv, account: wsAccount }); }}>Load account</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -225,6 +258,17 @@ export default function Import() {
       {items && (
         <section aria-label="Review">
           <h3>Review</h3>
+          {wsNotes && (
+            <div className="banner" role="note">
+              <b>Built from the activity in this file.</b> Holdings and cash are only complete if the export
+              starts when the account was opened. Check them against Wealthsimple before importing.
+              {(Number(cad) < 0 || Number(usd) < 0) && (
+                <p className="error">Cash came out negative, so earlier deposits are missing from the file.
+                  Export the full history, or correct the cash below.</p>
+              )}
+              {wsNotes.length > 0 && <ul>{wsNotes.map((n) => <li key={n}>{n}</li>)}</ul>}
+            </div>
+          )}
           {items.length === 0 && <p className="muted">No holdings found.</p>}
           <div className="scroll">
             <table>
@@ -270,6 +314,7 @@ export default function Import() {
             <label>Cash USD <input type="number" aria-label="Cash USD" value={usd} onChange={(e) => setUsd(e.target.value)} /></label>
           </div>
           {pending.length > 0 && <p className="hint">Resolve or exclude the unmatched rows to continue.</p>}
+          {negativeCash && <p className="error small">Cash can't be negative. Correct it to continue.</p>}
           {confirming ? (
             <div className="banner" role="alertdialog" aria-label="Confirm replace">
               <p>This replaces all holdings and cash in {name}. Pending orders are cancelled. Trade history is kept.</p>
@@ -279,7 +324,7 @@ export default function Import() {
               </div>
             </div>
           ) : (
-            <button className="primary" disabled={pending.length > 0 || commit.isPending || dash.isPending || (importable.length === 0 && Number(cad) === 0 && Number(usd) === 0)}
+            <button className="primary" disabled={pending.length > 0 || negativeCash || commit.isPending || dash.isPending || (importable.length === 0 && Number(cad) === 0 && Number(usd) === 0)}
               onClick={onImport}>Import</button>
           )}
         </section>

@@ -201,6 +201,19 @@ export const importPreview = (a: number, body: { csv: string } | { rows: ImportR
 export const importIbkr = (a: number, accountCode?: string) =>
   request<IbkrPortfolio>(`${acct(a)}/import/ibkr`, json("POST",
     accountCode ? { account_code: accountCode } : {}));
+export interface WsAccount { key: string; label: string }
+export interface WealthsimplePreview {
+  accounts: WsAccount[]; account: string | null; preview: ImportPreviewRow[];
+  cash: Record<string, string>; notes: string[];
+}
+export const importWealthsimple = (a: number, csv: string, account?: string) =>
+  request<WealthsimplePreview>(`${acct(a)}/import/wealthsimple`, json("POST",
+    account ? { csv, account } : { csv }));
+/** A Wealthsimple activities export (vs the app's own template). */
+export const isWealthsimpleCsv = (text: string) => {
+  const head = text.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0].toLowerCase();
+  return head.includes("activity_type") && head.includes("account_id") && head.includes("net_cash_amount");
+};
 export const importCommit = (a: number, body: ImportCommitBody) =>
   request<AccountSettings>(`${acct(a)}/import`, json("POST", body));
 

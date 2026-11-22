@@ -13,3 +13,6 @@ __pycache__/
 *.db
 *.db-*
 *.swp
+
+# Wealthsimple exports (contain account numbers)
+activities-export-*.csv

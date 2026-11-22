@@ -293,6 +293,12 @@ class IbkrImportBody(BaseModel):
     account_code: Annotated[str, Field(min_length=1, max_length=50)] | None = None
 
 
+class WealthsimpleImportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    csv: Annotated[str, Field(min_length=1, max_length=5_000_000)]
+    account: Annotated[str, Field(min_length=1, max_length=50)] | None = None
+
+
 class ImportCommitRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol_id: int

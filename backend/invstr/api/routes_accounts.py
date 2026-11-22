@@ -21,6 +21,7 @@ from invstr.api.schemas import (
     IbkrImportBody,
     ImportCommitBody,
     ImportPreviewBody,
+    WealthsimpleImportBody,
     jsonable,
 )
 from invstr.calendar import latest_completed_session
@@ -38,6 +39,7 @@ from invstr.paper.imports import (
     preview,
 )
 from invstr.paper.valuation import all_accounts_summary
+from invstr.paper.wealthsimple import parse_activities
 
 router = APIRouter(prefix="/api/accounts")
 
@@ -130,6 +132,27 @@ def import_preview(account_id: AccountDep, body: ImportPreviewBody, s: SessionDe
             rows.append(ImportRow(sym.ticker, sym.exchange, sym.currency, r.shares,
                                   r.avg_cost, sym.id))
     return jsonable(preview(s, rows))
+
+
+@router.post("/{account_id}/import/wealthsimple")
+def import_wealthsimple(account_id: AccountDep, body: WealthsimpleImportBody, s: SessionDep):
+    """Preview one Wealthsimple account from an activities export. With several accounts in the
+    file and none chosen, returns the list to choose from and an empty preview."""
+    try:
+        accts = parse_activities(body.csv)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    listing = [{"key": a.key, "label": a.label} for a in accts]
+    chosen = next((a for a in accts if a.key == body.account), None)
+    if body.account is not None and chosen is None:
+        raise HTTPException(422, f"account {body.account} is not in this file")
+    if chosen is None and len(accts) == 1:
+        chosen = accts[0]
+    if chosen is None:
+        return jsonable({"accounts": listing, "account": None, "preview": [],
+                         "cash": {"CAD": "0", "USD": "0"}, "notes": []})
+    return jsonable({"accounts": listing, "account": chosen.key, "preview": preview(s, chosen.rows),
+                     "cash": chosen.cash, "notes": chosen.notes})
 
 
 @router.post("/{account_id}/import/ibkr")

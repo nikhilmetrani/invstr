@@ -9,7 +9,8 @@ const prow = (ticker: string, status: string, over: object = {}) => ({
   symbol_id: status === "UNMATCHED" ? null : 5, shares: 10, status, note: "", ...over,
 });
 
-function setup(o: { empty?: boolean; ibkr?: unknown; ibkrEnabled?: boolean; preview?: unknown[] } = {}) {
+function setup(o: { empty?: boolean; ibkr?: unknown; ibkrEnabled?: boolean; preview?: unknown[];
+  ws?: (body: { csv: string; account?: string }) => unknown } = {}) {
   const calls: { url: string; method?: string; body?: any }[] = [];
   const empty = o.empty ?? true;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -22,6 +23,7 @@ function setup(o: { empty?: boolean; ibkr?: unknown; ibkrEnabled?: boolean; prev
     if (url === "/api/accounts/1/settings") return ok({ name: "TFSA" });
     if (url === "/api/accounts/1/import/preview") return ok(o.preview ?? []);
     if (url === "/api/accounts/1/import/ibkr") return ok(o.ibkr);
+    if (url === "/api/accounts/1/import/wealthsimple") return ok(o.ws?.(JSON.parse(String(init!.body))));
     if (url.startsWith("/api/symbols/search")) return ok([{ ticker: "AAPL", currency: "USD", exchange: "NASDAQ", con_id: 1 }]);
     if (url === "/api/symbols") return ok({ id: 9, ticker: "AAPL", currency: "USD", exchange: "NASDAQ", con_id: 1, name: "" });
     if (url === "/api/accounts/1/import") return ok({ name: "TFSA" });
@@ -63,7 +65,7 @@ describe("Import", () => {
     expect(screen.getByText("Unmatched")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Download the template" }).getAttribute("href")).toMatch(/^data:text\/csv/);
-    expect(screen.getByText(/Wealthsimple format will be added/)).toBeInTheDocument();
+    expect(screen.getByText(/Accepts a Wealthsimple activities export/)).toBeInTheDocument();
   });
 
   it("unmatched resolved via search", async () => {
@@ -158,5 +160,42 @@ describe("Import", () => {
     setup({ ibkrEnabled: false });
     await userEvent.click(screen.getByRole("tab", { name: "From IBKR" }));
     expect(await screen.findByText("IBKR is not enabled")).toBeInTheDocument();
+  });
+
+  const WS = "effective_date,account_id,account_name,activity_type,symbol,currency,quantity,unit_price,net_cash_amount\n";
+  const two = [{ key: "N1", label: "Non-registered (…N1)" }, { key: "T1", label: "TFSA (…T1)" }];
+
+  it("a Wealthsimple export asks which account, then fills holdings, cash and notes", async () => {
+    const calls = setup({
+      ibkrEnabled: false,
+      ws: (b) => b.account
+        ? { accounts: two, account: "N1", preview: [prow("NVDA", "OK", { row: { ticker: "NVDA", exchange: "", currency: "USD", shares: "100", avg_cost: "153.1124" } })],
+            cash: { CAD: "39807.76", USD: "0.00" }, notes: ["Dividend: 1 row counted in cash only"] }
+        : { accounts: two, account: null, preview: [], cash: { CAD: "0", USD: "0" }, notes: [] },
+    });
+    await upload(WS);
+    await userEvent.selectOptions(await screen.findByLabelText("Wealthsimple account"), "N1");
+    await userEvent.click(screen.getByRole("button", { name: "Load account" }));
+    expect(await screen.findByText(/Built from the activity in this file/)).toBeInTheDocument();
+    expect(screen.getByText("Dividend: 1 row counted in cash only")).toBeInTheDocument();
+    expect(screen.getByLabelText("Cash CAD")).toHaveValue(39807.76);
+    expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+    const wsCalls = calls.filter((c) => c.url.endsWith("/import/wealthsimple"));
+    expect(wsCalls.map((c) => c.body.account)).toEqual([undefined, "N1"]);
+    expect(calls.some((c) => c.url.endsWith("/import/preview"))).toBe(false);
+  });
+
+  it("negative cash from a partial export blocks the import and says why", async () => {
+    setup({
+      ibkrEnabled: false,
+      ws: () => ({ accounts: [two[0]], account: "N1", preview: [prow("NVDA", "OK")],
+        cash: { CAD: "-29792.24", USD: "0.00" }, notes: [] }),
+    });
+    await upload(WS);
+    expect(await screen.findByText(/earlier deposits are missing/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+    await userEvent.clear(screen.getByLabelText("Cash CAD"));
+    await userEvent.type(screen.getByLabelText("Cash CAD"), "39807.76");
+    expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
   });
 });

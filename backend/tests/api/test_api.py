@@ -1170,3 +1170,35 @@ def test_status_yahoo_only_has_no_gateway(tmp_path):
     with TestClient(create_app(config, sources=[], start_jobs=False, clock=lambda: SAT)) as c:
         st = c.get("/api/status").json()
         assert st["ibkr_enabled"] is False and st["gateway"] is None
+
+
+WS_HEAD = ("effective_date,effective_time,settlement_date,account_id,account_name,account_type,"
+           "activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,"
+           "unit_price,commission,net_cash_amount\n")
+
+
+def test_wealthsimple_import_asks_for_the_account_then_previews(client):
+    with db(client) as s:
+        s.add(Symbol(ticker="NVDA", currency="USD", exchange="NASDAQ", name="NVIDIA"))
+        s.commit()
+    text = (WS_HEAD
+            + "2026-11-01,0,,T1CAD,TFSA,TFSA,MoneyMovement,EFT,Deposit,,,,CAD,5000,,,5000\n"
+            + '2026-11-19,0,,N1CAD,Non-registered,Non-registered,Trade,BUY,"NVDA: Bought, FX Rate: 1.5",'
+              "LONG,NVDA,NVIDIA,CAD,10.5,300,0,-3150\n")
+    r = client.post(f"{A}/import/wealthsimple", json={"csv": text}).json()
+    assert r["accounts"] == [{"key": "N1CAD", "label": "Non-registered (…1CAD)"},
+                             {"key": "T1CAD", "label": "TFSA (…1CAD)"}]
+    assert r["preview"] == [] and r["account"] is None
+    r = client.post(f"{A}/import/wealthsimple", json={"csv": text, "account": "N1CAD"}).json()
+    assert r["account"] == "N1CAD" and r["cash"] == {"CAD": "-3150.00", "USD": "0.00"}
+    [p] = r["preview"]
+    assert p["status"] == "FLOORED" and p["shares"] == 10 and p["row"]["avg_cost"] == "200.0000"
+    assert p["row"]["currency"] == "USD" and p["symbol_id"] is not None
+
+
+def test_wealthsimple_import_single_account_and_errors(client):
+    text = WS_HEAD + "2026-11-01,0,,T1CAD,TFSA,TFSA,MoneyMovement,EFT,Deposit,,,,CAD,5000,,,5000\n"
+    r = client.post(f"{A}/import/wealthsimple", json={"csv": text}).json()
+    assert r["account"] == "T1CAD" and r["cash"]["CAD"] == "5000.00" and r["preview"] == []
+    assert client.post(f"{A}/import/wealthsimple", json={"csv": text, "account": "ZZ"}).status_code == 422
+    assert client.post(f"{A}/import/wealthsimple", json={"csv": "ticker\n"}).status_code == 422
