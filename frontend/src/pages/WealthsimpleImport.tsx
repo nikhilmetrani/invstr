@@ -6,6 +6,7 @@ import {
   type ImportPreviewRow, type SymbolRef, type WsBulkItem, type WsFileAccount,
 } from "../api";
 import Drawer from "../components/Drawer";
+import { qty } from "../format";
 import PageHeader from "../components/PageHeader";
 import SymbolSearch from "../components/SymbolSearch";
 
@@ -14,7 +15,7 @@ interface Acct {
   src: WsFileAccount; include: boolean; name: string; cad: string; usd: string; rows: Row[];
 }
 
-const BADGE: Record<string, string> = { OK: "OK", FLOORED: "Floored", UNMATCHED: "Unmatched", INVALID: "Invalid" };
+const BADGE: Record<string, string> = { OK: "OK", FLOORED: "Rounded", UNMATCHED: "Unmatched", INVALID: "Invalid" };
 
 function toAcct(a: WsFileAccount): Acct {
   return {
@@ -80,12 +81,12 @@ function AccountCard({ a, set }: { a: Acct; set: (patch: Partial<Acct>) => void 
                 <tbody>
                   {a.rows.map((r) => {
                     const unmatched = r.p.status === "UNMATCHED" && r.symbolId == null;
-                    const floored = r.p.status !== "INVALID" && Number(r.p.row.shares) !== r.p.shares;
+                    const floored = r.p.status !== "INVALID" && Number(r.p.row.shares) !== Number(r.p.shares);
                     const status = unmatched ? "UNMATCHED" : floored ? "FLOORED" : r.p.status === "UNMATCHED" ? "OK" : r.p.status;
                     return (
                       <tr key={r.key} style={r.excluded ? { opacity: 0.5 } : undefined}>
                         <td>{r.p.row.ticker} <span className="muted small">{r.label ?? r.p.row.exchange} {r.p.row.currency}</span></td>
-                        <td>{r.p.shares}{floored && <span className="muted small"> of {Number(r.p.row.shares)}</span>}</td>
+                        <td>{qty(r.p.shares)}{floored && <span className="muted small"> of {Number(r.p.row.shares)}</span>}</td>
                         <td>{r.p.row.avg_cost}</td>
                         <td>
                           <span className="tag">{BADGE[status]}</span>

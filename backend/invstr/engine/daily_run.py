@@ -8,9 +8,9 @@ are retried by the next catch-up.
 
 Splits: bars are split-adjusted, so when ensure_bars rewrites a symbol's history and
 reports a clean split ratio, every OPEN position in it is re-expressed in post-split units
-(shares x ratio, floored: a fractional post-split share is dropped with no cash in lieu;
-avg_cost and stop / ratio) before fills and stops, and so is every PENDING order (shares
-floored, cancelled at 0; limit and PRICE stop / ratio). The adjustment commits together
+(shares x ratio to 4 decimal places; avg_cost and stop / ratio) before fills and stops, and
+so is every PENDING order (shares the same way, cancelled at 0; limit and PRICE stop /
+ratio). The adjustment commits together
 with the rewritten bars, so a later failure of the day cannot leave new bars with old
 shares.
 A history change without a clean ratio is flagged and that symbol's stops are skipped for
@@ -156,7 +156,7 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             r = ensure_bars(s, sym, d, sources)
             entry = {"symbol": sym.ticker,
                      "source": r.source or (None if r.missing else "cache")}
-            if r.split_ratio is not None and apply_split(s, sym.id, r.split_ratio):
+            if r.split_ratio is not None and apply_split(s, sym.id, r.split_ratio, on=d):
                 notes.append(f"split {sym.ticker} {_ratio_label(r.split_ratio)} "
                              "applied to positions")
             if r.history_changed or sym.ticker in flagged:

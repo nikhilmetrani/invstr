@@ -6,7 +6,7 @@ import Import from "./Import";
 
 const prow = (ticker: string, status: string, over: object = {}) => ({
   row: { ticker, exchange: "NASDAQ", currency: "USD", shares: "10", avg_cost: "150" },
-  symbol_id: status === "UNMATCHED" ? null : 5, shares: 10, status, note: "", ...over,
+  symbol_id: status === "UNMATCHED" ? null : 5, shares: "10", status, note: "", ...over,
 });
 
 function setup(o: { empty?: boolean; ibkr?: unknown; ibkrEnabled?: boolean; preview?: unknown[];
@@ -57,11 +57,11 @@ describe("Import", () => {
     expect(await screen.findByLabelText("CSV file")).toBeInTheDocument();
   });
 
-  it("csv preview shows floored and unmatched", async () => {
-    setup({ preview: [prow("AAPL", "FLOORED", { note: "10.5 → 10" }), prow("ZZZ", "UNMATCHED")] });
+  it("csv preview shows rounded and unmatched", async () => {
+    setup({ preview: [prow("AAPL", "FLOORED", { note: "10.123456 → 10.1234" }), prow("ZZZ", "UNMATCHED")] });
     await upload();
-    expect(await screen.findByText("Floored")).toBeInTheDocument();
-    expect(screen.getByText("10.5 → 10")).toBeInTheDocument();
+    expect(await screen.findByText("Rounded")).toBeInTheDocument();
+    expect(screen.getByText("10.123456 → 10.1234")).toBeInTheDocument();
     expect(screen.getByText("Unmatched")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Download the template" }).getAttribute("href")).toMatch(/^data:text\/csv/);
@@ -78,7 +78,7 @@ describe("Import", () => {
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByText("HOME");
     const commit = calls.find((c) => c.url === "/api/accounts/1/import")!;
-    expect(commit.body.rows).toEqual([{ symbol_id: 9, shares: 10, avg_cost: "150" }]);
+    expect(commit.body.rows).toEqual([{ symbol_id: 9, shares: "10", avg_cost: "150" }]);
     expect(commit.body.replace).toBe(false);
   });
 
@@ -112,20 +112,20 @@ describe("Import", () => {
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByText("HOME");
     expect(calls.filter((c) => c.url.startsWith("/api/symbols/search"))).toHaveLength(1);
-    expect(calls.find((c) => c.url === "/api/accounts/1/import")!.body.rows).toEqual([{ symbol_id: 9, shares: 10, avg_cost: "150" }]);
+    expect(calls.find((c) => c.url === "/api/accounts/1/import")!.body.rows).toEqual([{ symbol_id: 9, shares: "10", avg_cost: "150" }]);
   });
 
-  it("a resolved unmatched row with fractional shares stays floored", async () => {
+  it("a resolved unmatched row with too many decimals stays reported as rounded", async () => {
     setup({ preview: [prow("AAPL", "UNMATCHED", {
-      row: { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", shares: "10.5", avg_cost: "150" },
-      note: "symbol not found; search for it" })] });
+      row: { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", shares: "10.123456", avg_cost: "150" },
+      shares: "10.1234", note: "symbol not found; search for it" })] });
     await upload();
-    expect(await screen.findByText("10.5 → 10", { exact: false })).toBeInTheDocument();
+    expect(await screen.findByText("10.123456 → 10.1234", { exact: false })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Resolve AAPL"), "AAPL");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     await userEvent.click(await screen.findByRole("button", { name: /AAPL NASDAQ/ }));
-    expect(await screen.findByText("Floored")).toBeInTheDocument();
-    expect(screen.getByText("10.5 → 10")).toBeInTheDocument();
+    expect(await screen.findByText("Rounded")).toBeInTheDocument();
+    expect(screen.getByText("10.123456 → 10.1234")).toBeInTheDocument();
     expect(screen.queryByText("OK")).not.toBeInTheDocument();
   });
 

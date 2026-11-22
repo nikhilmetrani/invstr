@@ -35,18 +35,16 @@ def fx_on_or_before(s: Session, d: date) -> FxResult | None:
     return FxResult(row.usd_cad, row.date, row.date < d, row.source)
 
 
-def _later_shares(s: Session, d: date, side: str) -> dict[int, int]:
-    """Shares traded on `side` after `d`, per position."""
-    return dict(
-        s.execute(
-            select(Trade.position_id, func.sum(Trade.shares))
-            .where(Trade.side == side, Trade.fill_date > d)
-            .group_by(Trade.position_id)
-        ).all()
-    )
+def _later_shares(s: Session, d: date, side: str) -> dict[int, Decimal]:
+    """Shares traded on `side` after `d`, per position (summed exactly, not in SQL)."""
+    out: dict[int, Decimal] = {}
+    for pid, n in s.execute(select(Trade.position_id, Trade.shares)
+                            .where(Trade.side == side, Trade.fill_date > d)):
+        out[pid] = out.get(pid, Decimal(0)) + n
+    return out
 
 
-def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, int, str]]:
+def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, Decimal, str]]:
     """(position, shares held at end of d, currency) for positions open at the end of d.
 
     A position holds its shares less later buys plus later partial sells. A closing sell

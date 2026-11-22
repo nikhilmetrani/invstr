@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Currency, PositionView } from "../api";
-import { price } from "../format";
+import { price, qty } from "../format";
 
 const money = (v: string, c: Currency) => {
   const p = price(v.replace("-", ""));
@@ -37,7 +37,7 @@ export default function HoldingsList({ positions, selectedId, onSell, onSaveStop
                 <span className="t">{p.ticker}</span>
                 {p.source !== "APP" && <span className="tag">Imported</span>}
                 <span className="s">
-                  {p.shares} sh · avg {money(p.avg_cost, p.currency)} ·{" "}
+                  {qty(p.shares)} sh · avg {money(p.avg_cost, p.currency)} ·{" "}
                   {p.stop_price ? `stop ${money(p.stop_price, p.currency)}` : "no stop"}
                 </span>
               </span>

@@ -6,8 +6,6 @@ account linked to it (`Account.external_ref`), or into a new one; all in one tra
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -53,7 +51,7 @@ def backfill_or_raise(s: Session, request: Request, symbols: list[Symbol]) -> No
 
 def preview_rows(symbols: dict[int, Symbol], rows: list[ImportCommitRow]) -> list[PreviewRow]:
     return [PreviewRow(ImportRow(symbols[r.symbol_id].ticker, symbols[r.symbol_id].exchange,
-                                 symbols[r.symbol_id].currency, Decimal(r.shares), r.avg_cost),
+                                 symbols[r.symbol_id].currency, r.shares, r.avg_cost),
                        r.symbol_id, r.shares, "OK") for r in rows]
 
 

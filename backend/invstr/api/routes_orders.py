@@ -15,7 +15,7 @@ from invstr.data.store import last_close_on_or_before
 from invstr.engine.signals import skip_signal, suggest
 from invstr.fees import fee_cad, fx_fee_of
 from invstr.models import Order, Position, Signal, SignalAction, Strategy, Symbol
-from invstr.money import cash, px
+from invstr.money import cash, px, qty_str
 from invstr.paper.cash import balances, reserved
 from invstr.paper.orders import (
     DuplicateOrder,
@@ -106,7 +106,7 @@ def preview(account_id: AccountDep, body: OrderBody, request: Request, s: Sessio
         if sizing is not None:
             suggested, max_shares = sizing.shares, min(sizing.by_risk, sizing.by_cap)
             if req.shares > max_shares:
-                warnings.append(f"over your risk limit (max {max_shares})")
+                warnings.append(f"over your risk limit (max {qty_str(max_shares)})")
             if req.shares > sizing.by_cap:
                 warnings.append("over your concentration limit")
         if ignored:

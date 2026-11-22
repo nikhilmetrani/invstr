@@ -106,7 +106,7 @@ def test_run_day_processes_each_account(s):
     assert run.status == "OK"
     assert (o1.status, o2.status) == ("FILLED", "FILLED")
     by_acc = {p.account_id: p.shares for p in s.scalars(select(Position))}
-    assert by_acc == {1: 10, acc2.id: 16}
+    assert by_acc == {1: 10, acc2.id: Decimal("16.3935")}  # 1000 / 61, as the ledger rounds it
     assert o2.note == "reduced from 100 shares: not enough cash"
     snaps = {x.account_id: x.total_cad for x in s.scalars(select(AccountSnapshot))}
     assert snaps == {1: Decimal("100000.00"), acc2.id: Decimal("1000.00"),
@@ -473,14 +473,14 @@ def test_split_adjusts_open_position_and_avoids_false_stop(s):
     assert "split AAA 2:1 applied to positions" in run.message
 
 
-def test_split_floors_fractional_shares(s):
+def test_split_keeps_fractional_shares(s):
     _, pos, src = _split_world(s, 50.0 / 1.5, shares=101)  # 3:2
 
     run = run_day(s, D_LAST, [src], late=False)
 
     s.refresh(pos)
     assert (pos.shares, pos.avg_cost, pos.stop_price) == (
-        151, Decimal("33.3333"), Decimal("30.0000"))  # 151.5 floored
+        Decimal("151.5"), Decimal("33.3333"), Decimal("30.0000"))  # 101 x 3/2, kept exactly
     assert "split AAA 3:2 applied to positions" in run.message
 
 

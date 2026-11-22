@@ -5,7 +5,7 @@ import {
   getAccountSettings, placeOrder, previewOrder,
   type Currency, type OrderRequest, type OrderSide, type OrderType, type PreviewHolding, type Tif,
 } from "../api";
-import { money, price } from "../format";
+import { isQty, money, price, qty } from "../format";
 
 export interface TicketSymbol {
   id: number; ticker: string; currency: Currency; exchange: string; last_close: string | null;
@@ -32,7 +32,7 @@ const subscribeWide = (cb: () => void) => {
 const isWide = () => typeof window.matchMedia !== "function" || window.matchMedia(WIDE).matches;
 
 function holdingLabel(h: PreviewHolding) {
-  return `${h.source === "APP" ? (h.strategy_name ?? "App") : h.source} · ${h.shares} sh`;
+  return `${h.source === "APP" ? (h.strategy_name ?? "App") : h.source} · ${qty(h.shares)} sh`;
 }
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -78,11 +78,13 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
     ? holdings.find((h) => h.id === chosen) ?? (holdings.length === 1 ? holdings[0] : undefined)
     : undefined;
 
-  const sharesN = /^\d+$/.test(shares) ? Number(shares) : 0;
+  // Fractional shares: up to 4 decimal places.
+  const sharesOk = isQty(shares);
+  const sharesN = sharesOk ? Number(shares) : 0;
   const limitOk = orderType === "MARKET" || Number(limit) > 0;
   const stopOk = side === "SELL" || stopChoice === "DEFAULT" || stopChoice === "NONE" || Number(stopValue) > 0;
 
-  const buildRequest = (n: number): OrderRequest => {
+  const buildRequest = (n: string): OrderRequest => {
     const req: OrderRequest = {
       side, symbol_id: symbol.id, shares: n, order_type: orderType,
       limit_price: orderType === "LIMIT" ? limit : null, tif, signal_id: signalId ?? null,
@@ -95,7 +97,9 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
     return req;
   };
 
-  const previewReq = buildRequest(sharesN || 1);
+  // Sent as a canonical decimal (".5" -> "0.5", "3." -> "3").
+  const sharesStr = sharesOk ? String(Number(shares)) : "1";
+  const previewReq = buildRequest(sharesStr);
   const key = JSON.stringify(previewReq);
   const debounced = useDebounced(key, 300);
   const preview = useQuery({
@@ -112,8 +116,8 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   // Default the share count until the user types one.
   useEffect(() => {
     if (touched || reviewed) return;
-    if (side === "SELL") { if (selected) setShares(String(selected.shares)); }
-    else if (p?.suggested_shares != null) setShares(String(p.suggested_shares));
+    if (side === "SELL") { if (selected) setShares(qty(selected.shares)); }
+    else if (p?.suggested_shares != null) setShares(qty(p.suggested_shares));
   }, [touched, reviewed, side, selected, p]);
 
   const canSell = holdings.length > 0;
@@ -123,14 +127,15 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   };
 
   const warnings = [...(p?.warnings ?? [])];
-  const overHeld = side === "SELL" && selected != null && sharesN > selected.shares;
-  if (overHeld) warnings.push(`you hold only ${selected!.shares} shares`);
+  const overHeld = side === "SELL" && selected != null && sharesN > Number(selected.shares);
+  if (overHeld) warnings.push(`you hold only ${qty(selected!.shares)} shares`);
+  if (shares.trim() !== "" && !sharesOk) warnings.push("shares must be more than 0, with at most 4 decimal places");
   if (side === "BUY" && stopChoice === "NONE" && holdings.some((h) => h.source === "APP"))
     warnings.push(`this removes the stop on your existing ${symbol.ticker} holding`);
 
   // No blind orders: Review needs a current, successful preview.
   const stale = debounced !== key || preview.isFetching || preview.isError || !p;
-  const blocked = sharesN < 1 || !limitOk || !stopOk || (side === "SELL" && !selected) || overHeld;
+  const blocked = !sharesOk || !limitOk || !stopOk || (side === "SELL" && !selected) || overHeld;
   const verb = side === "BUY" ? "buy" : "sell";
 
   const change = (fn: () => void) => () => { fn(); setReviewed(null); setError(null); };
@@ -178,10 +183,10 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
           </select></label>
       )}
       <label className="fld"><span>Shares</span>
-        <input type="number" min="1" step="1" inputMode="numeric" value={shares}
+        <input type="number" min="0" step="any" inputMode="decimal" value={shares}
           onChange={(e) => change(() => { setShares(e.target.value); setTouched(true); })()} /></label>
       {side === "BUY" && p?.suggested_shares != null && (
-        <div className="hint">Risk rules suggest {p.suggested_shares} (max {p.max_shares})</div>
+        <div className="hint">Risk rules suggest {qty(p.suggested_shares)}{p.max_shares != null && ` (max ${qty(p.max_shares)})`}</div>
       )}
       {side === "BUY" && (
         <>
@@ -237,11 +242,11 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
       )}
 
       {!confirming ? (
-        <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesN))}>Review {verb}</button>
+        <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>Review {verb}</button>
       ) : (
         <div className="confirm">
           <div className="note">
-            {reviewed.shares} shares{reviewed.limit_price ? ` at limit ${price(reviewed.limit_price)}` : " at market"}
+            {qty(reviewed.shares)} shares{reviewed.limit_price ? ` at limit ${price(reviewed.limit_price)}` : " at market"}
           </div>
           <button type="button" className="go" disabled={blocked || placing} onClick={place}>Place {verb} order</button>
           <button type="button" className="link" onClick={() => setReviewed(null)}>Back</button>

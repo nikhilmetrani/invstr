@@ -1,5 +1,14 @@
 export type Ccy = "CAD" | "USD";
 
+/** A share count for display: "10.5000" -> "10.5", "12.0000" -> "12", "3" -> "3". */
+export function qty(value: string | number): string {
+  const s = String(value);
+  return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
+}
+
+/** True for a share count the app accepts: more than 0, at most 4 decimal places. */
+export const isQty = (s: string) => /^(\d+(\.\d{0,4})?|\.\d{1,4})$/.test(s.trim()) && Number(s) > 0;
+
 const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const cents = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

@@ -11,7 +11,7 @@ import ValueChart from "../components/ValueChart";
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
 import PageHeader from "../components/PageHeader";
-import { price } from "../format";
+import { price, qty } from "../format";
 
 const RANGES: { value: HistoryRange; label: string }[] = [
   { value: "1W", label: "1W" }, { value: "1M", label: "1M" }, { value: "3M", label: "3M" },
@@ -50,7 +50,7 @@ function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boo
         <div key={o.id} className="hrow">
           <div className="hrow-main static">
             <span>
-              <span className="t">{o.ticker ?? "?"} · {o.side === "BUY" ? "Buy" : "Sell"} {o.shares}</span>
+              <span className="t">{o.ticker ?? "?"} · {o.side === "BUY" ? "Buy" : "Sell"} {qty(o.shares)}</span>
               <span className="s">
                 {o.order_type === "LIMIT" && o.limit_price ? `Limit ${price(o.limit_price)}` : "Market"}
                 {" · "}{o.tif === "GTC" ? "good till cancelled" : "day order"}

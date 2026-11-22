@@ -53,6 +53,8 @@ def jsonable(x):
 
 
 Price = Annotated[Decimal, Field(gt=0, lt=Decimal("1e9"), allow_inf_nan=False)]
+# Fractional shares: more than 0, at most 4 decimal places.
+Shares = Annotated[Decimal, Field(gt=0, lt=Decimal("1e12"), decimal_places=4, allow_inf_nan=False)]
 
 
 class OrderBody(BaseModel):
@@ -61,7 +63,7 @@ class OrderBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     side: str
     symbol_id: int
-    shares: int
+    shares: Shares
     order_type: str = "MARKET"
     limit_price: Price | None = None
     tif: str = "DAY"
@@ -302,7 +304,7 @@ class WealthsimpleImportBody(BaseModel):
 class ImportCommitRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol_id: int
-    shares: Annotated[int, Field(ge=1, lt=10**12)]
+    shares: Shares
     avg_cost: Price
 
 

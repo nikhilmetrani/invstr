@@ -1,4 +1,4 @@
-import { money, pct, pctPoints, day, dateTime, ago } from "./format";
+import { money, pct, pctPoints, day, dateTime, ago, qty, isQty } from "./format";
 
 test("money formats CAD", () => {
   expect(money("10110.4", "CAD")).toBe("$10,110 CAD");
@@ -28,5 +28,15 @@ describe("dates", () => {
   it("ago counts minutes then hours", () => {
     expect(ago(new Date(2026, 10, 22, 12, 28).toISOString(), now)).toBe("2 min ago");
     expect(ago(new Date(2026, 10, 22, 9, 30).toISOString(), now)).toBe("3 h ago");
+  });
+});
+
+describe("share counts", () => {
+  it("qty trims trailing zeros", () => {
+    expect([qty("10.5000"), qty("12.0000"), qty("3"), qty("0.0001"), qty(7)]).toEqual(["10.5", "12", "3", "0.0001", "7"]);
+  });
+  it("isQty allows up to 4 decimal places above 0", () => {
+    expect(["2.5", "0.0001", "10", ".5", "3."].every(isQty)).toBe(true);
+    expect(["0", "1.23456", "-1", "abc", ""].some(isQty)).toBe(false);
   });
 });

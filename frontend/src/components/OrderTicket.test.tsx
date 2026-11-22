@@ -9,7 +9,7 @@ const shop = { id: 8, ticker: "SHOP", currency: "CAD" as Currency, exchange: "TS
 
 function preview(over: Partial<OrderPreview> = {}): OrderPreview {
   return {
-    price_basis: "142.1000", suggested_shares: 40, max_shares: 52, stop_price: "127.89",
+    price_basis: "142.1000", suggested_shares: "40.0000", max_shares: "52.0000", stop_price: "127.89",
     est_cost: "5684.00", currency: "USD", convert_cad: "7831.30", fx_fee_cad: "115.73",
     total_cad: "7947.03", buying_power_after_cad: "2000.00", warnings: [], holdings: [], ...over,
   };
@@ -96,8 +96,8 @@ describe("OrderTicket", () => {
 
   it("sell with two holdings requires picking one", async () => {
     setup(held([
-      { id: 11, source: "APP", strategy_name: "RSI swing", shares: 30 },
-      { id: 12, source: "IMPORT", strategy_name: null, shares: 10 },
+      { id: 11, source: "APP", strategy_name: "RSI swing", shares: "30" },
+      { id: 12, source: "IMPORT", strategy_name: null, shares: "10" },
     ]));
     await screen.findByText("Total in CAD");
     await waitFor(() => expect(screen.getByRole("button", { name: "Sell" })).toBeEnabled());
@@ -111,7 +111,7 @@ describe("OrderTicket", () => {
   });
 
   it("sell above holding shares warns and blocks review", async () => {
-    setup(held([{ id: 11, source: "APP", strategy_name: "RSI swing", shares: 30 }]),
+    setup(held([{ id: 11, source: "APP", strategy_name: "RSI swing", shares: "30" }]),
       { side: "SELL", positionId: 11 });
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(30));
     const sh = screen.getByLabelText("Shares");
@@ -121,7 +121,7 @@ describe("OrderTicket", () => {
   });
 
   it("warns when a no-stop buy removes an existing stop", async () => {
-    setup(held([{ id: 11, source: "APP", strategy_name: "RSI swing", shares: 30 }]));
+    setup(held([{ id: 11, source: "APP", strategy_name: "RSI swing", shares: "30" }]));
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
     await userEvent.selectOptions(screen.getByLabelText("Stop loss"), "NONE");
     expect(await screen.findByText("this removes the stop on your existing AMD holding")).toBeInTheDocument();
@@ -139,7 +139,7 @@ describe("OrderTicket", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     const placed = calls.find((c) => c.url.endsWith("/api/accounts/1/orders"))!;
     expect(placed.body).toMatchObject({
-      side: "BUY", symbol_id: 7, shares: 25, order_type: "MARKET", tif: "DAY",
+      side: "BUY", symbol_id: 7, shares: "25", order_type: "MARKET", tif: "DAY",
       stop_mode: "PCT", stop_value: "8", signal_id: 5,
     });
   });
@@ -149,12 +149,29 @@ describe("OrderTicket", () => {
     const { calls, qc } = setup(over);
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
     await clickReview();
-    over.suggested_shares = 55;
+    over.suggested_shares = "55.0000";
     await act(async () => { await qc.invalidateQueries({ queryKey: ["order-preview"] }); });
     await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith("/api/accounts/1/orders"))).toBe(true));
     const placed = calls.find((c) => c.url.endsWith("/api/accounts/1/orders"))!;
-    expect(placed.body.shares).toBe(40);
+    expect(placed.body.shares).toBe("40");
+  });
+
+  it("accepts fractional shares to 4 decimal places", async () => {
+    const { calls } = setup();
+    const input = screen.getByLabelText("Shares");
+    await waitFor(() => expect(input).toHaveValue(40));
+    await userEvent.clear(input);
+    await userEvent.type(input, "1.23456");
+    expect(screen.getByText(/at most 4 decimal places/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review buy" })).toBeDisabled();
+    await userEvent.clear(input);
+    await userEvent.type(input, "2.5");
+    await clickReview();
+    expect(screen.getByText(/2\.5 shares/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/api/accounts/1/orders"))).toBe(true));
+    expect(calls.find((c) => c.url.endsWith("/api/accounts/1/orders"))!.body.shares).toBe("2.5");
   });
 
   it("review is disabled while the preview lags the inputs", async () => {

@@ -226,7 +226,7 @@ def test_signal_rows_carry_sizing_fields(client):
     rows = client.get(f"{A}/dashboard").json()["buy_signals"]
     assert [r["id"] for r in rows] == [sid]
     r = rows[0]
-    assert r["suggested_shares"] == 200 and r["max_shares"] == 200
+    assert r["suggested_shares"] == "200.0000" and r["max_shares"] == "200.0000"
     assert r["stop_price"] == "45.0000" and r["fundable"] is True
     assert r["unfundable_reason"] is None
 
@@ -285,7 +285,7 @@ def test_sell_order_then_duplicate_conflicts(client):
             "signal_id": sid}
     r = client.post(f"{A}/orders", json=body)
     assert r.status_code == 201 and r.json()["position_id"] == pos_id
-    assert r.json()["shares"] == 4
+    assert r.json()["shares"] == "4"
     assert client.post(f"{A}/orders", json={**body, "signal_id": None}).status_code == 409
     assert client.get(f"{A}/dashboard").json()["sell_signals"] == []
 
@@ -298,8 +298,8 @@ def test_preview_warns_over_risk_but_place_allows(client):
     assert r.status_code == 200, r.text
     p = r.json()
     assert p["warnings"] == ["over your risk limit (max 200)", "over your concentration limit"]
-    assert p["price_basis"] == "50.0000" and p["suggested_shares"] == 200
-    assert p["max_shares"] == 200 and p["stop_price"] == "45.0000"
+    assert p["price_basis"] == "50.0000" and p["suggested_shares"] == "200.0000"
+    assert p["max_shares"] == "200.0000" and p["stop_price"] == "45.0000"
     assert p["est_cost"] == "25000.00" and p["currency"] == "CAD"
     assert p["convert_cad"] == "0.00" and p["fx_fee_cad"] == "0.00"
     assert p["total_cad"] == "25000.00" and p["buying_power_after_cad"] == "75000.00"
@@ -393,13 +393,13 @@ def test_preview_stop_modes_and_holdings(client):
     assert above["suggested_shares"] is None
     assert [h["id"] for h in pct["holdings"]] == [pos_id]
     assert pct["holdings"][0] == {"id": pos_id, "source": "APP",
-                                  "strategy_name": "RSI 30/70", "shares": 10}
+                                  "strategy_name": "RSI 30/70", "shares": "10"}
     sell = client.post(f"{A}/orders/preview", json={
         "side": "SELL", "symbol_id": sym_id, "shares": 4, "position_id": pos_id,
         "order_type": "LIMIT", "limit_price": "45"}).json()
     assert sell["warnings"] == ["limit is below the last close"]
     assert sell["est_cost"] == "180.00" and sell["total_cad"] == "-180.00"
-    assert sell["suggested_shares"] == 10 and sell["max_shares"] == 10
+    assert sell["suggested_shares"] == "10" and sell["max_shares"] == "10"
     assert client.post(f"/api/accounts/{new_account(client)}/orders/preview",
                        json=buy).json()["holdings"] == []
 
@@ -452,7 +452,7 @@ def test_dashboard_position_fields(client):
     rows = {p["source"]: p for p in client.get(f"{A}/dashboard").json()["positions"]}
     app, imported = rows["APP"], rows["IMPORT"]
     assert app["strategy_name"] == "RSI 30/70" and app["stop_price"] == "36.0000"
-    assert app["shares"] == 10 and app["avg_cost"] == "40.0000"
+    assert app["shares"] == "10" and app["avg_cost"] == "40.0000"
     assert app["last_price"] == "50.0000" and app["market_value"] == "500.00"
     assert app["unrealized_pnl"] == "100.00"
     assert imported["strategy_name"] is None and imported["stop_price"] is None
@@ -467,8 +467,8 @@ def test_sell_signal_has_shares_and_pnl(client):
         load_bars(s, sym, [bar(FRI, 50.0)])
         s.commit()
     row = client.get(f"{A}/dashboard").json()["sell_signals"][0]
-    assert row["shares"] == 10 and row["unrealized_pnl"] == "100.00"
-    assert row["suggested_shares"] == 10 and row["max_shares"] == 10
+    assert row["shares"] == "10" and row["unrealized_pnl"] == "100.00"
+    assert row["suggested_shares"] == "10" and row["max_shares"] == "10"
     assert row["ticker"] == "AAA" and row["strategy_name"] == "RSI 30/70"
 
 
@@ -593,7 +593,7 @@ def test_full_flow_run_then_buy_signal(tmp_path):
         assert len(d["buy_signals"]) == 1
         sig = d["buy_signals"][0]
         assert sig["ticker"] == "AAA" and sig["fundable"] is True and sig["side"] == "BUY"
-        assert sig["suggested_shares"] > 0 and sig["late"] is False
+        assert Decimal(sig["suggested_shares"]) > 0 and sig["late"] is False
         assert d["account"]["change_pct"] == "0.00"
         assert len(c.get(f"{A}/history").json()) == 1
         assert len(c.get(f"/api/accounts/{b}/history").json()) == 1
@@ -672,7 +672,8 @@ def test_signal_rows_carry_unfundable_reason(client):  # M7
     new_signal(client, ticker="PRICY", close="20000.0000")  # one share > 10% cap
     rows = {r["ticker"]: r for r in client.get(f"{A}/dashboard").json()["buy_signals"]}
     assert rows["AAA"]["fundable"] is True and rows["AAA"]["unfundable_reason"] is None
-    assert rows["PRICY"]["unfundable_reason"] == "no room under risk limits"
+    # Fractional shares: half a share fits the 10,000 cap.
+    assert rows["PRICY"]["fundable"] is True and rows["PRICY"]["suggested_shares"] == "0.5000"
 
 
 def test_first_run_snapshot_includes_starting_cash(tmp_path):  # M8
@@ -937,13 +938,13 @@ def test_import_preview_and_ibkr_endpoints(tmp_path):
     with TestClient(app) as c:
         new_symbol_id(c)
         r = c.post(f"{A}/import/preview", json={"csv": "ticker,exchange,currency,shares,avg_cost\nimp,,CAD,2.5,4\n"})
-        assert r.json()[0]["status"] == "FLOORED" and r.json()[0]["shares"] == 2
+        assert r.json()[0]["status"] == "OK" and r.json()[0]["shares"] == "2.5000"
         assert c.post(f"{A}/import/preview", json={"csv": "x\n"}).status_code == 422
         assert c.post(f"{A}/import/preview", json={}).status_code == 422
         r = c.post(f"{A}/import/ibkr", json={}).json()
         assert r["accounts"] == ["U1", "U2"] and r["preview"] == []
         r = c.post(f"{A}/import/ibkr", json={"account_code": "U2"}).json()
-        assert r["preview"][0]["status"] == "FLOORED" and r["cash"]["CAD"] == "7"
+        assert r["preview"][0]["status"] == "OK" and r["cash"]["CAD"] == "7"
 
     def down(code):
         raise SourceUnavailable("x")
@@ -1192,7 +1193,7 @@ def test_wealthsimple_import_asks_for_the_account_then_previews(client):
     r = client.post(f"{A}/import/wealthsimple", json={"csv": text, "account": "N1"}).json()
     assert r["account"] == "N1" and r["cash"] == {"CAD": "-3150.00", "USD": "0.00"}
     [p] = r["preview"]
-    assert p["status"] == "FLOORED" and p["shares"] == 10 and p["row"]["avg_cost"] == "200.0000"
+    assert p["status"] == "OK" and p["shares"] == "10.5000" and p["row"]["avg_cost"] == "200.0000"
     assert p["row"]["currency"] == "USD" and p["symbol_id"] is not None
 
 
@@ -1238,7 +1239,7 @@ def test_wealthsimple_all_accounts_create_then_replace_linked(client):
     tfsa_id = done[0]["account_id"]
     assert client.get(f"/api/accounts/{tfsa_id}/settings").json()["platform"] == "Wealthsimple"
     d = client.get(f"/api/accounts/{tfsa_id}/dashboard").json()
-    assert d["account"]["cad_cash"] == "400.00" and d["positions"][0]["shares"] == 10
+    assert d["account"]["cad_cash"] == "400.00" and d["positions"][0]["shares"] == "10"
 
     # A second import of the same file finds the linked accounts ...
     p = client.post("/api/import/wealthsimple/preview", json={"csv": _ws_file()}).json()["accounts"]
@@ -1285,3 +1286,17 @@ def test_single_account_import_records_the_link(client):
     assert client.post(f"/api/accounts/{acc}/import", json=body).status_code == 200
     p = client.post("/api/import/wealthsimple/preview", json={"csv": _ws_file()}).json()["accounts"]
     assert p[1]["linked"]["id"] == acc
+
+
+def test_orders_accept_fractional_shares_to_four_places(client):
+    sym_id = new_symbol_id(client)
+    with db(client) as s:
+        load_bars(s, s.get(Symbol, sym_id), [bar(FRI, 50)])
+        s.commit()
+    base = {"side": "BUY", "symbol_id": sym_id, "order_type": "MARKET", "tif": "DAY"}
+    p = client.post(f"{A}/orders/preview", json={**base, "shares": "0.5"}).json()
+    assert p["est_cost"] == "25.00"
+    r = client.post(f"{A}/orders", json={**base, "shares": "2.1234"})
+    assert r.status_code == 201 and r.json()["shares"] == "2.1234"
+    for bad in ("0", "-1", "1.23456", "abc"):
+        assert client.post(f"{A}/orders", json={**base, "shares": bad}).status_code == 422, bad

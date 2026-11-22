@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { getLedger, type LedgerRow } from "../api";
-import { day, price } from "../format";
+import { day, price, qty } from "../format";
 import PageHeader from "../components/PageHeader";
 
 type Filter = "all" | "trades" | "cash";
@@ -35,7 +35,7 @@ function Row({ r }: { r: LedgerRow }) {
         <div className="hrow-main static">
           <div>
             <span className="t">{r.side === "SELL" ? "Sold" : "Bought"} {r.ticker}</span>
-            <span className="s">{day(r.date)} · {r.shares} sh @ {price(r.price ?? "0", r.currency)}{r.reason ? ` · ${r.reason}` : ""}</span>
+            <span className="s">{day(r.date)} · {qty(r.shares ?? "0")} sh @ {price(r.price ?? "0", r.currency)}{r.reason ? ` · ${r.reason}` : ""}</span>
           </div>
           <div className="right">
             {pnl != null && <span className={`s ${Number(pnl) < 0 ? "dn" : "up"}`}>P&amp;L {price(pnl, r.currency)}</span>}

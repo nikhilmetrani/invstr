@@ -6,7 +6,7 @@ import csv
 import io
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_FLOOR, Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 from sqlalchemy import select
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from invstr.data.store import last_close_on_or_before
 from invstr.models import AccountFlow, Order, Position, Symbol
 from invstr.money import cash as to_cash
-from invstr.money import px
+from invstr.money import px, qty, qty_str
 from invstr.paper.cash import CURRENCIES, balances, deposit, withdraw
 from invstr.paper.orders import cancel_order
 from invstr.paper.valuation import fx_on_or_before, snapshot
@@ -42,7 +42,8 @@ class ImportRow:
 class PreviewRow:
     row: ImportRow
     symbol_id: int | None
-    shares: int
+    shares: Decimal  # to 4 decimal places
+    # FLOORED: the file had more than 4 decimal places, rounded down
     status: Literal["OK", "FLOORED", "UNMATCHED", "INVALID"]
     note: str = ""
 
@@ -78,12 +79,13 @@ def _fmt(x: Decimal) -> str:
 def preview(s: Session, rows: list[ImportRow]) -> list[PreviewRow]:
     out = []
     for r in rows:
-        whole = int(r.shares.to_integral_value(rounding=ROUND_FLOOR))
+        whole = qty(r.shares)
         if r.currency not in CURRENCIES:
-            out.append(PreviewRow(r, None, 0, "INVALID", f"currency {r.currency or '?'} not supported"))
+            out.append(PreviewRow(r, None, Decimal(0), "INVALID",
+                                  f"currency {r.currency or '?'} not supported"))
             continue
-        if whole < 1:
-            out.append(PreviewRow(r, None, 0, "INVALID", "less than one whole share"))
+        if whole <= 0:
+            out.append(PreviewRow(r, None, Decimal(0), "INVALID", "no shares"))
             continue
         if r.avg_cost <= 0:
             out.append(PreviewRow(r, None, whole, "INVALID", "average cost must be positive"))
@@ -93,7 +95,7 @@ def preview(s: Session, rows: list[ImportRow]) -> list[PreviewRow]:
         if sid is None:
             out.append(PreviewRow(r, None, whole, "UNMATCHED", "symbol not found; search for it"))
         elif whole != r.shares:
-            out.append(PreviewRow(r, sid, whole, "FLOORED", f"{_fmt(r.shares)} → {whole}"))
+            out.append(PreviewRow(r, sid, whole, "FLOORED", f"{_fmt(r.shares)} → {qty_str(whole)}"))
         else:
             out.append(PreviewRow(r, sid, whole, "OK", ""))
     return out

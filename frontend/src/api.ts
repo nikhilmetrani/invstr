@@ -1,4 +1,5 @@
-// Types mirror backend/invstr/api. Money values are decimal strings.
+// Types mirror backend/invstr/api. Money values and share counts are decimal strings
+// (shares have up to 4 decimal places, e.g. "10.5000"; format with `qty`).
 export type Currency = "CAD" | "USD";
 
 export interface AccountSummary {
@@ -19,8 +20,8 @@ export interface LastRun {
   late: boolean; missing_symbols: string[]; message: string;
 }
 export interface Sizing {
-  shares: number; stop_price: string; max_loss_cad: string; cap_cad: string;
-  by_risk: number; by_cap: number; limited_by: string; cost_cad: string;
+  shares: string; stop_price: string; max_loss_cad: string; cap_cad: string;
+  by_risk: string; by_cap: string; limited_by: string; cost_cad: string;
 }
 export interface SignalRow {
   id: number; run_date: string; strategy_id: number; strategy_name: string;
@@ -30,23 +31,23 @@ export interface SignalRow {
   close: string; indicator_value: number | null; rank_score: number | null;
   late: boolean; status: string; position_id: number | null;
   fundable: boolean; cost_cad: string | null; sizing: Sizing | null;
-  suggested_shares: number | null; max_shares: number | null;
+  suggested_shares: string | null; max_shares: string | null;
   /** Null for SELL rows. */
   stop_price: string | null;
   /** Run days between run_date and the latest run's market date; null before any run. */
   run_days_ago: number | null;
   unfundable_reason: "no room under risk limits" | "not enough cash" | null;
   /** SELL rows only. */
-  shares?: number; unrealized_pnl?: string;
+  shares?: string; unrealized_pnl?: string;
 }
 export interface Trade {
-  id: number; position_id: number; side: "BUY" | "SELL"; shares: number; price: string;
+  id: number; position_id: number; side: "BUY" | "SELL"; shares: string; price: string;
   currency: Currency; fill_date: string; reason: string; commission: string;
   realized_pnl: string | null; fx_rate: string; ticker: string;
 }
 export interface PositionView {
   id: number; source: string; strategy_id: number | null; strategy_name: string | null;
-  symbol_id: number; ticker: string; currency: Currency; exchange: string; shares: number; avg_cost: string;
+  symbol_id: number; ticker: string; currency: Currency; exchange: string; shares: string; avg_cost: string;
   /** Null for imported holdings without a stop. */
   stop_price: string | null; opened_on: string; last_price: string | null;
   market_value: string | null; unrealized_pnl: string | null;
@@ -57,21 +58,21 @@ export type Tif = "DAY" | "GTC";
 export type StopMode = "PCT" | "PRICE" | "NONE";
 /** Mirrors backend OrderBody. Money-like values are decimal strings. */
 export interface OrderRequest {
-  side: OrderSide; symbol_id: number; shares: number;
+  side: OrderSide; symbol_id: number; shares: string;
   order_type?: OrderType; limit_price?: string | null; tif?: Tif;
   stop_mode?: StopMode; stop_value?: string | null;
   position_id?: number | null; signal_id?: number | null;
 }
 export interface OrderView {
   id: number; account_id: number; strategy_id: number | null; symbol_id: number;
-  ticker: string | null; currency: Currency | null; side: OrderSide; shares: number;
+  ticker: string | null; currency: Currency | null; side: OrderSide; shares: string;
   order_type: OrderType; limit_price: string | null; tif: Tif; stop_mode: StopMode;
   stop_value: string | null; position_id: number | null; signal_id: number | null;
   fill_on: string; status: string; note: string; created_at: string;
 }
-export interface PreviewHolding { id: number; source: string; strategy_name: string | null; shares: number }
+export interface PreviewHolding { id: number; source: string; strategy_name: string | null; shares: string }
 export interface OrderPreview {
-  price_basis: string; suggested_shares: number | null; max_shares: number | null;
+  price_basis: string; suggested_shares: string | null; max_shares: string | null;
   stop_price: string | null; est_cost: string; currency: Currency;
   convert_cad: string; fx_fee_cad: string;
   /** CAD. For a SELL this is negative (net proceeds). */
@@ -136,7 +137,7 @@ export interface LedgerRow {
   type: "cash" | "trade" | "flow"; id: number; date: string; currency?: Currency;
   amount_cad?: string; // flow rows: IMPORT / REIMPORT of holdings
   amount?: string; kind?: string; note?: string; trade_id?: number | null;
-  side?: "BUY" | "SELL"; shares?: number; price?: string; reason?: string; ticker?: string;
+  side?: "BUY" | "SELL"; shares?: string; price?: string; reason?: string; ticker?: string;
   commission?: string; realized_pnl?: string | null;
 }
 export interface Balances { CAD: string; USD: string }
@@ -186,14 +187,14 @@ export const setStop = (a: number, positionId: number, price: string | null) =>
 export interface ImportRowIn { ticker: string; exchange?: string; currency: string; shares: string; avg_cost: string; symbol_id?: number }
 export interface ImportPreviewRow {
   row: { ticker: string; exchange: string; currency: string; shares: string; avg_cost: string };
-  symbol_id: number | null; shares: number;
+  symbol_id: number | null; shares: string;
   status: "OK" | "FLOORED" | "UNMATCHED" | "INVALID"; note: string;
 }
 export interface IbkrPortfolio {
   accounts: string[]; preview: ImportPreviewRow[]; cash: Record<string, string>;
 }
 export interface ImportCommitBody {
-  rows: { symbol_id: number; shares: number; avg_cost: string }[];
+  rows: { symbol_id: number; shares: string; avg_cost: string }[];
   cash?: { CAD?: string; USD?: string }; replace?: boolean;
   /** Links the account to the real one it came from, e.g. "wealthsimple:H123". */
   external_ref?: string;
@@ -223,7 +224,7 @@ export interface WsFileAccount {
 }
 export interface WsBulkItem {
   ref: string; account_id?: number | null; name?: string | null; replace?: boolean;
-  rows: { symbol_id: number; shares: number; avg_cost: string }[]; cash: { CAD: string; USD: string };
+  rows: { symbol_id: number; shares: string; avg_cost: string }[]; cash: { CAD: string; USD: string };
 }
 export const previewWealthsimpleFile = (csv: string) =>
   request<{ accounts: WsFileAccount[] }>("/api/import/wealthsimple/preview", json("POST", { csv }));

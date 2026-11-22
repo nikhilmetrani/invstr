@@ -32,11 +32,14 @@ def test_template_csv_parses_and_rejects_bad_header():
 
 def test_preview_floors_fractional_and_flags_unmatched(s):
     symbol(s, "AAA")
-    rows = [row("AAA", shares="12.5"), row("AAA", shares="0.4"), row("NOPE"),
-            row("AAA", ccy="EUR"), row("AAA", cost="0"), row("AAA", shares="3")]
+    rows = [row("AAA", shares="12.123456"), row("AAA", shares="0.00001"), row("NOPE"),
+            row("AAA", ccy="EUR"), row("AAA", cost="0"), row("AAA", shares="0.4")]
     out = preview(s, rows)
     assert [p.status for p in out] == ["FLOORED", "INVALID", "UNMATCHED", "INVALID", "INVALID", "OK"]
-    assert out[0].note == "12.5 → 12" and out[0].shares == 12 and out[0].symbol_id is not None
+    # Fractions are kept to 4 places; only extra places are rounded down.
+    assert out[0].note == "12.123456 → 12.1234" and out[0].shares == D("12.1234")
+    assert out[0].symbol_id is not None
+    assert out[1].note == "no shares" and out[5].shares == D("0.4")
     assert out[2].symbol_id is None
 
 
@@ -49,7 +52,7 @@ def test_import_creates_positions_without_stop(s):
     do_import(s, [row(shares="12.5", cost="10.123456")], {"CAD": D("100")})
     p = s.scalar(select(Position))
     assert (p.shares, p.avg_cost, p.stop_price, p.source, p.status, p.opened_on) == (
-        12, D("10.1235"), None, "IMPORT", "OPEN", FRI)
+        D("12.5"), D("10.1235"), None, "IMPORT", "OPEN", FRI)
     assert p.strategy_id is None
     assert balances(s, account_id=1)["CAD"] == D("100.00")
 

@@ -8,7 +8,7 @@ import type { ImportPreviewRow, WsFileAccount } from "../api";
 const HEAD = "effective_date,account_id,account_name,activity_type,symbol,currency,quantity,unit_price,net_cash_amount\n";
 const prow = (ticker: string, status: ImportPreviewRow["status"], over: object = {}): ImportPreviewRow => ({
   row: { ticker, exchange: "", currency: "USD", shares: "100", avg_cost: "153.1124" },
-  symbol_id: status === "UNMATCHED" ? null : 5, shares: 100, status, note: "", ...over,
+  symbol_id: status === "UNMATCHED" ? null : 5, shares: "100", status, note: "", ...over,
 });
 const tfsa: WsFileAccount = {
   key: "T1", ref: "wealthsimple:T1", label: "TFSA (…T1)", default_name: "Wealthsimple TFSA", linked: null,
@@ -81,9 +81,9 @@ describe("WealthsimpleImport", () => {
     const body = calls.find((c) => c.url === "/api/import/wealthsimple")!.body;
     expect(body.items).toEqual([
       { ref: "wealthsimple:T1", name: "Wealthsimple TFSA", cash: { CAD: "400.00", USD: "0.00" },
-        rows: [{ symbol_id: 5, shares: 100, avg_cost: "153.1124" }] },
+        rows: [{ symbol_id: 5, shares: "100", avg_cost: "153.1124" }] },
       { ref: "wealthsimple:N1", account_id: 4, replace: true, cash: { CAD: "39807.76", USD: "0.00" },
-        rows: [{ symbol_id: 9, shares: 100, avg_cost: "153.1124" }] },
+        rows: [{ symbol_id: 9, shares: "100", avg_cost: "153.1124" }] },
     ]);
   });
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -12,7 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from invstr.models import CashEntry, Order, Position, Signal, Symbol, Trade
-from invstr.money import cash, px
+from invstr.money import cash, px, qty, qty_str
 from invstr.paper.cash import spendable
 
 SPLIT_CANCELLED = "cancelled: split left 0 shares"
@@ -56,7 +55,7 @@ def exposure_for_symbol(
 def sell_shares(
     s: Session,
     pos: Position,
-    shares: int,
+    shares: Decimal,
     *,
     price: Decimal,
     on: date,
@@ -78,8 +77,8 @@ def sell_shares(
     """
     if pos.status != "OPEN":
         raise ValueError(f"position {pos.id} is not open")
-    if not 1 <= shares <= pos.shares:
-        raise ValueError(f"cannot sell {shares} of {pos.shares} shares")
+    if not 0 < shares <= pos.shares:
+        raise ValueError(f"cannot sell {qty_str(shares)} of {qty_str(pos.shares)} shares")
     full = shares == pos.shares
     ccy = s.get(Symbol, pos.symbol_id).currency
     price = px(price)
@@ -118,7 +117,7 @@ def sell_shares(
             .execution_options(synchronize_session="fetch")
         )
     else:
-        pos.shares -= shares
+        pos.shares = qty(pos.shares - shares)
     s.flush()
     return trade
 
@@ -140,29 +139,32 @@ def _trade_sum(s: Session, column, position_id: int, side: str) -> Decimal:
                                               Trade.side == side)), Decimal(0))
 
 
-def apply_split(s: Session, symbol_id: int, ratio: Fraction) -> int:
+def apply_split(s: Session, symbol_id: int, ratio: Fraction, *, on: date | None = None) -> int:
     """Re-express the symbol's OPEN positions and PENDING orders in post-split units.
 
     `ratio` is new shares per old share; every account is adjusted. Returns the number of
     positions adjusted. Only flushes.
-    - Positions: shares are floored (a fractional post-split share is dropped, no cash in
-      lieu); avg_cost and stop_price are divided by the ratio.
-    - Pending orders keep what the ticket meant: shares are floored (an order left with 0
-      shares is cancelled), limit_price and a PRICE stop are divided by the ratio; a PCT
-      stop needs nothing.
+    - Positions: shares x ratio (to 4 decimal places, rounded down); avg_cost and stop_price
+      are divided by the ratio. A position left with 0 shares (a reverse split of less than
+      0.0001 share) is closed on `on`, so stops never try to sell nothing.
+    - Pending orders keep what the ticket meant: shares x ratio the same way (an order left
+      with 0 shares is cancelled), limit_price and a PRICE stop are divided by the ratio; a
+      PCT stop needs nothing.
     """
     num, den = Decimal(ratio.numerator), Decimal(ratio.denominator)
     rows = list(s.scalars(
         select(Position).where(Position.status == "OPEN", Position.symbol_id == symbol_id)))
     for p in rows:
-        p.shares = math.floor(p.shares * ratio)
+        p.shares = qty(p.shares * num / den)
+        if p.shares == 0:
+            p.status, p.closed_on = "CLOSED", on
         p.avg_cost = px(p.avg_cost * den / num)
         if p.stop_price is not None:
             p.stop_price = px(p.stop_price * den / num)
     orders = s.scalars(
         select(Order).where(Order.status == "PENDING", Order.symbol_id == symbol_id))
     for o in orders:
-        o.shares = math.floor(o.shares * ratio)
+        o.shares = qty(o.shares * num / den)
         if o.shares == 0:
             o.status = "CANCELLED"
             o.note = SPLIT_CANCELLED

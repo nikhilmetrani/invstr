@@ -142,7 +142,7 @@ class Position(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
     symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
-    shares: Mapped[int] = mapped_column(Integer)
+    shares: Mapped[Decimal] = mapped_column(DecimalText)  # 4 decimal places (fractional)
     avg_cost: Mapped[Decimal] = mapped_column(DecimalText)
     stop_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     opened_on: Mapped[date] = mapped_column(Date)
@@ -156,7 +156,7 @@ class Trade(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     position_id: Mapped[int] = mapped_column(ForeignKey("positions.id"))
     side: Mapped[str] = mapped_column(String)  # BUY|SELL
-    shares: Mapped[int] = mapped_column(Integer)
+    shares: Mapped[Decimal] = mapped_column(DecimalText)
     price: Mapped[Decimal] = mapped_column(DecimalText)
     currency: Mapped[str] = mapped_column(String)
     fill_date: Mapped[date] = mapped_column(Date)
@@ -207,7 +207,7 @@ class Order(Base):
     strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
     symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
     side: Mapped[str] = mapped_column(String)
-    shares: Mapped[int] = mapped_column(Integer)
+    shares: Mapped[Decimal] = mapped_column(DecimalText)
     order_type: Mapped[str] = mapped_column(String, default="MARKET")  # MARKET|LIMIT
     limit_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     tif: Mapped[str] = mapped_column(String, default="DAY")  # DAY|GTC

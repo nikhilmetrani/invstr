@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from decimal import ROUND_FLOOR, Decimal
+from decimal import Decimal
 from typing import Literal
 
-from invstr.money import D, px
+from invstr.money import D, px, qty
 
 _ZERO = D(0)
 
@@ -26,18 +26,18 @@ class SizingInput:
 
 @dataclass(frozen=True)
 class Sizing:
-    shares: int
+    shares: Decimal  # fractional, 4 decimal places, rounded down
     stop_price: Decimal
     max_loss_cad: Decimal
     cap_cad: Decimal
-    by_risk: int
-    by_cap: int
+    by_risk: Decimal
+    by_cap: Decimal
     limited_by: Literal["risk", "cap"]
     cost_cad: Decimal
 
 
-def _floor_shares(amount: Decimal, per_share: Decimal) -> int:
-    return max(0, int((amount / per_share).to_integral_value(rounding=ROUND_FLOOR)))
+def _floor_shares(amount: Decimal, per_share: Decimal) -> Decimal:
+    return max(_ZERO, qty(amount / per_share))
 
 
 def size_position(i: SizingInput) -> Sizing:

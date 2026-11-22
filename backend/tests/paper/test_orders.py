@@ -250,9 +250,11 @@ def test_fixed_fee_usd_buy_reduced_not_negative(s):  # Review Focus 3
 
     assert (r1.status, r1.shares, r1.note) == ("FILLED", 10, "")  # needs exactly 982.00
     assert balances(s, account_id=1) == {"CAD": D("18.00"), "USD": D("0.00")}
+    # (900 - 2) / 1.40 / 70 = 9.1632..., plus the ledger's half-cent rounding: the fraction cash allows, never a negative balance
     assert (r2.status, r2.shares, r2.note) == (
-        "FILLED", 9, "reduced from 10 shares: not enough cash")
-    assert balances(s, account_id=2) == {"CAD": D("16.00"), "USD": D("0.00")}  # 900 - 884
+        "FILLED", D("9.1633"), "reduced from 10 shares: not enough cash")
+    bal = balances(s, account_id=2)
+    assert bal["USD"] >= 0 and D("0") <= bal["CAD"] < D("0.05")
 
 
 def test_sells_first_then_buys_in_placement_order(s):
@@ -626,8 +628,8 @@ def test_usd_fill_bounded_by_later_dated_debit(s):
 
     [r] = _fill(s, MON)
 
-    # floor(5000 / (50 * 1.40 * 1.015)) == 70, the conversion must not raise
-    assert (r.status, r.shares) == ("FILLED", 70)
+    # 5000 / (50 * 1.40 * 1.015) = 70.37...; the conversion must not raise
+    assert (r.status, r.shares) == ("FILLED", D("70.3730"))
     for bal in (balances(s, account_id=1), balances(s, as_of=MON, account_id=1)):
         assert bal["CAD"] >= 0 and bal["USD"] >= 0
 
@@ -641,8 +643,9 @@ def test_fill_uses_cash_as_of_fill_date(s):
 
     [r] = _fill(s, MON)
 
-    assert (r.status, r.shares) == ("FILLED", 70)
-    assert balances(s, as_of=MON, account_id=1) == {"CAD": D("26.50"), "USD": D("0.00")}
+    assert (r.status, r.shares) == ("FILLED", D("70.3730"))
+    bal = balances(s, as_of=MON, account_id=1)
+    assert bal["USD"] == D("0.00") and D("0") <= bal["CAD"] < D("0.05")  # the cash is used up
 
 
 # --- affordability ------------------------------------------------------------------------
@@ -650,11 +653,18 @@ def test_fill_uses_cash_as_of_fill_date(s):
 
 def test_max_affordable_shares():
     cad = {"CAD": D("1000.00"), "USD": D("0.00")}
+    # (1000 - 10) / 99 = 10: exactly ten shares
     assert max_affordable_shares(D("99"), "CAD", cad, D("1.40"), PCT_FEE, D("10")) == 10
     usd = {"CAD": D("5000.00"), "USD": D("0.00")}
-    assert max_affordable_shares(D("50"), "USD", usd, D("1.40"), PCT_FEE, D("0")) == 70
+    assert max_affordable_shares(D("50"), "USD", usd, D("1.40"), PCT_FEE, D("0")) == D("70.3730")
     mixed = {"CAD": D("0.00"), "USD": D("100.00")}
-    assert max_affordable_shares(D("50"), "USD", mixed, D("1.40"), PCT_FEE, D("1")) == 1
+    assert max_affordable_shares(D("50"), "USD", mixed, D("1.40"), PCT_FEE, D("1")) == D("1.98")
+    # The answer is the largest amount the ledger can book: its cost rounds to at most the
+    # cash, and one more 0.0001 share would not.
+    cheap = {"CAD": D("10.00"), "USD": D("0.00")}
+    n = max_affordable_shares(D("0.37"), "CAD", cheap, D("1.40"), PCT_FEE, D("0"))
+    assert n == D("27.0405") and cash(D("0.37") * n) == D("10.00")
+    assert cash(D("0.37") * (n + D("0.0001"))) > D("10.00")
     broke = {"CAD": D("0.00"), "USD": D("0.00")}
     assert max_affordable_shares(D("50"), "USD", broke, D("1.40"), PCT_FEE, D("1")) == 0
 
@@ -734,7 +744,7 @@ def test_reverse_split_rescales_limit_sell_and_cancels_zero_share_orders(s):
     load_bars(s, sym, [bar(FRI, 100.0), bar(MON, 100.0)])
     pos = hold(s, sym, 100, "50")
     sell = _sell(s, pos, order_type="LIMIT", limit_price=D("60"), tif="GTC")
-    tiny = _buy(s, sym, 1, account_id=2)
+    tiny = _buy(s, sym, D("0.0001"), account_id=2)
 
     apply_split(s, sym.id, Fraction(1, 2))
 
@@ -742,3 +752,21 @@ def test_reverse_split_rescales_limit_sell_and_cancels_zero_share_orders(s):
     assert (tiny.status, tiny.note) == ("CANCELLED", "cancelled: split left 0 shares")
     assert _fill(s, MON) == []  # high 101 < 120: the take-profit does not fire
     assert (sell.status, pos.status) == ("PENDING", "OPEN")
+
+
+def test_max_affordable_counts_the_ledgers_half_cent_rounding():
+    # 3.3349 x 3 = 10.0047, which the ledger books as 10.00; 3.3350 x 3 books as 10.01.
+    cad = {"CAD": D("10.00"), "USD": D("0.00")}
+    assert max_affordable_shares(D("3"), "CAD", cad, D("1.40"), PCT_FEE, D("0")) == D("3.3349")
+
+
+def test_reverse_split_closes_a_position_left_with_nothing(s):
+    deposit(s, D("1000"), FRI, account_id=1)
+    sym = symbol(s, "AAA", "CAD")
+    load_bars(s, sym, [bar(FRI, 100.0), bar(MON, 100.0)])
+    pos = hold(s, sym, D("0.0005"), "50")
+
+    apply_split(s, sym.id, Fraction(1, 10), on=MON)
+
+    assert (pos.shares, pos.status, pos.closed_on) == (0, "CLOSED", MON)
+    assert open_positions(s, account_id=1) == []

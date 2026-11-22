@@ -17,11 +17,11 @@ const sig = (over: Partial<SignalRow> = {}): SignalRow => ({
   id: 11, run_date: "2026-11-20", strategy_id: 1, strategy_name: "RSI", symbol_id: 7, ticker: "AMD",
   currency: "USD", exchange: "NASDAQ", indicator_label: "RSI", side: "BUY", close: "142.10", indicator_value: 27.4, rank_score: 1, late: false,
   status: "NEW", position_id: null, fundable: true, cost_cad: "7000", sizing: null,
-  suggested_shares: 40, max_shares: 52, stop_price: "127.89", run_days_ago: 0, unfundable_reason: null, ...over,
+  suggested_shares: "40.0000", max_shares: "52.0000", stop_price: "127.89", run_days_ago: 0, unfundable_reason: null, ...over,
 });
 const pos = (over: Partial<PositionView> = {}): PositionView => ({
   id: 5, source: "APP", strategy_id: 1, strategy_name: "RSI", symbol_id: 9, ticker: "AAPL", currency: "USD", exchange: "NASDAQ",
-  shares: 30, avg_cost: "190.00", stop_price: "171.00", opened_on: "2026-10-01", last_price: "194.00",
+  shares: "30", avg_cost: "190.00", stop_price: "171.00", opened_on: "2026-10-01", last_price: "194.00",
   market_value: "5820.00", unrealized_pnl: "120.00", ...over,
 });
 function dash(over: Partial<Dashboard> = {}): Dashboard {

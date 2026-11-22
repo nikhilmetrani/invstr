@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import SymbolSearch from "../components/SymbolSearch";
+import { qty } from "../format";
 import {
   ApiError, getAccountSettings, getDashboard, importCommit, importIbkr, importPreview, importWealthsimple,
   isWealthsimpleCsv, type WsAccount,
@@ -16,7 +17,7 @@ interface Typed { key: number; ref: SymbolRef | null; symbolId: number | null; s
 const TEMPLATE = "ticker,exchange,currency,shares,avg_cost\nAAPL,NASDAQ,USD,10,150.00\n";
 const TEMPLATE_HREF = `data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE)}`;
 const BADGE: Record<ImportPreviewRow["status"], string> = {
-  OK: "OK", FLOORED: "Floored", UNMATCHED: "Unmatched", INVALID: "Invalid",
+  OK: "OK", FLOORED: "Rounded", UNMATCHED: "Unmatched", INVALID: "Invalid",
 };
 
 export default function Import() {
@@ -252,9 +253,9 @@ export default function Import() {
               <tbody>
                 {items.map((it) => {
                   const unmatched = it.p.status === "UNMATCHED" && it.symbolId == null;
-                  // Fractional shares stay reported as floored, also once an unmatched row is resolved.
-                  const floored = it.p.status !== "INVALID" && Number(it.p.row.shares) !== it.p.shares;
-                  const floorNote = floored ? `${Number(it.p.row.shares)} → ${it.p.shares}` : "";
+                  // More than 4 decimal places stays reported as rounded, also once an unmatched row is resolved.
+                  const floored = it.p.status !== "INVALID" && Number(it.p.row.shares) !== Number(it.p.shares);
+                  const floorNote = floored ? `${Number(it.p.row.shares)} → ${qty(it.p.shares)}` : "";
                   const status = unmatched ? "UNMATCHED" : floored ? "FLOORED" : it.p.status === "UNMATCHED" ? "OK" : it.p.status;
                   const note = it.p.status === "UNMATCHED"
                     ? [unmatched ? it.p.note : "", floorNote].filter(Boolean).join(" · ")
@@ -262,7 +263,7 @@ export default function Import() {
                   return (
                     <tr key={it.key} style={it.excluded ? { opacity: 0.5 } : undefined}>
                       <td>{it.p.row.ticker} <span className="muted small">{it.label ?? it.p.row.exchange} · {it.p.row.currency}</span></td>
-                      <td>{it.p.shares}</td>
+                      <td>{qty(it.p.shares)}</td>
                       <td>{it.p.row.avg_cost}</td>
                       <td>
                         <span className="tag">{BADGE[status]}</span>{" "}

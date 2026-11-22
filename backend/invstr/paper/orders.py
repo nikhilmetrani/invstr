@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import ROUND_FLOOR, Decimal
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,7 +22,7 @@ from invstr.data.store import FxResult, bar_on
 from invstr.data.types import Bar
 from invstr.fees import FxFee, cad_needed_for_usd, fx_fee_of
 from invstr.models import CashEntry, Order, Position, Signal, SignalAction, Symbol, Trade
-from invstr.money import D, cash, px
+from invstr.money import QTY_STEP, D, cash, is_qty, px, qty, qty_str
 from invstr.paper.cash import InsufficientCash, convert, spendable
 from invstr.paper.positions import sell_shares
 from invstr.sizing import stop_for
@@ -47,7 +47,7 @@ class DuplicateOrder(Exception):
 class FillResult:
     order_id: int
     status: str
-    shares: int
+    shares: Decimal
     price: Decimal | None
     note: str
 
@@ -58,7 +58,7 @@ class OrderRequest:
 
     side: str
     symbol_id: int
-    shares: int
+    shares: Decimal  # up to 4 decimal places
     order_type: str = "MARKET"
     limit_price: Decimal | None = None
     tif: str = "DAY"
@@ -70,8 +70,13 @@ class OrderRequest:
     def __post_init__(self) -> None:
         if self.side not in SIDES:
             raise ValueError(f"unknown side: {self.side!r}")
-        if isinstance(self.shares, bool) or not isinstance(self.shares, int) or self.shares < 1:
-            raise ValueError("shares must be a whole number >= 1")
+        try:
+            shares = D(self.shares)  # D(True) is Decimal("True"): an InvalidOperation
+        except ArithmeticError:
+            raise ValueError("shares must be a number") from None
+        if not is_qty(shares) or shares <= 0:
+            raise ValueError("shares must be more than 0, with at most 4 decimal places")
+        object.__setattr__(self, "shares", shares)
         if self.order_type not in ORDER_TYPES:
             raise ValueError(f"unknown order type: {self.order_type!r}")
         if self.order_type == "LIMIT":
@@ -117,7 +122,8 @@ def _position_to_sell(s: Session, req: OrderRequest, account_id: int) -> Positio
     if pos.symbol_id != req.symbol_id:
         raise ValueError("position does not hold this symbol")
     if req.shares > pos.shares:
-        raise ValueError(f"cannot sell {req.shares} shares: position holds {pos.shares}")
+        raise ValueError(f"cannot sell {qty_str(req.shares)} shares: "
+                         f"position holds {qty_str(pos.shares)}")
     dup = s.scalar(select(Order.id).where(
         Order.account_id == account_id, Order.position_id == pos.id,
         Order.side == "SELL", Order.status == "PENDING"))
@@ -194,7 +200,7 @@ def cancel_order(s: Session, order_id: int, *, account_id: int) -> None:
 # --- affordability ------------------------------------------------------------------------
 
 
-def _fits(n: int, price, currency, bal, rate, fee, commission) -> bool:
+def _fits(n: Decimal, price, currency, bal, rate, fee, commission) -> bool:
     need = cash(price * n) + commission
     if currency == "CAD":
         return bal["CAD"] - need >= 0
@@ -211,15 +217,16 @@ def max_affordable_shares(
     rate: Decimal,
     fee: FxFee,
     commission: Decimal,
-) -> int:
-    """Most shares cash can pay for, including commission and any FX conversion fee.
+) -> Decimal:
+    """Most shares (to 4 decimal places) cash can pay for, including commission and any FX
+    conversion fee.
 
     For USD: usable = USD + CAD / (rate x (1 + pct)), or USD + (CAD - fixed) / rate. The
     estimate is then checked with the ledger's exact rounding so neither balance can end
     up negative.
     """
     if price <= 0:
-        return 0
+        return Decimal(0)
     commission = cash(commission)
     if currency == "CAD":
         usable = bal["CAD"] - commission
@@ -229,17 +236,25 @@ def max_affordable_shares(
         else:
             usable = bal["USD"] - commission + bal["CAD"] / (rate * (1 + fee.value / 100))
     if usable <= 0:
-        return 0
-    n = int((usable / price).to_integral_value(rounding=ROUND_FLOOR))
-    while n > 0 and not _fits(n, price, currency, bal, rate, fee, commission):
-        n -= 1
+        return Decimal(0)
+    # The ledger rounds cost half up, so up to half a cent more than the exact estimate can
+    # fit: start just above it, step down until the ledger's rounding agrees (a cent's
+    # worth of shares at a time), then back up 0.0001 at a time.
+    top = n = qty((usable + Decimal("0.005")) / price)
+    step = max(QTY_STEP, qty(Decimal("0.01") / price))
+    fits = lambda k: _fits(k, price, currency, bal, rate, fee, commission)
+    while n > 0 and not fits(n):
+        n = max(Decimal(0), n - step)
+    while n + QTY_STEP <= top and fits(n + QTY_STEP):
+        n += QTY_STEP
     return n
 
 
 # --- filling ------------------------------------------------------------------------------
 
 
-def _finish(order: Order, status: str, note: str, shares: int = 0, price=None) -> FillResult:
+def _finish(order: Order, status: str, note: str, shares: Decimal = Decimal(0),
+            price=None) -> FillResult:
     order.status = status
     order.note = note
     return FillResult(order.id, status, shares, price, note)
@@ -271,7 +286,8 @@ def _fill_sell(s: Session, order: Order, price: Decimal, d: date, fx: FxResult,
     if pos is None or pos.status != "OPEN":
         return _finish(order, "REJECTED", POSITION_CLOSED)
     n = min(order.shares, pos.shares)
-    note = f"reduced from {order.shares} shares: position holds {n}" if n < order.shares else ""
+    note = (f"reduced from {qty_str(order.shares)} shares: position holds {qty_str(n)}"
+            if n < order.shares else "")
     trade = sell_shares(
         s, pos, n, price=price, on=d, reason="SIGNAL" if order.signal_id else "MANUAL",
         commission=commission, fx_rate=fx.rate,
@@ -299,7 +315,7 @@ def _fill_buy(s: Session, order: Order, sym: Symbol, price: Decimal, d: date, fx
                                                  commission))
     if n <= 0:
         return _finish(order, "REJECTED", NO_CASH)
-    notes = [f"reduced from {order.shares} shares: {NO_CASH}"] if n < order.shares else []
+    notes = [f"reduced from {qty_str(order.shares)} shares: {NO_CASH}"] if n < order.shares else []
     stop, stop_note = _stop_at_fill(order, price)
     if stop_note:
         notes.append(stop_note)
@@ -307,10 +323,10 @@ def _fill_buy(s: Session, order: Order, sym: Symbol, price: Decimal, d: date, fx
     pos = _merge_target(s, order)
     if pos is None:
         pos = Position(account_id=order.account_id, strategy_id=order.strategy_id,
-                       symbol_id=sym.id, shares=0, avg_cost=price, opened_on=d,
+                       symbol_id=sym.id, shares=Decimal(0), avg_cost=price, opened_on=d,
                        status="OPEN", source="APP")
         s.add(pos)
-    total = pos.shares + n
+    total = qty(pos.shares + n)
     pos.avg_cost = px((pos.avg_cost * pos.shares + price * n) / total)
     pos.shares = total
     pos.stop_price = stop  # the newest ticket's stop replaces the position's

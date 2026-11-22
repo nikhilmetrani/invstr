@@ -1,7 +1,9 @@
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 _CASH = Decimal("0.01")
 _PX = Decimal("0.0001")
+_QTY = Decimal("0.0001")
+QTY_STEP = _QTY  # the smallest share amount: shares are kept to 4 decimal places
 
 
 def D(x) -> Decimal:
@@ -16,3 +18,20 @@ def cash(x) -> Decimal:
 
 def px(x) -> Decimal:
     return D(x).quantize(_PX, rounding=ROUND_HALF_UP)
+
+
+def qty(x) -> Decimal:
+    """A share count: 4 decimal places, rounded down so a count never grows."""
+    return D(x).quantize(_QTY, rounding=ROUND_DOWN)
+
+
+def is_qty(x) -> bool:
+    """True when x is a finite share count with at most 4 decimal places."""
+    d = D(x)
+    return d.is_finite() and d == d.quantize(_QTY, rounding=ROUND_DOWN)
+
+
+def qty_str(x) -> str:
+    """For messages: 10.5000 -> "10.5", 10.0000 -> "10"."""
+    s = format(D(x), "f")
+    return s.rstrip("0").rstrip(".") if "." in s else s
