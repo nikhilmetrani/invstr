@@ -4,15 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-Backend (uv is not installed globally; bootstrap it into the venv once):
+Backend (uv is not installed globally; it lives in `backend/.uv`, separate from the project venv `backend/.venv`, which is pinned to Python 3.12 by `.python-version`):
 
 ```
-cd backend && python3 -m venv .venv && .venv/bin/pip install uv   # one-time
-.venv/bin/uv sync
-.venv/bin/uv run pytest -q
-.venv/bin/uv run pytest tests/paper/test_stops.py::test_gap_down_fills_at_open -q   # single test
-.venv/bin/uv run ruff check .
-DB_PATH=./dev.db DATA_SOURCES='["yahoo"]' .venv/bin/uv run uvicorn --factory invstr.api.app:default_app --port 8000
+cd backend && python3 -m venv .uv && .uv/bin/pip install uv   # one-time; uv lives in its own venv because uv sync removes anything not in the lockfile from .venv
+.uv/bin/uv sync
+.uv/bin/uv run pytest -q
+.uv/bin/uv run pytest tests/paper/test_stops.py::test_gap_down_fills_at_open -q   # single test
+.uv/bin/uv run ruff check .
+DB_PATH=./dev.db DATA_SOURCES='["yahoo"]' .uv/bin/uv run uvicorn --factory invstr.api.app:default_app --port 8000
 ```
 
 Frontend (`cd frontend`): `npm ci`, `npm run dev`, `npm test -- --run`, `npm run build` (output `frontend/dist`).

@@ -5,11 +5,11 @@ Self-hosted app for daily stock signals and CAD/USD paper trading. FastAPI backe
 ## Local development
 
 ```
-cd backend && python3 -m venv .venv && .venv/bin/pip install uv   # one-time
-.venv/bin/uv sync
-.venv/bin/uv run pytest -q
-.venv/bin/uv run ruff check .
-DB_PATH=./dev.db DATA_SOURCES='["yahoo"]' .venv/bin/uv run uvicorn --factory invstr.api.app:default_app --port 8000
+cd backend && python3 -m venv .uv && .uv/bin/pip install uv   # one-time; uv lives in its own venv because uv sync removes anything not in the lockfile from .venv
+.uv/bin/uv sync
+.uv/bin/uv run pytest -q
+.uv/bin/uv run ruff check .
+DB_PATH=./dev.db DATA_SOURCES='["yahoo"]' .uv/bin/uv run uvicorn --factory invstr.api.app:default_app --port 8000
 
 cd ../frontend && npm ci && npm run dev
 npm test -- --run
