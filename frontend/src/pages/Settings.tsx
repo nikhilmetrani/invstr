@@ -16,7 +16,10 @@ function SettingsForm({ s }: { s: AppSettings }) {
   });
   const save = useMutation({
     mutationFn: () => putSettings({ ...f, relogin_weekday: Number(f.relogin_weekday) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
   });
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
@@ -42,7 +45,9 @@ export default function Settings() {
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: ["settings"], queryFn: getSettings });
   const runs = useQuery({ queryKey: ["runs"], queryFn: getRuns, refetchInterval: 15_000 });
-  const run = useMutation({ mutationFn: startRun, onSettled: () => qc.invalidateQueries({ queryKey: ["runs"] }) });
+  const run = useMutation({ mutationFn: startRun, onSettled: () => {
+    for (const k of ["runs", "dashboard", "account"]) qc.invalidateQueries({ queryKey: [k] });
+  } });
 
   return (
     <div>

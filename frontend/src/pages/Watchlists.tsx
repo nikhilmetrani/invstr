@@ -97,7 +97,7 @@ export default function Watchlists() {
         <button className="primary" type="submit">Create</button>
       </form>
       {create.isError && <p className="error">{create.error.message}</p>}
-      {open && <Detail wl={open} />}
+      {open && <Detail key={open.id} wl={open} />}
     </div>
   );
 }

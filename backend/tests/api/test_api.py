@@ -410,3 +410,15 @@ def test_csv_import_rejects_bad_bytes_and_long_tickers(client):
     r = client.post(url, content=f"ticker,currency\n{'A' * 21},USD\nOK,USD\n")
     assert r.json()["added"] == 1 and r.json()["skipped"][0]["row"] == 2
     assert "longer" in r.json()["skipped"][0]["reason"]
+
+
+def test_upsert_symbol_creates_without_watchlist_items(client):
+    from invstr.models import WatchlistItem
+    body = {"ticker": "shop", "currency": "CAD", "exchange": "TSE", "con_id": 5}
+    before = len(client.app.state.session_factory().scalars(select(WatchlistItem)).all())
+    r = client.post("/api/symbols", json=body)
+    assert r.status_code == 201 and r.json()["ticker"] == "SHOP"
+    again = client.post("/api/symbols", json=body)
+    assert again.status_code == 200 and again.json()["id"] == r.json()["id"]
+    after = len(client.app.state.session_factory().scalars(select(WatchlistItem)).all())
+    assert after == before

@@ -151,3 +151,9 @@ export const putSettings = (body: Partial<Record<keyof AppSettings, string | num
   });
 export const getRuns = () => request<RunRow[]>("/api/runs?limit=30");
 export const startRun = () => post("/api/runs");
+export const upsertSymbol = (ref: SymbolRef) =>
+  request<SymbolView>("/api/symbols", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticker: ref.ticker, currency: ref.currency, exchange: ref.exchange,
+      ...(ref.con_id != null ? { con_id: ref.con_id } : {}) }),
+  });

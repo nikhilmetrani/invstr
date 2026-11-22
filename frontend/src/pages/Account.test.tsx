@@ -27,9 +27,13 @@ const ledger = [
   { type: "cash", id: 2, date: "2026-11-19", currency: "CAD", amount: "5000.00", kind: "DEPOSIT", trade_id: null, note: "Deposit" },
 ];
 
-function mockFetch() {
+function mockFetch(over: Record<string, Response> = {}) {
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    if (init?.method === "POST" && over[url]) return over[url].clone();
+    if (url.startsWith("/api/symbols/search"))
+      return ok([{ ticker: "AMD", currency: "USD", exchange: "NASDAQ", con_id: 1 }]);
+    if (url === "/api/symbols" && init?.method === "POST") return ok({ id: 3, ticker: "AMD", currency: "USD", exchange: "NASDAQ", con_id: 1, name: "AMD" }, 201);
     if (init?.method === "POST") return ok({});
     if (url === "/api/account") return ok(account);
     if (url === "/api/account/ledger") return ok(ledger);
@@ -78,5 +82,52 @@ describe("Account", () => {
       const call = fn.mock.calls.find(([u, i]) => u === "/api/orders" && i?.method === "POST");
       expect(JSON.parse(call![1]!.body as string)).toEqual({ symbol_id: 3, side: "SELL", position_id: 7 });
     });
+  });
+
+  async function searchAndBuy() {
+    await userEvent.type(await screen.findByLabelText("Buy symbol search"), "AMD");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
+  }
+
+  it("buys manually: symbols then orders, no watchlist call", async () => {
+    const fn = mockFetch();
+    renderAccount();
+    await searchAndBuy();
+    await waitFor(() => {
+      const order = fn.mock.calls.find(([u, i]) => u === "/api/orders" && i?.method === "POST");
+      expect(JSON.parse(order![1]!.body as string)).toEqual({ symbol_id: 3, side: "BUY" });
+    });
+    const posts = fn.mock.calls.filter(([, i]) => i?.method === "POST").map(([u]) => u);
+    expect(posts).toEqual(["/api/symbols", "/api/orders"]);
+    expect(fn.mock.calls.some(([u]) => String(u).includes("watchlists"))).toBe(false);
+  });
+
+  it("shows a 409 duplicate buy inline", async () => {
+    mockFetch({ "/api/orders": new Response(JSON.stringify({ detail: "order already pending" }), { status: 409 }) });
+    renderAccount();
+    await searchAndBuy();
+    expect(await screen.findByText("order already pending")).toBeInTheDocument();
+  });
+
+  it("shows a 422 buy error inline", async () => {
+    mockFetch({ "/api/orders": new Response(JSON.stringify({ detail: "not enough cash" }), { status: 422 }) });
+    renderAccount();
+    await searchAndBuy();
+    expect(await screen.findByText("not enough cash")).toBeInTheDocument();
+  });
+
+  it("converts with the right body and refetches the account", async () => {
+    const fn = mockFetch();
+    renderAccount();
+    await userEvent.type(await screen.findByLabelText("Convert amount"), "1000");
+    const accountCalls = () => fn.mock.calls.filter(([u]) => u === "/api/account").length;
+    const before = accountCalls();
+    await userEvent.click(screen.getByRole("button", { name: "Convert" }));
+    await waitFor(() => {
+      const call = fn.mock.calls.find(([u, i]) => u === "/api/account/convert" && i?.method === "POST");
+      expect(JSON.parse(call![1]!.body as string)).toEqual({ from_ccy: "CAD", to_ccy: "USD", amount: "1000", amount_is: "from" });
+    });
+    await waitFor(() => expect(accountCalls()).toBeGreaterThan(before));
   });
 });

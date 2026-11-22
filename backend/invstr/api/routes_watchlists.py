@@ -152,3 +152,14 @@ def search_symbols(request: Request, q: str = Query(min_length=1)):
         raise HTTPException(503, "IBKR gateway not connected") from e
     return [{"ticker": r.ticker, "currency": r.currency, "exchange": r.exchange,
              "con_id": r.con_id} for r in refs]
+
+
+@router.post("/symbols")
+def upsert_symbol(body: SymbolBody, response: Response, s: SessionDep):
+    """Resolve a search result to a Symbol row without touching any watchlist."""
+    existed = s.scalar(select(Symbol.id).where(
+        Symbol.ticker == body.ticker, Symbol.currency == body.currency)) is not None
+    sym = _find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
+    s.commit()
+    response.status_code = 200 if existed else 201
+    return jsonable(_symbol_view(sym))

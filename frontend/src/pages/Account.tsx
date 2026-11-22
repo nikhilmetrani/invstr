@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  addWatchlistItem, convert, deposit, getAccount, getHistory, getLedger, getWatchlists,
+  convert, deposit, getAccount, getHistory, getLedger, upsertSymbol,
   placeOrder, searchSymbols, ApiError,
   type Currency, type PositionView, type SymbolRef,
 } from "../api";
@@ -47,20 +47,14 @@ function Holdings({ ccy, rows, onSell, busy }: {
 function BuyForm() {
   const qc = useQueryClient();
   const [q, setQ] = useState("");
-  const [watchlistId, setWatchlistId] = useState("");
-  const lists = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
   const search = useMutation({ mutationFn: searchSymbols });
-  // The order API needs a symbol id; a watchlist add is what creates the symbol row.
+  // Resolve the search hit to a symbol row (no watchlist involved), then order it.
   const buy = useMutation({
     mutationFn: async (ref: SymbolRef) => {
-      const id = Number(watchlistId || lists.data?.[0]?.id);
-      if (!id) throw new Error("Create a watchlist first; the symbol is added to it.");
-      const wl = await addWatchlistItem(id, ref);
-      const sym = wl.items.find((s) => s.ticker === ref.ticker.toUpperCase() && s.currency === ref.currency);
-      if (!sym) throw new Error("Symbol could not be resolved");
+      const sym = await upsertSymbol(ref);
       await placeOrder({ symbol_id: sym.id, side: "BUY" });
     },
-    onSettled: () => { qc.invalidateQueries({ queryKey: ["watchlists"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["dashboard"] }); qc.invalidateQueries({ queryKey: ["account"] }); },
   });
   const searchError = search.error instanceof ApiError && search.error.status === 503
     ? "IBKR not connected, search unavailable" : search.error?.message;
@@ -71,11 +65,6 @@ function BuyForm() {
       <form onSubmit={submit} className="row">
         <label>Search symbol <input aria-label="Buy symbol search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <button className="primary" type="submit">Search</button>
-        <label>Add to watchlist{" "}
-          <select value={watchlistId} onChange={(e) => setWatchlistId(e.target.value)}>
-            {(lists.data ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
-        </label>
       </form>
       {searchError && <p className="error">{searchError}</p>}
       <ul className="plain">
@@ -86,7 +75,7 @@ function BuyForm() {
           </li>
         ))}
       </ul>
-      <p className="muted small">Buying adds the symbol to the chosen watchlist. The order fills at the next open.</p>
+      <p className="muted small">The order fills at the next open.</p>
       {buy.isError && <p className="error">{buy.error.message}</p>}
       {buy.isSuccess && <p className="muted">Buy order placed.</p>}
     </section>
