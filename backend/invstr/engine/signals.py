@@ -123,30 +123,40 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
 
 
 def visible_signals(s: Session, *, account_id: int, today: date) -> list[Signal]:
-    """NEW signals this account can act on, strongest first."""
-    strategy_ids = account_strategy_ids(s, account_id)
-    if not strategy_ids:
-        return []
+    """NEW signals this account can act on, strongest first.
+
+    BUYs need an active, assigned strategy. A SELL of a position the strategy opened needs
+    only an active strategy (it closes what it opened, even once unassigned); a SELL of an
+    imported position also needs the strategy assigned.
+    """
+    assigned = account_strategy_ids(s, account_id)
     acted = select(SignalAction.signal_id).where(SignalAction.account_id == account_id)
     sigs = s.scalars(
         select(Signal)
         .join(Strategy, Strategy.id == Signal.strategy_id)
-        .where(Signal.status == "NEW", Strategy.active.is_(True),
-               Signal.strategy_id.in_(strategy_ids), Signal.id.not_in(acted))
+        .where(Signal.status == "NEW", Strategy.active.is_(True), Signal.id.not_in(acted))
         .order_by(Signal.rank_score.desc(), Signal.id)
     )
-    held = {(p.strategy_id, p.symbol_id) for p in s.scalars(select(Position).where(
-        Position.account_id == account_id, Position.status == "OPEN", Position.source == "APP"))}
-    own_positions = set(s.scalars(select(Position.id).where(Position.account_id == account_id)))
+    positions = {p.id: p for p in s.scalars(select(Position).where(
+        Position.account_id == account_id))}
+    held = {(p.strategy_id, p.symbol_id) for p in positions.values()
+            if p.status == "OPEN" and p.source == "APP"}
+    pending_sell_pos = set(s.scalars(select(Order.position_id).where(
+        Order.account_id == account_id, Order.status == "PENDING", Order.side == "SELL",
+        Order.position_id.is_not(None))))
     pending_buys = set(s.scalars(select(Order.signal_id).where(
         Order.account_id == account_id, Order.status == "PENDING", Order.side == "BUY",
         Order.signal_id.is_not(None))))
     out = []
     for sig in sigs:
         if sig.side == "SELL":
-            if sig.position_id not in own_positions:
+            pos = positions.get(sig.position_id)
+            if pos is None or pos.status != "OPEN" or pos.id in pending_sell_pos:
                 continue
-        elif (sig.strategy_id, sig.symbol_id) in held or sig.id in pending_buys:
+            if pos.strategy_id != sig.strategy_id and sig.strategy_id not in assigned:
+                continue
+        elif (sig.strategy_id not in assigned or (sig.strategy_id, sig.symbol_id) in held
+              or sig.id in pending_buys):
             continue
         out.append(sig)
     return out

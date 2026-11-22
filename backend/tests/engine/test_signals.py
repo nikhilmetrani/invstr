@@ -325,3 +325,41 @@ def test_suggest_uses_typed_stop(s):
     assert z.by_risk == 200 and z.stop_price == D("95")
     z2 = suggest(s, account_id=1, symbol_id=sym.id, price=D("100"), stop_price=None, today=today)
     assert z2.stop_price == D("100") * (1 - a.stop_pct / 100)
+
+
+def test_owned_position_sell_visible_after_strategy_unassigned(s):
+    st, sym, days = _setup(s, RISE)
+    assign(s, 1, st)
+    pos = hold(s, sym, 5, "60", strategy_id=st.id)
+    [sig] = generate_signals(s, days[-1], late=False)
+    s.query(AccountStrategy).delete()
+    s.flush()
+    assert visible_signals(s, account_id=1, today=days[-1]) == [sig]
+    assert sig.position_id == pos.id
+
+
+def test_imported_sell_hidden_when_strategy_unassigned_after_generation(s):
+    st, sym, days = _setup(s, RISE)
+    assign(s, 1, st)
+    _imported(s, sym, 1)
+    generate_signals(s, days[-1], late=False)
+    assert len(visible_signals(s, account_id=1, today=days[-1])) == 1
+    s.query(AccountStrategy).delete()
+    s.flush()
+    assert visible_signals(s, account_id=1, today=days[-1]) == []
+
+
+def test_sell_hidden_when_position_closed_or_sell_pending(s):
+    st, sym, days = _setup(s, RISE)
+    assign(s, 1, st)
+    pos = hold(s, sym, 5, "60", strategy_id=st.id)
+    [sig] = generate_signals(s, days[-1], late=False)
+    s.add(Order(account_id=1, shares=5, strategy_id=st.id, symbol_id=sym.id, side="SELL",
+                position_id=pos.id, fill_on=days[-1], status="PENDING"))
+    s.flush()
+    assert visible_signals(s, account_id=1, today=days[-1]) == []
+    s.query(Order).delete()
+    pos.status = "CLOSED"
+    s.flush()
+    assert visible_signals(s, account_id=1, today=days[-1]) == []
+    assert sig.status == "NEW"
