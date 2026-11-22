@@ -10,8 +10,12 @@ FX_TICKER = "CAD=X"
 
 
 def yahoo_symbol(ref: SymbolRef) -> str:
-    t = ref.ticker.replace(".", "-")
-    return f"{t}.TO" if ref.currency == "CAD" else t
+    """Yahoo ticker: share-class separators ("." or IBKR's " ") become "-"; CAD symbols
+    get ".V" on the TSX Venture exchange and ".TO" otherwise."""
+    t = ref.ticker.strip().replace(".", "-").replace(" ", "-")
+    if ref.currency != "CAD":
+        return t
+    return f"{t}.V" if ref.exchange.upper() == "VENTURE" else f"{t}.TO"
 
 
 def _history(ticker: str, start: date, end: date):
