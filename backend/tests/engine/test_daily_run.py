@@ -364,3 +364,25 @@ def test_permanently_missing_symbol_does_not_grow_catch_up(session_factory):
         assert all(r.status == "PARTIAL" and r.missing_symbols == ["GONE"] for r in runs)
         sizes.append(len(runs))
     assert max(sizes) == 5 and sizes[-1] == 5
+
+
+def test_later_dated_debit_does_not_fail_usd_fill(s):  # F1
+    _world(s)
+    usd = Symbol(ticker="UUU", currency="USD", exchange="", name="UUU")
+    s.add(usd)
+    s.commit()
+    src = FakeSource("fake", bars={"AAA": make_bars(START, FALL), "UUU": make_bars(START, FALL)},
+                     fx=_fx())
+    _buy_order(s, usd, D_LAST)
+    # A manual convert dated after D_LAST (made during an outage) used most of the CAD.
+    s.add(CashEntry(date=date(2026, 12, 31), currency="CAD", amount=Decimal("-99000.00"),
+                    kind="FX_CONVERT"))
+    s.commit()
+
+    run = run_day(s, D_LAST, [src], late=False)
+
+    assert run.status == "OK"
+    trade = s.scalars(select(Trade)).one()
+    assert trade.shares > 0
+    cad = sum(e.amount for e in s.scalars(select(CashEntry).where(CashEntry.currency == "CAD")))
+    assert cad >= 0

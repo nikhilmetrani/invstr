@@ -9,14 +9,26 @@ from invstr.models import CashEntry, Order, Position, Signal, Trade
 from invstr.money import D, cash
 from invstr.paper.cash import balances, deposit
 from invstr.paper.orders import (
+    NO_CASH,
     DuplicateOrder,
     cancel_order,
     fill_orders_for,
     max_affordable_shares,
     place_order,
 )
-from invstr.paper.positions import exposure_for_symbol, open_positions
-from tests.paper.helpers import FRI, MON, bar, fx_for, hold, load_bars, strategy, symbol
+from invstr.paper.positions import close_position, exposure_for_symbol, open_positions
+from tests.paper.helpers import (
+    FRI,
+    MON,
+    TUE,
+    bar,
+    cash_entry,
+    fx_for,
+    hold,
+    load_bars,
+    strategy,
+    symbol,
+)
 
 SAT_NOON = datetime(2026, 11, 21, 12, 0, tzinfo=TORONTO)
 SETTINGS = AppSettings()
@@ -366,3 +378,80 @@ def test_unknown_signal_leaves_nothing(s):
     with pytest.raises(ValueError):
         _buy(s, sym, signal_id=9999)
     assert s.scalar(select(Order)) is None
+
+
+# --- F1: never spend cash a later-dated entry already relies on ----------------------------
+
+
+def test_cad_fill_bounded_by_later_dated_debit(s):
+    deposit(s, D("100000"), FRI)
+    sym = symbol(s, "AAA", "CAD")
+    _flat(s, sym)
+    _buy(s, sym)
+    cash_entry(s, "CAD", "-96000", on=TUE)  # e.g. a manual convert made "today"
+
+    [r] = fill_orders_for(s, MON, fx_for(MON), SETTINGS)
+
+    assert (r.status, r.shares) == ("FILLED", 80)  # 4000 / 50, not 200
+    assert NO_CASH in r.note
+    assert balances(s, as_of=MON)["CAD"] >= 0
+    assert balances(s)["CAD"] == D("0.00")
+
+
+def test_cad_fill_rejected_when_later_debit_uses_everything(s):
+    deposit(s, D("100000"), FRI)
+    sym = symbol(s, "AAA", "CAD")
+    _flat(s, sym)
+    _buy(s, sym)
+    cash_entry(s, "CAD", "-100000", on=TUE)
+
+    [r] = fill_orders_for(s, MON, fx_for(MON), SETTINGS)
+
+    assert (r.status, r.note) == ("REJECTED", NO_CASH)
+    assert balances(s) == {"CAD": D("0.00"), "USD": D("0.00")}
+
+
+def test_usd_fill_bounded_by_later_dated_debit(s):
+    deposit(s, D("100000"), FRI)
+    sym = symbol(s, "UUU", "USD")
+    _flat(s, sym)
+    _buy(s, sym)
+    cash_entry(s, "CAD", "-95000", on=TUE)
+
+    [r] = fill_orders_for(s, MON, fx_for(MON), SETTINGS)
+
+    # floor(5000 / (50 * 1.40 * 1.015)) == 70, the conversion must not raise
+    assert (r.status, r.shares) == ("FILLED", 70)
+    for bal in (balances(s), balances(s, as_of=MON)):
+        assert bal["CAD"] >= 0 and bal["USD"] >= 0
+
+
+def test_usd_fill_bounded_by_later_dated_usd_spend(s):
+    deposit(s, D("100000"), FRI)
+    cash_entry(s, "USD", "7000", on=FRI)
+    cash_entry(s, "USD", "-7000", on=TUE)  # USD spent after the fill day
+    sym = symbol(s, "UUU", "USD")
+    _flat(s, sym)
+    _buy(s, sym)
+
+    [r] = fill_orders_for(s, MON, fx_for(MON), SETTINGS)
+
+    assert (r.status, r.shares) == ("FILLED", 156)  # 10% of 109800 CAD portfolio
+    for bal in (balances(s), balances(s, as_of=MON)):
+        assert bal["CAD"] >= 0 and bal["USD"] >= 0
+    assert balances(s)["USD"] == D("0.00")  # whole cost was converted from CAD
+
+
+def test_close_commission_bounded_by_later_dated_debit(s):
+    deposit(s, D("1000"), FRI)
+    sym = symbol(s, "AAA", "CAD")
+    _flat(s, sym, price=1.0)
+    pos = hold(s, sym, 10, "1")  # 990 CAD left
+    cash_entry(s, "CAD", "-990", on=TUE)
+    settings = AppSettings(commission_per_trade=D("50"))
+
+    trade = close_position(s, pos, price=D("1"), on=MON, reason="MANUAL",
+                           commission=settings.commission_per_trade, fx_rate=D(1))
+
+    assert trade.commission == D("10.00")  # only the proceeds, not cash spent on TUE
+    assert balances(s)["CAD"] == D("0.00")

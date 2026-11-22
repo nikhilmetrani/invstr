@@ -34,6 +34,17 @@ def balances(s: Session, as_of: date | None = None) -> dict[str, Decimal]:
     return {c: cash(v) for c, v in out.items()}
 
 
+def spendable(s: Session, on: date) -> dict[str, Decimal]:
+    """Cash a fill or commission dated `on` may use, per currency.
+
+    The lower of the balance as of `on` and the all-time balance: a replayed day must
+    neither use cash that only arrives later nor spend cash a later-dated entry (say a
+    manual convert made during an outage) already relies on.
+    """
+    as_of, total = balances(s, as_of=on), balances(s)
+    return {c: min(as_of[c], total[c]) for c in CURRENCIES}
+
+
 def cad_cost_of_usd(usd: Decimal, rate: Decimal, charge_pct: Decimal) -> Decimal:
     return cash(usd * rate * (1 + charge_pct / 100))
 

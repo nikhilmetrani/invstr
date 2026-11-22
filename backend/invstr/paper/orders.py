@@ -14,7 +14,7 @@ from invstr.calendar import next_fill_date
 from invstr.data.store import FxResult, bar_on
 from invstr.models import CashEntry, Order, Position, Signal, Symbol, Trade
 from invstr.money import D, cash, px
-from invstr.paper.cash import InsufficientCash, balances, convert
+from invstr.paper.cash import InsufficientCash, convert, spendable
 from invstr.paper.positions import close_position, exposure_for_symbol
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import SizingInput, size_position, stop_for
@@ -194,7 +194,9 @@ def _fill_buy(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResul
         return _finish(order, "REJECTED", NO_ROOM)
 
     commission = cash(settings.commission_per_trade)
-    bal = balances(s, as_of=d)  # never fund a fill on d with cash dated after d
+    # Never fund a fill on d with cash dated after d, nor spend cash a later entry needs.
+    # convert() checks all-time balances, which are >= these, so it cannot then refuse.
+    bal = spendable(s, d)
     affordable = max_affordable_shares(price, sym.currency, bal, fx.rate,
                                        settings.fx_charge_pct, commission)
     n = min(sizing.shares, affordable)
@@ -230,7 +232,7 @@ def _fill_buy(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResul
     if usd:
         shortfall = cost + commission - bal["USD"]
         if shortfall > 0:
-            # Guaranteed by max_affordable_shares; re-checked against as-of-d CAD before writing.
+            # Guaranteed by max_affordable_shares; re-checked against spendable CAD first.
             if bal["CAD"] - _usd_conversion(shortfall, fx.rate, settings.fx_charge_pct) < 0:
                 raise InsufficientCash(f"shortfall conversion for trade {trade.id} unaffordable")
             for e in convert(s, from_ccy="CAD", to_ccy="USD", amount=cash(shortfall),

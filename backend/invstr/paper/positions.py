@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from invstr.models import CashEntry, Position, Symbol, Trade
 from invstr.money import cash, px
-from invstr.paper.cash import balances
+from invstr.paper.cash import spendable
 
 
 def open_positions(s: Session, strategy_id: int | None | EllipsisType = ...) -> list[Position]:
@@ -57,8 +57,8 @@ def close_position(
     ccy = s.get(Symbol, pos.symbol_id).currency
     price = px(price)
     proceeds = cash(price * pos.shares)
-    # Never let commission drive the balance negative.
-    available = balances(s, as_of=on)[ccy] + proceeds
+    # Never let commission drive the as-of or the all-time balance negative.
+    available = spendable(s, on)[ccy] + proceeds
     commission = max(Decimal("0.00"), min(cash(commission), available))
     buy_commissions = sum(
         s.scalars(select(Trade.commission).where(
