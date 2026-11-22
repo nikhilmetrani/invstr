@@ -93,3 +93,27 @@ def test_signal_partial_unique_indexes(plan1_db):
     with pytest.raises(Exception, match="UNIQUE"):
         s.execute(dup)
     s.rollback()
+
+
+def test_failed_migration_rolls_back_ddl_and_can_retry(tmp_path):
+    eng = make_engine(str(tmp_path / "bad.db"))
+    upgrade_to(eng, "0001")
+    with eng.connect() as conn:  # orphan FK: symbol 99 does not exist
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.exec_driver_sql(
+            "INSERT INTO positions (id, strategy_id, symbol_id, shares, avg_cost, stop_price,"
+            " opened_on, status) VALUES (1, NULL, 99, 1, '1', '1', '2026-11-20', 'OPEN')"
+        )
+        conn.commit()
+    with pytest.raises(RuntimeError, match="foreign key"):
+        upgrade_to(eng)
+    with eng.connect() as conn:
+        tables = {r[0] for r in conn.exec_driver_sql("SELECT name FROM sqlite_master")}
+        assert "accounts" not in tables and "signals_new" not in tables
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.exec_driver_sql("DELETE FROM positions")
+        conn.commit()
+    upgrade_to(eng)
+    with eng.connect() as conn:
+        assert "accounts" in {r[0] for r in conn.exec_driver_sql("SELECT name FROM sqlite_master")}
+    eng.dispose()
