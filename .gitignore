@@ -1,7 +1,7 @@
 .superpowers/
 .worktrees/
 .DS_Store
-data/
+/data/
 tmpdata/
 dist/
 node_modules/
