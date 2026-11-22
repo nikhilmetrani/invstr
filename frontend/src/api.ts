@@ -133,7 +133,8 @@ const acct = (a: number) => `/api/accounts/${a}`;
 export type HistoryRange = "1W" | "1M" | "3M" | "1Y" | "ALL";
 export interface HistoryPoint { date: string; total_cad: string }
 export interface LedgerRow {
-  type: "cash" | "trade"; id: number; date: string; currency: Currency;
+  type: "cash" | "trade" | "flow"; id: number; date: string; currency?: Currency;
+  amount_cad?: string; // flow rows: IMPORT / REIMPORT of holdings
   amount?: string; kind?: string; note?: string; trade_id?: number | null;
   side?: "BUY" | "SELL"; shares?: number; price?: string; reason?: string; ticker?: string;
   commission?: string; realized_pnl?: string | null;

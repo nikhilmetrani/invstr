@@ -25,3 +25,23 @@ it("activity filters trades", async () => {
   expect(screen.queryByText("SELL AMD")).not.toBeInTheDocument();
   expect(screen.getByText("DEPOSIT")).toBeInTheDocument();
 });
+
+it("activity shows import and re-import markers", async () => {
+  const rows = [
+    { type: "flow", id: 2, date: "2026-11-21", kind: "IMPORT", amount_cad: "60.00", note: "imported holdings" },
+    { type: "flow", id: 1, date: "2026-11-21", kind: "REIMPORT", amount_cad: "-120.00", note: "re-import" },
+    ...ledger,
+  ];
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(rows))));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/a/3/activity"]}>
+    <Routes><Route path="/a/:accountId/activity" element={<Activity />} /></Routes></MemoryRouter></QueryClientProvider>);
+  expect(await screen.findByText("Imported holdings")).toBeInTheDocument();
+  expect(screen.getByText("Re-imported holdings")).toBeInTheDocument();
+  expect(screen.getByText("$60.00 CAD")).toBeInTheDocument();
+  expect(screen.getByText("-$120.00 CAD")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Trades" }));  // a marker in trade history
+  expect(screen.getByText("Re-imported holdings")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Cash" }));
+  expect(screen.queryByText("Imported holdings")).not.toBeInTheDocument();
+});

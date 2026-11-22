@@ -7,7 +7,22 @@ import { price } from "../format";
 type Filter = "all" | "trades" | "cash";
 const FILTERS: [Filter, string][] = [["all", "All"], ["trades", "Trades"], ["cash", "Cash"]];
 
+const FLOW_LABEL: Record<string, string> = { IMPORT: "Imported holdings", REIMPORT: "Re-imported holdings" };
+
 function Row({ r }: { r: LedgerRow }) {
+  if (r.type === "flow") {
+    return (
+      <li className="hrow" data-kind="flow">
+        <div className="hrow-main static">
+          <div>
+            <span className="t">{FLOW_LABEL[r.kind ?? ""] ?? r.kind}</span>
+            <span className="s">{r.date}</span>
+          </div>
+          <div className="right"><span className="t">{price(r.amount_cad ?? "0", "CAD")}</span></div>
+        </div>
+      </li>
+    );
+  }
   if (r.type === "trade") {
     const pnl = r.realized_pnl;
     return (
@@ -42,7 +57,8 @@ export default function Activity() {
   const [filter, setFilter] = useState<Filter>("all");
   const q = useQuery({ queryKey: ["ledger", accountId], queryFn: () => getLedger(accountId), enabled: accountId > 0 });
   const rows = (q.data ?? []).filter((r) =>
-    filter === "all" || (filter === "trades" ? r.type === "trade" : r.type === "cash"));
+    // import markers sit with the trade history (spec 4.4)
+    filter === "all" || (filter === "trades" ? r.type !== "cash" : r.type === "cash"));
   return (
     <div>
       <h2>Activity</h2>
