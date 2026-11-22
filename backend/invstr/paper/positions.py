@@ -1,0 +1,78 @@
+"""Open positions, per-symbol exposure, and closing a position (shared by sells and stops)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from types import EllipsisType
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from invstr.models import CashEntry, Position, Symbol, Trade
+from invstr.money import cash, px
+from invstr.paper.cash import balances
+
+
+def open_positions(s: Session, strategy_id: int | None | EllipsisType = ...) -> list[Position]:
+    q = select(Position).where(Position.status == "OPEN")
+    if strategy_id is None:
+        q = q.where(Position.strategy_id.is_(None))
+    elif strategy_id is not ...:
+        q = q.where(Position.strategy_id == strategy_id)
+    return list(s.scalars(q.order_by(Position.id)))
+
+
+def exposure_for_symbol(
+    s: Session, symbol_id: int, price: Decimal, fx: Decimal
+) -> tuple[Decimal, Decimal]:
+    """(planned_loss_cad, exposure_cad) over every OPEN position in the symbol, any strategy.
+
+    Planned loss is measured from cost basis: shares x (avg_cost - stop_price) x fx.
+    """
+    planned = Decimal(0)
+    exposure = Decimal(0)
+    rows = s.scalars(
+        select(Position).where(Position.status == "OPEN", Position.symbol_id == symbol_id)
+    )
+    for p in rows:
+        planned += p.shares * (p.avg_cost - p.stop_price) * fx
+        exposure += p.shares * price * fx
+    return planned, exposure
+
+
+def close_position(
+    s: Session,
+    pos: Position,
+    *,
+    price: Decimal,
+    on: date,
+    reason: str,
+    commission: Decimal,
+    fx_rate: Decimal,
+) -> Trade:
+    """Sell the whole position at `price`; proceeds stay in the stock's currency."""
+    if pos.status != "OPEN":
+        raise ValueError(f"position {pos.id} is not open")
+    ccy = s.get(Symbol, pos.symbol_id).currency
+    price = px(price)
+    proceeds = cash(price * pos.shares)
+    # Never let commission drive the balance negative.
+    available = balances(s)[ccy] + proceeds
+    commission = max(Decimal("0.00"), min(cash(commission), available))
+    trade = Trade(
+        position_id=pos.id, side="SELL", shares=pos.shares, price=price, currency=ccy,
+        fill_date=on, reason=reason, commission=commission,
+        realized_pnl=cash((price - pos.avg_cost) * pos.shares - commission),
+        fx_rate=fx_rate if ccy == "USD" else Decimal(1),
+    )
+    s.add(trade)
+    s.flush()
+    s.add(CashEntry(date=on, currency=ccy, amount=proceeds, kind="SELL", trade_id=trade.id))
+    if commission > 0:
+        s.add(CashEntry(date=on, currency=ccy, amount=-commission, kind="COMMISSION",
+                        trade_id=trade.id))
+    pos.status = "CLOSED"
+    pos.closed_on = on
+    s.flush()
+    return trade

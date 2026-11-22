@@ -1,0 +1,69 @@
+from sqlalchemy import select
+
+from invstr.app_settings import AppSettings
+from invstr.models import CashEntry, Trade
+from invstr.money import D
+from invstr.paper.cash import balances, deposit
+from invstr.paper.stops import process_stops
+from tests.paper.helpers import FRI, MON, bar, fx_for, hold, load_bars, symbol
+
+SETTINGS = AppSettings()
+
+
+def _setup(s, mon_bar, currency="CAD"):
+    deposit(s, D("100000"), FRI)
+    sym = symbol(s, "AAA", currency)
+    if currency == "USD":
+        from invstr.paper.cash import convert
+
+        convert(s, from_ccy="CAD", to_ccy="USD", amount=D("5000.00"), amount_is="to",
+                rate=D("1.40"), charge_pct=D("1.5"), on=FRI)
+    load_bars(s, sym, [bar(FRI, 50.0), mon_bar])
+    pos = hold(s, sym, 100, "50")  # stop 45.0000
+    return sym, pos
+
+
+def test_stop_hit_fills_at_stop(s):
+    _, pos = _setup(s, bar(MON, 47.0, low=44.0))
+    cad_before = balances(s)["CAD"]
+
+    [t] = process_stops(s, MON, SETTINGS)
+
+    assert (t.side, t.price, t.reason, t.shares, t.fill_date) == (
+        "SELL", D("45.0000"), "STOP", 100, MON)
+    assert t.realized_pnl == D("-500.00")
+    assert (pos.status, pos.closed_on) == ("CLOSED", MON)
+    assert balances(s)["CAD"] == cad_before + D("4500.00")
+    sell = s.scalar(select(CashEntry).where(CashEntry.kind == "SELL"))
+    assert sell.trade_id == t.id
+
+
+def test_gap_down_fills_at_open(s):
+    _, pos = _setup(s, bar(MON, 40.0, low=39.0))
+    [t] = process_stops(s, MON, SETTINGS)
+    assert (t.price, t.reason) == (D("40.0000"), "STOP")
+    assert pos.status == "CLOSED"
+
+
+def test_stop_not_hit(s):
+    _, pos = _setup(s, bar(MON, 47.0, low=45.01))
+    assert process_stops(s, MON, SETTINGS) == []
+    assert pos.status == "OPEN"
+    assert s.scalar(select(Trade)) is None
+
+
+def test_no_bar_no_stop(s):
+    _, pos = _setup(s, bar(FRI, 50.0))  # only Friday's bar
+    assert process_stops(s, MON, SETTINGS) == []
+    assert pos.status == "OPEN"
+
+
+def test_usd_stop_records_fx_and_keeps_proceeds_in_usd(s):
+    _setup(s, bar(MON, 47.0, low=44.0), currency="USD")
+    usd_before = balances(s)["USD"]
+
+    [t] = process_stops(s, MON, AppSettings(commission_per_trade=D("1")), fx=fx_for(MON))
+
+    assert (t.currency, t.fx_rate, t.commission, t.realized_pnl) == (
+        "USD", D("1.40"), D("1.00"), D("-501.00"))
+    assert balances(s)["USD"] == usd_before + D("4500.00") - D("1.00")
