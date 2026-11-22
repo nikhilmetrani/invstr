@@ -4,6 +4,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import "./styles.css";
+import { initTheme } from "./theme";
+
+initTheme();
 
 const queryClient = new QueryClient();
 

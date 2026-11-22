@@ -1,9 +1,12 @@
 // Types mirror backend/invstr/api. Money values are decimal strings.
 export type Currency = "CAD" | "USD";
 
-export interface Account {
-  total_cad: string; cad_cash: string; usd_cash: string; change_pct: string;
-  open_count: number; usd_cad: string | null; stale_fx: boolean;
+export interface AccountSummary {
+  id: number; name: string; platform: string; total_cad: string; change_pct: string | null;
+}
+/** One row of /api/accounts/summary; the last row is the total (account_id null). */
+export interface SummaryRow {
+  account_id: number | null; name: string; platform: string; total_cad: string; change_pct: string | null;
 }
 export interface Gateway {
   connected: boolean; checked_at: string; last_connected_at: string | null;
@@ -25,9 +28,13 @@ export interface SignalRow {
   close: string; indicator_value: number | null; rank_score: number | null;
   late: boolean; status: string; position_id: number | null;
   fundable: boolean; cost_cad: string | null; sizing: Sizing | null;
+  suggested_shares: number | null; max_shares: number | null;
+  /** Null for SELL rows. */
+  stop_price: string | null;
   /** Run days between run_date and the latest run's market date; null before any run. */
   run_days_ago: number | null;
   unfundable_reason: "no room under risk limits" | "not enough cash" | null;
+  /** SELL rows only. */
   shares?: number; unrealized_pnl?: string;
 }
 export interface Trade {
@@ -36,24 +43,51 @@ export interface Trade {
   realized_pnl: string | null; fx_rate: string; ticker: string;
 }
 export interface PositionView {
-  id: number; strategy_id: number | null; strategy_name: string | null; symbol_id: number;
-  ticker: string; currency: Currency; shares: number; avg_cost: string; stop_price: string;
-  opened_on: string; last_price: string | null; market_value: string | null;
-  unrealized_pnl: string | null;
+  id: number; source: string; strategy_id: number | null; strategy_name: string | null;
+  symbol_id: number; ticker: string; currency: Currency; shares: number; avg_cost: string;
+  /** Null for imported holdings without a stop. */
+  stop_price: string | null; opened_on: string; last_price: string | null;
+  market_value: string | null; unrealized_pnl: string | null;
+}
+export type OrderSide = "BUY" | "SELL";
+export type OrderType = "MARKET" | "LIMIT";
+export type Tif = "DAY" | "GTC";
+export type StopMode = "PCT" | "PRICE" | "NONE";
+/** Mirrors backend OrderBody. Money-like values are decimal strings. */
+export interface OrderRequest {
+  side: OrderSide; symbol_id: number; shares: number;
+  order_type?: OrderType; limit_price?: string | null; tif?: Tif;
+  stop_mode?: StopMode; stop_value?: string | null;
+  position_id?: number | null; signal_id?: number | null;
 }
 export interface OrderView {
-  id: number; strategy_id: number | null; symbol_id: number; ticker: string | null;
-  currency: Currency | null; side: "BUY" | "SELL"; position_id: number | null;
-  signal_id: number | null; risk_pct: string | null; concentration_pct: string | null;
+  id: number; account_id: number; strategy_id: number | null; symbol_id: number;
+  ticker: string | null; currency: Currency | null; side: OrderSide; shares: number;
+  order_type: OrderType; limit_price: string | null; tif: Tif; stop_mode: StopMode;
+  stop_value: string | null; position_id: number | null; signal_id: number | null;
   fill_on: string; status: string; note: string; created_at: string;
 }
-export interface Dashboard {
-  account: Account; gateway: Gateway | null; ibkr_enabled: boolean; last_run: LastRun | null; problems: string[];
-  buy_signals: SignalRow[]; sell_signals: SignalRow[]; auto_closed: Trade[];
-  positions: PositionView[]; pending_orders: OrderView[];
+export interface PreviewHolding { id: number; source: string; strategy_name: string | null; shares: number }
+export interface OrderPreview {
+  price_basis: string; suggested_shares: number | null; max_shares: number | null;
+  stop_price: string | null; est_cost: string; currency: Currency;
+  convert_cad: string; fx_fee_cad: string;
+  /** CAD. For a SELL this is negative (net proceeds). */
+  total_cad: string;
+  buying_power_after_cad: string; warnings: string[]; holdings: PreviewHolding[];
 }
-/** Percent units (0-100), sent as strings to keep decimals exact. */
-export interface ActOverrides { risk_pct?: string; concentration_pct?: string }
+export interface AccountDashboard {
+  total_cad: string; cad_cash: string; usd_cash: string;
+  buying_power: Record<Currency, string>; fx_fees_cad: string;
+  change_pct: string; today_change_cad: string;
+  usd_cad: string | null; stale_fx: boolean;
+}
+export interface Dashboard {
+  account: AccountDashboard; gateway: Gateway | null; ibkr_enabled: boolean;
+  last_run: LastRun | null; problems: string[];
+  buy_signals: SignalRow[]; sell_signals: SignalRow[];
+  positions: PositionView[]; pending_orders: OrderView[]; recent_closed: Trade[];
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -86,48 +120,100 @@ const post = (url: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-export const getDashboard = () => request<Dashboard>("/api/dashboard");
-export const actOnSignal = (id: number, overrides?: ActOverrides) =>
-  post(`/api/signals/${id}/act`, overrides && Object.keys(overrides).length ? overrides : undefined);
-export const skipSignal = (id: number) => post(`/api/signals/${id}/skip`);
-export const cancelOrder = (id: number) => request<void>(`/api/orders/${id}`, { method: "DELETE" });
+const json = (method: string, body: unknown): RequestInit => ({
+  method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+const acct = (a: number) => `/api/accounts/${a}`;
 
-// --- account ---
-export interface AccountDetail {
-  cad_cash: string; usd_cash: string; holdings_cad: string; total_cad: string;
-  usd_cad: string | null; stale_fx: boolean; fx_charges_total: string;
-  positions: { CAD: PositionView[]; USD: PositionView[] };
-}
+// --- accounts ---
+export type HistoryRange = "1W" | "1M" | "3M" | "1Y" | "ALL";
+export interface HistoryPoint { date: string; total_cad: string }
 export interface LedgerRow {
   type: "cash" | "trade"; id: number; date: string; currency: Currency;
-  amount?: string; kind?: string; note?: string;
+  amount?: string; kind?: string; note?: string; trade_id?: number | null;
   side?: "BUY" | "SELL"; shares?: number; price?: string; reason?: string; ticker?: string;
+  commission?: string; realized_pnl?: string | null;
 }
-export interface HistoryPoint { date: string; total_cad: string; net_deposits_cad: string }
+export interface Balances { CAD: string; USD: string }
 export interface ConvertBody { from_ccy: Currency; to_ccy: Currency; amount: string; amount_is: "from" | "to" }
+export type FxFeeKind = "PCT" | "FIXED";
+export interface AccountSettings {
+  name: string; platform: string; risk_pct: string; concentration_pct: string; stop_pct: string;
+  commission_per_trade: string; fx_fee_kind: FxFeeKind; fx_fee_value: string; strategy_ids: number[];
+}
+export type AccountSettingsBody = Partial<Omit<AccountSettings, "strategy_ids">> & { strategy_ids?: number[] };
+export interface NewAccountBody { name: string; platform?: string; starting_cash_cad?: string }
+export interface Strategy { id: number; name: string }
+
+export const getAccounts = () => request<AccountSummary[]>("/api/accounts");
+export const getSummary = () => request<SummaryRow[]>("/api/accounts/summary");
+export const createAccount = (body: NewAccountBody) =>
+  request<AccountSummary>("/api/accounts", json("POST", body));
+export const getAccountSettings = (a: number) => request<AccountSettings>(`${acct(a)}/settings`);
+export const putAccountSettings = (a: number, body: AccountSettingsBody) =>
+  request<AccountSettings>(`${acct(a)}/settings`, json("PUT", body));
+export const getStrategies = () => request<Strategy[]>("/api/strategies");
+
+export const getDashboard = (a: number) => request<Dashboard>(`${acct(a)}/dashboard`);
+export const getHistory = (a: number, range: HistoryRange = "ALL") =>
+  request<HistoryPoint[]>(`${acct(a)}/history?range=${range}`);
+export const getLedger = (a: number, limit = 200) =>
+  request<LedgerRow[]>(`${acct(a)}/ledger?limit=${limit}`);
+export const deposit = (a: number, amount_cad: string) =>
+  request<Balances>(`${acct(a)}/deposit`, json("POST", { amount_cad }));
+export const convert = (a: number, body: ConvertBody) =>
+  request<Balances>(`${acct(a)}/convert`, json("POST", body));
+
+// --- orders ---
+export const previewOrder = (a: number, req: OrderRequest) =>
+  request<OrderPreview>(`${acct(a)}/orders/preview`, json("POST", req));
+export const placeOrder = (a: number, req: OrderRequest) =>
+  request<OrderView>(`${acct(a)}/orders`, json("POST", req));
+export const cancelOrder = (a: number, id: number) =>
+  request<void>(`${acct(a)}/orders/${id}`, { method: "DELETE" });
+export const skipSignal = (a: number, id: number) =>
+  request<{ id: number; status: string; side: string }>(`${acct(a)}/signals/${id}/skip`, { method: "POST" });
+/** A null price clears the stop. */
+export const setStop = (a: number, positionId: number, price: string | null) =>
+  request<PositionView>(`${acct(a)}/positions/${positionId}/stop`, json("PUT", { stop_price: price }));
+
+// --- holdings import ---
+export interface ImportRowIn { ticker: string; exchange?: string; currency: string; shares: string; avg_cost: string }
+export interface ImportPreviewRow {
+  row: { ticker: string; exchange: string; currency: string; shares: string; avg_cost: string };
+  symbol_id: number | null; shares: number;
+  status: "OK" | "FLOORED" | "UNMATCHED" | "INVALID"; note: string;
+}
+export interface IbkrPortfolio {
+  accounts: string[]; preview: ImportPreviewRow[]; cash: Record<string, string>;
+}
+export interface ImportCommitBody {
+  rows: { symbol_id: number; shares: number; avg_cost: string }[];
+  cash?: { CAD?: string; USD?: string }; replace?: boolean;
+}
+export const importPreview = (a: number, body: { csv: string } | { rows: ImportRowIn[] }) =>
+  request<ImportPreviewRow[]>(`${acct(a)}/import/preview`, json("POST", body));
+export const importIbkr = (a: number, accountCode?: string) =>
+  request<IbkrPortfolio>(`${acct(a)}/import/ibkr`, json("POST",
+    accountCode ? { account_code: accountCode } : {}));
+export const importCommit = (a: number, body: ImportCommitBody) =>
+  request<AccountSettings>(`${acct(a)}/import`, json("POST", body));
+
+// --- symbols, watchlists, settings, runs ---
 export interface SymbolRef { ticker: string; currency: Currency; exchange: string; con_id: number | null }
 export interface SymbolView { id: number; ticker: string; currency: Currency; exchange: string; con_id: number | null; name: string }
 export interface Watchlist { id: number; name: string; items: SymbolView[] }
 export interface ImportResult { added: number; skipped: { row: number; reason: string }[] }
-export interface AppSettings {
-  risk_pct: string; concentration_pct: string; stop_pct: string; fx_charge_pct: string;
-  commission_per_trade: string; starting_cash_cad: string; relogin_weekday: number;
-}
+export type ThemeSetting = "auto" | "light" | "dark";
+export interface AppSettings { relogin_weekday: number; starting_cash_cad: string; theme: ThemeSetting }
 export interface RunRow {
   id: number; market_date: string; started_at: string; finished_at: string | null;
   status: string; sources: { symbol: string; source: string }[] | Record<string, unknown>;
   late: boolean; missing_symbols: string[]; message: string;
 }
 
-export const getAccount = () => request<AccountDetail>("/api/account");
-export const getLedger = () => request<LedgerRow[]>("/api/account/ledger");
-export const getHistory = () => request<HistoryPoint[]>("/api/account/history");
-export const deposit = (amount_cad: string) => post("/api/account/deposit", { amount_cad });
-export const convert = (body: ConvertBody) => post("/api/account/convert", body);
 export const searchSymbols = (q: string) =>
   request<SymbolRef[]>(`/api/symbols/search?q=${encodeURIComponent(q)}`);
-export const placeOrder = (body: { symbol_id: number; side: "BUY" | "SELL"; position_id?: number }) =>
-  post("/api/orders", body);
 
 export const getWatchlists = () => request<Watchlist[]>("/api/watchlists");
 export const createWatchlist = (name: string) => request<Watchlist>("/api/watchlists", {
@@ -149,9 +235,7 @@ export const importCsv = (id: number, csv: string) =>
 
 export const getSettings = () => request<AppSettings>("/api/settings");
 export const putSettings = (body: Partial<Record<keyof AppSettings, string | number>>) =>
-  request<AppSettings>("/api/settings", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
+  request<AppSettings>("/api/settings", json("PUT", body));
 export const getRuns = () => request<RunRow[]>("/api/runs?limit=30");
 export const startRun = () => post("/api/runs");
 export const upsertSymbol = (ref: SymbolRef) =>

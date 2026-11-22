@@ -3,14 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Settings from "./Settings";
 
-const settings = { risk_pct: "1.0", concentration_pct: "10.0", stop_pct: "10", fx_charge_pct: "1.5",
-  commission_per_trade: "0", starting_cash_cad: "100000", relogin_weekday: 6 };
+const settings = { starting_cash_cad: "100000", relogin_weekday: 6, theme: "auto" };
 
 function mockFetch(runStatus = 202) {
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     if (url === "/api/settings" && init?.method === "PUT")
-      return ok({ detail: [{ loc: ["body", "risk_pct"], msg: "Input should be greater than 0" }] }, 422);
+      return ok({ detail: [{ loc: ["body", "relogin_weekday"], msg: "Input should be less than or equal to 6" }] }, 422);
     if (url === "/api/settings") return ok(settings);
     if (url === "/api/runs" && init?.method === "POST")
       return runStatus === 202 ? ok({ status: "started" }, 202) : ok({ detail: "a run is already in progress" }, 409);
@@ -30,14 +29,12 @@ function renderSettings() {
 }
 
 describe("Settings", () => {
-  it("shows the 422 message for risk 0", async () => {
+  it("shows the 422 message when saving fails", async () => {
     mockFetch();
     renderSettings();
-    const risk = await screen.findByLabelText("Risk per trade (%)");
-    await userEvent.clear(risk);
-    await userEvent.type(risk, "0");
+    await userEvent.selectOptions(await screen.findByRole("combobox"), "Monday");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText(/risk_pct: Input should be greater than 0/)).toBeInTheDocument();
+    expect(await screen.findByText(/relogin_weekday: Input should be less than or equal to 6/)).toBeInTheDocument();
   });
 
   it("lists runs and reports a run already in progress", async () => {

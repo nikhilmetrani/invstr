@@ -3,33 +3,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRuns, getSettings, putSettings, startRun, type AppSettings } from "../api";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-type Form = { risk_pct: string; concentration_pct: string; commission_per_trade: string; relogin_weekday: string };
+type Form = { relogin_weekday: string };
 
 const sourcesOf = (s: unknown): string =>
   Array.isArray(s) ? [...new Set(s.map((x: { source: string }) => x.source))].join(", ") : "";
 
 function SettingsForm({ s }: { s: AppSettings }) {
   const qc = useQueryClient();
-  const [f, setF] = useState<Form>({
-    risk_pct: s.risk_pct, concentration_pct: s.concentration_pct,
-    commission_per_trade: s.commission_per_trade, relogin_weekday: String(s.relogin_weekday),
-  });
+  const [f, setF] = useState<Form>({ relogin_weekday: String(s.relogin_weekday) });
   const save = useMutation({
-    mutationFn: () => putSettings({ ...f, relogin_weekday: Number(f.relogin_weekday) }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["settings"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-    },
+    mutationFn: () => putSettings({ relogin_weekday: Number(f.relogin_weekday) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
   });
-  const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
     <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <div className="form-grid">
-        <label>Risk per trade (%) <input aria-label="Risk per trade (%)" value={f.risk_pct} onChange={set("risk_pct")} /></label>
-        <label>Concentration cap (%) <input aria-label="Concentration cap (%)" value={f.concentration_pct} onChange={set("concentration_pct")} /></label>
-        <label>Commission per trade (CAD) <input aria-label="Commission per trade (CAD)" value={f.commission_per_trade} onChange={set("commission_per_trade")} /></label>
         <label>IBKR re-login day{" "}
-          <select value={f.relogin_weekday} onChange={set("relogin_weekday")}>
+          <select value={f.relogin_weekday} onChange={(e) => setF({ relogin_weekday: e.target.value })}>
             {DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
           </select>
         </label>
@@ -46,7 +36,7 @@ export default function Settings() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: getSettings });
   const runs = useQuery({ queryKey: ["runs"], queryFn: getRuns, refetchInterval: 15_000 });
   const run = useMutation({ mutationFn: startRun, onSettled: () => {
-    for (const k of ["runs", "dashboard", "account"]) qc.invalidateQueries({ queryKey: [k] });
+    for (const k of ["runs", "dashboard"]) qc.invalidateQueries({ queryKey: [k] });
   } });
 
   return (
