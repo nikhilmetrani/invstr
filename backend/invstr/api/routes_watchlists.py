@@ -149,7 +149,9 @@ def search_symbols(request: Request, q: str = Query(min_length=1)):
     try:
         refs = request.app.state.symbol_search(q)
     except SourceUnavailable as e:
-        raise HTTPException(503, "IBKR gateway not connected") from e
+        detail = ("IBKR gateway not connected" if request.app.state.ibkr_enabled
+                  else "Yahoo symbol search unavailable")
+        raise HTTPException(503, detail) from e
     return [{"ticker": r.ticker, "currency": r.currency, "exchange": r.exchange,
              "con_id": r.con_id} for r in refs]
 

@@ -23,5 +23,6 @@ def write_settings(body: SettingsBody, request: Request, s: SessionDep):
     except ValueError as e:
         s.rollback()
         raise HTTPException(422, str(e)) from e
-    request.app.state.monitor.relogin_weekday = new.relogin_weekday
+    if request.app.state.monitor is not None:
+        request.app.state.monitor.relogin_weekday = new.relogin_weekday
     return jsonable(dataclasses.asdict(new))

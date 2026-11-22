@@ -118,7 +118,8 @@ def dashboard(request: Request, s: SessionDep):
     positions = open_position_views(s, today)
 
     monitor = request.app.state.monitor
-    gateway = monitor.status  # None until the scheduler's first check; never pings here
+    # None until the scheduler's first check (or always, in Yahoo-only mode); never pings here
+    gateway = monitor.status if monitor is not None else None
 
     runs = _latest_runs(s)
     last_run = runs[max(runs)] if runs else None
@@ -139,6 +140,7 @@ def dashboard(request: Request, s: SessionDep):
             "usd_cad": val.usd_cad if val.usd_cad > 0 else None, "stale_fx": val.stale_fx,
         },
         "gateway": gateway,
+        "ibkr_enabled": request.app.state.ibkr_enabled,
         "last_run": None if last_run is None else run_view(last_run),
         "problems": problems_for(runs, latest_completed_session(now_of(request)),
                                  _recording_since(s, runs)),

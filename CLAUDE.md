@@ -29,7 +29,7 @@ FastAPI + SQLite backend with a React SPA (served from `STATIC_DIR` in productio
 - **Money** is `Decimal`, stored as TEXT in SQLite, quantized with `cash()` / `px()`. Never use float for money.
 - **Transactions**: engine functions `flush`; callers `commit`.
 - **Positions are owned by strategies** (`strategy_id`); exits and sizing are per strategy.
-- **Data sources**: IBKR first, Yahoo fallback, with integrity rules for adjusted close.
+- **Data sources**: IBKR first, Yahoo fallback, with integrity rules for adjusted close. Without `ibkr` in `DATA_SOURCES` (local dev) the app never contacts IB Gateway: no gateway checks, and symbol search uses Yahoo.
 - **The app never places real orders.** The gateway runs with `READ_ONLY_API=yes`. Do not add order placement.
 - **IBKR client ids**: three consecutive ids from `IB_CLIENT_ID` (default 17): +0 daily runs, +1 gateway health check, +2 symbol search.
 - Migrations are Alembic (`backend/alembic`), applied by `init_db` on start; it finds `alembic/` and `alembic.ini` relative to the backend directory.

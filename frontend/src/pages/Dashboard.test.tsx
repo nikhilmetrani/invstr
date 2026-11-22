@@ -20,6 +20,7 @@ const base = (over: Partial<DashboardData> = {}): DashboardData => ({
     open_count: 4, usd_cad: "1.4000", stale_fx: false },
   gateway: { connected: true, checked_at: "2026-11-21T10:00:00Z", last_connected_at: null,
     relogin_due_at: "2026-11-24T10:00:00Z", relogin_warning: false },
+  ibkr_enabled: true,
   last_run: { id: 1, market_date: "2026-11-20", started_at: "2026-11-21T01:00:00Z",
     finished_at: "2026-11-21T01:05:00Z", status: "OK",
     sources: [{ symbol: "AMD", source: "yahoo" }], late: false, missing_symbols: [], message: "" },
@@ -129,6 +130,13 @@ test("null gateway is neutral not-checked", async () => {
   renderDash();
   expect(await screen.findByText(/not checked yet/)).toBeInTheDocument();
   expect(screen.getByTestId("gateway")).not.toHaveClass("warn");
+});
+
+test("yahoo-only mode says IB Gateway is not used", async () => {
+  mockFetch(base({ gateway: null, ibkr_enabled: false }));
+  renderDash();
+  expect(await screen.findByText(/not used \(Yahoo data only\)/)).toBeInTheDocument();
+  expect(screen.queryByText(/not checked yet/)).toBeNull();
 });
 
 test("hold hides a sell row locally", async () => {

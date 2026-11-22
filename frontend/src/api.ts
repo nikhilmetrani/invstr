@@ -48,7 +48,7 @@ export interface OrderView {
   fill_on: string; status: string; note: string; created_at: string;
 }
 export interface Dashboard {
-  account: Account; gateway: Gateway | null; last_run: LastRun | null; problems: string[];
+  account: Account; gateway: Gateway | null; ibkr_enabled: boolean; last_run: LastRun | null; problems: string[];
   buy_signals: SignalRow[]; sell_signals: SignalRow[]; auto_closed: Trade[];
   positions: PositionView[]; pending_orders: OrderView[];
 }

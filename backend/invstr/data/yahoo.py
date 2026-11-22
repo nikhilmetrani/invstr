@@ -18,6 +18,45 @@ def yahoo_symbol(ref: SymbolRef) -> str:
     return f"{t}.V" if ref.exchange.upper() == "VENTURE" else f"{t}.TO"
 
 
+# Yahoo exchange code -> (currency, IBKR-style primary exchange). Anything else is skipped:
+# the app covers US and Canadian listings only.
+_SEARCH_EXCHANGES = {
+    "NMS": ("USD", "NASDAQ"), "NGM": ("USD", "NASDAQ"), "NCM": ("USD", "NASDAQ"),
+    "NYQ": ("USD", "NYSE"), "ASE": ("USD", "AMEX"), "PCX": ("USD", "ARCA"),
+    "BTS": ("USD", "BATS"), "TOR": ("CAD", "TSE"), "VAN": ("CAD", "VENTURE"),
+}
+_SEARCH_TYPES = {"EQUITY", "ETF"}  # IBKR files both under STK
+
+
+def refs_from_quotes(quotes: list[dict]) -> list[SymbolRef]:
+    """Yahoo search results -> SymbolRefs in IBKR ticker form, the inverse of yahoo_symbol:
+    US class shares use a space ("BRK B"), Canadian ones a dot ("RCI.B")."""
+    out: list[SymbolRef] = []
+    for q in quotes:
+        sym, kind = q.get("symbol"), q.get("quoteType")
+        market = _SEARCH_EXCHANGES.get(q.get("exchange") or "")
+        if not sym or kind not in _SEARCH_TYPES or market is None:
+            continue
+        currency, exchange = market
+        if currency == "CAD":
+            ticker = sym.rsplit(".", 1)[0].replace("-", ".")
+        else:
+            ticker = sym.replace("-", " ")
+        out.append(SymbolRef(ticker, currency, exchange))
+    return out
+
+
+def search_symbols(q: str) -> list[SymbolRef]:
+    """Symbol search through Yahoo, used when IBKR is not a configured data source."""
+    import yfinance as yf
+
+    try:
+        quotes = yf.Search(q, max_results=20, news_count=0).quotes
+    except Exception as e:  # network, parsing, rate limit
+        raise SourceUnavailable(f"yahoo: {e}") from e
+    return refs_from_quotes(quotes or [])
+
+
 def _history(ticker: str, start: date, end: date):
     import yfinance as yf
 

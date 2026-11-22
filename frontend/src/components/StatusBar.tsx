@@ -39,7 +39,9 @@ export default function StatusBar({ data }: { data: Dashboard }) {
           data-testid="gateway"
         >
           <div className="label">IB Gateway</div>
-          {gateway === null ? (
+          {!data.ibkr_enabled ? (
+            <span className="muted">not used (Yahoo data only)</span>
+          ) : gateway === null ? (
             <span className="muted">IB Gateway: not checked yet</span>
           ) : (
             <>

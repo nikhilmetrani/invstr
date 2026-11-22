@@ -19,7 +19,7 @@ SAT = datetime(2026, 11, 21, 12, 0, tzinfo=TORONTO)
 
 
 def make_client(tmp_path, *, now=SAT, sources=None, search=None, ping=lambda: True, **cfg):
-    config = Config(db_path=str(tmp_path / "api.db"), data_sources=[], **cfg)
+    config = Config(db_path=str(tmp_path / "api.db"), data_sources=["ibkr"], **cfg)
     app = create_app(config, sources=sources or [], start_jobs=False, clock=lambda: now,
                      symbol_search=search, gateway_ping=ping)
     return TestClient(app)
@@ -495,3 +495,25 @@ def test_first_run_snapshot_includes_starting_cash(tmp_path):  # M8
             daily_run.run_day(s, FRI, [src], late=False)
         [snap] = c.get("/api/account/history").json()
         assert snap["total_cad"] == "100000.00"
+
+
+def test_yahoo_only_mode_never_touches_ibkr(tmp_path, monkeypatch):
+    """Local development without IB Gateway: no gateway checks, search goes to Yahoo."""
+    import invstr.api.app as app_mod
+    from invstr.config import Config
+    from invstr.data.types import SymbolRef
+
+    def no_ibkr(*a, **k):
+        raise AssertionError("IBKR must not be used in Yahoo-only mode")
+
+    monkeypatch.setattr(app_mod, "IbkrSource", no_ibkr)
+    monkeypatch.setattr(app_mod, "yahoo_search_symbols",
+                        lambda q: [SymbolRef("SHOP", "CAD", "TSE")])
+    config = Config(db_path=str(tmp_path / "y.db"), data_sources=["yahoo"])
+    app = app_mod.create_app(config, start_jobs=False)
+    with TestClient(app) as c:
+        d = c.get("/api/dashboard").json()
+        assert d["gateway"] is None and d["ibkr_enabled"] is False
+        assert c.get("/api/symbols/search", params={"q": "shop"}).json()[0]["ticker"] == "SHOP"
+        r = c.put("/api/settings", json={"relogin_weekday": 2})
+        assert r.status_code == 200

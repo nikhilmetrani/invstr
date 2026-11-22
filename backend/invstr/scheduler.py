@@ -94,7 +94,7 @@ def start_scheduler(
     config: Config,
     session_factory: Callable[[], Session],
     sources: list[BarSource],
-    monitor: GatewayMonitor,
+    monitor: GatewayMonitor | None,
     *,
     clock: Callable[[], datetime] | None = None,
     catch_up_fn: Callable[..., list[Run]] = catch_up,
@@ -122,7 +122,8 @@ def start_scheduler(
     sched.add_job(job, "date", run_date=wall() + STARTUP_DELAY, id="catch-up-startup")
     sched.add_job(job, "cron", day_of_week="mon-fri", hour=17, minute=0, timezone=tz,
                   id="catch-up-daily")
-    sched.add_job(check_gateway, "interval", minutes=GATEWAY_CHECK_MINUTES,
-                  next_run_time=wall(), id="gateway-check")
+    if monitor is not None:
+        sched.add_job(check_gateway, "interval", minutes=GATEWAY_CHECK_MINUTES,
+                      next_run_time=wall(), id="gateway-check")
     sched.start()
     return sched

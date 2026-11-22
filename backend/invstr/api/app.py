@@ -26,6 +26,7 @@ from invstr.config import Config
 from invstr.data.ibkr import IbkrSource
 from invstr.data.types import BarSource, SymbolRef
 from invstr.data.yahoo import YahooSource
+from invstr.data.yahoo import search_symbols as yahoo_search_symbols
 from invstr.db import init_db, make_engine, make_session_factory
 from invstr.gateway import GatewayMonitor
 from invstr.scheduler import start_scheduler
@@ -66,9 +67,18 @@ def create_app(
 
     # IB Gateway rejects a second connection on a client id already in use, so the runs'
     # data source (ib_client_id), the gateway ping (+1) and symbol search (+2) differ.
-    monitor_ibkr = IbkrSource(config.ib_host, config.ib_port, config.ib_client_id + 1)
-    search_ibkr = IbkrSource(config.ib_host, config.ib_port, config.ib_client_id + 2)
-    monitor = GatewayMonitor(gateway_ping or monitor_ibkr.ping, weekday, clock)
+    # Without "ibkr" in DATA_SOURCES (local development) the app never contacts IB Gateway:
+    # no gateway checks, and symbol search goes to Yahoo.
+    ibkr_enabled = "ibkr" in config.data_sources
+    monitor: GatewayMonitor | None = None
+    if ibkr_enabled or gateway_ping is not None:
+        ping = gateway_ping or IbkrSource(
+            config.ib_host, config.ib_port, config.ib_client_id + 1).ping
+        monitor = GatewayMonitor(ping, weekday, clock)
+    if symbol_search is None:
+        symbol_search = (
+            IbkrSource(config.ib_host, config.ib_port, config.ib_client_id + 2).search_symbols
+            if ibkr_enabled else yahoo_search_symbols)
     sources = _build_sources(config) if sources is None else sources
 
     @asynccontextmanager
@@ -89,7 +99,8 @@ def create_app(
     app.state.sources = sources
     app.state.clock = clock
     app.state.monitor = monitor
-    app.state.symbol_search = symbol_search or search_ibkr.search_symbols
+    app.state.symbol_search = symbol_search
+    app.state.ibkr_enabled = ibkr_enabled
     app.state.run_thread = None
 
     for module in (routes_dashboard, routes_account, routes_orders, routes_watchlists,
