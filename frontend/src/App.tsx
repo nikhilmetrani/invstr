@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { getAccounts } from "./api";
 import { getLastAccount } from "./account";
 import Shell from "./components/Shell";
@@ -23,13 +23,19 @@ function RootRedirect() {
   return <Navigate to={`/a/${target.id}`} replace />;
 }
 
+/** Keyed by account so switching accounts resets skipped signals and closes the ticket. */
+function HomeRoute() {
+  const { accountId } = useParams();
+  return <Home key={accountId} />;
+}
+
 const page = (el: ReactNode) => <Shell>{el}</Shell>;
 
 export default function App() {
   return (
     <Routes>
       <Route path="/" element={<RootRedirect />} />
-      <Route path="/a/:accountId" element={<Home />} />
+      <Route path="/a/:accountId" element={<HomeRoute />} />
       <Route path="/a/:accountId/activity" element={page(<Activity />)} />
       <Route path="/accounts" element={page(<Accounts />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
