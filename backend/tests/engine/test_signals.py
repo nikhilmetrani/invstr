@@ -3,8 +3,23 @@ from datetime import date, timedelta
 
 import pytest
 
-from invstr.engine.signals import fundable_flags, generate_signals, universe
-from invstr.models import Account, FxRate, Order, Signal, Watchlist, WatchlistItem
+from invstr.engine.signals import (
+    fundable_flags,
+    generate_signals,
+    skip_signal,
+    suggest,
+    universe,
+    visible_signals,
+)
+from invstr.models import (
+    Account,
+    AccountStrategy,
+    FxRate,
+    Order,
+    Signal,
+    Watchlist,
+    WatchlistItem,
+)
 from invstr.money import D
 from invstr.paper.cash import deposit
 from invstr.strategy.rules import SEED_RSI_DEF
@@ -17,6 +32,11 @@ START = date(2026, 9, 1)
 @pytest.fixture(autouse=True)
 def account_one(s):
     s.add(Account(id=1, name="Paper account"))
+    s.flush()
+
+
+def assign(s, account_id, st):
+    s.add(AccountStrategy(account_id=account_id, strategy_id=st.id))
     s.flush()
 
 
@@ -59,18 +79,23 @@ def test_buy_signal_when_rsi_below_30(s):
     assert universe(s) == [sym]
 
 
-def test_no_buy_if_strategy_already_holds(s):
+def test_buy_hidden_where_strategy_already_holds(s):
     st, sym, days = _setup(s)
+    assign(s, 1, st)
     hold(s, sym, 10, "61", strategy_id=st.id)
-    assert generate_signals(s, days[-1], late=False) == []
+    assert len(generate_signals(s, days[-1], late=False)) == 1
+    assert visible_signals(s, account_id=1, today=days[-1]) == []
 
 
-def test_no_buy_if_pending_buy(s):
+def test_buy_hidden_if_pending_buy_for_signal(s):
     st, sym, days = _setup(s)
-    s.add(Order(account_id=1, shares=1, strategy_id=st.id, symbol_id=sym.id, side="BUY", fill_on=days[-1],
-                status="PENDING"))
+    assign(s, 1, st)
+    [sig] = generate_signals(s, days[-1], late=False)
+    assert visible_signals(s, account_id=1, today=days[-1]) == [sig]
+    s.add(Order(account_id=1, shares=1, strategy_id=st.id, symbol_id=sym.id, side="BUY",
+                fill_on=days[-1], status="PENDING", signal_id=sig.id))
     s.flush()
-    assert generate_signals(s, days[-1], late=False) == []
+    assert visible_signals(s, account_id=1, today=days[-1]) == []
 
 
 def test_sell_only_for_owning_strategy(s):
@@ -208,3 +233,95 @@ def test_sells_always_fundable(s):
     sig = generate_signals(s, days[-1], late=False)[0]
     v = fundable_flags(s, [sig], days[-1], account_id=1)[0]
     assert v.fundable and v.sizing is None
+
+
+def test_buy_signal_visible_only_in_accounts_running_strategy(s):
+    s.add(Account(id=2, name="Other"))
+    st, sym, days = _setup(s)
+    assign(s, 1, st)
+    [sig] = generate_signals(s, days[-1], late=False)
+    assert visible_signals(s, account_id=1, today=days[-1]) == [sig]
+    assert visible_signals(s, account_id=2, today=days[-1]) == []
+
+
+def test_skip_in_one_account_keeps_signal_in_other(s):
+    s.add(Account(id=2, name="Other"))
+    st, sym, days = _setup(s)
+    assign(s, 1, st)
+    assign(s, 2, st)
+    [sig] = generate_signals(s, days[-1], late=False)
+    skip_signal(s, sig.id, account_id=1)
+    assert visible_signals(s, account_id=1, today=days[-1]) == []
+    assert visible_signals(s, account_id=2, today=days[-1]) == [sig]
+
+
+def _imported(s, sym, account_id, shares=5):
+    pos = hold(s, sym, shares, "60", account_id=account_id)
+    pos.source = "IMPORT"
+    pos.stop_price = None
+    s.flush()
+    return pos
+
+
+def test_imported_position_gets_sell_signal_from_each_assigned_strategy(s):
+    st, sym, days = _setup(s, RISE)
+    st2 = strategy(s, "second")
+    st2.definition = SEED_RSI_DEF
+    assign(s, 1, st)
+    assign(s, 1, st2)
+    pos = _imported(s, sym, 1)
+    sigs = generate_signals(s, days[-1], late=False)
+    sells = [g for g in sigs if g.side == "SELL"]
+    assert {g.strategy_id for g in sells} == {st.id, st2.id}
+    assert all(g.position_id == pos.id for g in sells)
+    assert len(visible_signals(s, account_id=1, today=days[-1])) == 2
+
+
+def test_imported_sell_signals_isolated_per_account(s):
+    s.add(Account(id=2, name="Other"))
+    s.flush()
+    st, sym, days = _setup(s, RISE)
+    assign(s, 1, st)
+    assign(s, 2, st)
+    p1 = _imported(s, sym, 1)
+    p2 = _imported(s, sym, 2)
+    generate_signals(s, days[-1], late=False)
+    assert s.query(Signal).filter_by(side="SELL").count() == 2
+    v1 = visible_signals(s, account_id=1, today=days[-1])
+    v2 = visible_signals(s, account_id=2, today=days[-1])
+    assert [g.position_id for g in v1] == [p1.id]
+    assert [g.position_id for g in v2] == [p2.id]
+
+
+def test_imported_position_of_unassigned_strategy_gets_no_sell(s):
+    st, sym, days = _setup(s, RISE)
+    _imported(s, sym, 1)
+    assert generate_signals(s, days[-1], late=False) == []
+
+
+def test_fundable_flags_respect_reserved_cash(s):
+    st, sym, days = _setup(s, FALL)
+    today = days[-1]
+    deposit(s, D("100000"), today, account_id=1)
+    [sig] = generate_signals(s, today, late=False)
+    assert fundable_flags(s, [sig], today, account_id=1)[0].fundable
+    other = symbol(s, "OTH", "CAD")
+    s.add(Order(account_id=1, shares=1000, strategy_id=None, symbol_id=other.id, side="BUY",
+                order_type="LIMIT", limit_price=D("99"), fill_on=today, status="PENDING"))
+    s.flush()
+    v = fundable_flags(s, [sig], today, account_id=1)[0]
+    assert not v.fundable and v.unfundable_reason == "not enough cash"
+
+
+def test_suggest_uses_typed_stop(s):
+    st, sym, days = _setup(s, FALL)
+    today = days[-1]
+    a = s.get(Account, 1)
+    a.risk_pct = D("1")
+    a.concentration_pct = D("100")
+    deposit(s, D("100000"), today, account_id=1)
+    z = suggest(s, account_id=1, symbol_id=sym.id, price=D("100"), stop_price=D("95"),
+                today=today)
+    assert z.by_risk == 200 and z.stop_price == D("95")
+    z2 = suggest(s, account_id=1, symbol_id=sym.id, price=D("100"), stop_price=None, today=today)
+    assert z2.stop_price == D("100") * (1 - a.stop_pct / 100)
