@@ -75,7 +75,8 @@ def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | No
         "currency": sym.currency, "side": sig.side, "close": sig.close,
         "indicator_value": sig.indicator_value, "rank_score": sig.rank_score,
         "late": sig.late, "status": sig.status, "position_id": sig.position_id,
-        "fundable": view.fundable, "cost_cad": view.cost_cad, "sizing": view.sizing,
+        "fundable": view.fundable, "unfundable_reason": view.unfundable_reason,
+        "cost_cad": view.cost_cad, "sizing": view.sizing,
         "run_days_ago": _run_days_ago(sig.run_date, latest_run_date),
     }
     if sig.side == "SELL" and sig.position_id is not None:

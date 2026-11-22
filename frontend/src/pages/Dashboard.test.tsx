@@ -9,7 +9,7 @@ const sig = (over: Partial<SignalRow> = {}): SignalRow => ({
   id: 1, run_date: "2026-11-20", strategy_id: 1, strategy_name: "RSI 30/70",
   symbol_id: 1, ticker: "AMD", currency: "USD", side: "BUY", close: "118.4000",
   indicator_value: 27.1, rank_score: 0.8, late: false, status: "NEW", position_id: null,
-  fundable: true, cost_cad: "10110.00", run_days_ago: 0,
+  fundable: true, cost_cad: "10110.00", run_days_ago: 0, unfundable_reason: null,
   sizing: { shares: 61, stop_price: "106.5600", max_loss_cad: "1000.00", cap_cad: "10000.00",
     by_risk: 61, by_cap: 61, limited_by: "risk", cost_cad: "10110.0000" },
   ...over,
@@ -89,7 +89,7 @@ test("409 on act shows inline message", async () => {
 });
 
 test("unfundable signal is dimmed and labelled", async () => {
-  mockFetch(base({ buy_signals: [sig({ fundable: false })] }));
+  mockFetch(base({ buy_signals: [sig({ fundable: false, unfundable_reason: "not enough cash" })] }));
   renderDash();
   expect(await screen.findByText("not enough cash")).toBeInTheDocument();
   expect(screen.getByText("AMD").closest("tr")).toHaveClass("dim");
@@ -251,4 +251,12 @@ test("older signals show their date and age, buy and sell", async () => {
   expect(buy).toHaveTextContent("2026-11-20 · 2 trading days ago");
   expect(buy).not.toHaveTextContent("today's close");
   expect(screen.getByText("MSFT").closest("tr")).toHaveTextContent("2026-11-19 · 1 trading day ago");
+});
+
+test("signal blocked by risk limits says so, not cash", async () => {
+  mockFetch(base({ buy_signals: [sig({ fundable: false, unfundable_reason: "no room under risk limits" })] }));
+  renderDash();
+  expect(await screen.findByText("no room under risk limits")).toBeInTheDocument();
+  expect(screen.queryByText("not enough cash")).toBeNull();
+  expect(screen.getByText("AMD").closest("tr")).toHaveClass("dim");
 });

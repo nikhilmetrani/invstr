@@ -474,3 +474,11 @@ def test_fx_older_than_latest_session_is_stale(client):  # M6
         s.commit()
     assert client.get("/api/account").json()["stale_fx"] is True
     assert client.get("/api/dashboard").json()["account"]["stale_fx"] is True
+
+
+def test_signal_rows_carry_unfundable_reason(client):  # M7
+    new_signal(client, close="50.0000")
+    new_signal(client, ticker="PRICY", close="20000.0000")  # one share > 10% cap
+    rows = {r["ticker"]: r for r in client.get("/api/dashboard").json()["buy_signals"]}
+    assert rows["AAA"]["fundable"] is True and rows["AAA"]["unfundable_reason"] is None
+    assert rows["PRICY"]["unfundable_reason"] == "no room under risk limits"

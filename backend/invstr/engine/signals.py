@@ -15,7 +15,7 @@ from invstr.data.store import get_frame
 from invstr.models import Order, Signal, Strategy, Symbol, WatchlistItem
 from invstr.money import D, cash, px
 from invstr.paper.cash import balances
-from invstr.paper.orders import _usd_conversion, max_affordable_shares
+from invstr.paper.orders import NO_CASH, NO_ROOM, _usd_conversion, max_affordable_shares
 from invstr.paper.positions import exposure_for_symbol, open_positions
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import Sizing, SizingInput, size_position
@@ -113,6 +113,9 @@ class SignalView:
     sizing: Sizing | None
     cost_cad: Decimal | None
     fundable: bool
+    # NO_ROOM when risk/concentration limits leave 0 shares, NO_CASH when cash runs out;
+    # None when fundable or when it cannot be sized (no USD/CAD rate, invalid price).
+    unfundable_reason: str | None = None
 
 
 def fundable_flags(s: Session, signals: list[Signal], today: date,
@@ -150,10 +153,12 @@ def fundable_flags(s: Session, signals: list[Signal], today: date,
             views[i] = SignalView(sig, None, None, False)
             continue
         n = sizing.shares
-        if n <= 0 or max_affordable_shares(
-                sig.close, sym.currency, bal, rate or Decimal(1),
-                settings.fx_charge_pct, commission) < n:
-            views[i] = SignalView(sig, sizing, None, False)
+        if n <= 0:
+            views[i] = SignalView(sig, sizing, None, False, NO_ROOM)
+            continue
+        if max_affordable_shares(sig.close, sym.currency, bal, rate or Decimal(1),
+                                 settings.fx_charge_pct, commission) < n:
+            views[i] = SignalView(sig, sizing, None, False, NO_CASH)
             continue
         need = cash(sig.close * n) + commission
         if not usd:

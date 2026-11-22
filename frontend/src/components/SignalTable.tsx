@@ -54,7 +54,7 @@ function BuyRow({ s, latest }: { s: SignalRow; latest: string | undefined }) {
         <td>{s.sizing?.shares ?? ""}</td>
         <td>{s.cost_cad ? money(s.cost_cad, "CAD") : ""}</td>
         <td className="actions">
-          {!s.fundable && <span className="tag warn">not enough cash</span>}
+          {!s.fundable && s.unfundable_reason && <span className="tag warn">{s.unfundable_reason}</span>}
           <button className="primary" disabled={act.isPending} onClick={() => act.mutate()}>Paper buy</button>
           <button className="link" onClick={() => setAdjusting(!adjusting)}>adjust</button>
           <button className="link" disabled={skip.isPending} onClick={() => skip.mutate()}>Skip</button>

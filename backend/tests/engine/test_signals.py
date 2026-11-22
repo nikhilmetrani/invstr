@@ -152,7 +152,36 @@ def test_fundable_flags_rank_order(s):
     weaker = min(sigs, key=lambda g: g.rank_score)
     assert stronger.rank_score > weaker.rank_score
     assert by[stronger.symbol_id].fundable and by[stronger.symbol_id].cost_cad > 0
+    assert by[stronger.symbol_id].unfundable_reason is None
     assert not by[weaker.symbol_id].fundable
+    # BBB (~222) cannot fit one share under the 10% cap of a 1500 account: limits, not cash.
+    assert by[weaker.symbol_id].unfundable_reason == "no room under risk limits"
+
+
+def test_unfundable_for_cash_says_so(s):  # M7
+    st, sym, days = _setup(s, FALL)
+    today = days[-1]
+    [sig] = generate_signals(s, today, late=False)
+    deposit(s, D("100000"), today)
+    other = symbol(s, "BIG", "CAD")
+    load_bars(s, other, make_bars(START, [100.0] * 40))
+    hold(s, other, 990, "100", on=today)  # 1000 CAD cash left
+    v = fundable_flags(s, [sig], today, AppSettings())[0]
+    assert not v.fundable and v.sizing.shares > 0
+    assert v.unfundable_reason == "not enough cash"
+
+
+def test_unfundable_for_risk_limits_says_so(s):  # M7
+    st, sym, days = _setup(s, FALL)
+    today = days[-1]
+    [sig] = generate_signals(s, today, late=False)
+    deposit(s, D("100000"), today)
+    # An existing position (another strategy) already uses the symbol's whole cap.
+    hold(s, sym, 10000, "60", on=today)
+    deposit(s, D("600000"), today)
+    v = fundable_flags(s, [sig], today, AppSettings())[0]
+    assert not v.fundable and v.sizing is not None and v.sizing.shares == 0
+    assert v.unfundable_reason == "no room under risk limits"
 
 
 def test_fundable_usd_includes_fx_charge(s):
