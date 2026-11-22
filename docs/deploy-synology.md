@@ -14,7 +14,7 @@ Create `/volume1/docker/invstr/` with:
 
 - `data/` (empty; holds `invstr.db`)
 - `docker-compose.yml` (from this repo)
-- `.env` (copy `.env.example`; fill in `TWS_USERID`, `TWS_PASSWORD`, `VNC_SERVER_PASSWORD`)
+- `.env` (copy `.env.example`; fill in `TWS_USERID`, `TWS_PASSWORD`, `VNC_SERVER_PASSWORD`). `.env` holds your IBKR password: restrict it (`chmod 600 .env` over SSH) or keep the folder private to the admin user.
 
 ## 3. Import the image
 
@@ -26,7 +26,25 @@ Container Manager, Project, Create. Set the path to `/volume1/docker/invstr`, us
 
 ## 5. Approve IBKR 2FA
 
-On first start, approve the login prompt in the IBKR Mobile app. Expect to approve again about weekly (the gateway restarts nightly at 11:59 PM without 2FA, and re-prompts when IBKR requires it; `TWOFA_TIMEOUT_ACTION=restart` and `RELOGIN_AFTER_TWOFA_TIMEOUT=yes` make it retry). If login is stuck, connect a VNC client to `<nas-ip>:5900` through an SSH tunnel (the port is bound to 127.0.0.1 on the NAS) with the `VNC_SERVER_PASSWORD`.
+On first start, approve the login prompt in the IBKR Mobile app. Expect to approve again about weekly (the gateway restarts nightly at 11:59 PM without 2FA, and re-prompts when IBKR requires it; `TWOFA_TIMEOUT_ACTION=restart` and `RELOGIN_AFTER_TWOFA_TIMEOUT=yes` make it retry). If login is stuck, use VNC. The port is bound to 127.0.0.1 on the NAS, so enable SSH in DSM (Control Panel, Terminal & SNMP) and tunnel it:
+
+```
+ssh -L 5900:127.0.0.1:5900 <user>@<nas-ip>
+```
+
+Then point a VNC client at `localhost:5900` with the `VNC_SERVER_PASSWORD`.
+
+### Startup order
+
+`depends_on` only waits for the gateway container to start, not for login and 2FA. The app therefore starts before the gateway is logged in. That is safe: IBKR connection failures are treated as the source being unavailable, runs fall back to Yahoo data, and the dashboard shows the gateway as disconnected. A run that happens before you approve 2FA may use Yahoo data, and the dashboard shows which source was used.
+
+### Live mode, read-only
+
+`TRADING_MODE=live` makes the gateway log into your live IBKR account, read-only (your market data subscriptions live there). The app never trades. If you log in with a paper-only account instead, set `TRADING_MODE=paper` and `IB_PORT=4004`.
+
+### Running as root
+
+Both containers run as root; changing that is fragile with Synology bind-mount ownership, so it is left alone.
 
 ## 6. Open the app
 
@@ -38,7 +56,9 @@ The app uses three consecutive API client ids starting at `IB_CLIENT_ID` (defaul
 
 ## Backups
 
-Back up `/volume1/docker/invstr/data/invstr.db` with Hyper Backup. Add a task for that folder; SQLite WAL files (`invstr.db-*`) live beside it.
+Back up `/volume1/docker/invstr/data/invstr.db` with Hyper Backup. SQLite runs in WAL mode, so a copy taken while the app is writing can be inconsistent. Stop the `app` container briefly before the backup runs, or schedule the backup at a quiet time such as 03:00 (daily runs happen after the close, not overnight).
+
+Restore: stop the app container, replace `data/invstr.db`, delete any `invstr.db-wal` and `invstr.db-shm` files, then start the app.
 
 ## Market data
 
@@ -46,8 +66,8 @@ In the IBKR portal, Settings, Market Data Subscriptions, confirm you have subscr
 
 ## Memory (2 GB RAM)
 
-The DS220+ has 2 GB. The app is capped at 512 MB and the gateway Java heap at 768 MB. Avoid running other heavy containers alongside; if the NAS swaps, check Resource Monitor.
+The DS220+ has 2 GB. Realistic budget: the gateway is capped at 1200 MB (768 MB Java heap plus overhead) and the app at 512 MB (typically much less), which leaves little for DSM itself. It works but is tight; if the NAS swaps (check Resource Monitor), upgrade the RAM (the DS220+ takes one SO-DIMM, up to 6 GB total) and avoid other heavy containers.
 
 ## Upgrading
 
-Build a new image, import it (Image, Add, Import), then rebuild the project (Project, Action, Build, or stop and start). The database migrates automatically on start. Back up `invstr.db` first.
+Back up `invstr.db` first. Then: stop the project, import the new image (Image, Add, Import), clean/rebuild the project so the container is recreated (Project, Action, Clean, then Build), and start it. The database migrates automatically on start.

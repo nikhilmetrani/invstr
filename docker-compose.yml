@@ -23,7 +23,7 @@ services:
     environment:
       TWS_USERID: ${TWS_USERID}
       TWS_PASSWORD: ${TWS_PASSWORD}
-      TRADING_MODE: live
+      TRADING_MODE: live      # read-only login to the live account (paper-only login: port 4004)
       READ_ONLY_API: "yes"   # the app never places orders
       TWOFA_TIMEOUT_ACTION: restart
       RELOGIN_AFTER_TWOFA_TIMEOUT: "yes"
@@ -34,3 +34,4 @@ services:
     ports:
       - "127.0.0.1:5900:5900"  # VNC, for troubleshooting the login only
     restart: unless-stopped
+    mem_limit: 1200m         # 768 MB heap plus JVM/Xvfb overhead
