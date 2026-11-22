@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from fractions import Fraction
 
 import numpy as np
 import pandas as pd
@@ -20,6 +21,9 @@ from invstr.models import Bar, FxRate, Symbol
 HISTORY_DAYS = 3650  # ~10 years
 OVERLAP_DAYS = 5
 ADJ_TOLERANCE = 1e-4  # 0.01%
+SPLIT_MIN_CHANGE = 0.05  # raw close moved > 5% on an overlapping date: a split, not a dividend
+SPLIT_MAX_DENOMINATOR = 10
+SPLIT_RATIO_TOLERANCE = 0.01  # the clean p/q must be within 1% of the observed ratio
 
 
 @dataclass
@@ -27,6 +31,11 @@ class FetchResult:
     source: str | None
     new_bars: int
     missing: bool
+    # Set only when an adjustment refetch rewrote history and raw closes moved > 5%:
+    # split_ratio is new shares per old share (old close / new close) when it is a clean
+    # p/q with q <= 10; otherwise history_changed flags it for a human to check.
+    split_ratio: Fraction | None = None
+    history_changed: bool = False
 
 
 @dataclass
@@ -62,18 +71,42 @@ def _adjusted(stored: dict[date, float], bars: list[DataBar]) -> bool:
     return False
 
 
+def split_from_closes(old_close: float, new_close: float) -> tuple[Fraction | None, bool]:
+    """(split_ratio, history_changed) from one date's stored vs refetched raw close."""
+    if old_close <= 0 or new_close <= 0:
+        return None, True
+    r = old_close / new_close
+    if abs(r - 1) <= SPLIT_MIN_CHANGE:
+        return None, False  # dividend-only adjustments leave raw closes alone
+    clean = Fraction(r).limit_denominator(SPLIT_MAX_DENOMINATOR)
+    if clean > 0 and abs(float(clean) - r) <= SPLIT_RATIO_TOLERANCE * r:
+        return clean, False
+    return None, True
+
+
+def _split_check(raw: dict[date, float], full: list[DataBar]) -> tuple[Fraction | None, bool]:
+    """Compare raw closes on the most recent date both histories have."""
+    new = {b.date: b.close for b in full}
+    common = set(raw) & set(new)
+    if not common:
+        return None, False
+    d = max(common)
+    return split_from_closes(raw[d], new[d])
+
+
 def ensure_bars(s: Session, symbol: Symbol, through: date, sources: list[BarSource]) -> FetchResult:
-    stored = {
-        d: a
-        for d, a in s.execute(
-            select(Bar.date, Bar.adj_close).where(Bar.symbol_id == symbol.id)
-        ).all()
-    }
+    rows = s.execute(
+        select(Bar.date, Bar.adj_close, Bar.close).where(Bar.symbol_id == symbol.id)
+    ).all()
+    stored = {d: a for d, a, _ in rows}
+    raw_close = {d: c for d, _, c in rows}
     full_start = through - timedelta(days=HISTORY_DAYS)
     start = (max(stored) - timedelta(days=OVERLAP_DAYS)) if stored else full_start
     ref = _ref(symbol)
     used: str | None = None
     new_bars = 0
+    split_ratio: Fraction | None = None
+    history_changed = False
 
     for src in sources:
         try:
@@ -92,6 +125,7 @@ def ensure_bars(s: Session, symbol: Symbol, through: date, sources: list[BarSour
                 continue
             if not full:
                 continue
+            split_ratio, history_changed = _split_check(raw_close, full)
             s.execute(delete(Bar).where(Bar.symbol_id == symbol.id))
             bars = full
         used = src.name
@@ -104,7 +138,8 @@ def ensure_bars(s: Session, symbol: Symbol, through: date, sources: list[BarSour
     s.flush()
     has_through = s.get(Bar, (symbol.id, through)) is not None
     missing = not has_through and exchange_open(symbol.currency, through)
-    return FetchResult(source=used, new_bars=new_bars, missing=missing)
+    return FetchResult(source=used, new_bars=new_bars, missing=missing,
+                       split_ratio=split_ratio, history_changed=history_changed)
 
 
 def ensure_fx(s: Session, through: date, sources: list[BarSource]) -> FxResult:

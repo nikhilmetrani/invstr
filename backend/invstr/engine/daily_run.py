@@ -4,6 +4,14 @@ Each day is processed in date order: fetch FX and bars, fill pending orders (sel
 buys by rank), process stops, generate signals, snapshot the account. A day that ended
 OK is never processed again, so re-running a day cannot duplicate fills, signals or
 snapshots; PARTIAL and FAILED days are retried by the next catch-up.
+
+Splits: bars are split-adjusted, so when ensure_bars rewrites a symbol's history and
+reports a clean split ratio, every OPEN position in it is re-expressed in post-split units
+(shares x ratio, floored: a fractional post-split share is dropped with no cash in lieu;
+avg_cost and stop / ratio) before fills and stops. The adjustment commits together with
+the rewritten bars, so a later failure of the day cannot leave new bars with old shares.
+A history change without a clean ratio is flagged and that symbol's stops are skipped for
+the day, including on reruns of the day.
 """
 
 from __future__ import annotations
@@ -23,6 +31,7 @@ from invstr.data.types import BarSource
 from invstr.engine.signals import generate_signals, universe
 from invstr.models import Order, Position, Run, Symbol
 from invstr.paper.orders import fill_orders_for
+from invstr.paper.positions import apply_split
 from invstr.paper.stops import process_stops
 from invstr.paper.valuation import snapshot
 
@@ -72,6 +81,20 @@ def _day_symbols(s: Session) -> list[Symbol]:
     return list(s.scalars(select(Symbol).where(Symbol.id.in_(ids)).order_by(Symbol.id)))
 
 
+def _ratio_label(r) -> str:
+    return f"{r.numerator}:{r.denominator}"
+
+
+def _flagged_earlier(s: Session, d: date) -> set[str]:
+    """Tickers an earlier attempt at `d` flagged with an unexplained history change."""
+    out: set[str] = set()
+    for sources in s.scalars(select(Run.sources).where(Run.market_date == d)):
+        for e in sources or []:
+            if isinstance(e, dict) and e.get("history_changed"):
+                out.add(e.get("symbol"))
+    return out
+
+
 def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run:
     """Process market date `d`; returns its Run. Commits on success.
 
@@ -93,22 +116,35 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
 
     started = _utcnow()
     used: list[dict] = []
+    notes: list[str] = []
     try:
         fx = ensure_fx(s, d, sources)
         s.commit()
         used.append({"symbol": FX_SYMBOL, "source": fx.source})
         missing: list[str] = []
+        flagged = _flagged_earlier(s, d)
+        changed: list[Symbol] = []
         for sym in _day_symbols(s):
             r = ensure_bars(s, sym, d, sources)
-            s.commit()
-            used.append({"symbol": sym.ticker,
-                         "source": r.source or (None if r.missing else "cache")})
+            entry = {"symbol": sym.ticker,
+                     "source": r.source or (None if r.missing else "cache")}
+            if r.split_ratio is not None and apply_split(s, sym.id, r.split_ratio):
+                notes.append(f"split {sym.ticker} {_ratio_label(r.split_ratio)} "
+                             "applied to positions")
+            if r.history_changed or sym.ticker in flagged:
+                entry["history_changed"] = True  # recorded so reruns of d keep skipping
+                changed.append(sym)
+            s.commit()  # bars and any split adjustment of positions together
+            used.append(entry)
             if r.missing:
                 missing.append(sym.ticker)
 
+        open_ids = set(s.scalars(select(Position.symbol_id).where(Position.status == "OPEN")))
+        changed = [sym for sym in changed if sym.id in open_ids]
+
         settings = get_app_settings(s)
         fill_orders_for(s, d, fx, settings)
-        process_stops(s, d, settings, fx)
+        process_stops(s, d, settings, fx, skip_symbols={sym.id for sym in changed})
         generate_signals(s, d, late=late)
         snapshot(s, d, fx)
 
@@ -117,10 +153,12 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             problems.append(f"missing bars: {', '.join(missing)}")
         if fx.stale:
             problems.append(f"stale FX rate from {fx.rate_date.isoformat()}")
+        problems += [f"price history changed for {sym.ticker} — check position"
+                     for sym in changed]
         run = Run(
             market_date=d, started_at=started, finished_at=_utcnow(),
             status="PARTIAL" if problems else "OK", sources=used, late=late,
-            missing_symbols=missing, message="; ".join(problems),
+            missing_symbols=missing, message="; ".join(problems + notes),
         )
         s.add(run)
         s.commit()
@@ -132,7 +170,7 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             s.add(Run(
                 market_date=d, started_at=started, finished_at=_utcnow(), status="FAILED",
                 sources=used, late=late, missing_symbols=[],
-                message=f"{type(e).__name__}: {e}",
+                message="; ".join([f"{type(e).__name__}: {e}", *notes]),
             ))
             s.commit()
         except Exception:

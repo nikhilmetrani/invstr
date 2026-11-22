@@ -154,3 +154,43 @@ def test_failed_full_refetch_leaves_cache_untouched_and_self_heals(s, aapl):
     assert r.source == "ibkr" and len(good.calls) == 2
     assert good.calls[1][1] == date(2026, 11, 13) - timedelta(days=3650)
     assert all(x.adj_close == 50 for x in s.execute(select(Bar)).scalars())
+
+
+# --- F2: split detection on the adjustment refetch ---------------------------------------
+
+
+def _refetch(s, sym, old_closes, new_closes, new_adj):
+    start = date(2026, 11, 2)
+    old = make_bars(start, old_closes)
+    store.ensure_bars(s, sym, date(2026, 11, 13), [FakeSource("ibkr", bars={"AAPL": old})])
+    new = make_bars(start, new_closes, adj=new_adj)
+    return store.ensure_bars(s, sym, date(2026, 11, 13), [FakeSource("ibkr", bars={"AAPL": new})])
+
+
+def test_split_reports_clean_ratio(s, aapl):
+    from fractions import Fraction
+
+    r = _refetch(s, aapl, [100] * 10, [50] * 10, [50] * 10)
+    assert r.split_ratio == Fraction(2, 1) and not r.history_changed
+
+
+def test_reverse_split_ratio(s, aapl):
+    from fractions import Fraction
+
+    r = _refetch(s, aapl, [10] * 10, [30] * 10, [30] * 10)
+    assert r.split_ratio == Fraction(1, 3)
+
+
+def test_dividend_adjustment_is_not_a_split(s, aapl):
+    r = _refetch(s, aapl, [100] * 10, [100] * 10, [99] * 10)
+    assert r.split_ratio is None and not r.history_changed
+
+
+def test_unclean_ratio_flags_history_changed(s, aapl):
+    r = _refetch(s, aapl, [50] * 10, [37] * 10, [37] * 10)  # 1.351: 4/3 is 1.3% away
+    assert r.split_ratio is None and r.history_changed
+
+
+def test_no_refetch_reports_nothing(s, aapl):
+    r = _refetch(s, aapl, [100] * 10, [100] * 10, [100] * 10)
+    assert r.split_ratio is None and not r.history_changed

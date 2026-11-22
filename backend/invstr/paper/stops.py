@@ -16,16 +16,20 @@ from invstr.paper.valuation import fx_on_or_before
 
 
 def process_stops(
-    s: Session, d: date, settings: AppSettings, fx: FxResult | None = None
+    s: Session, d: date, settings: AppSettings, fx: FxResult | None = None,
+    skip_symbols: frozenset[int] | set[int] = frozenset(),
 ) -> list[Trade]:
     """Sell every OPEN position whose bar on `d` traded at or below its stop.
 
     Fills at the stop, or at the open if the stock gapped below it. `fx` (for recording
-    the rate on USD trades) defaults to the latest stored rate <= d. Only flushes.
+    the rate on USD trades) defaults to the latest stored rate <= d. Symbols in
+    `skip_symbols` (price history changed unexplained) are left alone. Only flushes.
     """
     trades: list[Trade] = []
     for pos in open_positions(s):
         if pos.opened_on > d:  # replaying an earlier day: not held yet
+            continue
+        if pos.symbol_id in skip_symbols:
             continue
         b = bar_on(s, pos.symbol_id, d)
         if b is None or px(b.low) > pos.stop_price:

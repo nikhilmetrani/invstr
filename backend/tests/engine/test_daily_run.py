@@ -386,3 +386,77 @@ def test_later_dated_debit_does_not_fail_usd_fill(s):  # F1
     assert trade.shares > 0
     cad = sum(e.amount for e in s.scalars(select(CashEntry).where(CashEntry.currency == "CAD")))
     assert cad >= 0
+
+
+# --- F2: splits ---------------------------------------------------------------------------
+
+
+def _split_world(s, new_close: float, new_adj: float | None = None, shares: int = 100):
+    """`shares` AAA @ 50 (stop 45) held since START; bars flat at 50 cached through the day
+    before D_LAST; the source now serves history rewritten to `new_close` / `new_adj`."""
+    seed(s, START)
+    sym = Symbol(ticker="AAA", currency="CAD", exchange="", name="AAA")
+    s.add(sym)
+    s.flush()
+    pos = hold(s, sym, shares, "50", on=START)
+    s.commit()
+    n = len(ALL_DAYS)
+    old = FakeSource("fake", bars={"AAA": make_bars(START, [50.0] * (n - 1))}, fx=_fx())
+    from invstr.data.store import ensure_bars
+
+    ensure_bars(s, sym, RUN_DAYS[-2], [old])
+    s.commit()
+    adj = [new_adj if new_adj is not None else new_close] * n
+    new = FakeSource("fake", bars={"AAA": make_bars(START, [new_close] * n, adj=adj)}, fx=_fx())
+    return sym, pos, new
+
+
+def test_split_adjusts_open_position_and_avoids_false_stop(s):
+    _, pos, src = _split_world(s, 25.0)
+
+    run = run_day(s, D_LAST, [src], late=False)
+
+    s.refresh(pos)
+    assert (pos.status, pos.shares, pos.avg_cost, pos.stop_price) == (
+        "OPEN", 200, Decimal("25.0000"), Decimal("22.5000"))
+    assert s.scalars(select(Trade).where(Trade.reason == "STOP")).all() == []
+    assert run.status == "OK"
+    assert "split AAA 2:1 applied to positions" in run.message
+
+
+def test_split_floors_fractional_shares(s):
+    _, pos, src = _split_world(s, 50.0 / 1.5, shares=101)  # 3:2
+
+    run = run_day(s, D_LAST, [src], late=False)
+
+    s.refresh(pos)
+    assert (pos.shares, pos.avg_cost, pos.stop_price) == (
+        151, Decimal("33.3333"), Decimal("30.0000"))  # 151.5 floored
+    assert "split AAA 3:2 applied to positions" in run.message
+
+
+def test_dividend_adjustment_leaves_position_alone(s):
+    _, pos, src = _split_world(s, 50.0, new_adj=49.0)
+
+    run = run_day(s, D_LAST, [src], late=False)
+
+    s.refresh(pos)
+    assert (pos.shares, pos.avg_cost, pos.stop_price) == (
+        100, Decimal("50.0000"), Decimal("45.0000"))
+    assert run.status == "OK" and "split" not in run.message
+
+
+def test_unclean_history_change_flags_and_skips_stops(s):
+    _, pos, src = _split_world(s, 37.0)  # ratio 1.351: no clean p/q
+
+    run = run_day(s, D_LAST, [src], late=False)
+
+    s.refresh(pos)
+    assert (pos.status, pos.shares) == ("OPEN", 100)  # low 36 < stop 45, but not stopped
+    assert run.status == "PARTIAL"
+    assert "price history changed for AAA — check position" in run.message
+
+    # A rerun of the same day (PARTIAL retry) still skips the symbol's stops.
+    rerun = run_day(s, D_LAST, [src], late=False)
+    s.refresh(pos)
+    assert pos.status == "OPEN" and "price history changed for AAA" in rerun.message

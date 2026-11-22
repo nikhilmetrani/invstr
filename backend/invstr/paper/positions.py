@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
 from types import EllipsisType
 
 from sqlalchemy import select
@@ -82,3 +84,21 @@ def close_position(
     pos.closed_on = on
     s.flush()
     return trade
+
+
+def apply_split(s: Session, symbol_id: int, ratio: Fraction) -> int:
+    """Re-express every OPEN position in the symbol in post-split units; returns the count.
+
+    `ratio` is new shares per old share. Shares are floored (a fractional post-split share
+    is dropped, no cash in lieu); avg_cost and stop_price are divided by the ratio. Pending
+    orders need nothing: they are sized at fill. Only flushes.
+    """
+    num, den = Decimal(ratio.numerator), Decimal(ratio.denominator)
+    rows = list(s.scalars(
+        select(Position).where(Position.status == "OPEN", Position.symbol_id == symbol_id)))
+    for p in rows:
+        p.shares = math.floor(p.shares * ratio)
+        p.avg_cost = px(p.avg_cost * den / num)
+        p.stop_price = px(p.stop_price * den / num)
+    s.flush()
+    return len(rows)
