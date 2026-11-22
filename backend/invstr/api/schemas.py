@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from invstr.data.store import last_close_on_or_before
 from invstr.models import Order, Position, Run, Strategy, Symbol, Trade
 from invstr.money import cash, px
+from invstr.paper.orders import OrderRequest
 
 Pct = Annotated[Decimal, Field(gt=0, le=100, allow_inf_nan=False)]
 Positive = Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
@@ -51,15 +52,69 @@ def jsonable(x):
 # --- requests -------------------------------------------------------------------------------
 
 
-class ActBody(BaseModel):
-    risk_pct: Pct | None = None
-    concentration_pct: Pct | None = None
+Price = Annotated[Decimal, Field(gt=0, lt=Decimal("1e9"), allow_inf_nan=False)]
 
 
-class ManualOrderBody(ActBody):
+class OrderBody(BaseModel):
+    """An order ticket; the checks that need no database run in OrderRequest."""
+
+    model_config = ConfigDict(extra="forbid")
+    side: str
     symbol_id: int
-    side: Literal["BUY", "SELL"]
+    shares: int
+    order_type: str = "MARKET"
+    limit_price: Price | None = None
+    tif: str = "DAY"
+    stop_mode: str = "PCT"
+    stop_value: Price | None = None
     position_id: int | None = None
+    signal_id: int | None = None
+
+    def to_request(self) -> OrderRequest:
+        return OrderRequest(**self.model_dump())
+
+
+class StopBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stop_price: Price | None  # required: null clears the stop
+
+
+class AccountBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    platform: Annotated[str, Field(max_length=100)] = ""
+    starting_cash_cad: Positive | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("name must not be blank")
+        return v
+
+    @field_validator("starting_cash_cad")
+    @classmethod
+    def _quantize(cls, v: Decimal | None) -> Decimal | None:
+        return None if v is None else money(v)
+
+
+_Num = Annotated[Decimal, Field(lt=Decimal("1e9"), allow_inf_nan=False)]
+
+
+class AccountSettingsBody(BaseModel):
+    """Partial update; ranges are enforced by update_account (ValueError -> 422)."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, Field(max_length=100)] | None = None
+    platform: Annotated[str, Field(max_length=100)] | None = None
+    risk_pct: _Num | None = None
+    concentration_pct: _Num | None = None
+    stop_pct: _Num | None = None
+    commission_per_trade: _Num | None = None
+    fx_fee_kind: str | None = None
+    fx_fee_value: _Num | None = None
+    strategy_ids: list[int] | None = None
 
 
 class DepositBody(BaseModel):
@@ -121,13 +176,9 @@ class SymbolBody(BaseModel):
 
 class SettingsBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    risk_pct: Pct | None = None
-    concentration_pct: Pct | None = None
-    stop_pct: Annotated[Decimal, Field(gt=0, lt=100, allow_inf_nan=False)] | None = None
-    fx_charge_pct: Annotated[Decimal, Field(ge=0, lt=100, allow_inf_nan=False)] | None = None
-    commission_per_trade: Annotated[Decimal, Field(ge=0, allow_inf_nan=False)] | None = None
     starting_cash_cad: Positive | None = None
     relogin_weekday: Annotated[int, Field(ge=0, le=6)] | None = None
+    theme: str | None = None
 
 
 # --- views ----------------------------------------------------------------------------------
@@ -146,12 +197,13 @@ def run_view(r: Run) -> dict:
 
 def order_view(o: Order, sym: Symbol | None = None) -> dict:
     return {
-        "id": o.id, "strategy_id": o.strategy_id, "symbol_id": o.symbol_id,
+        "id": o.id, "account_id": o.account_id, "strategy_id": o.strategy_id,
+        "symbol_id": o.symbol_id,
         "ticker": sym.ticker if sym else None, "currency": sym.currency if sym else None,
-        "side": o.side, "position_id": o.position_id, "signal_id": o.signal_id,
-        "risk_pct": o.risk_pct, "concentration_pct": o.concentration_pct,
-        "fill_on": o.fill_on, "status": o.status, "note": o.note,
-        "created_at": o.created_at,
+        "side": o.side, "shares": o.shares, "order_type": o.order_type,
+        "limit_price": o.limit_price, "tif": o.tif, "stop_mode": o.stop_mode,
+        "stop_value": o.stop_value, "position_id": o.position_id, "signal_id": o.signal_id,
+        "fill_on": o.fill_on, "status": o.status, "note": o.note, "created_at": o.created_at,
     }
 
 
@@ -170,8 +222,8 @@ def position_view(s: Session, pos: Position, sym: Symbol, today: date) -> dict:
     last = px(b.close) if b is not None else None
     st = s.get(Strategy, pos.strategy_id) if pos.strategy_id is not None else None
     return {
-        "id": pos.id, "strategy_id": pos.strategy_id,
-        "strategy_name": st.name if st else "Manual", "symbol_id": pos.symbol_id,
+        "id": pos.id, "source": pos.source, "strategy_id": pos.strategy_id,
+        "strategy_name": st.name if st else None, "symbol_id": pos.symbol_id,
         "ticker": sym.ticker, "currency": sym.currency, "shares": pos.shares,
         "avg_cost": pos.avg_cost, "stop_price": pos.stop_price, "opened_on": pos.opened_on,
         "last_price": last,
@@ -180,28 +232,31 @@ def position_view(s: Session, pos: Position, sym: Symbol, today: date) -> dict:
     }
 
 
-def open_position_views(s: Session, today: date) -> list[dict]:
+def open_position_views(s: Session, today: date, *, account_id: int) -> list[dict]:
     rows = s.execute(
         select(Position, Symbol).join(Symbol, Symbol.id == Position.symbol_id)
-        .where(Position.status == "OPEN").order_by(Position.id)
+        .where(Position.status == "OPEN", Position.account_id == account_id)
+        .order_by(Position.id)
     ).all()
     return [position_view(s, p, sym, today) for p, sym in rows]
 
 
-def pending_order_views(s: Session) -> list[dict]:
+def pending_order_views(s: Session, *, account_id: int) -> list[dict]:
     rows = s.execute(
         select(Order, Symbol).join(Symbol, Symbol.id == Order.symbol_id)
-        .where(Order.status == "PENDING").order_by(Order.id)
+        .where(Order.status == "PENDING", Order.account_id == account_id).order_by(Order.id)
     ).all()
     return [order_view(o, sym) for o, sym in rows]
 
 
-def auto_closed_views(s: Session, today: date, days: int = 7) -> list[dict]:
+def recent_closed_views(s: Session, today: date, *, account_id: int, days: int = 7) -> list[dict]:
+    """Sells (stops, signals, manual) of the account in the last `days` days, newest first."""
     rows = s.execute(
         select(Trade, Symbol)
         .join(Position, Position.id == Trade.position_id)
         .join(Symbol, Symbol.id == Position.symbol_id)
-        .where(Trade.reason == "STOP", Trade.fill_date >= today - timedelta(days=days))
+        .where(Position.account_id == account_id, Trade.side == "SELL",
+               Trade.fill_date >= today - timedelta(days=days))
         .order_by(Trade.fill_date.desc(), Trade.id.desc())
     ).all()
     return [trade_view(t, sym) for t, sym in rows]

@@ -7,9 +7,10 @@ from datetime import date, datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from invstr.accounts import get_account
 from invstr.calendar import latest_completed_session
 
 
@@ -38,3 +39,15 @@ def fx_fresh_on(request: Request) -> date:
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def account_id_of(account_id: int, s: SessionDep) -> int:
+    """Resolve the `{account_id}` path parameter, or 404."""
+    try:
+        get_account(s, account_id)
+    except LookupError:
+        raise HTTPException(404, "account not found") from None
+    return account_id
+
+
+AccountDep = Annotated[int, Depends(account_id_of)]

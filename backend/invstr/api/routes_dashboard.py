@@ -7,20 +7,20 @@ from fastapi import APIRouter, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from invstr.api.deps import SessionDep, fx_fresh_on, now_of, today_of
+from invstr.api.deps import AccountDep, SessionDep, fx_fresh_on, now_of, today_of
 from invstr.api.schemas import (
-    auto_closed_views,
     jsonable,
     open_position_views,
     pending_order_views,
+    recent_closed_views,
     run_view,
 )
-from invstr.app_settings import get_app_settings
 from invstr.calendar import latest_completed_session, run_days
 from invstr.data.store import last_close_on_or_before
-from invstr.engine.signals import fundable_flags
+from invstr.engine.signals import fundable_flags, visible_signals
 from invstr.models import AccountSnapshot, CashEntry, Position, Run, Signal, Strategy, Symbol
 from invstr.money import cash, px
+from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
 from invstr.paper.valuation import account_value, twr
 
 router = APIRouter(prefix="/api")
@@ -69,6 +69,7 @@ def _run_days_ago(d: date, latest: date | None) -> int | None:
 def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | None) -> dict:
     sym = s.get(Symbol, sig.symbol_id)
     st = s.get(Strategy, sig.strategy_id)
+    sizing = view.sizing
     row = {
         "id": sig.id, "run_date": sig.run_date, "strategy_id": sig.strategy_id,
         "strategy_name": st.name, "symbol_id": sig.symbol_id, "ticker": sym.ticker,
@@ -76,7 +77,10 @@ def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | No
         "indicator_value": sig.indicator_value, "rank_score": sig.rank_score,
         "late": sig.late, "status": sig.status, "position_id": sig.position_id,
         "fundable": view.fundable, "unfundable_reason": view.unfundable_reason,
-        "cost_cad": view.cost_cad, "sizing": view.sizing,
+        "cost_cad": view.cost_cad, "sizing": sizing,
+        "suggested_shares": None if sizing is None else sizing.shares,
+        "max_shares": None if sizing is None else min(sizing.by_risk, sizing.by_cap),
+        "stop_price": None if sizing is None else sizing.stop_price,
         "run_days_ago": _run_days_ago(sig.run_date, latest_run_date),
     }
     if sig.side == "SELL" and sig.position_id is not None:
@@ -84,16 +88,9 @@ def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | No
         b = last_close_on_or_before(s, sig.symbol_id, today)
         last = px(b.close) if b is not None else sig.close
         row["shares"] = pos.shares
+        row["suggested_shares"] = row["max_shares"] = pos.shares
         row["unrealized_pnl"] = cash((last - pos.avg_cost) * pos.shares)
     return row
-
-
-def _stale_sell(s: Session, sig: Signal) -> bool:
-    """A SELL signal whose position is gone or no longer OPEN (safety net)."""
-    if sig.side != "SELL":
-        return False
-    pos = s.get(Position, sig.position_id) if sig.position_id is not None else None
-    return pos is None or pos.status != "OPEN"
 
 
 def _recording_since(s: Session, runs: dict) -> date | None:
@@ -108,14 +105,26 @@ def health():
     return {"ok": True}
 
 
-@router.get("/dashboard")
-def dashboard(request: Request, s: SessionDep):
+def _today_change(s: Session, today: date, total: Decimal, *, account_id: int) -> Decimal:
+    """Today's total less the previous snapshot's, net of deposits and withdrawals since."""
+    prev = s.scalar(select(AccountSnapshot).where(
+        AccountSnapshot.account_id == account_id, AccountSnapshot.date < today
+    ).order_by(AccountSnapshot.date.desc()).limit(1))
+    if prev is None:
+        return Decimal("0.00")
+    flows = net_deposits_cad(s, today, account_id=account_id) - prev.net_deposits_cad
+    return cash(total - prev.total_cad - flows)
+
+
+@router.get("/accounts/{account_id}/dashboard")
+def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
     today = today_of(request)
-    settings = get_app_settings(s)
-    val = account_value(s, today, fx_fresh_on=fx_fresh_on(request))
-    first = s.scalar(select(func.min(AccountSnapshot.date)))
-    change = twr(s, first, today) * 100 if first is not None else Decimal(0)
-    positions = open_position_views(s, today)
+    val = account_value(s, today, account_id=account_id, fx_fresh_on=fx_fresh_on(request))
+    first = s.scalar(select(func.min(AccountSnapshot.date)).where(
+        AccountSnapshot.account_id == account_id))
+    change = twr(s, first, today, account_id=account_id) * 100 if first is not None else Decimal(0)
+    held_back = reserved(s, account_id=account_id)
+    bal = balances(s, as_of=today, account_id=account_id)
 
     monitor = request.app.state.monitor
     # None until the scheduler's first check (or always, in Yahoo-only mode); never pings here
@@ -124,11 +133,8 @@ def dashboard(request: Request, s: SessionDep):
     runs = _latest_runs(s)
     last_run = runs[max(runs)] if runs else None
 
-    sigs = [sig for sig in s.scalars(
-        select(Signal).where(Signal.status == "NEW")
-        .order_by(Signal.rank_score.desc(), Signal.id))
-        if not _stale_sell(s, sig)]
-    views = fundable_flags(s, sigs, today, settings)
+    sigs = visible_signals(s, account_id=account_id, today=today)
+    views = fundable_flags(s, sigs, today, account_id=account_id)
     latest_run_date = last_run.market_date if last_run is not None else None
     rows = [_signal_row(s, sig, v, today, latest_run_date)
             for sig, v in zip(sigs, views, strict=True)]
@@ -136,7 +142,10 @@ def dashboard(request: Request, s: SessionDep):
     return jsonable({
         "account": {
             "total_cad": val.total_cad, "cad_cash": val.cad_cash, "usd_cash": val.usd_cash,
-            "change_pct": cash(change), "open_count": len(positions),
+            "buying_power": {c: bal[c] - held_back[c] for c in CURRENCIES},
+            "fx_fees_cad": fx_charges_total(s, account_id=account_id),
+            "change_pct": cash(change),
+            "today_change_cad": _today_change(s, today, val.total_cad, account_id=account_id),
             "usd_cad": val.usd_cad if val.usd_cad > 0 else None, "stale_fx": val.stale_fx,
         },
         "gateway": gateway,
@@ -146,7 +155,7 @@ def dashboard(request: Request, s: SessionDep):
                                  _recording_since(s, runs)),
         "buy_signals": [r for r in rows if r["side"] == "BUY"],
         "sell_signals": [r for r in rows if r["side"] == "SELL"],
-        "auto_closed": auto_closed_views(s, today),
-        "positions": positions,
-        "pending_orders": pending_order_views(s),
+        "positions": open_position_views(s, today, account_id=account_id),
+        "pending_orders": pending_order_views(s, account_id=account_id),
+        "recent_closed": recent_closed_views(s, today, account_id=account_id),
     })
