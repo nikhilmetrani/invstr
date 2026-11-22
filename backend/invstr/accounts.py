@@ -1,0 +1,141 @@
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from invstr.models import Account, AccountStrategy, CashEntry, Strategy
+from invstr.money import cash
+
+RSI_STRATEGY_NAME = "RSI 30/70"
+_ZERO, _HUNDRED = Decimal(0), Decimal(100)
+_DECIMAL_FIELDS = (
+    "risk_pct", "concentration_pct", "stop_pct", "commission_per_trade", "fx_fee_value",
+)
+_EDITABLE = {"name", "platform", "fx_fee_kind", *_DECIMAL_FIELDS}
+
+
+@dataclass
+class AccountSettings:
+    risk_pct: Decimal
+    concentration_pct: Decimal
+    stop_pct: Decimal
+    commission_per_trade: Decimal
+    fx_fee_kind: str
+    fx_fee_value: Decimal
+
+
+def get_account(s: Session, account_id: int) -> Account:
+    acc = s.get(Account, account_id)
+    if acc is None:
+        raise LookupError(f"account {account_id} not found")
+    return acc
+
+
+def account_settings(s: Session, account_id: int) -> AccountSettings:
+    a = get_account(s, account_id)
+    return AccountSettings(a.risk_pct, a.concentration_pct, a.stop_pct, a.commission_per_trade,
+                           a.fx_fee_kind, a.fx_fee_value)
+
+
+def list_accounts(s: Session) -> list[Account]:
+    return list(s.scalars(select(Account).order_by(Account.id)))
+
+
+def _clean_name(s: Session, name, exclude_id: int | None = None) -> str:
+    name = str(name).strip()
+    if not name:
+        raise ValueError("name must not be empty")
+    other = s.scalar(select(Account).where(Account.name == name))
+    if other is not None and other.id != exclude_id:
+        raise ValueError(f"an account named {name!r} already exists")
+    return name
+
+
+def _validate(values: dict) -> None:
+    """Validate a complete settings dict (decimals already parsed)."""
+    if not _ZERO < values["risk_pct"] <= _HUNDRED:
+        raise ValueError("risk_pct must be in (0, 100]")
+    if not _ZERO < values["concentration_pct"] <= _HUNDRED:
+        raise ValueError("concentration_pct must be in (0, 100]")
+    if not _ZERO < values["stop_pct"] < _HUNDRED:
+        raise ValueError("stop_pct must be in (0, 100)")
+    if values["commission_per_trade"] < _ZERO:
+        raise ValueError("commission_per_trade must be >= 0")
+    kind, fee = values["fx_fee_kind"], values["fx_fee_value"]
+    if kind == "PCT":
+        if not _ZERO <= fee < _HUNDRED:
+            raise ValueError("fx_fee_value must be in [0, 100) for a PCT fee")
+    elif kind == "FIXED":
+        if fee < _ZERO:
+            raise ValueError("fx_fee_value must be >= 0 for a FIXED fee")
+    else:
+        raise ValueError("fx_fee_kind must be PCT or FIXED")
+
+
+def _parse_decimal(key: str, val) -> Decimal:
+    try:
+        d = Decimal(str(val))
+    except InvalidOperation as e:
+        raise ValueError(f"invalid value for {key}: {val!r}") from e
+    if not d.is_finite():
+        raise ValueError(f"invalid value for {key}: {val!r}")
+    return d
+
+
+def update_account(s: Session, account_id: int, **changes) -> Account:
+    acc = get_account(s, account_id)
+    unknown = set(changes) - _EDITABLE
+    if unknown:
+        raise ValueError(f"unknown account field: {min(unknown)}")
+    parsed = {k: _parse_decimal(k, changes[k]) for k in _DECIMAL_FIELDS if k in changes}
+    merged = {k: getattr(acc, k) for k in (*_DECIMAL_FIELDS, "fx_fee_kind")} | parsed
+    if "fx_fee_kind" in changes:
+        merged["fx_fee_kind"] = changes["fx_fee_kind"]
+    _validate(merged)
+    if "name" in changes:
+        acc.name = _clean_name(s, changes["name"], exclude_id=acc.id)
+    if "platform" in changes:
+        acc.platform = str(changes["platform"])
+    for k, v in merged.items():
+        setattr(acc, k, v)
+    s.flush()
+    return acc
+
+
+def set_account_strategies(s: Session, account_id: int, strategy_ids: list[int]) -> None:
+    get_account(s, account_id)
+    s.execute(delete(AccountStrategy).where(AccountStrategy.account_id == account_id))
+    for sid in set(strategy_ids):
+        s.add(AccountStrategy(account_id=account_id, strategy_id=sid))
+    s.flush()
+
+
+def account_strategy_ids(s: Session, account_id: int) -> set[int]:
+    return set(s.scalars(
+        select(AccountStrategy.strategy_id).where(AccountStrategy.account_id == account_id)
+    ))
+
+
+def create_account(s: Session, name: str, platform: str = "",
+                   starting_cash_cad: Decimal | None = None,
+                   on: date | None = None) -> Account:
+    """New account with account 1's settings and the RSI strategy; optional starting deposit."""
+    name = _clean_name(s, name)
+    template = s.get(Account, 1)
+    copied = {} if template is None else {
+        k: getattr(template, k) for k in (*_DECIMAL_FIELDS, "fx_fee_kind")
+    }
+    acc = Account(name=name, platform=platform, **copied)
+    s.add(acc)
+    s.flush()
+    rsi = s.scalar(select(Strategy).where(Strategy.name == RSI_STRATEGY_NAME))
+    if rsi is not None:
+        s.add(AccountStrategy(account_id=acc.id, strategy_id=rsi.id))
+    if starting_cash_cad is not None:
+        s.add(CashEntry(account_id=acc.id, date=on or date.today(), currency="CAD",
+                        amount=cash(starting_cash_cad), kind="DEPOSIT",
+                        note="Starting paper cash"))
+    s.flush()
+    return acc

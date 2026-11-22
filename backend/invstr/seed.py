@@ -4,13 +4,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr.accounts import RSI_STRATEGY_NAME, create_account
 from invstr.app_settings import get_app_settings
 from invstr.calendar import TORONTO, latest_completed_session
-from invstr.models import CashEntry, Strategy, Watchlist
-from invstr.money import cash
+from invstr.models import Account, Strategy, Watchlist
 from invstr.strategy.rules import SEED_RSI_DEF
-
-RSI_STRATEGY_NAME = "RSI 30/70"
 
 
 def starting_deposit_date(now: datetime, tz: ZoneInfo = TORONTO) -> date:
@@ -28,10 +26,8 @@ def seed(s: Session, today: date) -> None:
         s.add(Strategy(name=RSI_STRATEGY_NAME, definition=SEED_RSI_DEF, active=True))
     if s.scalar(select(Watchlist).where(Watchlist.name == "Main")) is None:
         s.add(Watchlist(name="Main"))
-    if s.scalar(select(CashEntry).where(CashEntry.kind == "DEPOSIT")) is None:
-        s.add(CashEntry(
-            date=today, currency="CAD",
-            amount=cash(get_app_settings(s).starting_cash_cad),
-            kind="DEPOSIT", note="Starting paper cash",
-        ))
+    s.flush()
+    if s.scalar(select(Account.id).limit(1)) is None:
+        create_account(s, "Paper account",
+                       starting_cash_cad=get_app_settings(s).starting_cash_cad, on=today)
     s.commit()

@@ -30,9 +30,23 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(engine, expire_on_commit=False)
 
 
-def init_db(engine: Engine) -> None:
+def upgrade_to(engine: Engine, revision: str = "head") -> None:
     cfg = AlembicConfig(str(_BACKEND_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(_BACKEND_DIR / "alembic"))
-    with engine.begin() as conn:
-        cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        # SQLite cannot rebuild a referenced table with FKs enforced, and the pragma is a
+        # no-op inside a transaction: switch it off first. Migrations that rebuild tables
+        # run foreign_key_check themselves before committing.
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.commit()  # end SQLAlchemy's autobegun transaction (SQLite itself has none open)
+        try:
+            with conn.begin():
+                cfg.attributes["connection"] = conn
+                command.upgrade(cfg, revision)
+        finally:
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+            conn.commit()
+
+
+def init_db(engine: Engine) -> None:
+    upgrade_to(engine)

@@ -49,19 +49,22 @@ def load_bars(s, sym: Symbol, bars: list[Bar]) -> None:
 
 
 def hold(s, sym: Symbol, shares: int, price: str, on: date = FRI,
-         strategy_id: int | None = None, stop_pct: str = "10") -> Position:
+         strategy_id: int | None = None, stop_pct: str = "10",
+         account_id: int = 1) -> Position:
     """An existing OPEN position bought earlier, with its cash already paid."""
     p = px(D(price))
     pos = Position(
-        strategy_id=strategy_id, symbol_id=sym.id, shares=shares, avg_cost=p,
+        account_id=account_id, strategy_id=strategy_id, symbol_id=sym.id, shares=shares, avg_cost=p,
         stop_price=px(p * (1 - D(stop_pct) / 100)), opened_on=on, status="OPEN",
     )
     s.add(pos)
-    s.add(CashEntry(date=on, currency=sym.currency, amount=-cash(p * shares), kind="BUY"))
+    s.add(CashEntry(account_id=account_id, date=on, currency=sym.currency,
+                   amount=-cash(p * shares), kind="BUY"))
     s.flush()
     return pos
 
 
-def cash_entry(s, currency: str, amount: str, on: date = FRI, kind: str = "FX_CONVERT") -> None:
-    s.add(CashEntry(date=on, currency=currency, amount=cash(Decimal(amount)), kind=kind))
+def cash_entry(s, currency: str, amount: str, on: date = FRI, kind: str = "FX_CONVERT",
+               account_id: int = 1) -> None:
+    s.add(CashEntry(account_id=account_id, date=on, currency=currency, amount=cash(Decimal(amount)), kind=kind))
     s.flush()

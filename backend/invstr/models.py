@@ -8,10 +8,12 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -87,9 +89,42 @@ class FxRate(Base):
     source: Mapped[str] = mapped_column(String)
 
 
+class Account(Base):
+    __tablename__ = "accounts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True)
+    platform: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    risk_pct: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal("1.0"))
+    concentration_pct: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal("10.0"))
+    stop_pct: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(10))
+    commission_per_trade: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(0))
+    fx_fee_kind: Mapped[str] = mapped_column(String, default="PCT")  # PCT|FIXED
+    fx_fee_value: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal("1.5"))
+
+
+class AccountStrategy(Base):
+    __tablename__ = "account_strategies"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    strategy_id: Mapped[int] = mapped_column(ForeignKey("strategies.id"), primary_key=True)
+
+
+class AccountFlow(Base):
+    """Non-cash value flows (position imports) that TWR must not count as performance."""
+
+    __tablename__ = "account_flows"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    date: Mapped[date] = mapped_column(Date)
+    amount_cad: Mapped[Decimal] = mapped_column(DecimalText)
+    kind: Mapped[str] = mapped_column(String)  # IMPORT|REIMPORT
+    note: Mapped[str] = mapped_column(String, default="")
+
+
 class CashEntry(Base):
     __tablename__ = "cash_entries"
     id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     date: Mapped[date] = mapped_column(Date)
     currency: Mapped[str] = mapped_column(String)
     amount: Mapped[Decimal] = mapped_column(DecimalText)
@@ -102,14 +137,16 @@ class CashEntry(Base):
 class Position(Base):
     __tablename__ = "positions"
     id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
     symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
     shares: Mapped[int] = mapped_column(Integer)
     avg_cost: Mapped[Decimal] = mapped_column(DecimalText)
-    stop_price: Mapped[Decimal] = mapped_column(DecimalText)
+    stop_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     opened_on: Mapped[date] = mapped_column(Date)
     closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    status: Mapped[str] = mapped_column(String, default="OPEN")  # OPEN|CLOSED
+    status: Mapped[str] = mapped_column(String, default="OPEN")  # OPEN|CLOSED|REPLACED
+    source: Mapped[str] = mapped_column(String, default="APP")  # APP|IMPORT
 
 
 class Trade(Base):
@@ -125,11 +162,17 @@ class Trade(Base):
     commission: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(0))
     realized_pnl: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     fx_rate: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(1))
+    buy_commission_alloc: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(0))
 
 
 class Signal(Base):
     __tablename__ = "signals"
-    __table_args__ = (UniqueConstraint("run_date", "strategy_id", "symbol_id", "side"),)
+    __table_args__ = (
+        Index("uq_signals_buy", "run_date", "strategy_id", "symbol_id",
+              unique=True, sqlite_where=text("side = 'BUY'")),
+        Index("uq_signals_sell", "run_date", "strategy_id", "position_id",
+              unique=True, sqlite_where=text("side = 'SELL'")),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     run_date: Mapped[date] = mapped_column(Date)
     strategy_id: Mapped[int] = mapped_column(ForeignKey("strategies.id"))
@@ -139,29 +182,45 @@ class Signal(Base):
     indicator_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     rank_score: Mapped[float] = mapped_column(Float)
     late: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String, default="NEW")  # NEW|ACTED|SKIPPED|SUPERSEDED
+    status: Mapped[str] = mapped_column(String, default="NEW")  # NEW|SUPERSEDED
+    position_id: Mapped[int | None] = mapped_column(ForeignKey("positions.id"), nullable=True)
+
+
+class SignalAction(Base):
+    """What one account did with a signal (signals themselves are account-agnostic)."""
+
+    __tablename__ = "signal_actions"
+    signal_id: Mapped[int] = mapped_column(ForeignKey("signals.id"), primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    status: Mapped[str] = mapped_column(String)  # ACTED|SKIPPED
     position_id: Mapped[int | None] = mapped_column(ForeignKey("positions.id"), nullable=True)
 
 
 class Order(Base):
     __tablename__ = "orders"
     id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
     symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
     side: Mapped[str] = mapped_column(String)
+    shares: Mapped[int] = mapped_column(Integer)
+    order_type: Mapped[str] = mapped_column(String, default="MARKET")  # MARKET|LIMIT
+    limit_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    tif: Mapped[str] = mapped_column(String, default="DAY")  # DAY|GTC
+    stop_mode: Mapped[str] = mapped_column(String, default="NONE")  # PCT|PRICE|NONE
+    stop_value: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     position_id: Mapped[int | None] = mapped_column(ForeignKey("positions.id"), nullable=True)
     signal_id: Mapped[int | None] = mapped_column(ForeignKey("signals.id"), nullable=True)
     rank_score: Mapped[float | None] = mapped_column(Float, nullable=True)
-    risk_pct: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
-    concentration_pct: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     fill_on: Mapped[date] = mapped_column(Date)
-    status: Mapped[str] = mapped_column(String, default="PENDING")
+    status: Mapped[str] = mapped_column(String, default="PENDING")  # PENDING|FILLED|CANCELLED|EXPIRED
     note: Mapped[str] = mapped_column(String, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class AccountSnapshot(Base):
     __tablename__ = "account_snapshots"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     total_cad: Mapped[Decimal] = mapped_column(DecimalText)
     net_deposits_cad: Mapped[Decimal] = mapped_column(DecimalText)
