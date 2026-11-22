@@ -163,6 +163,8 @@ class Trade(Base):
     realized_pnl: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     fx_rate: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(1))
     buy_commission_alloc: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(0))
+    # SELL only: the position's avg_cost at the sell (NULL on buys and Plan 1 sells)
+    avg_cost: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
 
 
 class Signal(Base):

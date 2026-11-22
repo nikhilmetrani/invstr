@@ -9,8 +9,10 @@ are retried by the next catch-up.
 Splits: bars are split-adjusted, so when ensure_bars rewrites a symbol's history and
 reports a clean split ratio, every OPEN position in it is re-expressed in post-split units
 (shares x ratio, floored: a fractional post-split share is dropped with no cash in lieu;
-avg_cost and stop / ratio) before fills and stops. The adjustment commits together with
-the rewritten bars, so a later failure of the day cannot leave new bars with old shares.
+avg_cost and stop / ratio) before fills and stops, and so is every PENDING order (shares
+floored, cancelled at 0; limit and PRICE stop / ratio). The adjustment commits together
+with the rewritten bars, so a later failure of the day cannot leave new bars with old
+shares.
 A history change without a clean ratio is flagged and that symbol's stops are skipped for
 the day, including on reruns of the day.
 """

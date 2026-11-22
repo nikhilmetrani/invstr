@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from fractions import Fraction
 
 import pytest
 from sqlalchemy import select
@@ -18,7 +19,7 @@ from invstr.paper.orders import (
     max_affordable_shares,
     place_order,
 )
-from invstr.paper.positions import open_positions, sell_shares
+from invstr.paper.positions import apply_split, open_positions, sell_shares
 from invstr.paper.stops import process_stops
 from tests.paper.helpers import (
     FRI,
@@ -362,37 +363,51 @@ def test_partial_sell_keeps_position_open(s):
 def test_two_partial_sells_equal_one_full_sell(s):  # Review Focus 2
     _account(s, 2)
     sym = symbol(s, "AAA", "CAD")
-    load_bars(s, sym, [bar(FRI, 50.0), bar(MON, 50.0), bar(TUE, 40.0), bar(WED, 60.0),
+    load_bars(s, sym, [bar(FRI, 50.0), bar(MON, 50.0), bar(TUE, 42.4888), bar(WED, 60.0),
                        bar(THU, 60.0)])
     for acc in (1, 2):
         update_account(s, acc, commission_per_trade=D("3.33"))
         deposit(s, D("100000"), FRI, account_id=acc)
-        _buy(s, sym, 70, account_id=acc)
+        _buy(s, sym, 6, account_id=acc)
     _fill(s, MON, 1), _fill(s, MON, 2)
     for acc in (1, 2):
-        _buy(s, sym, 30, account_id=acc, now=_evening(MON))  # merges: 100 @ 47.0000
+        _buy(s, sym, 4, account_id=acc, now=_evening(MON))  # merges: 10 @ 46.9955
     _fill(s, TUE, 1), _fill(s, TUE, 2)
     [p1] = open_positions(s, account_id=1)
     [p2] = open_positions(s, account_id=2)
-    assert (p1.shares, p1.avg_cost) == (100, D("47.0000"))
+    assert (p1.shares, p1.avg_cost) == (10, D("46.9955"))
 
-    _sell(s, p1, 40, account_id=1, now=_evening(TUE))
-    _sell(s, p2, 100, account_id=2, now=_evening(TUE))
+    # 13.0045 a share: 3 -> 39.0135 and 7 -> 91.0315 each round down, 10 -> 130.045 up.
+    _sell(s, p1, 3, account_id=1, now=_evening(TUE))
+    _sell(s, p2, 10, account_id=2, now=_evening(TUE))
     _fill(s, WED, 1), _fill(s, WED, 2)
-    assert (p1.status, p1.shares, p2.status) == ("OPEN", 60, "CLOSED")
-    _sell(s, p1, 60, account_id=1, now=_evening(WED))
+    assert (p1.status, p1.shares, p2.status) == ("OPEN", 7, "CLOSED")
+    _sell(s, p1, 7, account_id=1, now=_evening(WED))
     _fill(s, THU, 1)
 
     sells1 = s.scalars(select(Trade).where(Trade.side == "SELL", Trade.position_id == p1.id)
                        .order_by(Trade.id)).all()
     [full] = s.scalars(select(Trade).where(Trade.side == "SELL", Trade.position_id == p2.id))
     assert p1.status == "CLOSED"
-    # buy commissions (2 x 3.33) are allocated once: 40% then the remainder
-    assert [t.buy_commission_alloc for t in sells1] == [D("2.66"), D("4.00")]
+    # buy commissions (2 x 3.33) are allocated once: 30% (rounded) then the remainder
+    assert [t.buy_commission_alloc for t in sells1] == [D("2.00"), D("4.66")]
     assert full.buy_commission_alloc == D("6.66")
-    # (60 - 47) x 100 = 1300, less buy commissions 6.66, less each sell's own commission
-    assert full.realized_pnl == D("1300") - D("6.66") - D("3.33")
+    # cash(130.045) = 130.05, less buy commissions 6.66, less each sell's own commission
+    assert full.realized_pnl == D("130.05") - D("6.66") - D("3.33")
+    assert [t.realized_pnl for t in sells1] == [D("33.68"), D("83.05")]
     assert sum(t.realized_pnl for t in sells1) == full.realized_pnl - D("3.33")
+    assert [t.avg_cost for t in sells1] == [D("46.9955")] * 2
+
+
+def test_partial_sells_at_different_prices_book_cumulative_gain(s):
+    sym = symbol(s, "AAA", "CAD")
+    pos = hold(s, sym, 10, "46.9955")
+    prices = ["60.0000", "60.0000", "61.0000"]  # per-sell rounding: 134.04
+    trades = [sell_shares(s, pos, n, price=D(p), on=MON, reason="MANUAL", commission=D(0),
+                          fx_rate=D(1)) for n, p in zip((3, 3, 4), prices, strict=True)]
+    exact = sum((D(p) - D("46.9955")) * n for n, p in zip((3, 3, 4), prices, strict=True))
+    assert sum(t.realized_pnl for t in trades) == cash(exact)
+    assert pos.status == "CLOSED"
 
 
 def test_sell_more_than_held_rejected_at_place(s):
@@ -662,3 +677,68 @@ def test_no_position_without_fill(s):
     _flat(s, sym)
     _buy(s, sym, 5)
     assert s.scalar(select(Position)) is None
+
+
+# --- splits while orders are pending ------------------------------------------------------
+
+
+def test_split_rescales_gtc_limit_buy_below_market(s):
+    deposit(s, D("100000"), FRI, account_id=1)
+    sym = symbol(s, "AAA", "CAD")
+    load_bars(s, sym, [bar(FRI, 25.0), bar(MON, 25.0, low=24.0), bar(TUE, 23.0, low=22.0)])
+    order = _buy(s, sym, 10, order_type="LIMIT", limit_price=D("45"), tif="GTC")
+
+    apply_split(s, sym.id, Fraction(2))
+
+    assert (order.shares, order.limit_price, order.stop_value) == (20, D("22.5000"), D("10"))
+    assert _fill(s, MON) == []  # 25 is above the 22.50 limit: the ticket still waits
+    assert order.status == "PENDING"
+    [r] = _fill(s, TUE)
+    assert (r.status, r.shares, r.price) == ("FILLED", 20, D("22.5000"))
+
+
+def test_split_rescales_pending_full_sell(s):
+    deposit(s, D("100000"), FRI, account_id=1)
+    sym = symbol(s, "AAA", "CAD")
+    load_bars(s, sym, [bar(FRI, 25.0), bar(MON, 25.0)])
+    pos = hold(s, sym, 100, "50")
+    order = _sell(s, pos)
+
+    apply_split(s, sym.id, Fraction(2))
+
+    assert (pos.shares, order.shares) == (200, 200)
+    [r] = _fill(s, MON)
+    assert (r.status, r.shares, r.price) == ("FILLED", 200, D("25.0000"))
+    assert pos.status == "CLOSED"
+
+
+def test_split_rescales_price_stop_buy(s):
+    deposit(s, D("100000"), FRI, account_id=1)
+    sym = symbol(s, "AAA", "CAD")
+    load_bars(s, sym, [bar(FRI, 25.0), bar(MON, 25.0)])
+    order = _buy(s, sym, 10, stop_mode="PRICE", stop_value=D("45"))
+
+    apply_split(s, sym.id, Fraction(2))
+
+    assert (order.shares, order.stop_value) == (20, D("22.5000"))
+    [r] = _fill(s, MON)
+    [pos] = open_positions(s, account_id=1)
+    assert (r.status, r.shares, r.note) == ("FILLED", 20, "")
+    assert pos.stop_price == D("22.5000")
+
+
+def test_reverse_split_rescales_limit_sell_and_cancels_zero_share_orders(s):
+    _account(s, 2)
+    deposit(s, D("100000"), FRI, account_id=1)
+    sym = symbol(s, "AAA", "CAD")
+    load_bars(s, sym, [bar(FRI, 100.0), bar(MON, 100.0)])
+    pos = hold(s, sym, 100, "50")
+    sell = _sell(s, pos, order_type="LIMIT", limit_price=D("60"), tif="GTC")
+    tiny = _buy(s, sym, 1, account_id=2)
+
+    apply_split(s, sym.id, Fraction(1, 2))
+
+    assert (sell.shares, sell.limit_price) == (50, D("120.0000"))
+    assert (tiny.status, tiny.note) == ("CANCELLED", "cancelled: split left 0 shares")
+    assert _fill(s, MON) == []  # high 101 < 120: the take-profit does not fire
+    assert (sell.status, pos.status) == ("PENDING", "OPEN")

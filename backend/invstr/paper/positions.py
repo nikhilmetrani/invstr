@@ -11,9 +11,11 @@ from types import EllipsisType
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from invstr.models import CashEntry, Position, Signal, Symbol, Trade
+from invstr.models import CashEntry, Order, Position, Signal, Symbol, Trade
 from invstr.money import cash, px
 from invstr.paper.cash import spendable
+
+SPLIT_CANCELLED = "cancelled: split left 0 shares"
 
 
 def open_positions(
@@ -66,9 +68,13 @@ def sell_shares(
 
     A partial sell leaves the position OPEN with fewer shares (avg_cost unchanged). A full
     sell closes it (its shares stay as last held) and supersedes its NEW sell signals.
-    Buy commissions are spread over the sells: each takes its share of what earlier sells
-    have not yet allocated, and the closing sell takes the rest, so realized P&L across
-    partial sells counts every buy commission exactly once.
+
+    Realized P&L across partial sells sums exactly to one full sell of the same shares:
+    - the price gain is booked as the cent difference of the position's cumulative
+      unrounded gain ((price - avg_cost) x shares over its sells), so per-sell rounding
+      never accumulates;
+    - buy commissions are spread over the sells: each takes its share of what earlier
+      sells have not yet allocated, and the closing sell takes the rest.
     """
     if pos.status != "OPEN":
         raise ValueError(f"position {pos.id} is not open")
@@ -84,11 +90,14 @@ def sell_shares(
     unallocated = _trade_sum(s, Trade.commission, pos.id, "BUY") - _trade_sum(
         s, Trade.buy_commission_alloc, pos.id, "SELL")
     alloc = unallocated if full else cash(unallocated * shares / pos.shares)
+    before = _cumulative_gain(s, pos.id)
+    gain = cash(before + (price - pos.avg_cost) * shares) - cash(before)
     trade = Trade(
         position_id=pos.id, side="SELL", shares=shares, price=price, currency=ccy,
         fill_date=on, reason=reason, commission=commission, buy_commission_alloc=alloc,
+        avg_cost=pos.avg_cost,
         # P&L net of commissions (avg_cost stays price-only for the stop).
-        realized_pnl=cash((price - pos.avg_cost) * shares - commission - alloc),
+        realized_pnl=gain - commission - alloc,
         fx_rate=fx_rate if ccy == "USD" else Decimal(1),
     )
     s.add(trade)
@@ -114,17 +123,33 @@ def sell_shares(
     return trade
 
 
+def _cumulative_gain(s: Session, position_id: int) -> Decimal:
+    """Unrounded (price - avg_cost) x shares over the position's earlier sells."""
+    total = Decimal(0)
+    for t in s.scalars(select(Trade).where(Trade.position_id == position_id,
+                                           Trade.side == "SELL")):
+        if t.avg_cost is None:  # a Plan 1 sell: only its rounded figure is known
+            total += t.realized_pnl + t.commission + t.buy_commission_alloc
+        else:
+            total += (t.price - t.avg_cost) * t.shares
+    return total
+
+
 def _trade_sum(s: Session, column, position_id: int, side: str) -> Decimal:
     return sum(s.scalars(select(column).where(Trade.position_id == position_id,
                                               Trade.side == side)), Decimal(0))
 
 
 def apply_split(s: Session, symbol_id: int, ratio: Fraction) -> int:
-    """Re-express every OPEN position in the symbol in post-split units; returns the count.
+    """Re-express the symbol's OPEN positions and PENDING orders in post-split units.
 
-    `ratio` is new shares per old share. Shares are floored (a fractional post-split share
-    is dropped, no cash in lieu); avg_cost and stop_price are divided by the ratio. Pending
-    orders are left as typed. Only flushes.
+    `ratio` is new shares per old share; every account is adjusted. Returns the number of
+    positions adjusted. Only flushes.
+    - Positions: shares are floored (a fractional post-split share is dropped, no cash in
+      lieu); avg_cost and stop_price are divided by the ratio.
+    - Pending orders keep what the ticket meant: shares are floored (an order left with 0
+      shares is cancelled), limit_price and a PRICE stop are divided by the ratio; a PCT
+      stop needs nothing.
     """
     num, den = Decimal(ratio.numerator), Decimal(ratio.denominator)
     rows = list(s.scalars(
@@ -134,5 +159,17 @@ def apply_split(s: Session, symbol_id: int, ratio: Fraction) -> int:
         p.avg_cost = px(p.avg_cost * den / num)
         if p.stop_price is not None:
             p.stop_price = px(p.stop_price * den / num)
+    orders = s.scalars(
+        select(Order).where(Order.status == "PENDING", Order.symbol_id == symbol_id))
+    for o in orders:
+        o.shares = math.floor(o.shares * ratio)
+        if o.shares == 0:
+            o.status = "CANCELLED"
+            o.note = SPLIT_CANCELLED
+            continue
+        if o.limit_price is not None:
+            o.limit_price = px(o.limit_price * den / num)
+        if o.stop_mode == "PRICE" and o.stop_value is not None:
+            o.stop_value = px(o.stop_value * den / num)
     s.flush()
     return len(rows)
