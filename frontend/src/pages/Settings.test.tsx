@@ -8,6 +8,8 @@ const settings = { starting_cash_cad: "100000", relogin_weekday: 6, theme: "auto
 function mockFetch(runStatus = 202) {
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    if (url === "/api/settings" && init?.method === "PUT" && String(init.body).includes("dark"))
+      return ok({ ...settings, theme: "dark" });
     if (url === "/api/settings" && init?.method === "PUT")
       return ok({ detail: [{ loc: ["body", "relogin_weekday"], msg: "Input should be less than or equal to 6" }] }, 422);
     if (url === "/api/settings") return ok(settings);
@@ -44,5 +46,16 @@ describe("Settings", () => {
     expect(screen.getByText("yahoo")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Run now" }));
     expect(await screen.findByText("a run is already in progress")).toBeInTheDocument();
+  });
+
+  it("settings saves theme and applies it", async () => {
+    const fn = mockFetch();
+    renderSettings();
+    await userEvent.click(await screen.findByRole("button", { name: "Dark" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    const put = fn.mock.calls.find(([, i]) => i?.method === "PUT")!;
+    expect(JSON.parse(String(put[1]!.body))).toMatchObject({ theme: "dark", starting_cash_cad: "100000" });
+    expect(document.documentElement.dataset.theme).toBe("dark");
   });
 });

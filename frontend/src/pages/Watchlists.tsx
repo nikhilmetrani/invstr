@@ -26,7 +26,8 @@ function Detail({ wl }: { wl: Watchlist }) {
       {wl.items.length === 0 ? <p className="muted">No symbols.</p> : (
         <ul className="plain">
           {wl.items.map((s) => (
-            <li key={s.id}>{s.ticker} · {s.exchange || "?"} · {s.currency}{" "}
+            <li className="hrow" key={s.id}>
+              <span className="hrow-main static"><span className="t">{s.ticker} <span className="s">{s.exchange || "?"} · {s.currency}</span></span></span>
               <button className="link" onClick={() => remove.mutate(s.id)}>Remove</button></li>
           ))}
         </ul>
@@ -35,13 +36,14 @@ function Detail({ wl }: { wl: Watchlist }) {
 
       <form className="row" onSubmit={(e: FormEvent) => { e.preventDefault(); if (q.trim()) search.mutate(q.trim()); }}>
         <label>Search symbols <input aria-label="Search symbols" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-        <button className="primary" type="submit">Search</button>
+        <button className="pill" type="submit">Search</button>
       </form>
       {searchError && <p className="error">{searchError}</p>}
       <ul className="plain">
         {(search.data ?? []).map((r) => (
-          <li key={`${r.ticker}-${r.currency}-${r.exchange}`}>{r.ticker} · {r.exchange} · {r.currency}{" "}
-            <button className="link" onClick={() => add.mutate(r)}>Add</button></li>
+          <li className="hrow" key={`${r.ticker}-${r.currency}-${r.exchange}`}>
+            <span className="hrow-main static"><span className="t">{r.ticker} <span className="s">{r.exchange} · {r.currency}</span></span></span>
+            <button className="pill" onClick={() => add.mutate(r)}>Add</button></li>
         ))}
       </ul>
       {add.isError && <p className="error">{add.error.message}</p>}
@@ -84,9 +86,9 @@ export default function Watchlists() {
       <h2>Watchlists</h2>
       <ul className="plain">
         {q.data.map((w) => (
-          <li key={w.id}>
-            <button className="link" onClick={() => setOpenId(w.id)}>{w.name}</button>{" "}
-            <span className="muted">({w.items.length})</span>{" "}
+          <li className="hrow" key={w.id}>
+            <button className="hrow-main" onClick={() => setOpenId(w.id)}>
+              <span className="t">{w.name}</span><span className="s">{w.items.length} symbols</span></button>
             <button className="link" onClick={() => { if (confirm(`Delete "${w.name}"?`)) del.mutate(w.id); }}>Delete</button>
           </li>
         ))}

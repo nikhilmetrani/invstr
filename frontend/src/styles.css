@@ -152,3 +152,8 @@ h4 { margin: 0 0 6px; font-size: 14px; } h4.gap { margin-top: 16px; }
 .hmenu button:hover { background: var(--soft); }
 .stopform { flex-basis: 100%; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 0 10px; }
 .card { background: var(--soft); border-radius: 12px; padding: 10px 12px; margin-top: 18px; font-size: 12px; }
+
+/* ---- accounts, settings ---- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.card .fld:first-child { border-top: 0; }
+.fld input[type="checkbox"] { min-width: 0; width: auto; }

@@ -1,4 +1,207 @@
-// Placeholder until Task 10.
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import {
+  convert, createAccount, deposit, getAccountSettings, getStrategies, getSummary, putAccountSettings,
+  type AccountSettings, type Currency, type FxFeeKind, type Strategy,
+} from "../api";
+import { money, pct } from "../format";
+
+type Form = Omit<AccountSettings, "strategy_ids"> & { strategy_ids: number[] };
+
+function validate(f: Form): string | null {
+  if (!f.name.trim()) return "Name is required";
+  for (const [label, v] of [["Risk %", f.risk_pct], ["Concentration %", f.concentration_pct], ["Stop %", f.stop_pct]] as const)
+    if (!(Number(v) > 0 && Number(v) <= 100)) return `${label} must be between 0 and 100`;
+  if (!(Number(f.commission_per_trade) >= 0) || f.commission_per_trade === "") return "Commission must be 0 or more";
+  const fee = Number(f.fx_fee_value);
+  if (f.fx_fee_value === "" || !(fee >= 0)) return "FX fee must be 0 or more";
+  if (f.fx_fee_kind === "PCT" && fee > 100) return "FX fee percent must be between 0 and 100";
+  return null;
+}
+
+function Num({ label, k, f, set }: { label: string; k: keyof Form; f: Form; set: (f: Form) => void }) {
+  return (
+    <label className="fld">{label}
+      <input type="number" step="any" min="0" value={String(f[k])} onChange={(e) => set({ ...f, [k]: e.target.value })} />
+    </label>
+  );
+}
+
+function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; strategies: Strategy[] }) {
+  const qc = useQueryClient();
+  const [f, setF] = useState<Form>(s);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => putAccountSettings(id, f),
+    onSuccess: () => { for (const k of ["accounts", "summary", "account-settings"]) qc.invalidateQueries({ queryKey: [k] }); },
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const err = validate(f);
+    setLocalError(err);
+    if (!err) save.mutate();
+  };
+  const kind = (k: FxFeeKind) => setF({ ...f, fx_fee_kind: k });
+  const toggle = (sid: number) => setF({
+    ...f, strategy_ids: f.strategy_ids.includes(sid) ? f.strategy_ids.filter((x) => x !== sid) : [...f.strategy_ids, sid],
+  });
+  return (
+    <form onSubmit={submit} aria-label={`Settings for ${s.name}`}>
+      <label className="fld">Name
+        <input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <label className="fld">Platform
+        <input type="text" value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value })} /></label>
+      <Num label="Risk %" k="risk_pct" f={f} set={setF} />
+      <Num label="Concentration %" k="concentration_pct" f={f} set={setF} />
+      <Num label="Stop %" k="stop_pct" f={f} set={setF} />
+      <Num label="Commission per trade (CAD)" k="commission_per_trade" f={f} set={setF} />
+      <div className="fld" role="group" aria-label="FX fee">
+        <span>FX fee</span>
+        <span className="row" style={{ margin: 0, flexWrap: "nowrap" }}>
+          <span className="seg" style={{ margin: 0 }}>
+            <button type="button" className={f.fx_fee_kind === "PCT" ? "on" : ""} aria-pressed={f.fx_fee_kind === "PCT"}
+              onClick={() => kind("PCT")}>Percent</button>
+            <button type="button" className={f.fx_fee_kind === "FIXED" ? "on" : ""} aria-pressed={f.fx_fee_kind === "FIXED"}
+              onClick={() => kind("FIXED")}>Fixed amount</button>
+          </span>
+          <input type="number" step="any" min="0" aria-label="FX fee value" value={f.fx_fee_value}
+            onChange={(e) => setF({ ...f, fx_fee_value: e.target.value })} />
+          <span className="muted" data-testid="fx-suffix">{f.fx_fee_kind === "PCT" ? "%" : "CAD"}</span>
+        </span>
+      </div>
+      <div className="fld" role="group" aria-label="Strategies">
+        <span>Strategies</span>
+        <span>
+          {strategies.map((st) => (
+            <label key={st.id} style={{ marginLeft: 10 }}>
+              <input type="checkbox" checked={f.strategy_ids.includes(st.id)} onChange={() => toggle(st.id)} /> {st.name}
+            </label>
+          ))}
+        </span>
+      </div>
+      <div className="row">
+        <button className="primary" type="submit" disabled={save.isPending}>Save</button>
+        <Link to={`/accounts/${id}/import`}>Import holdings</Link>
+      </div>
+      {localError && <p className="error" role="alert">{localError}</p>}
+      {save.isError && <p className="error" role="alert">{save.error.message}</p>}
+      {save.isSuccess && !localError && <p className="muted">Saved.</p>}
+    </form>
+  );
+}
+
+function CashForms({ id }: { id: number }) {
+  const qc = useQueryClient();
+  const [amt, setAmt] = useState("");
+  const [cAmt, setCAmt] = useState("");
+  const [dir, setDir] = useState<"CAD-USD" | "USD-CAD">("CAD-USD");
+  const refresh = () => { for (const k of ["summary", "dashboard", "ledger"]) qc.invalidateQueries({ queryKey: [k] }); };
+  const dep = useMutation({ mutationFn: () => deposit(id, amt), onSuccess: () => { setAmt(""); refresh(); } });
+  const conv = useMutation({
+    mutationFn: () => {
+      const [from_ccy, to_ccy] = dir.split("-") as Currency[];
+      return convert(id, { from_ccy, to_ccy, amount: cAmt, amount_is: "from" });
+    },
+    onSuccess: () => { setCAmt(""); refresh(); },
+  });
+  return (
+    <div>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); if (amt) dep.mutate(); }}>
+        <label>Deposit (CAD) <input type="number" step="any" min="0" aria-label="Deposit amount" value={amt}
+          onChange={(e) => setAmt(e.target.value)} /></label>
+        <button className="primary" type="submit" disabled={dep.isPending}>Deposit</button>
+      </form>
+      {dep.isError && <p className="error" role="alert">{dep.error.message}</p>}
+      {dep.isSuccess && <p className="muted">Deposited.</p>}
+      <form className="row" onSubmit={(e) => { e.preventDefault(); if (cAmt) conv.mutate(); }}>
+        <label>Convert <select aria-label="Direction" value={dir} onChange={(e) => setDir(e.target.value as typeof dir)}>
+          <option value="CAD-USD">CAD to USD</option><option value="USD-CAD">USD to CAD</option></select></label>
+        <input type="number" step="any" min="0" aria-label="Convert amount" value={cAmt} onChange={(e) => setCAmt(e.target.value)} />
+        <button className="primary" type="submit" disabled={conv.isPending}>Convert</button>
+      </form>
+      {conv.isError && <p className="error" role="alert">{conv.error.message}</p>}
+      {conv.isSuccess && <p className="muted">Converted.</p>}
+    </div>
+  );
+}
+
+function Panel({ id, name }: { id: number; name: string }) {
+  const [cash, setCash] = useState(false);
+  const settings = useQuery({ queryKey: ["account-settings", id], queryFn: () => getAccountSettings(id) });
+  const strategies = useQuery({ queryKey: ["strategies"], queryFn: getStrategies });
+  return (
+    <div className="card" aria-label={`${name} panel`}>
+      {settings.isPending || strategies.isPending ? <p className="muted">Loading…</p>
+        : settings.isError ? <p className="error" role="alert">{settings.error.message}</p>
+        : <SettingsPanel id={id} s={settings.data} strategies={strategies.data ?? []} />}
+      <button className="link" onClick={() => setCash(!cash)}>Deposit / convert</button>
+      {cash && <CashForms id={id} />}
+    </div>
+  );
+}
+
 export default function Accounts() {
-  return <div><h2>Accounts</h2><p className="muted">Coming soon.</p></div>;
+  const qc = useQueryClient();
+  const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [name, setName] = useState("");
+  const [platform, setPlatform] = useState("");
+  const [cash, setCash] = useState("");
+  const create = useMutation({
+    mutationFn: () => createAccount({ name: name.trim(), ...(platform.trim() ? { platform: platform.trim() } : {}),
+      ...(cash.trim() ? { starting_cash_cad: cash.trim() } : {}) }),
+    onSuccess: () => {
+      setName(""); setPlatform(""); setCash("");
+      for (const k of ["accounts", "summary"]) qc.invalidateQueries({ queryKey: [k] });
+    },
+  });
+  return (
+    <div>
+      <h2>Accounts</h2>
+      {summary.isPending ? <p className="muted">Loading…</p>
+        : summary.isError ? <p className="error" role="alert">Could not load accounts: {summary.error.message}</p>
+        : (
+          <ul className="plain">
+            {summary.data.map((r) => {
+              const isTotal = r.account_id === null;
+              const id = r.account_id;
+              return (
+                <li key={id ?? "total"} data-testid={isTotal ? "total-row" : undefined}>
+                  <div className="hrow">
+                    <div className="hrow-main static">
+                      <div>
+                        <span className="t">{r.name}</span>
+                        {!isTotal && <span className="s">{r.platform}</span>}
+                      </div>
+                      <div className="right">
+                        <span className="t">{money(r.total_cad, "CAD")}</span>
+                        <span className="s">{r.change_pct != null ? pct(r.change_pct) : ""}</span>
+                      </div>
+                    </div>
+                    {!isTotal && (
+                      <button className="pill o" aria-expanded={openId === id}
+                        onClick={() => setOpenId(openId === id ? null : id)}>
+                        {openId === id ? "Close" : "Settings"}<span className="sr-only"> {r.name}</span>
+                      </button>
+                    )}
+                  </div>
+                  {!isTotal && openId === id && <Panel id={id!} name={r.name} />}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+      <h3>New account</h3>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
+        <label>Name <input aria-label="Account name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label>Platform <input aria-label="Platform" value={platform} onChange={(e) => setPlatform(e.target.value)} /></label>
+        <label>Starting cash (CAD, optional) <input aria-label="Starting cash" type="number" min="0" step="any" value={cash}
+          onChange={(e) => setCash(e.target.value)} /></label>
+        <button className="primary" type="submit" disabled={create.isPending}>Create account</button>
+      </form>
+      {create.isError && <p className="error" role="alert">{create.error.message}</p>}
+    </div>
+  );
 }
