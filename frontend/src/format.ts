@@ -15,9 +15,9 @@ export function money(value: string, ccy: Ccy): string {
 }
 
 /** Share price with cents: "118.4" -> "$118.40". */
-export function price(value: string): string {
+export function price(value: string, ccy?: Ccy): string {
   const [sign, n] = split(value);
-  return `${sign}$${cents.format(n)}`;
+  return `${sign}$${cents.format(n)}${ccy ? ` ${ccy}` : ""}`;
 }
 
 /** Fraction -> signed percent: "0.043" -> "+4.3%". */
@@ -32,7 +32,7 @@ export function pctPoints(value: string): string {
 }
 
 /** Signed money gain: "+$1,240" / "-$60". */
-export function gain(value: string): string {
+export function gain(value: string, ccy?: Ccy): string {
   const [sign, n] = split(value);
-  return `${sign || "+"}$${whole.format(n)}`;
+  return `${sign || "+"}$${whole.format(n)}${ccy ? ` ${ccy}` : ""}`;
 }

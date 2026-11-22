@@ -35,7 +35,7 @@ export default function StatusBar({ data }: { data: Dashboard }) {
           <b>{account.open_count}</b>
         </div>
         <div
-          className={`card${gateway?.relogin_warning ? " warn" : ""}`}
+          className={`card${gateway?.relogin_warning ? " warn" : ""}${gateway && !gateway.connected ? " bad" : ""}`}
           data-testid="gateway"
         >
           <div className="label">IB Gateway</div>
@@ -43,7 +43,14 @@ export default function StatusBar({ data }: { data: Dashboard }) {
             <span className="muted">IB Gateway: not checked yet</span>
           ) : (
             <>
-              <b>{gateway.connected ? "Connected" : "Disconnected"}</b>
+              <b className={gateway.connected ? "" : "error"}>{gateway.connected ? "Connected" : "Disconnected"}</b>
+              {!gateway.connected && (
+                <div className="muted">
+                  {gateway.last_connected_at
+                    ? `last connected ${new Date(gateway.last_connected_at).toLocaleString()}`
+                    : "never connected"}
+                </div>
+              )}
               <div>{reloginIn(gateway.relogin_due_at)}</div>
             </>
           )}
@@ -55,6 +62,10 @@ export default function StatusBar({ data }: { data: Dashboard }) {
           ) : (
             <>
               <b>{run.market_date}</b>
+              {run.late && <span className="tag warn">late</span>}
+              {run.missing_symbols.length > 0 && (
+                <div className="error">missing: {run.missing_symbols.join(", ")}</div>
+              )}
               <div>
                 {run.status}
                 {run.sources.length > 0 && ` · ${[...new Set(run.sources.map((s) => s.source))].join(", ")}`}

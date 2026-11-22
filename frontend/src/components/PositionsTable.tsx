@@ -18,10 +18,10 @@ export default function PositionsTable({ positions }: { positions: PositionView[
             <tr key={p.id}>
               <td>{p.ticker}</td>
               <td>{p.shares}</td>
-              <td>{price(p.avg_cost)}</td>
-              <td>{p.last_price ? price(p.last_price) : "–"}</td>
-              <td>{price(p.stop_price)}</td>
-              <td>{p.unrealized_pnl ? `${gain(p.unrealized_pnl)} ${p.currency}` : "–"}</td>
+              <td>{price(p.avg_cost, p.currency)}</td>
+              <td>{p.last_price ? price(p.last_price, p.currency) : "–"}</td>
+              <td>{price(p.stop_price, p.currency)}</td>
+              <td>{p.unrealized_pnl ? gain(p.unrealized_pnl, p.currency) : "–"}</td>
               <td>{daysHeld(p.opened_on)}</td>
             </tr>
           ))}

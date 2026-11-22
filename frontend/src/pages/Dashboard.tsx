@@ -64,8 +64,8 @@ export default function Dashboard() {
         <ul className="plain">
           {d.auto_closed.map((t) => (
             <li key={t.id}>
-              {t.ticker} stopped out {dayName(t.fill_date)} {t.fill_date} at {price(t.price)}
-              {t.realized_pnl && `, ${gain(t.realized_pnl)} CAD`}
+              {t.ticker} stopped out {dayName(t.fill_date)} {t.fill_date} at {price(t.price, t.currency)}
+              {t.realized_pnl && `, ${gain(t.realized_pnl, t.currency)}`}
             </li>
           ))}
         </ul>

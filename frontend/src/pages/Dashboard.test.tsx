@@ -154,3 +154,72 @@ test("pending orders can be cancelled", async () => {
     expect(call?.[0]).toBe("/api/orders/3");
   });
 });
+
+test("auto-closed USD trade shows USD", async () => {
+  const trade = { id: 5, position_id: 2, side: "SELL" as const, shares: 10, price: "54.0000",
+    currency: "USD" as const, fill_date: "2026-11-19", reason: "STOP", commission: "0",
+    realized_pnl: "-60.00", fx_rate: "1.4", ticker: "INTC" };
+  mockFetch(base({ auto_closed: [trade] }));
+  renderDash();
+  const li = (await screen.findByText(/INTC stopped out/)).closest("li")!;
+  expect(li).toHaveTextContent("$54.00 USD");
+  expect(li).toHaveTextContent("-$60 USD");
+  expect(li).not.toHaveTextContent("CAD");
+});
+
+test("late run and missing symbols are shown", async () => {
+  const d = base();
+  d.last_run = { ...d.last_run!, late: true, missing_symbols: ["XYZ", "ABC"] };
+  mockFetch(d);
+  renderDash();
+  expect(await screen.findByText("late")).toBeInTheDocument();
+  expect(screen.getByText("missing: XYZ, ABC")).toBeInTheDocument();
+});
+
+test("no late tag on a normal run", async () => {
+  mockFetch(base());
+  renderDash();
+  await screen.findByText("AMD");
+  expect(screen.queryByText("late")).toBeNull();
+  expect(screen.queryByText(/missing:/)).toBeNull();
+});
+
+test("native-currency cells carry currency code", async () => {
+  const sell = sig({ id: 2, side: "SELL", ticker: "MSFT", shares: 20, unrealized_pnl: "1240.00", sizing: null });
+  const pos = { id: 5, strategy_id: 1, strategy_name: "RSI", symbol_id: 1, ticker: "MSFT", currency: "USD" as const,
+    shares: 20, avg_cost: "300.0000", stop_price: "270.0000", opened_on: "2026-11-01",
+    last_price: "310.0000", market_value: "6200.00", unrealized_pnl: "200.00" };
+  mockFetch(base({ sell_signals: [sell], positions: [pos] }));
+  renderDash();
+  await screen.findByText("AMD");
+  expect(screen.getByText("$118.40 USD")).toBeInTheDocument();
+  expect(screen.getByText("$106.56 USD")).toBeInTheDocument();
+  expect(screen.getByText("+$1,240 USD")).toBeInTheDocument();
+  expect(screen.getByText("$300.00 USD")).toBeInTheDocument();
+  expect(screen.getByText("$310.00 USD")).toBeInTheDocument();
+  expect(screen.getByText("$270.00 USD")).toBeInTheDocument();
+  expect(screen.getByText("+$200 USD")).toBeInTheDocument();
+  expect(screen.getByText("$10,110 CAD")).toBeInTheDocument();
+});
+
+test("disconnected gateway is styled as error and shows last connected", async () => {
+  const d = base();
+  d.gateway = { ...d.gateway!, connected: false, last_connected_at: "2026-11-18T10:00:00Z" };
+  mockFetch(d);
+  renderDash();
+  const el = await screen.findByTestId("gateway");
+  expect(el).toHaveClass("bad");
+  expect(el).toHaveTextContent("Disconnected");
+  expect(el).toHaveTextContent(/last connected/);
+});
+
+test("skip 409 shows message and refetches", async () => {
+  const fetchFn = mockFetch(base(), 409);
+  renderDash();
+  await screen.findByText("AMD");
+  const count = () => fetchFn.mock.calls.filter(([u]) => u === "/api/dashboard").length;
+  const before = count();
+  await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+  expect(await screen.findByText(/already ORDERED/)).toBeInTheDocument();
+  await waitFor(() => expect(count()).toBeGreaterThan(before));
+});

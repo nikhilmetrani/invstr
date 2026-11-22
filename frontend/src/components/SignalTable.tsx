@@ -19,16 +19,20 @@ function BuyRow({ s }: { s: SignalRow }) {
     onSuccess: done,
     onError: (e) => { if ((e as { status?: number }).status === 409) done(); },
   });
-  const skip = useMutation({ mutationFn: () => skipSignal(s.id), onSuccess: done });
+  const skip = useMutation({
+    mutationFn: () => skipSignal(s.id),
+    onSuccess: done,
+    onError: (e) => { if ((e as { status?: number }).status === 409) done(); },
+  });
   const err = (act.error ?? skip.error) as Error | null;
   return (
     <>
       <tr className={s.fundable ? "" : "dim"}>
         <td>{s.ticker}{s.late && <span className="tag">late · {s.run_date}</span>}</td>
         <td>{s.strategy_name}</td>
-        <td>{price(s.close)}</td>
+        <td>{price(s.close, s.currency)}</td>
         <td>{s.indicator_value === null ? "" : s.indicator_value.toFixed(1)}</td>
-        <td>{s.sizing ? price(s.sizing.stop_price) : ""}</td>
+        <td>{s.sizing ? price(s.sizing.stop_price, s.currency) : ""}</td>
         <td>{s.sizing?.shares ?? ""}</td>
         <td>{s.cost_cad ? money(s.cost_cad, "CAD") : ""}</td>
         <td className="actions">
@@ -71,7 +75,7 @@ function SellRow({ s, onHold }: { s: SignalRow; onHold: () => void }) {
         <td>{s.ticker}{s.late && <span className="tag">late · {s.run_date}</span>}</td>
         <td>{s.strategy_name}{s.indicator_value !== null && ` · RSI ${s.indicator_value.toFixed(1)}`}</td>
         <td>{s.shares}</td>
-        <td>{s.unrealized_pnl ? gain(s.unrealized_pnl) : ""}</td>
+        <td>{s.unrealized_pnl ? gain(s.unrealized_pnl, s.currency) : ""}</td>
         <td className="actions">
           <button className="primary" disabled={act.isPending} onClick={() => act.mutate()}>Paper sell</button>
           <button className="link" onClick={onHold}>Hold</button>
