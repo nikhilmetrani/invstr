@@ -25,6 +25,8 @@ export interface SignalRow {
   close: string; indicator_value: number | null; rank_score: number | null;
   late: boolean; status: string; position_id: number | null;
   fundable: boolean; cost_cad: string | null; sizing: Sizing | null;
+  /** Run days between run_date and the latest run's market date; null before any run. */
+  run_days_ago: number | null;
   shares?: number; unrealized_pnl?: string;
 }
 export interface Trade {

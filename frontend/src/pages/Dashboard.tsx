@@ -23,15 +23,15 @@ export default function Dashboard() {
 
   return (
     <div>
-      <h2>Dashboard{runDate && <span className="muted"> · Signals from {runDate} close</span>}</h2>
+      <h2>Dashboard{runDate && <span className="muted"> · Latest run: {runDate}</span>}</h2>
       <StatusBar data={d} />
 
       <h3>Buy signals ({d.buy_signals.length})</h3>
-      <SignalTable kind="buy" signals={d.buy_signals} />
+      <SignalTable kind="buy" signals={d.buy_signals} latest={runDate} />
       <p className="muted small">Orders fill at the next market open. Shares are re-sized at the fill price.</p>
 
       <h3>Sell signals on stocks you hold ({d.sell_signals.length})</h3>
-      <SignalTable kind="sell" signals={d.sell_signals} />
+      <SignalTable kind="sell" signals={d.sell_signals} latest={runDate} />
 
       <h3>Pending orders ({d.pending_orders.length})</h3>
       {d.pending_orders.length === 0 ? (

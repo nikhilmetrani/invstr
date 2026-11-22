@@ -9,7 +9,7 @@ const sig = (over: Partial<SignalRow> = {}): SignalRow => ({
   id: 1, run_date: "2026-11-20", strategy_id: 1, strategy_name: "RSI 30/70",
   symbol_id: 1, ticker: "AMD", currency: "USD", side: "BUY", close: "118.4000",
   indicator_value: 27.1, rank_score: 0.8, late: false, status: "NEW", position_id: null,
-  fundable: true, cost_cad: "10110.00",
+  fundable: true, cost_cad: "10110.00", run_days_ago: 0,
   sizing: { shares: 61, stop_price: "106.5600", max_loss_cad: "1000.00", cap_cad: "10000.00",
     by_risk: 61, by_cap: 61, limited_by: "risk", cost_cad: "10110.0000" },
   ...over,
@@ -222,4 +222,33 @@ test("skip 409 shows message and refetches", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Skip" }));
   expect(await screen.findByText(/already ORDERED/)).toBeInTheDocument();
   await waitFor(() => expect(count()).toBeGreaterThan(before));
+});
+
+test("header names the latest run date", async () => {
+  mockFetch(base());
+  renderDash();
+  expect(await screen.findByText(/Latest run: 2026-11-20/)).toBeInTheDocument();
+  expect(screen.queryByText(/Signals from/)).toBeNull();
+});
+
+test("signal from the latest run is labelled today's close", async () => {
+  mockFetch(base());
+  renderDash();
+  const row = (await screen.findByText("AMD")).closest("tr")!;
+  expect(row).toHaveTextContent("today's close");
+});
+
+test("older signals show their date and age, buy and sell", async () => {
+  const sell = sig({ id: 2, side: "SELL", ticker: "MSFT", shares: 20, unrealized_pnl: "1240.00",
+    position_id: 5, sizing: null, run_date: "2026-11-19", run_days_ago: 1 });
+  mockFetch(base({
+    last_run: { ...base().last_run!, market_date: "2026-11-24" },
+    buy_signals: [sig({ run_date: "2026-11-20", run_days_ago: 2 })],
+    sell_signals: [sell],
+  }));
+  renderDash();
+  const buy = (await screen.findByText("AMD")).closest("tr")!;
+  expect(buy).toHaveTextContent("2026-11-20 · 2 trading days ago");
+  expect(buy).not.toHaveTextContent("today's close");
+  expect(screen.getByText("MSFT").closest("tr")).toHaveTextContent("2026-11-19 · 1 trading day ago");
 });

@@ -59,7 +59,14 @@ def problems_for(runs: dict, latest: date | None, since: date | None) -> list[st
     return out
 
 
-def _signal_row(s: Session, sig: Signal, view, today) -> dict:
+def _run_days_ago(d: date, latest: date | None) -> int | None:
+    """Run days from `d` to the latest run's market date (0 = same day)."""
+    if latest is None or d > latest:
+        return None if latest is None else 0
+    return len(run_days(d, latest)) - 1
+
+
+def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | None) -> dict:
     sym = s.get(Symbol, sig.symbol_id)
     st = s.get(Strategy, sig.strategy_id)
     row = {
@@ -69,6 +76,7 @@ def _signal_row(s: Session, sig: Signal, view, today) -> dict:
         "indicator_value": sig.indicator_value, "rank_score": sig.rank_score,
         "late": sig.late, "status": sig.status, "position_id": sig.position_id,
         "fundable": view.fundable, "cost_cad": view.cost_cad, "sizing": view.sizing,
+        "run_days_ago": _run_days_ago(sig.run_date, latest_run_date),
     }
     if sig.side == "SELL" and sig.position_id is not None:
         pos = s.get(Position, sig.position_id)
@@ -119,7 +127,9 @@ def dashboard(request: Request, s: SessionDep):
         .order_by(Signal.rank_score.desc(), Signal.id))
         if not _stale_sell(s, sig)]
     views = fundable_flags(s, sigs, today, settings)
-    rows = [_signal_row(s, sig, v, today) for sig, v in zip(sigs, views, strict=True)]
+    latest_run_date = last_run.market_date if last_run is not None else None
+    rows = [_signal_row(s, sig, v, today, latest_run_date)
+            for sig, v in zip(sigs, views, strict=True)]
 
     return jsonable({
         "account": {

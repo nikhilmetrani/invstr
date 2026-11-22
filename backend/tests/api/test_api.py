@@ -448,3 +448,13 @@ def test_stop_out_removes_sell_signal_from_dashboard(client):  # F3
         s.commit()
         assert s.get(Signal, sid).status == "SUPERSEDED"
     assert client.get("/api/dashboard").json()["sell_signals"] == []
+
+
+def test_signal_rows_carry_run_days_ago(client):  # F4
+    new_signal(client)  # run_date FRI
+    assert client.get("/api/dashboard").json()["buy_signals"][0]["run_days_ago"] is None
+    with db(client) as s:
+        s.add(Run(market_date=date(2026, 11, 24), started_at=datetime(2026, 11, 24, 22),
+                  status="OK"))
+        s.commit()
+    assert client.get("/api/dashboard").json()["buy_signals"][0]["run_days_ago"] == 2
