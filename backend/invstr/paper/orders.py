@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from invstr.app_settings import AppSettings
 from invstr.calendar import next_fill_date
 from invstr.data.store import FxResult, bar_on
+from invstr.fees import FxFee, cad_needed_for_usd, fx_fee_of
 from invstr.models import CashEntry, Order, Position, Signal, Symbol, Trade
 from invstr.money import D, cash, px
 from invstr.paper.cash import InsufficientCash, convert, spendable
@@ -109,20 +110,14 @@ def cancel_order(s: Session, order_id: int) -> None:
 # --- affordability ------------------------------------------------------------------------
 
 
-def _usd_conversion(usd: Decimal, rate: Decimal, charge_pct: Decimal) -> Decimal:
-    """CAD debited to obtain `usd` (amount + charge), rounded exactly as convert() does."""
-    cad_amt = cash(usd * rate)
-    return cad_amt + cash(cad_amt * charge_pct / 100)
-
-
-def _fits(n: int, price, currency, bal, rate, charge_pct, commission) -> bool:
+def _fits(n: int, price, currency, bal, rate, fee, commission) -> bool:
     need = cash(price * n) + commission
     if currency == "CAD":
         return bal["CAD"] - need >= 0
     shortfall = need - bal["USD"]
     if shortfall <= 0:
         return True
-    return bal["CAD"] - _usd_conversion(shortfall, rate, charge_pct) >= 0
+    return bal["CAD"] - cad_needed_for_usd(shortfall, rate, fee) >= 0
 
 
 def max_affordable_shares(
@@ -130,12 +125,12 @@ def max_affordable_shares(
     currency: str,
     bal: dict[str, Decimal],
     rate: Decimal,
-    charge_pct: Decimal,
+    fee: FxFee,
     commission: Decimal,
 ) -> int:
-    """Most shares cash can pay for, including commission and any FX conversion charge.
+    """Most shares cash can pay for, including commission and any FX conversion fee.
 
-    For USD: usable = USD + CAD / (rate x (1 + charge)). The estimate is then checked with
+    For USD: usable = USD + CAD / (rate x (1 + pct)), or USD + (CAD - fixed) / rate. The estimate is then checked with
     the ledger's exact rounding so neither balance can end up negative.
     """
     if price <= 0:
@@ -144,11 +139,14 @@ def max_affordable_shares(
     if currency == "CAD":
         usable = bal["CAD"] - commission
     else:
-        usable = bal["USD"] - commission + bal["CAD"] / (rate * (1 + charge_pct / 100))
+        if fee.kind == "FIXED":
+            usable = bal["USD"] - commission + max(bal["CAD"] - fee.value, Decimal(0)) / rate
+        else:
+            usable = bal["USD"] - commission + bal["CAD"] / (rate * (1 + fee.value / 100))
     if usable <= 0:
         return 0
     n = int((usable / price).to_integral_value(rounding=ROUND_FLOOR))
-    while n > 0 and not _fits(n, price, currency, bal, rate, charge_pct, commission):
+    while n > 0 and not _fits(n, price, currency, bal, rate, fee, commission):
         n -= 1
     return n
 
@@ -194,11 +192,12 @@ def _fill_buy(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResul
         return _finish(order, "REJECTED", NO_ROOM)
 
     commission = cash(settings.commission_per_trade)
+    fee = fx_fee_of(s, order.account_id)
     # Never fund a fill on d with cash dated after d, nor spend cash a later entry needs.
     # convert() checks all-time balances, which are >= these, so it cannot then refuse.
     bal = spendable(s, d)
     affordable = max_affordable_shares(price, sym.currency, bal, fx.rate,
-                                       settings.fx_charge_pct, commission)
+                                       fee, commission)
     n = min(sizing.shares, affordable)
     if n <= 0:
         return _finish(order, "REJECTED", NO_CASH)
@@ -233,10 +232,10 @@ def _fill_buy(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResul
         shortfall = cost + commission - bal["USD"]
         if shortfall > 0:
             # Guaranteed by max_affordable_shares; re-checked against spendable CAD first.
-            if bal["CAD"] - _usd_conversion(shortfall, fx.rate, settings.fx_charge_pct) < 0:
+            if bal["CAD"] - cad_needed_for_usd(shortfall, fx.rate, fee) < 0:
                 raise InsufficientCash(f"shortfall conversion for trade {trade.id} unaffordable")
             for e in convert(s, from_ccy="CAD", to_ccy="USD", amount=cash(shortfall),
-                             amount_is="to", rate=fx.rate, charge_pct=settings.fx_charge_pct,
+                             amount_is="to", rate=fx.rate, fee=fee,
                              on=d, note=f"auto-convert for trade {trade.id}"):
                 e.trade_id = trade.id
     s.add(CashEntry(date=d, currency=sym.currency, amount=-cost, kind="BUY",

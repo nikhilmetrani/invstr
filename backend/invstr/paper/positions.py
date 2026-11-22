@@ -16,8 +16,10 @@ from invstr.money import cash, px
 from invstr.paper.cash import spendable
 
 
-def open_positions(s: Session, strategy_id: int | None | EllipsisType = ...) -> list[Position]:
-    q = select(Position).where(Position.status == "OPEN")
+def open_positions(
+    s: Session, *, account_id: int, strategy_id: int | None | EllipsisType = ...
+) -> list[Position]:
+    q = select(Position).where(Position.status == "OPEN", Position.account_id == account_id)
     if strategy_id is None:
         q = q.where(Position.strategy_id.is_(None))
     elif strategy_id is not ...:
@@ -26,19 +28,25 @@ def open_positions(s: Session, strategy_id: int | None | EllipsisType = ...) -> 
 
 
 def exposure_for_symbol(
-    s: Session, symbol_id: int, price: Decimal, fx: Decimal
+    s: Session, symbol_id: int, price: Decimal, fx: Decimal, *, account_id: int,
+    stop_pct: Decimal,
 ) -> tuple[Decimal, Decimal]:
-    """(planned_loss_cad, exposure_cad) over every OPEN position in the symbol, any strategy.
+    """(planned_loss_cad, exposure_cad) over the account's OPEN positions in the symbol.
 
-    Planned loss is measured from cost basis: shares x (avg_cost - stop_price) x fx.
+    Planned loss is measured from cost basis: shares x (avg_cost - stop_price) x fx. A
+    position without a stop counts shares x price x fx x stop_pct / 100.
     """
     planned = Decimal(0)
     exposure = Decimal(0)
     rows = s.scalars(
-        select(Position).where(Position.status == "OPEN", Position.symbol_id == symbol_id)
+        select(Position).where(Position.status == "OPEN", Position.symbol_id == symbol_id,
+                               Position.account_id == account_id)
     )
     for p in rows:
-        planned += p.shares * (p.avg_cost - p.stop_price) * fx
+        if p.stop_price is None:
+            planned += p.shares * price * fx * stop_pct / 100
+        else:
+            planned += p.shares * (p.avg_cost - p.stop_price) * fx
         exposure += p.shares * price * fx
     return planned, exposure
 
@@ -60,7 +68,7 @@ def close_position(
     price = px(price)
     proceeds = cash(price * pos.shares)
     # Never let commission drive the as-of or the all-time balance negative.
-    available = spendable(s, on)[ccy] + proceeds
+    available = spendable(s, on, account_id=pos.account_id)[ccy] + proceeds
     commission = max(Decimal("0.00"), min(cash(commission), available))
     buy_commissions = sum(
         s.scalars(select(Trade.commission).where(
@@ -76,9 +84,9 @@ def close_position(
     )
     s.add(trade)
     s.flush()
-    s.add(CashEntry(date=on, currency=ccy, amount=proceeds, kind="SELL", trade_id=trade.id))
+    s.add(CashEntry(account_id=pos.account_id, date=on, currency=ccy, amount=proceeds, kind="SELL", trade_id=trade.id))
     if commission > 0:
-        s.add(CashEntry(date=on, currency=ccy, amount=-commission, kind="COMMISSION",
+        s.add(CashEntry(account_id=pos.account_id, date=on, currency=ccy, amount=-commission, kind="COMMISSION",
                         trade_id=trade.id))
     pos.status = "CLOSED"
     pos.closed_on = on
@@ -106,6 +114,7 @@ def apply_split(s: Session, symbol_id: int, ratio: Fraction) -> int:
     for p in rows:
         p.shares = math.floor(p.shares * ratio)
         p.avg_cost = px(p.avg_cost * den / num)
-        p.stop_price = px(p.stop_price * den / num)
+        if p.stop_price is not None:
+            p.stop_price = px(p.stop_price * den / num)
     s.flush()
     return len(rows)

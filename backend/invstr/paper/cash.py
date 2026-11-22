@@ -5,7 +5,9 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invstr.models import CashEntry
+from invstr.accounts import account_settings
+from invstr.fees import FxFee, fee_cad
+from invstr.models import AccountFlow, CashEntry, Order, Symbol
 from invstr.money import cash
 
 CURRENCIES = ("CAD", "USD")
@@ -15,17 +17,36 @@ class InsufficientCash(Exception):
     pass
 
 
-def deposit(s: Session, amount_cad: Decimal, on: date, note: str = "") -> CashEntry:
+def deposit(s: Session, amount_cad: Decimal, on: date, note: str = "", *,
+            account_id: int) -> CashEntry:
     if amount_cad <= 0:
         raise ValueError("deposit must be positive")
-    e = CashEntry(date=on, currency="CAD", amount=cash(amount_cad), kind="DEPOSIT", note=note)
+    e = CashEntry(account_id=account_id, date=on, currency="CAD", amount=cash(amount_cad),
+                  kind="DEPOSIT", note=note)
     s.add(e)
     s.flush()
     return e
 
 
-def balances(s: Session, as_of: date | None = None) -> dict[str, Decimal]:
-    q = select(CashEntry.currency, CashEntry.amount)
+def withdraw(s: Session, currency: str, amount: Decimal, on: date, note: str = "", *,
+             account_id: int) -> CashEntry:
+    if currency not in CURRENCIES:
+        raise ValueError(f"unknown currency {currency}")
+    if amount <= 0:
+        raise ValueError("withdrawal must be positive")
+    amount = cash(amount)
+    have = balances(s, account_id=account_id)[currency]
+    if have - amount < 0:
+        raise InsufficientCash(f"insufficient {currency}: have {have}, need {amount}")
+    e = CashEntry(account_id=account_id, date=on, currency=currency, amount=-amount,
+                  kind="WITHDRAWAL", note=note)
+    s.add(e)
+    s.flush()
+    return e
+
+
+def balances(s: Session, as_of: date | None = None, *, account_id: int) -> dict[str, Decimal]:
+    q = select(CashEntry.currency, CashEntry.amount).where(CashEntry.account_id == account_id)
     if as_of is not None:
         q = q.where(CashEntry.date <= as_of)
     out = {c: Decimal("0.00") for c in CURRENCIES}
@@ -34,30 +55,43 @@ def balances(s: Session, as_of: date | None = None) -> dict[str, Decimal]:
     return {c: cash(v) for c, v in out.items()}
 
 
-def spendable(s: Session, on: date) -> dict[str, Decimal]:
+def spendable(s: Session, on: date, *, account_id: int) -> dict[str, Decimal]:
     """Cash a fill or commission dated `on` may use, per currency.
 
     The lower of the balance as of `on` and the all-time balance: a replayed day must
     neither use cash that only arrives later nor spend cash a later-dated entry (say a
     manual convert made during an outage) already relies on.
     """
-    as_of, total = balances(s, as_of=on), balances(s)
+    as_of = balances(s, as_of=on, account_id=account_id)
+    total = balances(s, account_id=account_id)
     return {c: min(as_of[c], total[c]) for c in CURRENCIES}
 
 
-def cad_cost_of_usd(usd: Decimal, rate: Decimal, charge_pct: Decimal) -> Decimal:
-    return cash(usd * rate * (1 + charge_pct / 100))
+def reserved(s: Session, *, account_id: int) -> dict[str, Decimal]:
+    """Cash tied up by PENDING LIMIT BUY orders (limit cost plus commission), per currency."""
+    commission = cash(account_settings(s, account_id).commission_per_trade)
+    out = {c: Decimal("0.00") for c in CURRENCIES}
+    rows = s.execute(
+        select(Order.shares, Order.limit_price, Symbol.currency)
+        .join(Symbol, Symbol.id == Order.symbol_id)
+        .where(Order.account_id == account_id, Order.status == "PENDING",
+               Order.side == "BUY", Order.order_type == "LIMIT")
+    )
+    for shares, limit_price, ccy in rows:
+        out[ccy] += cash(shares * limit_price) + commission
+    return out
 
 
 def convert(
     s: Session,
     *,
+    account_id: int,
     from_ccy: str,
     to_ccy: str,
     amount: Decimal,
     amount_is: Literal["from", "to"],
     rate: Decimal,
-    charge_pct: Decimal,
+    fee: FxFee,
     on: date,
     note: str = "",
 ) -> list[CashEntry]:
@@ -80,7 +114,7 @@ def convert(
             cad_amt = amount
             usd = cash(amount / rate)
     usd = cash(usd)
-    charge = cash(cad_amt * charge_pct / 100)
+    charge = fee_cad(fee, cad_amt)
     from_amt, to_amt = (usd, cad_amt) if usd_is_from else (cad_amt, usd)
 
     # Net effect on each currency, including the charge (debited in CAD).
@@ -88,28 +122,44 @@ def convert(
     delta[from_ccy] -= from_amt
     delta[to_ccy] += to_amt
     delta["CAD"] -= charge
-    bal = balances(s)
+    bal = balances(s, account_id=account_id)
     for ccy in CURRENCIES:
         if bal[ccy] + delta[ccy] < 0:
             raise InsufficientCash(f"insufficient {ccy}: have {bal[ccy]}, need {-delta[ccy]}")
 
     entries = [
-        CashEntry(date=on, currency=from_ccy, amount=-from_amt, kind="FX_CONVERT", note=note),
-        CashEntry(date=on, currency=to_ccy, amount=to_amt, kind="FX_CONVERT", note=note),
-        CashEntry(date=on, currency="CAD", amount=-charge, kind="FX_CHARGE", note=note),
+        CashEntry(account_id=account_id, date=on, currency=from_ccy, amount=-from_amt, kind="FX_CONVERT", note=note),
+        CashEntry(account_id=account_id, date=on, currency=to_ccy, amount=to_amt, kind="FX_CONVERT", note=note),
+        CashEntry(account_id=account_id, date=on, currency="CAD", amount=-charge, kind="FX_CHARGE", note=note),
     ]
     s.add_all(entries)
     s.flush()
     return entries
 
 
-def fx_charges_total(s: Session) -> Decimal:
-    q = select(CashEntry.amount).where(CashEntry.kind == "FX_CHARGE")
+def fx_charges_total(s: Session, *, account_id: int) -> Decimal:
+    q = select(CashEntry.amount).where(CashEntry.account_id == account_id,
+                                       CashEntry.kind == "FX_CHARGE")
     return cash(-sum((a for (a,) in s.execute(q)), Decimal(0)))
 
 
-def net_deposits_cad(s: Session, as_of: date) -> Decimal:
-    q = select(CashEntry.amount).where(
-        CashEntry.kind == "DEPOSIT", CashEntry.currency == "CAD", CashEntry.date <= as_of
+def net_deposits_cad(s: Session, as_of: date, *, account_id: int) -> Decimal:
+    """Deposits minus withdrawals in CAD (USD at the rate on or before the entry), plus imports."""
+    from invstr.paper.valuation import fx_on_or_before  # valuation imports this module
+
+    total = Decimal(0)
+    q = select(CashEntry.kind, CashEntry.currency, CashEntry.amount, CashEntry.date).where(
+        CashEntry.account_id == account_id, CashEntry.date <= as_of,
+        CashEntry.kind.in_(("DEPOSIT", "WITHDRAWAL")),
     )
-    return cash(sum((a for (a,) in s.execute(q)), Decimal(0)))
+    for kind, ccy, amt, d in s.execute(q):
+        if ccy == "USD":
+            fx = fx_on_or_before(s, d)
+            if fx is None:
+                raise RuntimeError("no USD/CAD rate available")
+            amt = cash(amt * fx.rate)
+        total += amt
+    flows = s.scalars(select(AccountFlow.amount_cad).where(
+        AccountFlow.account_id == account_id, AccountFlow.date <= as_of))
+    total += sum(flows, Decimal(0))
+    return cash(total)

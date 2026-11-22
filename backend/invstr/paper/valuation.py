@@ -11,7 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from invstr.data.store import FxResult, last_close_on_or_before
-from invstr.models import AccountSnapshot, FxRate, Position, Symbol, Trade
+from invstr.models import Account, AccountSnapshot, FxRate, Position, Symbol, Trade
 from invstr.money import cash, px
 from invstr.paper.cash import balances, net_deposits_cad
 
@@ -35,7 +35,7 @@ def fx_on_or_before(s: Session, d: date) -> FxResult | None:
     return FxResult(row.usd_cad, row.date, row.date < d, row.source)
 
 
-def _held_on(s: Session, d: date) -> list[tuple[Position, int, str]]:
+def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, int, str]]:
     """(position, shares held at end of d, currency) for positions open at the end of d."""
     later_buys = dict(
         s.execute(
@@ -48,6 +48,8 @@ def _held_on(s: Session, d: date) -> list[tuple[Position, int, str]]:
         select(Position, Symbol.currency)
         .join(Symbol, Symbol.id == Position.symbol_id)
         .where(
+            Position.account_id == account_id,
+            Position.status.in_(("OPEN", "CLOSED", "REPLACED")),
             Position.opened_on <= d,
             or_(Position.closed_on.is_(None), Position.closed_on > d),
         )
@@ -61,7 +63,7 @@ def _held_on(s: Session, d: date) -> list[tuple[Position, int, str]]:
     return out
 
 
-def account_value(s: Session, d: date, fx: FxResult | None = None, *,
+def account_value(s: Session, d: date, fx: FxResult | None = None, *, account_id: int,
                   fx_fresh_on: date | None = None) -> Valuation:
     """Cash and holdings as at the end of `d`, in CAD.
 
@@ -73,8 +75,8 @@ def account_value(s: Session, d: date, fx: FxResult | None = None, *,
     """
     if fx is None:
         fx = fx_on_or_before(s, d)
-    bal = balances(s, as_of=d)
-    held = _held_on(s, d)
+    bal = balances(s, as_of=d, account_id=account_id)
+    held = _held_on(s, d, account_id)
     if fx is None:
         if bal["USD"] != 0 or any(ccy == "USD" for _, _, ccy in held):
             raise RuntimeError("no USD/CAD rate available")
@@ -93,13 +95,13 @@ def account_value(s: Session, d: date, fx: FxResult | None = None, *,
     return Valuation(bal["CAD"], bal["USD"], holdings_cad, total, rate, stale)
 
 
-def snapshot(s: Session, d: date, fx: FxResult) -> AccountSnapshot:
-    v = account_value(s, d, fx)
-    values = {"total_cad": v.total_cad, "net_deposits_cad": net_deposits_cad(s, d),
+def snapshot(s: Session, d: date, fx: FxResult, *, account_id: int) -> AccountSnapshot:
+    v = account_value(s, d, fx, account_id=account_id)
+    values = {"total_cad": v.total_cad, "net_deposits_cad": net_deposits_cad(s, d, account_id=account_id),
               "usd_cad": fx.rate, "stale_fx": fx.stale}
-    row = s.get(AccountSnapshot, d)
+    row = s.get(AccountSnapshot, (account_id, d))
     if row is None:
-        row = AccountSnapshot(date=d, **values)
+        row = AccountSnapshot(account_id=account_id, date=d, **values)
         s.add(row)
     else:
         for k, val in values.items():
@@ -108,7 +110,7 @@ def snapshot(s: Session, d: date, fx: FxResult) -> AccountSnapshot:
     return row
 
 
-def twr(s: Session, start: date, end: date) -> Decimal:
+def twr(s: Session, start: date, end: date, *, account_id: int) -> Decimal:
     """Chained daily return over snapshots in [start, end]; the first one is the base.
 
     Each link is (V_t - F_t) / V_{t-1}, with F_t the deposits since the previous snapshot.
@@ -116,7 +118,7 @@ def twr(s: Session, start: date, end: date) -> Decimal:
     snaps = list(
         s.scalars(
             select(AccountSnapshot)
-            .where(AccountSnapshot.date >= start, AccountSnapshot.date <= end)
+            .where(AccountSnapshot.account_id == account_id, AccountSnapshot.date >= start, AccountSnapshot.date <= end)
             .order_by(AccountSnapshot.date)
         )
     )
@@ -127,3 +129,34 @@ def twr(s: Session, start: date, end: date) -> Decimal:
         flow = cur.net_deposits_cad - prev.net_deposits_cad
         growth *= (cur.total_cad - flow) / prev.total_cad
     return growth - 1
+
+
+def all_accounts_summary(s: Session, d: date) -> list[dict]:
+    """Per-account value on `d` and its change since the previous snapshot, plus a total row.
+
+    change_pct is in percent and strips net deposits and imports (a one-day TWR link); None
+    without a prior snapshot. The total row (account_id None) sums the value and chains the same way.
+    """
+    rows: list[dict] = []
+    total = cur_with_prev = prev_total = flow_total = Decimal(0)
+    for acc in s.scalars(select(Account).order_by(Account.id)):
+        v = account_value(s, d, account_id=acc.id)
+        prev = s.scalar(
+            select(AccountSnapshot)
+            .where(AccountSnapshot.account_id == acc.id, AccountSnapshot.date < d)
+            .order_by(AccountSnapshot.date.desc()).limit(1)
+        )
+        change = None
+        if prev is not None and prev.total_cad > 0:
+            flow = net_deposits_cad(s, d, account_id=acc.id) - prev.net_deposits_cad
+            change = ((v.total_cad - flow) / prev.total_cad - 1) * 100
+            cur_with_prev += v.total_cad
+            prev_total += prev.total_cad
+            flow_total += flow
+        total += v.total_cad
+        rows.append({"account_id": acc.id, "name": acc.name, "platform": acc.platform,
+                     "total_cad": v.total_cad, "change_pct": change})
+    total_change = (((cur_with_prev - flow_total) / prev_total - 1) * 100) if prev_total > 0 else None
+    rows.append({"account_id": None, "name": "Total", "platform": "",
+                 "total_cad": cash(total), "change_pct": total_change})
+    return rows
