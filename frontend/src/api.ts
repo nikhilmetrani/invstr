@@ -195,6 +195,8 @@ export interface IbkrPortfolio {
 export interface ImportCommitBody {
   rows: { symbol_id: number; shares: number; avg_cost: string }[];
   cash?: { CAD?: string; USD?: string }; replace?: boolean;
+  /** Links the account to the real one it came from, e.g. "wealthsimple:H123". */
+  external_ref?: string;
 }
 export const importPreview = (a: number, body: { csv: string } | { rows: ImportRowIn[] }) =>
   request<ImportPreviewRow[]>(`${acct(a)}/import/preview`, json("POST", body));
@@ -203,7 +205,7 @@ export const importIbkr = (a: number, accountCode?: string) =>
     accountCode ? { account_code: accountCode } : {}));
 export interface WsAccount { key: string; label: string }
 export interface WealthsimplePreview {
-  accounts: WsAccount[]; account: string | null; preview: ImportPreviewRow[];
+  accounts: WsAccount[]; account: string | null; ref: string | null; preview: ImportPreviewRow[];
   cash: Record<string, string>; notes: string[];
 }
 export const importWealthsimple = (a: number, csv: string, account?: string) =>
@@ -214,6 +216,20 @@ export const isWealthsimpleCsv = (text: string) => {
   const head = text.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0].toLowerCase();
   return head.includes("activity_type") && head.includes("account_id") && head.includes("net_cash_amount");
 };
+export interface WsFileAccount {
+  key: string; ref: string; label: string; default_name: string;
+  linked: { id: number; name: string; empty: boolean } | null;
+  preview: ImportPreviewRow[]; cash: Record<string, string>; notes: string[];
+}
+export interface WsBulkItem {
+  ref: string; account_id?: number | null; name?: string | null; replace?: boolean;
+  rows: { symbol_id: number; shares: number; avg_cost: string }[]; cash: { CAD: string; USD: string };
+}
+export const previewWealthsimpleFile = (csv: string) =>
+  request<{ accounts: WsFileAccount[] }>("/api/import/wealthsimple/preview", json("POST", { csv }));
+export const importWealthsimpleFile = (items: WsBulkItem[]) =>
+  request<{ imported: { ref: string; account_id: number; name: string }[] }>(
+    "/api/import/wealthsimple", json("POST", { items }));
 export const importCommit = (a: number, body: ImportCommitBody) =>
   request<AccountSettings>(`${acct(a)}/import`, json("POST", body));
 

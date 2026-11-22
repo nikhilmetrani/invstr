@@ -228,3 +228,14 @@ a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px;
 .dropzone.over { border-color: var(--ink); color: var(--ink); }
 .dropzone b { color: var(--ink); }
 .dropzone input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+/* ---- Wealthsimple import: one card per account ---- */
+.ws-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 12px 0; }
+.ws-card.off { opacity: .6; }
+.ws-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.ws-pick { display: flex; gap: 10px; align-items: flex-start; }
+.ws-pick .s { display: block; font-size: 12px; color: var(--mute); }
+.ws-name { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--mute); }
+.ws-name input { width: 220px; }
+.ws-cash { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 13px; }
+.ws-cash input { width: 120px; margin-left: 6px; }

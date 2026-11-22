@@ -10,6 +10,7 @@ import Home from "./pages/Home";
 import Import from "./pages/Import";
 import Settings from "./pages/Settings";
 import Watchlists from "./pages/Watchlists";
+import WealthsimpleImport from "./pages/WealthsimpleImport";
 
 /** `/` goes to the last used account, else the first one. */
 function RootRedirect() {
@@ -39,6 +40,7 @@ export default function App() {
       <Route path="/a/:accountId/activity" element={page(<Activity />)} />
       <Route path="/accounts" element={page(<Accounts />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
+      <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />
       <Route path="/watchlists" element={page(<Watchlists />)} />
       <Route path="/settings" element={page(<Settings />)} />
       <Route path="*" element={<Navigate to="/" replace />} />

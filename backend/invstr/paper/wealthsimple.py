@@ -30,11 +30,26 @@ ZERO = Decimal(0)
 
 @dataclass
 class WsAccount:
-    key: str  # Wealthsimple account_id
-    label: str  # "TFSA (…1CAD)"
+    key: str  # Wealthsimple account id without its CAD/USD suffix
+    label: str  # "TFSA (…6705)"
+    name: str = ""  # Wealthsimple's account_name, e.g. "TFSA"
     rows: list[ImportRow] = field(default_factory=list)
     cash: dict[str, Decimal] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+
+
+REF_PREFIX = "wealthsimple:"
+_CCY_SUFFIX = re.compile(r"^(.+?)(CAD|USD)$")
+
+
+def account_key(account_id: str) -> str:
+    """One paper account per Wealthsimple account: its CAD and USD sides ("…CAD"/"…USD") merge."""
+    m = _CCY_SUFFIX.match(account_id)
+    return m.group(1) if m else account_id
+
+
+def ref_of(key: str) -> str:
+    return REF_PREFIX + key
 
 
 def _header(text: str) -> list[str]:
@@ -76,7 +91,7 @@ def parse_activities(text: str) -> list[WsAccount]:
 
     for n, r in enumerate(reader, start=2):
         r = {k: (v or "").strip() for k, v in r.items() if k}
-        acct = r["account_id"]
+        acct = account_key(r["account_id"])
         if not acct:
             continue
         names.setdefault(acct, r["account_name"] or r.get("account_type", "") or "Account")
@@ -118,7 +133,8 @@ def parse_activities(text: str) -> list[WsAccount]:
 
     out = []
     for acct in names.keys() | holdings.keys():
-        a = WsAccount(key=acct, label=f"{names.get(acct, 'Account')} (…{acct[-4:]})")
+        name = names.get(acct, "Account")
+        a = WsAccount(key=acct, label=f"{name} (…{acct[-4:]})", name=name)
         a.cash = {c: cash(cash_by[acct].get(c, ZERO)) for c in ("CAD", "USD")}
         for (ticker, ccy), h in sorted(holdings[acct].items()):
             if h.shares > 0:

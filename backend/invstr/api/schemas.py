@@ -312,8 +312,50 @@ class ImportCash(BaseModel):
     USD: Annotated[Decimal, Field(ge=0, lt=Decimal("1e12"), allow_inf_nan=False)] = Decimal(0)
 
 
+WsRef = Annotated[str, Field(pattern=r"^wealthsimple:.+$", max_length=80)]
+
+
 class ImportCommitBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     rows: list[ImportCommitRow]
     cash: ImportCash = ImportCash()
     replace: bool = False
+    external_ref: WsRef | None = None  # links the account to the real one it came from
+
+
+class WsFileBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    csv: Annotated[str, Field(min_length=1, max_length=5_000_000)]
+
+
+class WsBulkItem(BaseModel):
+    """One Wealthsimple account: into `account_id`, or a new account called `name`."""
+    model_config = ConfigDict(extra="forbid")
+    ref: WsRef
+    account_id: int | None = None
+    name: Annotated[str, Field(min_length=1, max_length=100)] | None = None
+    rows: list[ImportCommitRow]
+    cash: ImportCash = ImportCash()
+    replace: bool = False
+
+    @model_validator(mode="after")
+    def _target(self):
+        if (self.account_id is None) == (self.name is None):
+            raise ValueError("give either account_id or name")
+        if len({r.symbol_id for r in self.rows}) != len(self.rows):
+            raise ValueError("duplicate symbol in rows")
+        return self
+
+
+class WsBulkBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: Annotated[list[WsBulkItem], Field(min_length=1, max_length=50)]
+
+    @model_validator(mode="after")
+    def _distinct(self):
+        if len({i.ref for i in self.items}) != len(self.items):
+            raise ValueError("each Wealthsimple account can appear once")
+        ids = [i.account_id for i in self.items if i.account_id is not None]
+        if len(set(ids)) != len(ids):
+            raise ValueError("two Wealthsimple accounts can't go into the same account")
+        return self

@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from invstr.paper.wealthsimple import is_activities_csv, parse_activities
+from invstr.paper.wealthsimple import account_key, is_activities_csv, parse_activities, ref_of
 
 HEAD = ("effective_date,effective_time,settlement_date,account_id,account_name,account_type,"
         "activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,"
@@ -34,7 +34,7 @@ def test_detects_the_activities_header():
 def test_buys_become_holdings_and_cash_is_the_money_column():
     text = HEAD + money("100000") + buy("RY", "10", "150.00") + buy("RY", "10", "170.00")
     [a] = parse_activities(text)
-    assert a.key == "A1CAD" and a.label == "Non-registered (…1CAD)"
+    assert a.key == "A1" and a.label == "Non-registered (…A1)" and a.name == "Non-registered"
     [r] = a.rows
     assert (r.ticker, r.currency, r.shares, r.avg_cost) == ("RY", "CAD", Decimal(20), Decimal("160.0000"))
     assert a.cash == {"CAD": Decimal("96800.00"), "USD": Decimal("0.00")}
@@ -71,7 +71,7 @@ def test_accounts_are_kept_apart_and_other_activity_only_moves_cash():
             + row(kind="Dividend", sub="", desc="RY dividend", sym="RY", net="1.25", acct="T9", name="TFSA")
             + money("500", acct="U1USD", name="Non-registered", ccy="USD"))
     accts = parse_activities(text)
-    assert [a.label for a in accts] == ["Non-registered (…1USD)", "TFSA (…T9)"]
+    assert [a.label for a in accts] == ["Non-registered (…U1)", "TFSA (…T9)"]
     usd, tfsa = accts
     assert usd.cash == {"CAD": Decimal("0.00"), "USD": Decimal("500.00")} and usd.rows == []
     assert tfsa.cash["CAD"] == Decimal("901.25")
@@ -81,3 +81,12 @@ def test_accounts_are_kept_apart_and_other_activity_only_moves_cash():
 def test_bad_numbers_name_the_line():
     with pytest.raises(ValueError, match="line 2"):
         parse_activities(HEAD + buy("RY", "ten", "100", net="-1"))
+
+
+def test_cad_and_usd_sides_of_one_account_merge():
+    text = (HEAD + money("1000", acct="H123CAD", name="TFSA")
+            + money("200", acct="H123USD", name="TFSA", ccy="USD"))
+    [a] = parse_activities(text)
+    assert a.key == "H123" and ref_of(a.key) == "wealthsimple:H123"
+    assert a.cash == {"CAD": Decimal("1000.00"), "USD": Decimal("200.00")}
+    assert account_key("CAD") == "CAD"  # nothing left to strip: keep it

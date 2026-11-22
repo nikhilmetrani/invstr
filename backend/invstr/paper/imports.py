@@ -117,7 +117,7 @@ def _holdings_cad(s: Session, items: list[tuple[int, int, Decimal]], on: date) -
     return to_cash(total)
 
 
-def _is_empty(s: Session, account_id: int) -> bool:
+def is_empty(s: Session, account_id: int) -> bool:
     has_pos = s.scalar(select(Position.id).where(
         Position.account_id == account_id, Position.status == "OPEN").limit(1)) is not None
     return not has_pos and all(v == 0 for v in balances(s, account_id=account_id).values())
@@ -125,7 +125,7 @@ def _is_empty(s: Session, account_id: int) -> bool:
 
 def import_snapshot(s: Session, *, account_id: int, rows: list[PreviewRow],
                     cash: dict[str, Decimal], on: date, replace: bool) -> None:
-    if not _is_empty(s, account_id) and not replace:
+    if not is_empty(s, account_id) and not replace:
         raise ValueError("account is not empty; confirm re-import")
     new = [r for r in rows if r.status in ("OK", "FLOORED")]
     for r in new:
@@ -144,7 +144,7 @@ def import_snapshot(s: Session, *, account_id: int, rows: list[PreviewRow],
                                                 Order.status == "PENDING"))):
         cancel_order(s, o.id, account_id=account_id)  # releases its signal, as a manual cancel
         o.note = "cancelled by re-import"
-    if old or not _is_empty(s, account_id):
+    if old or not is_empty(s, account_id):
         for p in old:
             p.status, p.closed_on = "REPLACED", on
         for ccy, bal in balances(s, account_id=account_id).items():

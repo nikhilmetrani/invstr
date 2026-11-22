@@ -181,6 +181,7 @@ export default function Accounts() {
   return (
     <div>
       <PageHeader title="Accounts" sub="Each account has its own cash, holdings, settings and strategies.">
+        <Link className="ghost" to="/import/wealthsimple">Import Wealthsimple</Link>
         <button type="button" className="primary" onClick={() => setCreating(true)}>New account</button>
       </PageHeader>
       {summary.isPending ? <p className="muted">Loading…</p>

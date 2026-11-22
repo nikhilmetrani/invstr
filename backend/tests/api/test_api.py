@@ -1186,11 +1186,11 @@ def test_wealthsimple_import_asks_for_the_account_then_previews(client):
             + '2026-11-19,0,,N1CAD,Non-registered,Non-registered,Trade,BUY,"NVDA: Bought, FX Rate: 1.5",'
               "LONG,NVDA,NVIDIA,CAD,10.5,300,0,-3150\n")
     r = client.post(f"{A}/import/wealthsimple", json={"csv": text}).json()
-    assert r["accounts"] == [{"key": "N1CAD", "label": "Non-registered (…1CAD)"},
-                             {"key": "T1CAD", "label": "TFSA (…1CAD)"}]
+    assert r["accounts"] == [{"key": "N1", "label": "Non-registered (…N1)"},
+                             {"key": "T1", "label": "TFSA (…T1)"}]
     assert r["preview"] == [] and r["account"] is None
-    r = client.post(f"{A}/import/wealthsimple", json={"csv": text, "account": "N1CAD"}).json()
-    assert r["account"] == "N1CAD" and r["cash"] == {"CAD": "-3150.00", "USD": "0.00"}
+    r = client.post(f"{A}/import/wealthsimple", json={"csv": text, "account": "N1"}).json()
+    assert r["account"] == "N1" and r["cash"] == {"CAD": "-3150.00", "USD": "0.00"}
     [p] = r["preview"]
     assert p["status"] == "FLOORED" and p["shares"] == 10 and p["row"]["avg_cost"] == "200.0000"
     assert p["row"]["currency"] == "USD" and p["symbol_id"] is not None
@@ -1199,6 +1199,89 @@ def test_wealthsimple_import_asks_for_the_account_then_previews(client):
 def test_wealthsimple_import_single_account_and_errors(client):
     text = WS_HEAD + "2026-11-01,0,,T1CAD,TFSA,TFSA,MoneyMovement,EFT,Deposit,,,,CAD,5000,,,5000\n"
     r = client.post(f"{A}/import/wealthsimple", json={"csv": text}).json()
-    assert r["account"] == "T1CAD" and r["cash"]["CAD"] == "5000.00" and r["preview"] == []
+    assert r["account"] == "T1" and r["cash"]["CAD"] == "5000.00" and r["preview"] == []
     assert client.post(f"{A}/import/wealthsimple", json={"csv": text, "account": "ZZ"}).status_code == 422
     assert client.post(f"{A}/import/wealthsimple", json={"csv": "ticker\n"}).status_code == 422
+
+
+def _ws_file():
+    return (WS_HEAD
+            + "2026-11-01,0,,T1CAD,TFSA,TFSA,MoneyMovement,EFT,Deposit,,,,CAD,500,,,500\n"
+            + "2026-11-02,0,,T1CAD,TFSA,TFSA,Trade,BUY,IMP bought,LONG,IMP,Imp,CAD,10,10,0,-100\n"
+            + "2026-11-01,0,,N1CAD,Non-registered,Non-registered,MoneyMovement,EFT,Deposit,,,,CAD,70,,,70\n")
+
+
+def _ws_item(sid, *, ref, name=None, account_id=None, replace=False):
+    return {"ref": ref, "name": name, "account_id": account_id, "replace": replace,
+            "rows": [{"symbol_id": sid, "shares": 10, "avg_cost": "10"}],
+            "cash": {"CAD": "400", "USD": "0"}}
+
+
+def test_wealthsimple_all_accounts_create_then_replace_linked(client):
+    sid = new_symbol_id(client)
+    with db(client) as s:
+        load_bars(s, s.get(Symbol, sid), [bar(FRI, 10)])
+        s.commit()
+    p = client.post("/api/import/wealthsimple/preview", json={"csv": _ws_file()}).json()["accounts"]
+    assert [(a["label"], a["default_name"], a["linked"]) for a in p] == [
+        ("Non-registered (…N1)", "Wealthsimple Non-registered", None),
+        ("TFSA (…T1)", "Wealthsimple TFSA", None)]
+    tfsa = p[1]
+    assert tfsa["ref"] == "wealthsimple:T1" and tfsa["cash"]["CAD"] == "400.00"
+    assert tfsa["preview"][0]["symbol_id"] == sid
+
+    body = {"items": [_ws_item(sid, ref="wealthsimple:T1", name="Wealthsimple TFSA"),
+                      {**_ws_item(sid, ref="wealthsimple:N1", name="Wealthsimple Non-registered"),
+                       "rows": [], "cash": {"CAD": "70", "USD": "0"}}]}
+    done = client.post("/api/import/wealthsimple", json=body).json()["imported"]
+    assert [d["name"] for d in done] == ["Wealthsimple TFSA", "Wealthsimple Non-registered"]
+    tfsa_id = done[0]["account_id"]
+    assert client.get(f"/api/accounts/{tfsa_id}/settings").json()["platform"] == "Wealthsimple"
+    d = client.get(f"/api/accounts/{tfsa_id}/dashboard").json()
+    assert d["account"]["cad_cash"] == "400.00" and d["positions"][0]["shares"] == 10
+
+    # A second import of the same file finds the linked accounts ...
+    p = client.post("/api/import/wealthsimple/preview", json={"csv": _ws_file()}).json()["accounts"]
+    assert p[1]["linked"] == {"id": tfsa_id, "name": "Wealthsimple TFSA", "empty": False}
+    assert p[1]["default_name"] == "Wealthsimple TFSA"
+    # ... refuses to make a duplicate, and asks before replacing.
+    r = client.post("/api/import/wealthsimple", json={"items": [
+        _ws_item(sid, ref="wealthsimple:T1", name="Copy")]})
+    assert r.status_code == 409 and "already imported into Wealthsimple TFSA" in r.json()["detail"]
+    r = client.post("/api/import/wealthsimple", json={"items": [
+        _ws_item(sid, ref="wealthsimple:T1", account_id=tfsa_id)]})
+    assert r.status_code == 409 and r.json()["detail"] == "confirm replacing: Wealthsimple TFSA"
+    r = client.post("/api/import/wealthsimple", json={"items": [
+        {**_ws_item(sid, ref="wealthsimple:T1", account_id=tfsa_id, replace=True),
+         "cash": {"CAD": "1", "USD": "0"}}]})
+    assert r.status_code == 200
+    assert client.get(f"/api/accounts/{tfsa_id}/dashboard").json()["account"]["cad_cash"] == "1.00"
+
+
+def test_wealthsimple_all_accounts_is_all_or_nothing(client):
+    sid = new_symbol_id(client)
+    with db(client) as s:
+        load_bars(s, s.get(Symbol, sid), [bar(FRI, 10)])
+        s.commit()
+    before = len(client.get("/api/accounts").json())
+    r = client.post("/api/import/wealthsimple", json={"items": [
+        _ws_item(sid, ref="wealthsimple:T1", name="Fine"),
+        _ws_item(sid, ref="wealthsimple:N1", name="Paper account")]})  # name taken
+    assert r.status_code == 422 and "already exists" in r.json()["detail"]
+    assert len(client.get("/api/accounts").json()) == before
+    bad = {"items": [_ws_item(sid, ref="wealthsimple:T1", name="A"), _ws_item(sid, ref="wealthsimple:T1", name="B")]}
+    assert client.post("/api/import/wealthsimple", json=bad).status_code == 422
+    assert client.post("/api/import/wealthsimple", json={"items": [
+        _ws_item(sid, ref="ibkr:X", name="A")]}).status_code == 422
+
+
+def test_single_account_import_records_the_link(client):
+    sid = new_symbol_id(client)
+    with db(client) as s:
+        load_bars(s, s.get(Symbol, sid), [bar(FRI, 10)])
+        s.commit()
+    acc = client.post("/api/accounts", json={"name": "Mine"}).json()["id"]
+    body = {**_holdings_body(sid), "external_ref": "wealthsimple:T1"}
+    assert client.post(f"/api/accounts/{acc}/import", json=body).status_code == 200
+    p = client.post("/api/import/wealthsimple/preview", json={"csv": _ws_file()}).json()["accounts"]
+    assert p[1]["linked"]["id"] == acc

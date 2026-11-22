@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
@@ -14,7 +12,8 @@ from invstr.accounts import (
     set_account_strategies,
     update_account,
 )
-from invstr.api.deps import AccountDep, SessionDep, now_of, today_of
+from invstr.api.deps import AccountDep, SessionDep, today_of
+from invstr.api.routes_import import backfill_or_raise, link, load_symbols, snapshot_into
 from invstr.api.schemas import (
     AccountBody,
     AccountSettingsBody,
@@ -24,22 +23,18 @@ from invstr.api.schemas import (
     WealthsimpleImportBody,
     jsonable,
 )
-from invstr.calendar import latest_completed_session
 from invstr.data.ibkr import UnknownIbkrAccount
 from invstr.data.types import SourceUnavailable
-from invstr.engine.daily_run import RUN_LOCK, backfill_bars
 from invstr.models import Strategy, Symbol
 from invstr.money import cash
 from invstr.paper.imports import (
     ImportRow,
     NoRate,
-    PreviewRow,
-    import_snapshot,
     parse_template_csv,
     preview,
 )
 from invstr.paper.valuation import all_accounts_summary
-from invstr.paper.wealthsimple import parse_activities
+from invstr.paper.wealthsimple import parse_activities, ref_of
 
 router = APIRouter(prefix="/api/accounts")
 
@@ -149,10 +144,10 @@ def import_wealthsimple(account_id: AccountDep, body: WealthsimpleImportBody, s:
     if chosen is None and len(accts) == 1:
         chosen = accts[0]
     if chosen is None:
-        return jsonable({"accounts": listing, "account": None, "preview": [],
+        return jsonable({"accounts": listing, "account": None, "ref": None, "preview": [],
                          "cash": {"CAD": "0", "USD": "0"}, "notes": []})
-    return jsonable({"accounts": listing, "account": chosen.key, "preview": preview(s, chosen.rows),
-                     "cash": chosen.cash, "notes": chosen.notes})
+    return jsonable({"accounts": listing, "account": chosen.key, "ref": ref_of(chosen.key),
+                     "preview": preview(s, chosen.rows), "cash": chosen.cash, "notes": chosen.notes})
 
 
 @router.post("/{account_id}/import/ibkr")
@@ -172,32 +167,14 @@ def import_ibkr(account_id: AccountDep, body: IbkrImportBody, request: Request, 
 @router.post("/{account_id}/import")
 def import_holdings(account_id: AccountDep, body: ImportCommitBody, request: Request,
                     s: SessionDep):
-    symbols = {sym.id: sym for sym in s.scalars(
-        select(Symbol).where(Symbol.id.in_({r.symbol_id for r in body.rows})))}
-    if len(symbols) != len({r.symbol_id for r in body.rows}):
-        raise HTTPException(422, "unknown symbol_id")
     if len({r.symbol_id for r in body.rows}) != len(body.rows):
         raise HTTPException(422, "duplicate symbol in rows")
-    # Value the holdings at market, not avg_cost: fetch history for symbols without any
-    # bar first (under RUN_LOCK, as it uses the runs' data sources and client id).
-    if not RUN_LOCK.acquire():
-        raise HTTPException(409, "a daily run is in progress, try again shortly")
+    symbols = load_symbols(s, body.rows)
+    backfill_or_raise(s, request, list(symbols.values()))
     try:
-        through = latest_completed_session(now_of(request)) or today_of(request)
-        missing = backfill_bars(s, [symbols[r.symbol_id] for r in body.rows], through,
-                                request.app.state.sources)
-        s.commit()  # keep fetched bars even if the import itself is refused
-    finally:
-        RUN_LOCK.release()
-    if missing:
-        raise HTTPException(422, f"no price data for: {', '.join(missing)}")
-    rows = [PreviewRow(ImportRow(symbols[r.symbol_id].ticker, symbols[r.symbol_id].exchange,
-                                 symbols[r.symbol_id].currency, Decimal(r.shares), r.avg_cost),
-                       r.symbol_id, r.shares, "OK") for r in body.rows]
-    try:
-        import_snapshot(s, account_id=account_id, rows=rows,
-                        cash={"CAD": body.cash.CAD, "USD": body.cash.USD},
-                        on=today_of(request), replace=body.replace)
+        snapshot_into(s, request, account_id, symbols, body.rows, body.cash, body.replace)
+        if body.external_ref is not None:
+            link(s, account_id, body.external_ref)
     except NoRate as e:
         s.rollback()
         raise HTTPException(422, str(e)) from e

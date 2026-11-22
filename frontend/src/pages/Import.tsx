@@ -2,10 +2,11 @@ import { useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
+import SymbolSearch from "../components/SymbolSearch";
 import {
   ApiError, getAccountSettings, getDashboard, importCommit, importIbkr, importPreview, importWealthsimple,
   isWealthsimpleCsv, type WsAccount,
-  searchSymbols, upsertSymbol, type ImportPreviewRow, type ImportRowIn, type SymbolRef,
+  upsertSymbol, type ImportPreviewRow, type ImportRowIn, type SymbolRef,
 } from "../api";
 
 type Tab = "ibkr" | "csv" | "manual";
@@ -17,35 +18,6 @@ const TEMPLATE_HREF = `data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE
 const BADGE: Record<ImportPreviewRow["status"], string> = {
   OK: "OK", FLOORED: "Floored", UNMATCHED: "Unmatched", INVALID: "Invalid",
 };
-
-function SymbolSearch({ onPick, label }: { onPick: (r: SymbolRef) => void; label: string }) {
-  const [q, setQ] = useState("");
-  const search = useMutation({ mutationFn: searchSymbols });
-  const err = search.error instanceof ApiError && search.error.status === 503
-    ? "IBKR not connected, search unavailable" : search.error?.message;
-  return (
-    <div>
-      <div className="row">
-        <input aria-label={label} value={q} onChange={(e) => setQ(e.target.value)} />
-        <button type="button" disabled={!q.trim() || search.isPending} onClick={() => search.mutate(q.trim())}>
-          Search
-        </button>
-      </div>
-      {err && <p className="error" role="alert">{err}</p>}
-      {search.data && (
-        <div className="results">
-          {search.data.length === 0 && <span className="muted small">No matches.</span>}
-          {search.data.map((r) => (
-            <button type="button" className="result" key={`${r.ticker}.${r.exchange}.${r.currency}`}
-              onClick={() => { onPick(r); setQ(""); search.reset(); }}>
-              {r.ticker} <span className="muted small">{r.exchange} · {r.currency}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function Import() {
   const accountId = Number(useParams().accountId);
@@ -65,6 +37,7 @@ export default function Import() {
   const [wsAccounts, setWsAccounts] = useState<WsAccount[]>([]);
   const [wsAccount, setWsAccount] = useState("");
   const [wsNotes, setWsNotes] = useState<string[] | null>(null);
+  const [wsRef, setWsRef] = useState<string | null>(null);
   const [ibkrAccounts, setIbkrAccounts] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -81,7 +54,7 @@ export default function Import() {
     onSuccess: (rows) => {
       show(rows);
       if (cashFromSource) { setCad("0"); setUsd("0"); setCashFromSource(false); }
-      setWsNotes(null);
+      setWsNotes(null); setWsRef(null);
     },
     onError: fail,
   });
@@ -91,7 +64,7 @@ export default function Import() {
       setIbkrAccounts(r.accounts);
       if (r.preview.length === 0 && r.accounts.length > 1) { setItems(null); return; }
       show(r.preview);
-      setCad(r.cash.CAD ?? "0"); setUsd(r.cash.USD ?? "0"); setCashFromSource(true); setWsNotes(null);
+      setCad(r.cash.CAD ?? "0"); setUsd(r.cash.USD ?? "0"); setCashFromSource(true); setWsNotes(null); setWsRef(null);
     },
     onError: (e) => fail(e instanceof ApiError && e.status === 503 ? "IBKR gateway not connected" : e),
   });
@@ -104,6 +77,7 @@ export default function Import() {
       show(r.preview);
       setCad(r.cash.CAD ?? "0"); setUsd(r.cash.USD ?? "0"); setCashFromSource(true);
       setWsNotes(r.notes);
+      setWsRef(r.ref);
     },
     onError: fail,
   });
@@ -132,6 +106,7 @@ export default function Import() {
     mutationFn: (replace: boolean) => importCommit(accountId, {
       rows: importable.map((it) => ({ symbol_id: it.symbolId!, shares: it.p.shares, avg_cost: it.p.row.avg_cost })),
       cash: { CAD: cad || "0", USD: usd || "0" }, replace,
+      ...(wsRef ? { external_ref: wsRef } : {}),
     }),
     onSuccess: async () => {
       await qc.invalidateQueries();
@@ -214,7 +189,8 @@ export default function Import() {
           </label>
           <p className="note"><a href={TEMPLATE_HREF} download="invstr-import-template.csv">Download the template</a></p>
           <p className="note">Accepts a Wealthsimple activities export, or the template with columns
-            ticker, exchange, currency, shares, avg_cost.</p>
+            ticker, exchange, currency, shares, avg_cost. To import every account in a Wealthsimple file
+            at once, use <Link to="/import/wealthsimple">Import all Wealthsimple accounts</Link>.</p>
           {wsAccounts.length > 1 && (
             <div className="row">
               <select aria-label="Wealthsimple account" value={wsAccount} onChange={(e) => setWsAccount(e.target.value)}>

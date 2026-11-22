@@ -17,6 +17,7 @@ from invstr.api import (
     routes_account,
     routes_accounts,
     routes_dashboard,
+    routes_import,
     routes_orders,
     routes_runs,
     routes_settings,
@@ -110,7 +111,7 @@ def create_app(
     app.state.run_thread = None
     app.state.backfill_thread = None
 
-    for module in (routes_dashboard, routes_accounts, routes_account, routes_orders,
+    for module in (routes_dashboard, routes_accounts, routes_import, routes_account, routes_orders,
                    routes_watchlists, routes_settings, routes_runs):
         app.include_router(module.router)
 

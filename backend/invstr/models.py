@@ -101,6 +101,8 @@ class Account(Base):
     commission_per_trade: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(0))
     fx_fee_kind: Mapped[str] = mapped_column(String, default="PCT")  # PCT|FIXED
     fx_fee_value: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal("1.5"))
+    # The real account this one was imported from, e.g. "wealthsimple:H22766705"; NULL otherwise.
+    external_ref: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
 
 
 class AccountStrategy(Base):
