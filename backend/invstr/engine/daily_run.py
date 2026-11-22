@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from invstr.app_settings import get_app_settings
 from invstr.calendar import is_run_day, latest_completed_session, run_days
+from invstr.data.breaker import ibkr_tripped, with_ibkr_breaker
 from invstr.data.store import ensure_bars, ensure_fx
 from invstr.data.types import BarSource
 from invstr.engine.signals import generate_signals, universe
@@ -38,6 +39,7 @@ from invstr.paper.valuation import snapshot
 log = logging.getLogger(__name__)
 
 FX_SYMBOL = "USD.CAD"
+IBKR_FALLBACK_NOTE = "IBKR unavailable, used fallback"
 STALE_FX = "stale FX rate from"
 PARTIAL_RETRY_DAYS = 5  # PARTIAL days are retried only within the last 5 run days
 _RECENT_SEARCH_DAYS = 20  # calendar days that always contain 5 run days
@@ -118,6 +120,7 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
     started = _utcnow()
     used: list[dict] = []
     notes: list[str] = []
+    sources = with_ibkr_breaker(sources)  # no-op when catch_up already wrapped it
     try:
         fx = ensure_fx(s, d, sources)
         s.commit()
@@ -140,6 +143,8 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             if r.missing:
                 missing.append(sym.ticker)
 
+        if ibkr_tripped(sources):
+            notes.append(IBKR_FALLBACK_NOTE)
         open_ids = set(s.scalars(select(Position.symbol_id).where(Position.status == "OPEN")))
         changed = [sym for sym in changed if sym.id in open_ids]
 
@@ -241,6 +246,9 @@ def catch_up(session_factory: Callable[[], Session], now: datetime,
     try:
         with session_factory() as s:
             days = days_to_run(s, now)
+        # One breaker for the whole catch-up: once IBKR has failed 3 times in a row,
+        # the remaining days go straight to the fallback.
+        sources = with_ibkr_breaker(sources)
         out: list[Run] = []
         for i, d in enumerate(days):
             with session_factory() as s:

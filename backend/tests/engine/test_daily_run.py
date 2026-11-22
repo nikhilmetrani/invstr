@@ -460,3 +460,56 @@ def test_unclean_history_change_flags_and_skips_stops(s):
     rerun = run_day(s, D_LAST, [src], late=False)
     s.refresh(pos)
     assert pos.status == "OPEN" and "price history changed for AAA" in rerun.message
+
+
+# --- M9: IBKR circuit breaker -------------------------------------------------------------
+
+
+def test_ibkr_breaker_trips_after_three_failures_per_catch_up(session_factory):
+    with session_factory() as s:
+        _, yahoo = _world(s)
+        s.add(Symbol(ticker="BBB", currency="CAD", exchange="", name="BBB"))
+        wl = s.scalar(select(Watchlist).where(Watchlist.name == "Main"))
+        s.flush()
+        s.add(WatchlistItem(watchlist_id=wl.id,
+                            symbol_id=s.scalar(select(Symbol.id).where(Symbol.ticker == "BBB"))))
+        s.commit()
+        _ok_run(s, DAY0)
+    yahoo.bars["BBB"] = make_bars(START, FALL)
+    ibkr = FakeSource("ibkr", down=True)
+
+    runs = catch_up(session_factory, _at(D_LAST), [ibkr, yahoo])
+
+    assert [r.status for r in runs] == ["OK"] * len(MISSED)
+    assert len(ibkr.calls) == 3  # FX + AAA + BBB on the first day, then never again
+    assert all("IBKR unavailable, used fallback" in r.message for r in runs)
+    assert all({"symbol": "AAA", "source": "fake"} in r.sources for r in runs)
+
+    # A new catch-up starts with a fresh breaker.
+    ibkr.calls.clear()
+    with session_factory() as s:
+        s.execute(Run.__table__.delete().where(Run.market_date == D_LAST))
+        s.commit()
+    catch_up(session_factory, _at(D_LAST), [ibkr, yahoo])
+    assert [c[0] for c in ibkr.calls] == ["AAA", "BBB"]  # asked again (FX is cached)
+
+
+def test_ibkr_breaker_resets_on_success():
+    from invstr.data.breaker import Breaker
+    from invstr.data.types import SourceUnavailable, SymbolRef
+
+    class Flaky(FakeSource):
+        def fetch_bars(self, ref, start, end):
+            self.calls.append((ref.ticker, start, end))
+            if len(self.calls) % 3 == 0:
+                return []
+            raise SourceUnavailable("flaky")
+
+    inner = Flaky("ibkr")
+    b = Breaker(inner)
+    for _ in range(9):  # never three failures in a row
+        try:
+            b.fetch_bars(SymbolRef("X", "CAD"), START, D_LAST)
+        except SourceUnavailable:
+            pass
+    assert len(inner.calls) == 9 and not b.tripped and b.name == "ibkr"
