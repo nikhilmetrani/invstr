@@ -458,3 +458,19 @@ def test_signal_rows_carry_run_days_ago(client):  # F4
                   status="OK"))
         s.commit()
     assert client.get("/api/dashboard").json()["buy_signals"][0]["run_days_ago"] == 2
+
+
+def test_stale_fx_judged_against_latest_session(client):  # M6: SAT noon, session FRI
+    with db(client) as s:
+        s.add(FxRate(date=FRI, usd_cad=Decimal("1.40"), source="fake"))
+        s.commit()
+    assert client.get("/api/account").json()["stale_fx"] is False
+    assert client.get("/api/dashboard").json()["account"]["stale_fx"] is False
+
+
+def test_fx_older_than_latest_session_is_stale(client):  # M6
+    with db(client) as s:
+        s.add(FxRate(date=date(2026, 11, 19), usd_cad=Decimal("1.40"), source="fake"))
+        s.commit()
+    assert client.get("/api/account").json()["stale_fx"] is True
+    assert client.get("/api/dashboard").json()["account"]["stale_fx"] is True

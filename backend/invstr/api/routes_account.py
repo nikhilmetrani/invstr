@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import select
 
-from invstr.api.deps import SessionDep, today_of
+from invstr.api.deps import SessionDep, fx_fresh_on, today_of
 from invstr.api.schemas import (
     ConvertBody,
     DepositBody,
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/account")
 @router.get("")
 def account(request: Request, s: SessionDep):
     today = today_of(request)
-    val = account_value(s, today)
+    val = account_value(s, today, fx_fresh_on=fx_fresh_on(request))
     grouped: dict[str, list] = {"CAD": [], "USD": []}
     for p in open_position_views(s, today):
         grouped[p["currency"]].append(p)

@@ -61,12 +61,15 @@ def _held_on(s: Session, d: date) -> list[tuple[Position, int, str]]:
     return out
 
 
-def account_value(s: Session, d: date, fx: FxResult | None = None) -> Valuation:
+def account_value(s: Session, d: date, fx: FxResult | None = None, *,
+                  fx_fresh_on: date | None = None) -> Valuation:
     """Cash and holdings as at the end of `d`, in CAD.
 
     Holdings are priced at the last close <= d (falling back to avg_cost if no bar exists).
     The rate is `fx`, else the latest stored rate <= d. A fresh account with no stored rate
-    and nothing in USD is still valued from its CAD cash.
+    and nothing in USD is still valued from its CAD cash. With `fx_fresh_on` (the latest
+    completed session, from the API), the rate is stale only if dated before it, so a
+    weekend or pre-17:00 view of Friday's rate is not flagged.
     """
     if fx is None:
         fx = fx_on_or_before(s, d)
@@ -78,6 +81,8 @@ def account_value(s: Session, d: date, fx: FxResult | None = None) -> Valuation:
         rate, stale = Decimal(0), True
     else:
         rate, stale = fx.rate, fx.stale
+        if fx_fresh_on is not None:
+            stale = fx.rate_date < fx_fresh_on
     holdings = Decimal(0)
     for pos, shares, ccy in held:
         b = last_close_on_or_before(s, pos.symbol_id, d)

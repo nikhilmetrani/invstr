@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 
@@ -94,3 +94,12 @@ def test_account_value_is_as_of_date(s):
     s.flush()
     assert account_value(s, FRI, fx_for(FRI)).total_cad == D("100000.00")
     assert account_value(s, MON, fx_for(MON)).total_cad == D("101000.00")
+
+
+def test_stale_fx_against_expected_rate_date(s):  # M6
+    deposit(s, D("1000"), FRI)
+    s.add(FxRate(date=FRI, usd_cad=D("1.40"), source="fake"))
+    s.flush()
+    sat = FRI + timedelta(days=1)
+    assert account_value(s, sat, fx_fresh_on=FRI).stale_fx is False
+    assert account_value(s, MON, fx_fresh_on=MON).stale_fx is True

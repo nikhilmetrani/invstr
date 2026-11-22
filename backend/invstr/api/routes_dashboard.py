@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from invstr.api.deps import SessionDep, now_of, today_of
+from invstr.api.deps import SessionDep, fx_fresh_on, now_of, today_of
 from invstr.api.schemas import (
     auto_closed_views,
     jsonable,
@@ -111,7 +111,7 @@ def health():
 def dashboard(request: Request, s: SessionDep):
     today = today_of(request)
     settings = get_app_settings(s)
-    val = account_value(s, today)
+    val = account_value(s, today, fx_fresh_on=fx_fresh_on(request))
     first = s.scalar(select(func.min(AccountSnapshot.date)))
     change = twr(s, first, today) * 100 if first is not None else Decimal(0)
     positions = open_position_views(s, today)

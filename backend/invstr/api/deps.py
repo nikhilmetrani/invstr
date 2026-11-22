@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
+from invstr.calendar import latest_completed_session
+
 
 def get_session(request: Request) -> Iterator[Session]:
     """One session per request: commit on success, rollback on any error."""
@@ -28,6 +30,11 @@ def now_of(request: Request) -> datetime:
 
 def today_of(request: Request) -> date:
     return now_of(request).astimezone(ZoneInfo(request.app.state.config.tz)).date()
+
+
+def fx_fresh_on(request: Request) -> date:
+    """The rate date that counts as current: the latest completed session (else today)."""
+    return latest_completed_session(now_of(request)) or today_of(request)
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
