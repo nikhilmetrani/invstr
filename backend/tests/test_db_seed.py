@@ -63,3 +63,17 @@ def test_busy_timeout_set(tmp_path, monkeypatch):
             assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == 7000
     finally:
         eng.dispose()
+
+
+def test_starting_deposit_date_is_latest_completed_session():  # M8
+    from datetime import datetime
+
+    from invstr.calendar import TORONTO
+    from invstr.seed import starting_deposit_date
+
+    sat = datetime(2026, 11, 21, 12, 0, tzinfo=TORONTO)
+    assert starting_deposit_date(sat) == date(2026, 11, 20)  # Friday's session
+    mon_am = datetime(2026, 11, 23, 10, 0, tzinfo=TORONTO)
+    assert starting_deposit_date(mon_am) == date(2026, 11, 20)
+    mon_pm = datetime(2026, 11, 23, 18, 0, tzinfo=TORONTO)
+    assert starting_deposit_date(mon_pm) == date(2026, 11, 23)

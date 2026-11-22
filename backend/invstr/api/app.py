@@ -29,7 +29,7 @@ from invstr.data.yahoo import YahooSource
 from invstr.db import init_db, make_engine, make_session_factory
 from invstr.gateway import GatewayMonitor
 from invstr.scheduler import start_scheduler
-from invstr.seed import seed
+from invstr.seed import seed, starting_deposit_date
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ def create_app(
     init_db(engine)
     session_factory = make_session_factory(engine)
     with session_factory() as s:
-        seed(s, clock().astimezone(tz).date())
+        seed(s, starting_deposit_date(clock(), tz))
         weekday = get_app_settings(s).relogin_weekday
 
     # IB Gateway rejects a second connection on a client id already in use, so the runs'

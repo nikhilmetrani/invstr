@@ -61,7 +61,9 @@ def test_dashboard_fresh_db(client):
     assert d["account"]["total_cad"] == "100000.00"
     assert d["account"]["cad_cash"] == "100000.00" and d["account"]["usd_cash"] == "0.00"
     assert d["account"]["change_pct"] == "0.00" and d["account"]["open_count"] == 0
-    assert d["last_run"] is None and d["problems"] == []
+    assert d["last_run"] is None
+    # The starting deposit is dated Friday's session (M8), which the first catch-up runs.
+    assert d["problems"] == ["missed: 2026-11-20 not processed yet"]
     assert d["buy_signals"] == d["sell_signals"] == d["positions"] == []
     assert d["pending_orders"] == [] and d["auto_closed"] == []
     assert d["gateway"] is None  # not checked yet; the dashboard never pings
@@ -482,3 +484,14 @@ def test_signal_rows_carry_unfundable_reason(client):  # M7
     rows = {r["ticker"]: r for r in client.get("/api/dashboard").json()["buy_signals"]}
     assert rows["AAA"]["fundable"] is True and rows["AAA"]["unfundable_reason"] is None
     assert rows["PRICY"]["unfundable_reason"] == "no room under risk limits"
+
+
+def test_first_run_snapshot_includes_starting_cash(tmp_path):  # M8
+    # App first started on Saturday; the first catch-up runs Friday's session.
+    src = FakeSource("fake", bars={"AAA": make_bars(START, FALL)}, fx=_fx())
+    with make_client(tmp_path, sources=[src]) as c:
+        assert c.get("/api/account/ledger").json()[0]["date"] == FRI.isoformat()
+        with db(c) as s:
+            daily_run.run_day(s, FRI, [src], late=False)
+        [snap] = c.get("/api/account/history").json()
+        assert snap["total_cad"] == "100000.00"
