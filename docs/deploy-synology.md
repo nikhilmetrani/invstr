@@ -76,6 +76,6 @@ The DS220+ has 2 GB. Realistic budget: the gateway is capped at 1200 MB (768 MB 
 
 ## Upgrading
 
-**Back up the database (the data volume) before upgrading.** Migrations 0002 and 0003 (accounts, orders and per-account settings) are one-way. Pending orders from before the upgrade are cancelled, so re-place them from the order ticket. Your existing data moves into account 1, "Paper account".
+**Back up the database (the data volume) before upgrading.** Migration 0002 (accounts, orders and per-account settings) is one-way: you cannot downgrade past it. Migration 0003 can be downgraded, but only back to 0002. Pending orders from before the upgrade are cancelled, so re-place them from the order ticket. Your existing data moves into account 1, "Paper account".
 
 Back up `invstr.db` first. Then: stop the project, import the new image (Image, Add, Import), clean/rebuild the project so the container is recreated (Project, Action, Clean, then Build), and start it. The database migrates automatically on start.

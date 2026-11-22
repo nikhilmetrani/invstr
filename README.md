@@ -21,7 +21,7 @@ Build the NAS image with `scripts/build-image.sh`.
 
 Each account is its own paper portfolio with its own cash, holdings, risk settings and FX fee (a percentage, or a fixed CAD amount per conversion). Create accounts from the account switcher; "All accounts" shows the combined value, read-only. Every trade goes through the order ticket (market or limit, Day or GTC, shares, stop).
 
-To start an account from real holdings, use Import: read them from IB Gateway (read-only), upload the template CSV (`ticker,exchange,currency,shares,avg_cost`), or type rows. Fractional shares are rounded down. Imported holdings have no stop until you add one. Importing USD holdings needs at least one daily run first, for a USD/CAD rate. Re-importing replaces the account's holdings and cash. The Wealthsimple CSV format is not supported yet. The theme (light, dark or auto) is in Settings.
+To start an account from real holdings, use Import: read them from IB Gateway (read-only), upload the template CSV (`ticker,exchange,currency,shares,avg_cost`), or type rows. Fractional shares are rounded down. Imported holdings have no stop until you add one. Importing USD holdings needs at least one daily run first, for a USD/CAD rate. Re-importing replaces the account's holdings and cash, and cancels its pending orders. The Wealthsimple CSV format is not supported yet. The theme (light, dark or auto) is in Settings.
 
 ## Deployment
 
