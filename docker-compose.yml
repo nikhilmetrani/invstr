@@ -1,0 +1,36 @@
+services:
+  app:
+    image: invstr:latest
+    ports:
+      - "8080:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      DB_PATH: /data/invstr.db
+      IB_HOST: ib-gateway
+      IB_PORT: "4003"        # gateway container's live API port (socat)
+      IB_CLIENT_ID: "17"     # app uses 17, 18, 19 (see docs/deploy-synology.md)
+      TZ: America/Toronto
+    depends_on:
+      - ib-gateway
+    restart: unless-stopped
+    mem_limit: 512m
+
+  ib-gateway:
+    # Pinned to ib-gateway 10.50.1h; env var names checked against the README at tag
+    # v10.50.1h-stable of gnzsnz/ib-gateway-docker. The "-stable" suffixed image tag does not exist.
+    image: ghcr.io/gnzsnz/ib-gateway:10.50.1h
+    environment:
+      TWS_USERID: ${TWS_USERID}
+      TWS_PASSWORD: ${TWS_PASSWORD}
+      TRADING_MODE: live
+      READ_ONLY_API: "yes"   # the app never places orders
+      TWOFA_TIMEOUT_ACTION: restart
+      RELOGIN_AFTER_TWOFA_TIMEOUT: "yes"
+      AUTO_RESTART_TIME: "11:59 PM"
+      TIME_ZONE: America/Toronto
+      JAVA_HEAP_SIZE: "768"
+      VNC_SERVER_PASSWORD: ${VNC_SERVER_PASSWORD}  # VNC only starts when this is set
+    ports:
+      - "127.0.0.1:5900:5900"  # VNC, for troubleshooting the login only
+    restart: unless-stopped
