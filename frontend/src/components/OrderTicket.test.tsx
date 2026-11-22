@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import OrderTicket from "./OrderTicket";
@@ -38,9 +38,13 @@ function setup(
       <OrderTicket accountId={1} symbol={symbol} onDone={onDone} onClose={onClose} {...props} />
     </QueryClientProvider>,
   );
-  return { calls, onDone, onClose };
+  return { calls, onDone, onClose, qc };
 }
 
+async function clickReview(name = "Review buy") {
+  await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name }));
+}
 const held = (rows: PreviewHolding[]) => ({ holdings: rows });
 
 describe("OrderTicket", () => {
@@ -66,7 +70,7 @@ describe("OrderTicket", () => {
   it("over-limit warning shown but button enabled", async () => {
     setup({ warnings: ["over your risk limit (max 52)"] });
     expect(await screen.findByText("over your risk limit (max 52)")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
   });
 
   it("USD buy shows convert and fee rows", async () => {
@@ -103,7 +107,7 @@ describe("OrderTicket", () => {
     await userEvent.selectOptions(screen.getByLabelText("Holding"), "12");
     expect(screen.getByRole("option", { name: "RSI swing · 30 sh" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(10));
-    expect(screen.getByRole("button", { name: "Review sell" })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review sell" })).toBeEnabled());
   });
 
   it("sell above holding shares warns and blocks review", async () => {
@@ -130,7 +134,7 @@ describe("OrderTicket", () => {
     await userEvent.clear(sh); await userEvent.type(sh, "25");
     await userEvent.selectOptions(screen.getByLabelText("Stop loss"), "PCT_CUSTOM");
     await userEvent.type(screen.getByLabelText("Stop %"), "8");
-    await userEvent.click(screen.getByRole("button", { name: "Review buy" }));
+    await clickReview();
     await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     const placed = calls.find((c) => c.url.endsWith("/api/accounts/1/orders"))!;
@@ -138,6 +142,27 @@ describe("OrderTicket", () => {
       side: "BUY", symbol_id: 7, shares: 25, order_type: "MARKET", tif: "DAY",
       stop_mode: "PCT", stop_value: "8", signal_id: 5,
     });
+  });
+
+  it("confirm places exactly what was reviewed even if a late preview changes the default", async () => {
+    const over: Partial<OrderPreview> = {};
+    const { calls, qc } = setup(over);
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    await clickReview();
+    over.suggested_shares = 55;
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["order-preview"] }); });
+    await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/api/accounts/1/orders"))).toBe(true));
+    const placed = calls.find((c) => c.url.endsWith("/api/accounts/1/orders"))!;
+    expect(placed.body.shares).toBe(40);
+  });
+
+  it("review is disabled while the preview lags the inputs", async () => {
+    setup();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
+    await userEvent.selectOptions(screen.getByLabelText("Stop loss"), "NONE");
+    expect(screen.getByRole("button", { name: "Review buy" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
   });
 
   it("shows the server message when placing fails", async () => {
@@ -148,7 +173,7 @@ describe("OrderTicket", () => {
       u.endsWith("/api/accounts/1/orders") && i?.method === "POST"
         ? new Response(JSON.stringify({ detail: "shares must be positive" }), { status: 422 })
         : base(u, i));
-    await userEvent.click(screen.getByRole("button", { name: "Review buy" }));
+    await clickReview();
     await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
     expect(await screen.findByText("shares must be positive")).toBeInTheDocument();
   });

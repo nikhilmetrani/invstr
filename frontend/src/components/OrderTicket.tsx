@@ -65,7 +65,8 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const [stopValue, setStopValue] = useState("");
   const [tif, setTif] = useState<Tif>("DAY");
   const [chosen, setChosen] = useState<number | null>(positionId ?? null);
-  const [confirming, setConfirming] = useState(false);
+  const [reviewed, setReviewed] = useState<OrderRequest | null>(null);
+  const confirming = reviewed != null;
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,14 +111,14 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
 
   // Default the share count until the user types one.
   useEffect(() => {
-    if (touched) return;
+    if (touched || reviewed) return;
     if (side === "SELL") { if (selected) setShares(String(selected.shares)); }
     else if (p?.suggested_shares != null) setShares(String(p.suggested_shares));
-  }, [touched, side, selected, p]);
+  }, [touched, reviewed, side, selected, p]);
 
   const canSell = holdings.length > 0;
   const switchSide = (s: OrderSide) => {
-    setSide(s); setTouched(false); setShares(""); setConfirming(false); setError(null);
+    setSide(s); setTouched(false); setShares(""); setReviewed(null); setError(null);
     if (s === "SELL" && holdings.length !== 1) setChosen((c) => (holdings.some((h) => h.id === c) ? c : null));
   };
 
@@ -127,13 +128,14 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   if (side === "BUY" && stopChoice === "NONE" && holdings.some((h) => h.source === "APP"))
     warnings.push(`this removes the stop on your existing ${symbol.ticker} holding`);
 
+  const stale = debounced !== key || preview.isFetching;
   const blocked = sharesN < 1 || !limitOk || !stopOk || (side === "SELL" && !selected) || overHeld;
   const verb = side === "BUY" ? "buy" : "sell";
 
-  const change = (fn: () => void) => () => { fn(); setConfirming(false); setError(null); };
+  const change = (fn: () => void) => () => { fn(); setReviewed(null); setError(null); };
   const place = async () => {
     setPlacing(true); setError(null);
-    try { await placeOrder(accountId, buildRequest(sharesN)); onDone(); }
+    try { await placeOrder(accountId, reviewed!); onDone(); }
     catch (e) { setError(e instanceof Error ? e.message : "could not place order"); }
     finally { setPlacing(false); }
   };
@@ -209,7 +211,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
           <option value="GTC">Until cancelled</option>
         </select></label>
 
-      {p && (
+      {p && !preview.isPlaceholderData && (
         <div className="sum">
           <div><span>{side === "BUY" ? "Est. cost" : "Est. proceeds"}</span><span>{price(p.est_cost, p.currency)}</span></div>
           {side === "BUY" && usd && (
@@ -229,11 +231,14 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
       )}
 
       {!confirming ? (
-        <button type="button" className="go" disabled={blocked} onClick={() => setConfirming(true)}>Review {verb}</button>
+        <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesN))}>Review {verb}</button>
       ) : (
         <div className="confirm">
+          <div className="note">
+            {reviewed.shares} shares{reviewed.limit_price ? ` at limit ${price(reviewed.limit_price)}` : " at market"}
+          </div>
           <button type="button" className="go" disabled={blocked || placing} onClick={place}>Place {verb} order</button>
-          <button type="button" className="link" onClick={() => setConfirming(false)}>Back</button>
+          <button type="button" className="link" onClick={() => setReviewed(null)}>Back</button>
         </div>
       )}
       {error && <div className="tk-warn" role="alert">{error}</div>}
