@@ -108,6 +108,7 @@ def create_app(
     app.state.ibkr_enabled = ibkr_enabled
     app.state.portfolio_reader = portfolio_reader
     app.state.run_thread = None
+    app.state.backfill_thread = None
 
     for module in (routes_dashboard, routes_accounts, routes_account, routes_orders,
                    routes_watchlists, routes_settings, routes_runs):

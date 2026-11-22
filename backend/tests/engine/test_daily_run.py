@@ -2,7 +2,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from invstr.accounts import create_account
 from invstr.calendar import TORONTO, is_run_day
@@ -11,6 +11,7 @@ from invstr.engine import daily_run
 from invstr.engine.daily_run import RUN_LOCK, RunInProgress, catch_up, days_to_run, run_day
 from invstr.models import (
     AccountSnapshot,
+    Bar,
     CashEntry,
     Order,
     Position,
@@ -312,6 +313,29 @@ def test_catch_up_stops_at_failed_day(session_factory):
     with session_factory() as s:
         [t] = s.scalars(select(Trade)).all()
         assert t.fill_date == MISSED[3]
+
+
+def test_catch_up_backfills_symbols_without_bars(session_factory):  # Important 1a
+    with session_factory() as s:
+        _, src = _world(s)
+    assert [r.status for r in catch_up(session_factory, _at(D_LAST), [src])] == ["OK"]
+    with session_factory() as s:  # added after the run: one on a watchlist, one not
+        wl = s.scalar(select(Watchlist).where(Watchlist.name == "Main"))
+        for t in ("NEW", "LONE"):
+            s.add(Symbol(ticker=t, currency="CAD", exchange="", name=t))
+        s.flush()
+        s.add(WatchlistItem(watchlist_id=wl.id,
+                            symbol_id=s.scalar(select(Symbol.id).where(Symbol.ticker == "NEW"))))
+        s.commit()
+    src.bars["NEW"] = src.bars["LONE"] = make_bars(START, [10.0] * 40)
+
+    assert catch_up(session_factory, _at(D_LAST), [src]) == []  # no outstanding day
+
+    with session_factory() as s:
+        for t in ("NEW", "LONE"):
+            sid = s.scalar(select(Symbol.id).where(Symbol.ticker == t))
+            last = s.scalar(select(func.max(Bar.date)).where(Bar.symbol_id == sid))
+            assert last == D_LAST, t
 
 
 def test_catch_up_skipped_when_locked(session_factory):

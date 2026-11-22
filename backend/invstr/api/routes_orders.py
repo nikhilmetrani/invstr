@@ -84,7 +84,7 @@ def preview(account_id: AccountDep, body: OrderBody, request: Request, s: Sessio
     last = px(bar.close) if bar is not None else None
     basis = px(req.limit_price) if req.limit_price is not None else last
     if basis is None:
-        raise HTTPException(422, "no price data for this symbol yet")
+        raise HTTPException(422, "prices are being fetched; try again in a moment")
     usd = sym.currency == "USD"
     fxr = fx_on_or_before(s, today)
     rate = fxr.rate if fxr is not None else None

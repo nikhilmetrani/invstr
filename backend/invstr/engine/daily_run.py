@@ -24,7 +24,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from invstr.accounts import list_accounts
@@ -259,6 +259,27 @@ def _ran_on_time(s: Session, d: date) -> bool:
         Run.market_date == d, Run.status != "FAILED", Run.late.is_(False)).limit(1)) is not None
 
 
+def _backfill_new_symbols(session_factory: Callable[[], Session],
+                          sources: list[BarSource]) -> None:
+    """Fetch history for run symbols and any symbol with no bar yet, through the latest OK
+    market date, so a symbol added since (a new watchlist item, a search) gets a price
+    without waiting for the next market day. Never fails the catch-up."""
+    with session_factory() as s:
+        through = s.scalar(select(func.max(Run.market_date)).where(Run.status == "OK"))
+        if through is None:
+            return
+        no_bars = select(Symbol).where(~select(Bar.date).where(
+            Bar.symbol_id == Symbol.id).exists())
+        symbols = {sym.id: sym for sym in _day_symbols(s)}
+        symbols |= {sym.id: sym for sym in s.scalars(no_bars)}
+        try:
+            backfill_bars(s, sorted(symbols.values(), key=lambda x: x.id), through, sources)
+            s.commit()
+        except Exception:  # the days themselves already committed
+            s.rollback()
+            log.exception("bar backfill after catch-up failed")
+
+
 def catch_up(session_factory: Callable[[], Session], now: datetime,
              sources: list[BarSource]) -> list[Run]:
     """Run every outstanding day in ascending order, each in its own session.
@@ -289,6 +310,7 @@ def catch_up(session_factory: Callable[[], Session], now: datetime,
                     out.append(failed or Run(market_date=d, status="FAILED", late=late,
                                              message=f"{type(e).__name__}: {e}"))
                     break
+        _backfill_new_symbols(session_factory, sources)
         return out
     finally:
         RUN_LOCK.release()

@@ -1062,3 +1062,43 @@ def test_import_422_names_symbols_without_price_data(tmp_path):  # Critical 1
         assert (r.status_code, r.json()["detail"]) == (422, "no price data for: ZZZ, YYY")
         with db(c) as s:
             assert s.scalar(select(Position).where(Position.account_id == acc)) is None
+
+
+def test_new_symbol_gets_bars_in_the_background(tmp_path):  # Important 1b
+    src = _flat_source("SHOP")
+    with make_client(tmp_path, sources=[src]) as c:
+        r = c.post("/api/symbols", json={"ticker": "SHOP", "currency": "CAD"})
+        assert r.status_code == 201
+        c.app.state.backfill_thread.join(5)
+        sid = r.json()["id"]
+        with db(c) as s:
+            from invstr.data.store import last_close_on_or_before
+            assert last_close_on_or_before(s, sid, FRI).date == FRI
+        # the ticket preview now has a price
+        p = c.post(f"{A}/orders/preview", json={"symbol_id": sid, "side": "BUY", "shares": 1,
+                                               "order_type": "MARKET"})
+        assert p.status_code == 200, p.text
+        # an existing symbol starts no fetch
+        c.app.state.backfill_thread = None
+        assert c.post("/api/symbols", json={"ticker": "SHOP", "currency": "CAD"}).status_code == 200
+        assert c.app.state.backfill_thread is None
+
+
+def test_new_symbol_backfill_skips_while_a_run_holds_the_lock(tmp_path):  # Important 1b
+    src = _flat_source("SHOP")
+    with make_client(tmp_path, sources=[src]) as c:
+        assert daily_run.RUN_LOCK.acquire()
+        try:
+            r = c.post("/api/symbols", json={"ticker": "SHOP", "currency": "CAD"})
+            c.app.state.backfill_thread.join(5)
+        finally:
+            daily_run.RUN_LOCK.release()
+        assert r.status_code == 201 and src.calls == []
+
+
+def test_preview_without_price_says_it_is_being_fetched(client):  # Important 1c
+    sid = new_symbol_id(client, "NOPX")
+    r = client.post(f"{A}/orders/preview", json={"symbol_id": sid, "side": "BUY", "shares": 1,
+                                                 "order_type": "MARKET"})
+    assert (r.status_code, r.json()["detail"]) == (
+        422, "prices are being fetched; try again in a moment")

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
+import threading
 from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
@@ -11,9 +13,12 @@ from sqlalchemy.orm import Session
 
 from invstr.api.deps import SessionDep
 from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
+from invstr.calendar import latest_completed_session
 from invstr.data.types import SourceUnavailable
+from invstr.engine.daily_run import RUN_LOCK, backfill_bars
 from invstr.models import Symbol, Watchlist, WatchlistItem
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 CURRENCIES = {"CAD", "USD"}
 
@@ -156,12 +161,45 @@ def search_symbols(request: Request, q: str = Query(min_length=1)):
              "con_id": r.con_id} for r in refs]
 
 
+def start_backfill(request: Request, symbol_id: int) -> None:
+    """Fetch a new symbol's history in a background thread so the ticket has a price now.
+
+    Skipped if a run holds RUN_LOCK (the fetch uses the runs' sources and client id); the
+    run's own catch-up backfills symbols without bars when it finishes."""
+    state = request.app.state
+    now = state.clock()
+
+    def work() -> None:
+        if not RUN_LOCK.acquire():
+            log.info("bar backfill skipped: a run is in progress")
+            return
+        try:
+            through = latest_completed_session(now)
+            if through is None:
+                return
+            with state.session_factory() as s:
+                backfill_bars(s, [s.get(Symbol, symbol_id)], through, state.sources)
+                s.commit()
+        except Exception:
+            log.exception("bar backfill crashed")
+        finally:
+            RUN_LOCK.release()
+
+    thread = threading.Thread(target=work, name="bar-backfill", daemon=True)
+    state.backfill_thread = thread
+    thread.start()
+
+
 @router.post("/symbols")
-def upsert_symbol(body: SymbolBody, response: Response, s: SessionDep):
-    """Resolve a search result to a Symbol row without touching any watchlist."""
+def upsert_symbol(body: SymbolBody, request: Request, response: Response, s: SessionDep):
+    """Resolve a search result to a Symbol row without touching any watchlist.
+
+    A new symbol's price history is fetched in the background."""
     existed = s.scalar(select(Symbol.id).where(
         Symbol.ticker == body.ticker, Symbol.currency == body.currency)) is not None
     sym = _find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
     s.commit()
+    if not existed:
+        start_backfill(request, sym.id)
     response.status_code = 200 if existed else 201
     return jsonable(_symbol_view(sym))
