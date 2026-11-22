@@ -182,7 +182,7 @@ export const setStop = (a: number, positionId: number, price: string | null) =>
   request<PositionView>(`${acct(a)}/positions/${positionId}/stop`, json("PUT", { stop_price: price }));
 
 // --- holdings import ---
-export interface ImportRowIn { ticker: string; exchange?: string; currency: string; shares: string; avg_cost: string }
+export interface ImportRowIn { ticker: string; exchange?: string; currency: string; shares: string; avg_cost: string; symbol_id?: number }
 export interface ImportPreviewRow {
   row: { ticker: string; exchange: string; currency: string; shares: string; avg_cost: string };
   symbol_id: number | null; shares: number;

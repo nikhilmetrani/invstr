@@ -8,7 +8,7 @@ import {
 
 type Tab = "ibkr" | "csv" | "manual";
 interface Item { key: number; p: ImportPreviewRow; symbolId: number | null; label?: string; excluded: boolean }
-interface Typed { key: number; ref: SymbolRef | null; shares: string; avg_cost: string }
+interface Typed { key: number; ref: SymbolRef | null; symbolId: number | null; shares: string; avg_cost: string }
 
 const TEMPLATE = "ticker,exchange,currency,shares,avg_cost\nAAPL,NASDAQ,USD,10,150.00\n";
 const TEMPLATE_HREF = `data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE)}`;
@@ -55,7 +55,8 @@ export default function Import() {
   const [items, setItems] = useState<Item[] | null>(null);
   const [cad, setCad] = useState("0");
   const [usd, setUsd] = useState("0");
-  const [typed, setTyped] = useState<Typed[]>([{ key: 0, ref: null, shares: "", avg_cost: "" }]);
+  const [typed, setTyped] = useState<Typed[]>([{ key: 0, ref: null, symbolId: null, shares: "", avg_cost: "" }]);
+  const [cashFromIbkr, setCashFromIbkr] = useState(false);
   const [ibkrAccounts, setIbkrAccounts] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -69,7 +70,12 @@ export default function Import() {
 
   const preview = useMutation({
     mutationFn: (body: { csv: string } | { rows: ImportRowIn[] }) => importPreview(accountId, body),
-    onSuccess: show, onError: fail,
+    onSuccess: (rows) => {
+      show(rows);
+      // IBKR's cash belongs to the IBKR holdings, not to a CSV or typed import.
+      if (cashFromIbkr) { setCad("0"); setUsd("0"); setCashFromIbkr(false); }
+    },
+    onError: fail,
   });
   const ibkr = useMutation({
     mutationFn: (c?: string) => importIbkr(accountId, c),
@@ -77,7 +83,7 @@ export default function Import() {
       setIbkrAccounts(r.accounts);
       if (r.preview.length === 0 && r.accounts.length > 1) { setItems(null); return; }
       show(r.preview);
-      setCad(r.cash.CAD ?? "0"); setUsd(r.cash.USD ?? "0");
+      setCad(r.cash.CAD ?? "0"); setUsd(r.cash.USD ?? "0"); setCashFromIbkr(true);
     },
     onError: (e) => fail(e instanceof ApiError && e.status === 503 ? "IBKR gateway not connected" : e),
   });
@@ -85,6 +91,13 @@ export default function Import() {
     mutationFn: ({ key, ref }: { key: number; ref: SymbolRef }) => upsertSymbol(ref).then((s) => ({ key, ref, id: s.id })),
     onSuccess: ({ key, ref, id }) => setItems((cur) => cur && cur.map((it) =>
       it.key === key ? { ...it, symbolId: id, label: `${ref.ticker} ${ref.exchange}` } : it)),
+    onError: fail,
+  });
+
+  // A typed row's search result is resolved to a symbol once, here, so the preview matches it.
+  const pickTyped = useMutation({
+    mutationFn: ({ key, ref }: { key: number; ref: SymbolRef }) => upsertSymbol(ref).then((s) => ({ key, ref, id: s.id })),
+    onSuccess: ({ key, ref, id }) => setTyped((cur) => cur.map((r) => (r.key === key ? { ...r, ref, symbolId: id } : r))),
     onError: fail,
   });
 
@@ -122,12 +135,12 @@ export default function Import() {
     setItems((cur) => cur && cur.map((it) => (it.key === key ? { ...it, ...patch } : it)));
   const setRow = (key: number, patch: Partial<Typed>) =>
     setTyped((cur) => cur.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  const typedReady = typed.filter((r) => r.ref && r.shares && r.avg_cost);
+  const typedReady = typed.filter((r) => r.ref && r.symbolId != null && r.shares && r.avg_cost);
   const reviewTyped = () => {
     setError("");
     preview.mutate({ rows: typedReady.map((r) => ({
       ticker: r.ref!.ticker, exchange: r.ref!.exchange, currency: r.ref!.currency,
-      shares: r.shares, avg_cost: r.avg_cost })) });
+      shares: r.shares, avg_cost: r.avg_cost, symbol_id: r.symbolId! })) });
   };
 
   const name = settings.data?.name ?? "this account";
@@ -179,8 +192,8 @@ export default function Import() {
             <div key={r.key} className="row">
               {r.ref ? (
                 <span><b>{r.ref.ticker}</b> <span className="muted small">{r.ref.exchange}</span>{" "}
-                  <button type="button" className="link" onClick={() => setRow(r.key, { ref: null })}>change</button></span>
-              ) : <SymbolSearch label={`Search symbol ${r.key + 1}`} onPick={(ref) => setRow(r.key, { ref })} />}
+                  <button type="button" className="link" onClick={() => setRow(r.key, { ref: null, symbolId: null })}>change</button></span>
+              ) : <SymbolSearch label={`Search symbol ${r.key + 1}`} onPick={(ref) => pickTyped.mutate({ key: r.key, ref })} />}
               <input type="number" aria-label={`Shares ${r.key + 1}`} placeholder="Shares" value={r.shares}
                 onChange={(e) => setRow(r.key, { shares: e.target.value })} />
               <input type="number" aria-label={`Avg cost ${r.key + 1}`} placeholder="Avg cost" value={r.avg_cost}
@@ -189,7 +202,7 @@ export default function Import() {
             </div>
           ))}
           <div className="row">
-            <button type="button" onClick={() => setTyped((c) => [...c, { key: c.length, ref: null, shares: "", avg_cost: "" }])}>
+            <button type="button" onClick={() => setTyped((c) => [...c, { key: c.length, ref: null, symbolId: null, shares: "", avg_cost: "" }])}>
               Add row
             </button>
             <button type="button" className="primary" disabled={typedReady.length === 0 || preview.isPending}
@@ -210,7 +223,13 @@ export default function Import() {
               <tbody>
                 {items.map((it) => {
                   const unmatched = it.p.status === "UNMATCHED" && it.symbolId == null;
-                  const status = it.p.status === "UNMATCHED" && it.symbolId != null ? "OK" : it.p.status;
+                  // Fractional shares stay reported as floored, also once an unmatched row is resolved.
+                  const floored = it.p.status !== "INVALID" && Number(it.p.row.shares) !== it.p.shares;
+                  const floorNote = floored ? `${Number(it.p.row.shares)} → ${it.p.shares}` : "";
+                  const status = unmatched ? "UNMATCHED" : floored ? "FLOORED" : it.p.status === "UNMATCHED" ? "OK" : it.p.status;
+                  const note = it.p.status === "UNMATCHED"
+                    ? [unmatched ? it.p.note : "", floorNote].filter(Boolean).join(" · ")
+                    : it.p.note || floorNote;
                   return (
                     <tr key={it.key} style={it.excluded ? { opacity: 0.5 } : undefined}>
                       <td>{it.p.row.ticker} <span className="muted small">{it.label ?? it.p.row.exchange} · {it.p.row.currency}</span></td>
@@ -218,7 +237,7 @@ export default function Import() {
                       <td>{it.p.row.avg_cost}</td>
                       <td>
                         <span className="tag">{BADGE[status]}</span>{" "}
-                        {it.p.note && <span className="muted small">{it.p.note}</span>}
+                        {note && <span className="muted small">{note}</span>}
                         {unmatched && !it.excluded && (
                           <SymbolSearch label={`Resolve ${it.p.row.ticker}`}
                             onPick={(ref) => resolve.mutate({ key: it.key, ref })} />

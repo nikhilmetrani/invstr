@@ -80,7 +80,7 @@ describe("Import", () => {
   });
 
   it("manual rows import", async () => {
-    const calls = setup({ preview: [prow("AAPL", "OK")] });
+    const calls = setup({ preview: [prow("AAPL", "OK", { symbol_id: 9 })] });
     await userEvent.click(screen.getByRole("tab", { name: "Type in" }));
     await userEvent.type(screen.getByLabelText("Search symbol 1"), "AAPL");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
@@ -89,11 +89,45 @@ describe("Import", () => {
     await userEvent.type(screen.getByLabelText("Avg cost 1"), "150");
     await userEvent.click(screen.getByRole("button", { name: "Review" }));
     await screen.findByRole("region", { name: "Review" });
+    // the picked result is resolved to a symbol once, and the preview carries its id
+    expect(calls.filter((c) => c.url === "/api/symbols" && c.method === "POST")).toHaveLength(1);
     const pv = calls.find((c) => c.url.endsWith("/import/preview"))!;
-    expect(pv.body.rows).toEqual([{ ticker: "AAPL", exchange: "NASDAQ", currency: "USD", shares: "10", avg_cost: "150" }]);
+    expect(pv.body.rows).toEqual([{ ticker: "AAPL", exchange: "NASDAQ", currency: "USD", shares: "10", avg_cost: "150", symbol_id: 9 }]);
+    expect(screen.queryByLabelText("Resolve AAPL")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByText("HOME");
-    expect(calls.find((c) => c.url === "/api/accounts/1/import")!.body.rows).toEqual([{ symbol_id: 5, shares: 10, avg_cost: "150" }]);
+    expect(calls.filter((c) => c.url.startsWith("/api/symbols/search"))).toHaveLength(1);
+    expect(calls.find((c) => c.url === "/api/accounts/1/import")!.body.rows).toEqual([{ symbol_id: 9, shares: 10, avg_cost: "150" }]);
+  });
+
+  it("a resolved unmatched row with fractional shares stays floored", async () => {
+    setup({ preview: [prow("AAPL", "UNMATCHED", {
+      row: { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", shares: "10.5", avg_cost: "150" },
+      note: "symbol not found; search for it" })] });
+    await upload();
+    expect(await screen.findByText("10.5 → 10", { exact: false })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Resolve AAPL"), "AAPL");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await userEvent.click(await screen.findByRole("button", { name: /AAPL NASDAQ/ }));
+    expect(await screen.findByText("Floored")).toBeInTheDocument();
+    expect(screen.getByText("10.5 → 10")).toBeInTheDocument();
+    expect(screen.queryByText("OK")).not.toBeInTheDocument();
+  });
+
+  it("IBKR cash does not carry into a CSV import", async () => {
+    const calls = setup({ ibkr: { accounts: ["U1"], preview: [prow("AAPL", "OK")], cash: { CAD: "7", USD: "3" } },
+      preview: [prow("AAPL", "OK")] });
+    await userEvent.click(screen.getByRole("tab", { name: "From IBKR" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Load from IBKR" }));
+    expect(await screen.findByLabelText("Cash CAD")).toHaveValue(7);
+    await userEvent.click(screen.getByRole("tab", { name: "CSV file" }));
+    await upload();
+    await screen.findByRole("region", { name: "Review" });
+    await vi.waitFor(() => expect(screen.getByLabelText("Cash CAD")).toHaveValue(0));
+    expect(screen.getByLabelText("Cash USD")).toHaveValue(0);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("HOME");
+    expect(calls.find((c) => c.url === "/api/accounts/1/import")!.body.cash).toEqual({ CAD: "0", USD: "0" });
   });
 
   it("ibkr multiple accounts shows picker", async () => {
