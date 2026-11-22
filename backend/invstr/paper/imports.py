@@ -17,6 +17,7 @@ from invstr.models import AccountFlow, Order, Position, Symbol
 from invstr.money import cash as to_cash
 from invstr.money import px
 from invstr.paper.cash import CURRENCIES, balances, deposit, withdraw
+from invstr.paper.orders import cancel_order
 from invstr.paper.valuation import fx_on_or_before, snapshot
 
 HEADER = ["ticker", "exchange", "currency", "shares", "avg_cost"]
@@ -139,9 +140,10 @@ def import_snapshot(s: Session, *, account_id: int, rows: list[PreviewRow],
     if usd_cash > 0 and fx_on_or_before(s, on) is None:
         raise NoRate(NO_RATE)
 
-    for o in s.scalars(select(Order).where(Order.account_id == account_id,
-                                           Order.status == "PENDING")):
-        o.status, o.note = "CANCELLED", "cancelled by re-import"
+    for o in list(s.scalars(select(Order).where(Order.account_id == account_id,
+                                                Order.status == "PENDING"))):
+        cancel_order(s, o.id, account_id=account_id)  # releases its signal, as a manual cancel
+        o.note = "cancelled by re-import"
     if old or not _is_empty(s, account_id):
         for p in old:
             p.status, p.closed_on = "REPLACED", on

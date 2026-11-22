@@ -107,6 +107,27 @@ def test_reimport_replaces_and_cancels_orders(s):
     assert "re-import" in {c.note for c in s.scalars(select(CashEntry)) if c.kind == "WITHDRAWAL"}
 
 
+def test_reimport_releases_signals_of_cancelled_orders(s):  # Minor 1
+    from invstr.models import Signal, SignalAction, Strategy
+
+    sym = symbol(s, "AAA")
+    do_import(s, [row(shares="10", cost="10")], {"CAD": D("50")})
+    st = Strategy(name="S", definition={}, active=True)
+    s.add(st)
+    s.flush()
+    sig = Signal(run_date=FRI, strategy_id=st.id, symbol_id=sym.id, side="BUY",
+                 close=D("10"), indicator_value=1.0, rank_score=1.0, status="NEW")
+    s.add(sig)
+    s.flush()
+    s.add(Order(account_id=1, symbol_id=sym.id, side="BUY", shares=1, fill_on=MON,
+                signal_id=sig.id))
+    s.add(SignalAction(signal_id=sig.id, account_id=1, status="ACTED"))
+    s.flush()
+    do_import(s, [row(shares="4", cost="11")], {"CAD": D("20")}, on=MON, replace=True)
+    assert s.scalar(select(Order)).status == "CANCELLED"
+    assert s.get(SignalAction, (sig.id, 1)) is None  # the signal shows again
+
+
 def test_reimport_same_day_twr_zero(s):
     sym = symbol(s, "AAA")
     load_bars(s, sym, [bar(FRI, 10), bar(MON, 10)])
