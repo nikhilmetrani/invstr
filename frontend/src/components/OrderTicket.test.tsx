@@ -178,6 +178,24 @@ describe("OrderTicket", () => {
     expect(await screen.findByText("shares must be positive")).toBeInTheDocument();
   });
 
+  it("blocks review while the preview fails, shows why, and retries", async () => {
+    let fail = true;
+    const { calls } = setup();
+    const base = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+    vi.stubGlobal("fetch", async (u: string, i?: RequestInit) =>
+      fail && u.endsWith("/orders/preview")
+        ? new Response(JSON.stringify({ detail: "prices are being fetched; try again in a moment" }), { status: 422 })
+        : base(u, i));
+    await userEvent.type(screen.getByLabelText("Shares"), "5");
+    expect(await screen.findByText("prices are being fetched; try again in a moment")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review buy" })).toBeDisabled();
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
+    expect(screen.queryByText("prices are being fetched; try again in a moment")).not.toBeInTheDocument();
+    expect(calls.some((c) => c.url.endsWith("/orders/preview"))).toBe(true);
+  });
+
   it("close button calls onClose", async () => {
     const { onClose } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Close ticket" }));

@@ -128,7 +128,8 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   if (side === "BUY" && stopChoice === "NONE" && holdings.some((h) => h.source === "APP"))
     warnings.push(`this removes the stop on your existing ${symbol.ticker} holding`);
 
-  const stale = debounced !== key || preview.isFetching;
+  // No blind orders: Review needs a current, successful preview.
+  const stale = debounced !== key || preview.isFetching || preview.isError || !p;
   const blocked = sharesN < 1 || !limitOk || !stopOk || (side === "SELL" && !selected) || overHeld;
   const verb = side === "BUY" ? "buy" : "sell";
 
@@ -225,7 +226,12 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
           <div><span>Buying power after</span><span>{money(p.buying_power_after_cad, "CAD")}</span></div>
         </div>
       )}
-      {preview.error && <div className="tk-warn" role="alert">{(preview.error as Error).message}</div>}
+      {preview.error && !preview.isFetching && (
+        <div className="tk-warn" role="alert">
+          {(preview.error as Error).message}{" "}
+          <button type="button" className="link" onClick={() => void preview.refetch()}>Try again</button>
+        </div>
+      )}
       {warnings.length > 0 && (
         <ul className="tk-warn plain">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
       )}
