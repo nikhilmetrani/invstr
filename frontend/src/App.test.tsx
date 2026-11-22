@@ -20,7 +20,8 @@ describe("App routes", () => {
   it("/ goes to the last used account", async () => {
     localStorage.setItem("invstr.account", "2");
     mount("/");
-    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
+    // Home loads account 2's dashboard (mocked as 404 here), so its error shows.
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the account");
     expect(await screen.findByText(/RSI swing/)).toBeInTheDocument();
   });
 

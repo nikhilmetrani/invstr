@@ -1,0 +1,74 @@
+import { useState } from "react";
+import type { Currency, PositionView } from "../api";
+import { price } from "../format";
+
+const money = (v: string, c: Currency) => {
+  const p = price(v.replace("-", ""));
+  return `${v.startsWith("-") ? "-" : ""}${c === "USD" ? "US" : ""}${p}`;
+};
+const signed = (v: string, c: Currency) => `${Number(v) < 0 ? "" : "+"}${money(v, c)}`;
+
+export default function HoldingsList({ positions, selectedId, onSell, onSaveStop }: {
+  positions: PositionView[]; selectedId: number | null;
+  onSell: (p: PositionView) => void;
+  onSaveStop: (p: PositionView, stop: string | null) => Promise<unknown>;
+}) {
+  const [menu, setMenu] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [stop, setStop] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  if (positions.length === 0) return <p className="muted small">No holdings yet.</p>;
+
+  const save = async (p: PositionView, value: string | null) => {
+    setError(null);
+    try { await onSaveStop(p, value); setEditing(null); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not save the stop"); }
+  };
+
+  return (
+    <div>
+      {positions.map((p) => {
+        const pnl = p.unrealized_pnl;
+        return (
+          <div key={p.id} className={p.id === selectedId ? "hrow sel" : "hrow"}>
+            <button type="button" className="hrow-main" onClick={() => onSell(p)}>
+              <span>
+                <span className="t">{p.ticker}</span>
+                {p.source !== "APP" && <span className="tag">Imported</span>}
+                <span className="s">
+                  {p.shares} sh · avg {money(p.avg_cost, p.currency)} ·{" "}
+                  {p.stop_price ? `stop ${money(p.stop_price, p.currency)}` : "no stop"}
+                </span>
+              </span>
+              <span className="right">
+                {p.market_value ? money(p.market_value, p.currency) : "n/a"}
+                {pnl != null && <span className={`s ${Number(pnl) < 0 ? "dn" : "up"}`}>{signed(pnl, p.currency)}</span>}
+              </span>
+            </button>
+            <button type="button" className="kebab" aria-label={`Menu for ${p.ticker}`} aria-haspopup="menu"
+              aria-expanded={menu === p.id} onClick={() => setMenu(menu === p.id ? null : p.id)}>⋯</button>
+            {menu === p.id && (
+              <div className="hmenu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setMenu(null); onSell(p); }}>Sell</button>
+                <button type="button" role="menuitem" onClick={() => {
+                  setMenu(null); setEditing(p.id); setStop(p.stop_price ?? ""); setError(null);
+                }}>Edit stop</button>
+              </div>
+            )}
+            {editing === p.id && (
+              <form className="stopform" onSubmit={(e) => { e.preventDefault(); void save(p, stop.trim() || null); }}>
+                <label>Stop price <input type="number" step="0.01" min="0" value={stop}
+                  onChange={(e) => setStop(e.target.value)} /></label>
+                <button type="submit" className="primary">Save stop</button>
+                {p.stop_price && <button type="button" className="link" onClick={() => void save(p, null)}>Remove stop</button>}
+                <button type="button" className="link" onClick={() => setEditing(null)}>Cancel</button>
+                {error && <span className="error small" role="alert">{error}</span>}
+              </form>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

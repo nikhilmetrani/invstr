@@ -1,0 +1,31 @@
+import type { SignalRow } from "../api";
+
+function detail(s: SignalRow): string {
+  const parts = [s.side === "BUY" ? "Buy" : "Sell"];
+  if (s.indicator_value != null) parts.push(`RSI ${s.indicator_value.toFixed(1)}`);
+  if (s.side === "SELL") parts.push(`you hold ${s.shares ?? s.suggested_shares ?? 0}`);
+  else if (!s.fundable && s.unfundable_reason) parts.push(s.unfundable_reason);
+  else if (s.suggested_shares != null) parts.push(`${s.suggested_shares} sh suggested`);
+  return parts.join(" · ");
+}
+
+export default function SignalList({ signals, selectedId, onOpen, onSkip, busy }: {
+  signals: SignalRow[]; selectedId: number | null; busy: boolean;
+  onOpen: (s: SignalRow) => void; onSkip: (s: SignalRow) => void;
+}) {
+  if (signals.length === 0) return <p className="muted small">No signals today.</p>;
+  return (
+    <div>
+      {signals.map((s) => (
+        <div key={s.id} className={s.id === selectedId ? "hrow sel" : "hrow"}>
+          <button type="button" className="hrow-main" onClick={() => onOpen(s)}>
+            <span><span className="t">{s.ticker}</span><span className="s">{detail(s)}</span></span>
+            <span className={s.side === "BUY" ? "pill" : "pill o"}>{s.side === "BUY" ? "Buy" : "Sell"}</span>
+          </button>
+          <button type="button" className="link small" aria-label={`Skip ${s.ticker}`} disabled={busy}
+            onClick={() => onSkip(s)}>Skip</button>
+        </div>
+      ))}
+    </div>
+  );
+}

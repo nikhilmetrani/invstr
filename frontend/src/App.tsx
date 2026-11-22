@@ -29,7 +29,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<RootRedirect />} />
-      <Route path="/a/:accountId" element={page(<Home />)} />
+      <Route path="/a/:accountId" element={<Home />} />
       <Route path="/a/:accountId/activity" element={page(<Activity />)} />
       <Route path="/accounts" element={page(<Accounts />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
