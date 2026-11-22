@@ -23,6 +23,7 @@ from invstr.api.schemas import (
     ImportPreviewBody,
     jsonable,
 )
+from invstr.data.ibkr import UnknownIbkrAccount
 from invstr.data.types import SourceUnavailable
 from invstr.models import Strategy, Symbol
 from invstr.money import cash
@@ -127,6 +128,8 @@ def import_ibkr(account_id: AccountDep, body: IbkrImportBody, request: Request, 
         raise HTTPException(409, "IBKR not enabled")
     try:
         pf = reader(body.account_code)
+    except UnknownIbkrAccount as e:
+        raise HTTPException(422, str(e)) from e
     except SourceUnavailable as e:
         raise HTTPException(503, "IBKR gateway not connected") from e
     return jsonable({"accounts": pf.accounts, "preview": preview(s, pf.rows), "cash": pf.cash})

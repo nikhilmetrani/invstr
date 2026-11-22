@@ -919,7 +919,7 @@ def new_symbol_id(client, ticker="IMP", ccy="CAD") -> int:
 
 
 def test_import_preview_and_ibkr_endpoints(tmp_path):
-    from invstr.data.ibkr import IbkrPortfolio
+    from invstr.data.ibkr import IbkrPortfolio, UnknownIbkrAccount
     from invstr.paper.imports import ImportRow
 
     def reader(code):
@@ -945,10 +945,19 @@ def test_import_preview_and_ibkr_endpoints(tmp_path):
     def down(code):
         raise SourceUnavailable("x")
 
+    def unknown(code):
+        raise UnknownIbkrAccount("unknown IBKR account ZZ")
+
     app = create_app(config, sources=[], start_jobs=False, clock=lambda: SAT,
                      gateway_ping=lambda: True, portfolio_reader=down)
     with TestClient(app) as c:
         assert c.post(f"{A}/import/ibkr", json={}).status_code == 503
+
+    app = create_app(config, sources=[], start_jobs=False, clock=lambda: SAT,
+                     gateway_ping=lambda: True, portfolio_reader=unknown)
+    with TestClient(app) as c:
+        r = c.post(f"{A}/import/ibkr", json={"account_code": "ZZ"})
+        assert (r.status_code, r.json()["detail"]) == (422, "unknown IBKR account ZZ")
 
     off = Config(db_path=str(tmp_path / "o.db"), data_sources=["yahoo"])
     with TestClient(create_app(off, sources=[], start_jobs=False, clock=lambda: SAT)) as c:

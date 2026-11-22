@@ -118,3 +118,24 @@ def test_reimport_same_day_twr_zero(s):
     assert snap.total_cad == snap.net_deposits_cad == D("530.00")
     snapshot(s, MON, fx_for(MON), account_id=1)
     assert twr(s, FRI, MON, account_id=1) == 0
+
+
+def test_reimport_later_day_twr_is_pure_price_return(s):
+    sym = symbol(s, "AAA")
+    load_bars(s, sym, [bar(FRI, 10), bar(MON, 12)])
+    s.add(FxRate(date=FRI, usd_cad=D("1.4"), source="t"))
+    s.flush()
+    do_import(s, [row(shares="10", cost="10")], {"CAD": D("100")})
+    snapshot(s, FRI, fx_for(FRI), account_id=1)
+    do_import(s, [row(shares="10", cost="10")], {"CAD": D("100")}, on=MON, replace=True)
+    snapshot(s, MON, fx_for(MON), account_id=1)
+    # Friday 200 -> Monday 220 on the unchanged holding; the re-import adds no return
+    assert twr(s, FRI, MON, account_id=1) == D("0.1")
+
+
+def test_import_cancels_pending_orders_even_on_empty_account(s):
+    sym = symbol(s, "AAA")
+    s.add(Order(account_id=1, symbol_id=sym.id, side="BUY", shares=1, fill_on=MON))
+    s.flush()
+    do_import(s, [row()], {})
+    assert s.scalar(select(Order.status)) == "CANCELLED"

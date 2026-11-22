@@ -51,6 +51,10 @@ def _merge_adjusted(trades, adjusted, start: date, end: date) -> list[Bar]:
     return out
 
 
+class UnknownIbkrAccount(SourceUnavailable):
+    """The requested account code is not managed by this login."""
+
+
 @dataclass
 class IbkrPortfolio:
     accounts: list[str]
@@ -165,7 +169,7 @@ class IbkrSource:
                 return IbkrPortfolio(accounts)
             code = account_code or (accounts[0] if accounts else "")
             if code not in accounts:
-                raise SourceUnavailable(f"ibkr: unknown account {code!r}")
+                raise UnknownIbkrAccount(f"unknown IBKR account {code}")
             rows = []
             for p in ib.positions(code):
                 c = p.contract
@@ -173,10 +177,15 @@ class IbkrSource:
                     continue
                 rows.append(ImportRow(c.symbol, c.primaryExchange or "", c.currency,
                                       Decimal(str(p.position)), Decimal(str(p.avgCost))))
-            bal = {"CAD": Decimal(0), "USD": Decimal(0)}
-            for v in ib.accountValues(code):
-                if v.account == code and v.tag == "CashBalance" and v.currency in bal:
+            # accountValues() only caches the default account; ask for this one explicitly
+            # (a read-only account-summary request).
+            bal: dict[str, Decimal] = {}
+            for v in await ib.accountSummaryAsync(code):
+                if v.account == code and v.tag == "CashBalance" and v.currency in _CURRENCIES:
                     bal[v.currency] = Decimal(v.value)
+            if not bal:
+                raise SourceUnavailable(f"ibkr: no cash balances returned for account {code}")
+            bal = {c: bal.get(c, Decimal(0)) for c in ("CAD", "USD")}
             return IbkrPortfolio(accounts, rows, bal)
 
         return self._run(work)

@@ -138,10 +138,10 @@ def import_snapshot(s: Session, *, account_id: int, rows: list[PreviewRow],
     if usd_cash > 0 and fx_on_or_before(s, on) is None:
         raise NoRate(NO_RATE)
 
+    for o in s.scalars(select(Order).where(Order.account_id == account_id,
+                                           Order.status == "PENDING")):
+        o.status, o.note = "CANCELLED", "cancelled by re-import"
     if old or not _is_empty(s, account_id):
-        for o in s.scalars(select(Order).where(Order.account_id == account_id,
-                                               Order.status == "PENDING")):
-            o.status, o.note = "CANCELLED", "cancelled by re-import"
         for p in old:
             p.status, p.closed_on = "REPLACED", on
         for ccy, bal in balances(s, account_id=account_id).items():
