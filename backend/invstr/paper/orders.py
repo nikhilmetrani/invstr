@@ -14,7 +14,7 @@ from invstr.calendar import next_fill_date
 from invstr.data.store import FxResult, bar_on
 from invstr.models import CashEntry, Order, Position, Signal, Symbol, Trade
 from invstr.money import D, cash, px
-from invstr.paper.cash import balances, convert
+from invstr.paper.cash import InsufficientCash, balances, convert
 from invstr.paper.positions import close_position, exposure_for_symbol
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import SizingInput, size_position, stop_for
@@ -64,6 +64,10 @@ def place_order(
         if pos.symbol_id != symbol_id:
             raise ValueError("position does not hold this symbol")
 
+    sig = s.get(Signal, signal_id) if signal_id is not None else None
+    if signal_id is not None and sig is None:
+        raise ValueError(f"unknown signal: {signal_id}")
+
     pending = select(Order.id).where(Order.status == "PENDING")
     strategy_match = (
         Order.strategy_id.is_(None) if strategy_id is None else Order.strategy_id == strategy_id
@@ -84,10 +88,7 @@ def place_order(
         fill_on=next_fill_date(now, sym.currency), status="PENDING",
     )
     s.add(order)
-    if signal_id is not None:
-        sig = s.get(Signal, signal_id)
-        if sig is None:
-            raise ValueError(f"unknown signal: {signal_id}")
+    if sig is not None:
         sig.status = "ACTED"
     s.flush()
     return order
@@ -193,7 +194,7 @@ def _fill_buy(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResul
         return _finish(order, "REJECTED", NO_ROOM)
 
     commission = cash(settings.commission_per_trade)
-    bal = balances(s)
+    bal = balances(s, as_of=d)  # never fund a fill on d with cash dated after d
     affordable = max_affordable_shares(price, sym.currency, bal, fx.rate,
                                        settings.fx_charge_pct, commission)
     n = min(sizing.shares, affordable)
@@ -229,6 +230,9 @@ def _fill_buy(s, order: Order, sym: Symbol, price: Decimal, d: date, fx: FxResul
     if usd:
         shortfall = cost + commission - bal["USD"]
         if shortfall > 0:
+            # Guaranteed by max_affordable_shares; re-checked against as-of-d CAD before writing.
+            if bal["CAD"] - _usd_conversion(shortfall, fx.rate, settings.fx_charge_pct) < 0:
+                raise InsufficientCash(f"shortfall conversion for trade {trade.id} unaffordable")
             for e in convert(s, from_ccy="CAD", to_ccy="USD", amount=cash(shortfall),
                              amount_is="to", rate=fx.rate, charge_pct=settings.fx_charge_pct,
                              on=d, note=f"auto-convert for trade {trade.id}"):

@@ -58,12 +58,18 @@ def close_position(
     price = px(price)
     proceeds = cash(price * pos.shares)
     # Never let commission drive the balance negative.
-    available = balances(s)[ccy] + proceeds
+    available = balances(s, as_of=on)[ccy] + proceeds
     commission = max(Decimal("0.00"), min(cash(commission), available))
+    buy_commissions = sum(
+        s.scalars(select(Trade.commission).where(
+            Trade.position_id == pos.id, Trade.side == "BUY")),
+        Decimal(0),
+    )
     trade = Trade(
         position_id=pos.id, side="SELL", shares=pos.shares, price=price, currency=ccy,
         fill_date=on, reason=reason, commission=commission,
-        realized_pnl=cash((price - pos.avg_cost) * pos.shares - commission),
+        # P&L net of every commission on the position (avg_cost stays price-only for the stop).
+        realized_pnl=cash((price - pos.avg_cost) * pos.shares - commission - buy_commissions),
         fx_rate=fx_rate if ccy == "USD" else Decimal(1),
     )
     s.add(trade)

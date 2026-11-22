@@ -299,9 +299,11 @@ def test_max_affordable_shares_respects_rounding():
     for cad_bal in ("71.05", "71.06", "71.04", "142.10", "142.09"):
         bal = {"CAD": D(cad_bal), "USD": D("0.00")}
         n = max_affordable_shares(D("50"), "USD", bal, D("1.40"), D("1.5"), D("0"))
-        usd_needed = D(50) * n
-        cad_amt = cash(usd_needed * D("1.40"))
-        assert bal["CAD"] - cad_amt - cash(cad_amt * D("0.015")) >= 0
+        def left(k, bal=bal):
+            cad_amt = cash(D(50) * k * D("1.40"))
+            return bal["CAD"] - cad_amt - cash(cad_amt * D("0.015"))
+        assert left(n) >= 0
+        assert left(n + 1) < 0  # n is the maximum
 
 
 def test_orders_untouched_before_fill_on(s):
@@ -314,3 +316,53 @@ def test_orders_untouched_before_fill_on(s):
     assert fill_orders_for(s, MON, fx_for(MON), SETTINGS) == []
     assert s.get(Order, order.id).status == "PENDING"
     assert s.scalar(select(Position)) is None
+
+
+def test_realized_pnl_includes_buy_commissions(s):
+    deposit(s, D("100000"), FRI)
+    sym = symbol(s, "AAA", "CAD")
+    tue, wed = date(2026, 11, 24), date(2026, 11, 25)
+    load_bars(s, sym, [bar(FRI, 50.0), bar(MON, 50.0), bar(tue, 40.0), bar(wed, 60.0)])
+    st = AppSettings(commission_per_trade=D("5"))
+    _buy(s, sym, risk_pct=D("0.5"))  # 100 @ 50
+    [r1] = fill_orders_for(s, MON, fx_for(MON), st)
+    place_order(s, side="BUY", symbol_id=sym.id, strategy_id=None,
+                now=datetime(2026, 11, 23, 18, 0, tzinfo=TORONTO), risk_pct=D("0.9005"))
+    # Portfolio 99995 after the first commission: (900.45 - 500) / 4 -> 100 @ 40 (merge).
+    [r2] = fill_orders_for(s, tue, fx_for(tue), st)
+    [pos] = open_positions(s)
+    assert (r1.shares, r2.shares, pos.shares, pos.avg_cost) == (100, 100, 200, D("45.0000"))
+    assert pos.stop_price == D("40.5000")  # avg_cost stays price-only
+    place_order(s, side="SELL", symbol_id=sym.id, strategy_id=None,
+                now=datetime(2026, 11, 24, 18, 0, tzinfo=TORONTO), position_id=pos.id)
+
+    [r3] = fill_orders_for(s, wed, fx_for(wed), st)
+
+    t = s.scalar(select(Trade).where(Trade.side == "SELL"))
+    # (60 - 45) * 200 - 5 (sell) - 5 - 5 (two buys)
+    assert (r3.status, t.realized_pnl) == ("FILLED", D("2985.00"))
+
+
+def test_fill_uses_cash_as_of_fill_date(s):
+    deposit(s, D("100000"), FRI)
+    big = symbol(s, "BIG", "CAD")
+    load_bars(s, big, [bar(FRI, 100.0), bar(MON, 100.0)])
+    hold(s, big, 950, "100")  # 5000 CAD cash as of MON
+    deposit(s, D("50000"), date(2026, 11, 25))  # made "today", after the replayed day
+    sym = symbol(s, "UUU", "USD")
+    _flat(s, sym)
+    _buy(s, sym)
+
+    [r] = fill_orders_for(s, MON, fx_for(MON), SETTINGS)
+
+    assert (r.status, r.shares) == ("FILLED", 70)  # not 142
+    bal = balances(s, as_of=MON)
+    assert bal["CAD"] >= 0 and bal["USD"] >= 0
+    assert bal == {"CAD": D("26.50"), "USD": D("0.00")}
+
+
+def test_unknown_signal_leaves_nothing(s):
+    sym = symbol(s, "AAA", "CAD")
+    with pytest.raises(ValueError):
+        _buy(s, sym, signal_id=9999)
+    assert s.scalar(select(Order)) is None
