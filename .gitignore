@@ -1,0 +1,13 @@
+.superpowers/
+.worktrees/
+.DS_Store
+data/
+tmpdata/
+dist/
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+.env
+*.db
+*.db-*
