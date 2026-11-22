@@ -36,3 +36,30 @@ export function gain(value: string, ccy?: Ccy): string {
   const [sign, n] = split(value);
   return `${sign || "+"}$${whole.format(n)}${ccy ? ` ${ccy}` : ""}`;
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "2026-11-20" -> "Fri 20 Nov" (adds the year when it isn't this year). Dates are calendar days, not instants. */
+export function day(iso: string, now: Date = new Date()): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const wd = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return `${wd} ${d} ${MONTHS[m - 1]}${y !== now.getFullYear() ? ` ${y}` : ""}`;
+}
+
+/** An instant ("2026-11-22T17:14:59Z") in local time: "Sun 22 Nov, 12:14". */
+export function dateTime(iso: string, now: Date = new Date()): string {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return iso;
+  const local = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  return `${day(local, now)}, ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+}
+
+/** "3 min ago", "2 h ago", or a date and time when older than a day. */
+export function ago(iso: string, now: Date = new Date()): string {
+  const mins = Math.round((now.getTime() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 24 * 60) return `${Math.round(mins / 60)} h ago`;
+  return dateTime(iso, now);
+}

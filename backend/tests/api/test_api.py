@@ -1153,3 +1153,20 @@ def test_dashboard_change_pct_matches_accounts_list(tmp_path):  # Minor 3
         header = c.get(f"{A}/dashboard").json()["account"]["change_pct"]
         listed = next(r for r in c.get("/api/accounts").json() if r["id"] == 1)["change_pct"]
         assert header == listed == "1.00"  # 1000 on 100000
+
+
+def test_status_reports_gateway_last_run_and_problems(client):
+    st = client.get("/api/status").json()
+    assert st["ibkr_enabled"] is True
+    assert st["gateway"] is None  # not checked yet; status never pings
+    assert st["last_run"] is None and st["running"] is False
+    assert st["problems"] == ["missed: 2026-11-20 not processed yet"]
+    client.app.state.monitor.check()
+    assert client.get("/api/status").json()["gateway"]["connected"] is True
+
+
+def test_status_yahoo_only_has_no_gateway(tmp_path):
+    config = Config(db_path=str(tmp_path / "y.db"), data_sources=["yahoo"])
+    with TestClient(create_app(config, sources=[], start_jobs=False, clock=lambda: SAT)) as c:
+        st = c.get("/api/status").json()
+        assert st["ibkr_enabled"] is False and st["gateway"] is None

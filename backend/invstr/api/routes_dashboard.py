@@ -17,6 +17,7 @@ from invstr.api.schemas import (
 )
 from invstr.calendar import latest_completed_session, run_days
 from invstr.data.store import last_close_on_or_before
+from invstr.engine.daily_run import RUN_LOCK
 from invstr.engine.signals import fundable_flags, visible_signals
 from invstr.models import AccountSnapshot, CashEntry, Position, Run, Signal, Strategy, Symbol
 from invstr.money import cash, px
@@ -123,6 +124,22 @@ def _recording_since(s: Session, runs: dict) -> date | None:
 @router.get("/health")
 def health():
     return {"ok": True}
+
+
+@router.get("/status")
+def status(request: Request, s: SessionDep):
+    """App-wide status for the sidebar: gateway, latest run, run problems. Never pings."""
+    monitor = request.app.state.monitor
+    runs = _latest_runs(s)
+    last_run = runs[max(runs)] if runs else None
+    return jsonable({
+        "ibkr_enabled": request.app.state.ibkr_enabled,
+        "gateway": monitor.status if monitor is not None else None,
+        "last_run": None if last_run is None else run_view(last_run),
+        "running": RUN_LOCK.locked(),
+        "problems": problems_for(runs, latest_completed_session(now_of(request)),
+                                 _recording_since(s, runs)),
+    })
 
 
 def _today_change(s: Session, today: date, total: Decimal, *, account_id: int) -> Decimal:

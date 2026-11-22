@@ -4,8 +4,10 @@ import {
   addWatchlistItem, ApiError, createWatchlist, deleteWatchlist, getWatchlists, importCsv,
   removeWatchlistItem, searchSymbols, type Watchlist,
 } from "../api";
+import Drawer from "../components/Drawer";
+import PageHeader from "../components/PageHeader";
 
-function Detail({ wl }: { wl: Watchlist }) {
+function Detail({ wl, onDeleted }: { wl: Watchlist; onDeleted: () => void }) {
   const qc = useQueryClient();
   const inval = () => qc.invalidateQueries({ queryKey: ["watchlists"] });
   const [q, setQ] = useState("");
@@ -14,6 +16,7 @@ function Detail({ wl }: { wl: Watchlist }) {
   const add = useMutation({ mutationFn: (r: Parameters<typeof addWatchlistItem>[1]) => addWatchlistItem(wl.id, r), onSuccess: inval });
   const remove = useMutation({ mutationFn: (id: number) => removeWatchlistItem(wl.id, id), onSuccess: inval });
   const imp = useMutation({ mutationFn: (text: string) => importCsv(wl.id, text), onSuccess: inval });
+  const del = useMutation({ mutationFn: () => deleteWatchlist(wl.id), onSuccess: () => { void inval(); onDeleted(); } });
   const searchError = search.error instanceof ApiError && search.error.status === 503
     ? "IBKR not connected, search unavailable" : search.error?.message;
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -21,9 +24,8 @@ function Detail({ wl }: { wl: Watchlist }) {
     if (f) setCsv(await f.text());
   };
   return (
-    <div className="card">
-      <h3>{wl.name}</h3>
-      {wl.items.length === 0 ? <p className="muted">No symbols.</p> : (
+    <div>
+      {wl.items.length === 0 ? <p className="muted">No stocks yet. Search below to add some.</p> : (
         <ul className="plain">
           {wl.items.map((s) => (
             <li className="hrow" key={s.id}>
@@ -35,7 +37,7 @@ function Detail({ wl }: { wl: Watchlist }) {
       {remove.isError && <p className="error">{remove.error.message}</p>}
 
       <form className="row" onSubmit={(e: FormEvent) => { e.preventDefault(); if (q.trim()) search.mutate(q.trim()); }}>
-        <label>Search symbols <input aria-label="Search symbols" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <input aria-label="Search symbols" placeholder="Add a stock" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="pill" type="submit">Search</button>
       </form>
       {searchError && <p className="error">{searchError}</p>}
@@ -48,7 +50,7 @@ function Detail({ wl }: { wl: Watchlist }) {
       </ul>
       {add.isError && <p className="error">{add.error.message}</p>}
 
-      <h4>Import CSV</h4>
+      <h4 className="gap">Import CSV</h4>
       <p className="muted small">Header: ticker,currency[,exchange]</p>
       <textarea aria-label="CSV text" rows={5} value={csv} onChange={(e) => setCsv(e.target.value)} />
       <div className="row">
@@ -64,42 +66,78 @@ function Detail({ wl }: { wl: Watchlist }) {
           </ul>
         </div>
       )}
+
+      <div className="drawer-sec">
+        <button type="button" className="danger-link" disabled={del.isPending}
+          onClick={() => { if (confirm(`Delete "${wl.name}"?`)) del.mutate(); }}>Delete watchlist</button>
+        {del.isError && <p className="error">{del.error.message}</p>}
+      </div>
     </div>
   );
 }
 
-export default function Watchlists() {
+function NewWatchlist({ onDone }: { onDone: (id: number) => void }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
-  const inval = () => qc.invalidateQueries({ queryKey: ["watchlists"] });
   const [name, setName] = useState("");
-  const [openId, setOpenId] = useState<number | null>(null);
-  const create = useMutation({ mutationFn: createWatchlist, onSuccess: () => { setName(""); inval(); } });
-  const del = useMutation({ mutationFn: deleteWatchlist, onSuccess: inval });
+  const create = useMutation({
+    mutationFn: createWatchlist,
+    onSuccess: (wl) => { void qc.invalidateQueries({ queryKey: ["watchlists"] }); onDone(wl.id); },
+  });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(name.trim()); }}>
+      <label className="fld">Name <input aria-label="New watchlist name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <div className="actions"><button className="primary" type="submit" disabled={!name.trim() || create.isPending}>Create</button></div>
+      {create.isError && <p className="error">{create.error.message}</p>}
+    </form>
+  );
+}
 
-  if (q.isPending) return <p className="muted">Loading…</p>;
-  if (q.isError) return <p className="error" role="alert">Could not load watchlists: {q.error.message}</p>;
-  const open = q.data.find((w) => w.id === openId);
+const MAX_CHIPS = 8;
+
+export default function Watchlists() {
+  const q = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const open = q.data?.find((w) => w.id === openId);
 
   return (
     <div>
-      <h2>Watchlists</h2>
-      <ul className="plain">
-        {q.data.map((w) => (
-          <li className="hrow" key={w.id}>
-            <button className="hrow-main" onClick={() => setOpenId(w.id)}>
-              <span className="t">{w.name}</span><span className="s">{w.items.length} symbols</span></button>
-            <button className="link" onClick={() => { if (confirm(`Delete "${w.name}"?`)) del.mutate(w.id); }}>Delete</button>
-          </li>
-        ))}
-      </ul>
-      {del.isError && <p className="error">{del.error.message}</p>}
-      <form className="row" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(name.trim()); }}>
-        <label>New watchlist <input aria-label="New watchlist name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <button className="primary" type="submit">Create</button>
-      </form>
-      {create.isError && <p className="error">{create.error.message}</p>}
-      {open && <Detail key={open.id} wl={open} />}
+      <PageHeader title="Watchlists" sub="Strategies look for signals in the stocks on these lists.">
+        <button type="button" className="primary" onClick={() => setCreating(true)}>New watchlist</button>
+      </PageHeader>
+      {q.isPending ? <p className="muted">Loading…</p>
+        : q.isError ? <p className="error" role="alert">Could not load watchlists: {q.error.message}</p>
+        : q.data.length === 0 ? <p className="muted">No watchlists yet.</p>
+        : (
+          <ul className="plain">
+            {q.data.map((w) => (
+              <li className="hrow" key={w.id}>
+                <button className="hrow-main" onClick={() => setOpenId(w.id)}>
+                  <span>
+                    <span className="t">{w.name}</span>
+                    {w.items.length === 0 ? <span className="s">Empty</span> : (
+                      <span className="chips">
+                        {w.items.slice(0, MAX_CHIPS).map((s) => <span key={s.id} className="tag">{s.ticker}</span>)}
+                        {w.items.length > MAX_CHIPS && <span className="tag">+{w.items.length - MAX_CHIPS}</span>}
+                      </span>
+                    )}
+                  </span>
+                  <span className="s">{w.items.length} {w.items.length === 1 ? "stock" : "stocks"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      {creating && (
+        <Drawer title="New watchlist" onClose={() => setCreating(false)}>
+          <NewWatchlist onDone={(id) => { setCreating(false); setOpenId(id); }} />
+        </Drawer>
+      )}
+      {open && (
+        <Drawer title={open.name} onClose={() => setOpenId(null)}>
+          <Detail key={open.id} wl={open} onDeleted={() => setOpenId(null)} />
+        </Drawer>
+      )}
     </div>
   );
 }

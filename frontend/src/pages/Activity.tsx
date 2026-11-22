@@ -2,12 +2,17 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { getLedger, type LedgerRow } from "../api";
-import { price } from "../format";
+import { day, price } from "../format";
+import PageHeader from "../components/PageHeader";
 
 type Filter = "all" | "trades" | "cash";
 const FILTERS: [Filter, string][] = [["all", "All"], ["trades", "Trades"], ["cash", "Cash"]];
 
 const FLOW_LABEL: Record<string, string> = { IMPORT: "Imported holdings", REIMPORT: "Re-imported holdings" };
+const CASH_LABEL: Record<string, string> = {
+  DEPOSIT: "Deposit", WITHDRAWAL: "Withdrawal", FX_CONVERT: "Currency conversion", FX_CHARGE: "FX fee",
+  COMMISSION: "Commission", BUY: "Buy", SELL: "Sell",
+};
 
 function Row({ r }: { r: LedgerRow }) {
   if (r.type === "flow") {
@@ -16,7 +21,7 @@ function Row({ r }: { r: LedgerRow }) {
         <div className="hrow-main static">
           <div>
             <span className="t">{FLOW_LABEL[r.kind ?? ""] ?? r.kind}</span>
-            <span className="s">{r.date}</span>
+            <span className="s">{day(r.date)}</span>
           </div>
           <div className="right"><span className="t">{price(r.amount_cad ?? "0", "CAD")}</span></div>
         </div>
@@ -29,8 +34,8 @@ function Row({ r }: { r: LedgerRow }) {
       <li className="hrow" data-kind="trade">
         <div className="hrow-main static">
           <div>
-            <span className="t">{r.side} {r.ticker}</span>
-            <span className="s">{r.date} · {r.shares} sh @ {price(r.price ?? "0", r.currency)}{r.reason ? ` · ${r.reason}` : ""}</span>
+            <span className="t">{r.side === "SELL" ? "Sold" : "Bought"} {r.ticker}</span>
+            <span className="s">{day(r.date)} · {r.shares} sh @ {price(r.price ?? "0", r.currency)}{r.reason ? ` · ${r.reason}` : ""}</span>
           </div>
           <div className="right">
             {pnl != null && <span className={`s ${Number(pnl) < 0 ? "dn" : "up"}`}>P&amp;L {price(pnl, r.currency)}</span>}
@@ -43,8 +48,8 @@ function Row({ r }: { r: LedgerRow }) {
     <li className="hrow" data-kind="cash">
       <div className="hrow-main static">
         <div>
-          <span className="t">{r.kind}</span>
-          <span className="s">{r.date}{r.note ? ` · ${r.note}` : ""}</span>
+          <span className="t">{CASH_LABEL[r.kind ?? ""] ?? r.kind}</span>
+          <span className="s">{day(r.date)}{r.note ? ` · ${r.note}` : ""}</span>
         </div>
         <div className="right"><span className="t">{price(r.amount ?? "0")} {r.currency}</span></div>
       </div>
@@ -61,13 +66,14 @@ export default function Activity() {
     filter === "all" || (filter === "trades" ? r.type !== "cash" : r.type === "cash"));
   return (
     <div>
-      <h2>Activity</h2>
-      <div className="seg" role="group" aria-label="Filter">
+      <PageHeader title="Activity">
+        <div className="seg inline" role="group" aria-label="Filter" style={{ margin: 0 }}>
         {FILTERS.map(([k, label]) => (
           <button key={k} className={filter === k ? "on" : ""} aria-pressed={filter === k}
             onClick={() => setFilter(k)}>{label}</button>
         ))}
-      </div>
+        </div>
+      </PageHeader>
       {q.isPending ? <p className="muted">Loading…</p>
         : q.isError ? <p className="error" role="alert">Could not load activity: {q.error.message}</p>
         : rows.length === 0 ? <p className="muted">Nothing here yet.</p>

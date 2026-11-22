@@ -13,7 +13,7 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy }
   signals: SignalRow[]; selectedId: number | null; busy: boolean;
   onOpen: (s: SignalRow) => void; onSkip: (s: SignalRow) => void;
 }) {
-  if (signals.length === 0) return <p className="muted small">No signals today.</p>;
+  if (signals.length === 0) return <p className="muted small">No signals today. They appear after each daily price update.</p>;
   return (
     <div>
       {signals.map((s) => (

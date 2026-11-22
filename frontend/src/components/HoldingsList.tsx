@@ -18,7 +18,7 @@ export default function HoldingsList({ positions, selectedId, onSell, onSaveStop
   const [stop, setStop] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  if (positions.length === 0) return <p className="muted small">No holdings yet.</p>;
+  if (positions.length === 0) return <p className="muted small">No holdings yet. Search a stock to buy one, or import your holdings from Accounts.</p>;
 
   const save = async (p: PositionView, value: string | null) => {
     setError(null);

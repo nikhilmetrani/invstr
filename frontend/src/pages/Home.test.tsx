@@ -46,6 +46,7 @@ function setup(d: Dashboard) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, problems: [] });
     if (url.endsWith("/dashboard")) return ok(d);
     if (url.includes("/history") || url.endsWith("/api/accounts")) return ok([]);
     return ok({ id: 1 });
@@ -66,7 +67,11 @@ describe("Home", () => {
     setup(dash());
     expect(await screen.findByText("$104,320.18")).toBeInTheDocument();
     expect(document.querySelector(".chg")).toHaveTextContent("▲ $4,000.00 (+4.32%) since start · ▲ $312.40 today");
-    expect(screen.getByText("OK · IBKR")).toBeInTheDocument();
+    // Last run lives in the sidebar status now; the tiles are money only.
+    expect(screen.queryByText("OK · IBKR")).not.toBeInTheDocument();
+    expect(screen.getByText("Buying power")).toBeInTheDocument();
+    // The ticket column is always there, with an empty state until something is picked.
+    expect(screen.getByText("Nothing selected")).toBeInTheDocument();
   });
 
   it("since-start dollars come from the API and take its sign", async () => {
@@ -129,6 +134,7 @@ describe("Home", () => {
   it("switching accounts resets skipped signals and closes the ticket", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+      if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, problems: [] });
       if (url.endsWith("/dashboard")) return ok(dash());
       if (url.includes("/history") || url.endsWith("/api/accounts")) return ok([]);
       return ok({ id: 1 });

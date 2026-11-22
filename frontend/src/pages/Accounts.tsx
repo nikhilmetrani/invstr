@@ -6,6 +6,8 @@ import {
   type AccountSettings, type Currency, type FxFeeKind, type Strategy,
 } from "../api";
 import { money, pct } from "../format";
+import Drawer from "../components/Drawer";
+import PageHeader from "../components/PageHeader";
 
 type Form = Omit<AccountSettings, "strategy_ids"> & { strategy_ids: number[] };
 
@@ -80,7 +82,7 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
           ))}
         </span>
       </div>
-      <div className="row">
+      <div className="actions">
         <button className="primary" type="submit" disabled={save.isPending}>Save</button>
         <Link to={`/accounts/${id}/import`}>Import holdings</Link>
       </div>
@@ -126,39 +128,61 @@ function CashForms({ id }: { id: number }) {
   );
 }
 
-function Panel({ id, name }: { id: number; name: string }) {
+function Panel({ id }: { id: number }) {
   const [cash, setCash] = useState(false);
   const settings = useQuery({ queryKey: ["account-settings", id], queryFn: () => getAccountSettings(id) });
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: getStrategies });
   return (
-    <div className="card" aria-label={`${name} panel`}>
+    <div>
       {settings.isPending || strategies.isPending ? <p className="muted">Loading…</p>
         : settings.isError ? <p className="error" role="alert">{settings.error.message}</p>
         : <SettingsPanel id={id} s={settings.data} strategies={strategies.data ?? []} />}
-      <button className="link" onClick={() => setCash(!cash)}>Deposit / convert</button>
-      {cash && <CashForms id={id} />}
+      <div className="drawer-sec">
+        <button type="button" className="link" onClick={() => setCash(!cash)}>Deposit or convert cash</button>
+        {cash && <CashForms id={id} />}
+      </div>
     </div>
   );
 }
 
-export default function Accounts() {
+function NewAccount({ onDone }: { onDone: (id: number) => void }) {
   const qc = useQueryClient();
-  const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
-  const [openId, setOpenId] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [platform, setPlatform] = useState("");
   const [cash, setCash] = useState("");
   const create = useMutation({
     mutationFn: () => createAccount({ name: name.trim(), ...(platform.trim() ? { platform: platform.trim() } : {}),
       ...(cash.trim() ? { starting_cash_cad: cash.trim() } : {}) }),
-    onSuccess: () => {
-      setName(""); setPlatform(""); setCash("");
-      for (const k of ["accounts", "summary"]) qc.invalidateQueries({ queryKey: [k] });
+    onSuccess: (acct) => {
+      for (const k of ["accounts", "summary"]) void qc.invalidateQueries({ queryKey: [k] });
+      onDone(acct.id);
     },
   });
   return (
+    <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
+      <label className="fld">Name <input aria-label="Account name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="fld">Platform (optional) <input aria-label="Platform" value={platform} placeholder="Wealthsimple"
+        onChange={(e) => setPlatform(e.target.value)} /></label>
+      <label className="fld">Starting cash, CAD <input aria-label="Starting cash" type="number" min="0" step="any" value={cash}
+        placeholder="Default" onChange={(e) => setCash(e.target.value)} /></label>
+      <p className="note">Leave starting cash empty to use the default from Settings. You can import your real holdings after creating it.</p>
+      <div className="actions">
+        <button className="primary" type="submit" disabled={!name.trim() || create.isPending}>Create account</button>
+      </div>
+      {create.isError && <p className="error" role="alert">{create.error.message}</p>}
+    </form>
+  );
+}
+
+export default function Accounts() {
+  const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
+  const [settingsFor, setSettingsFor] = useState<{ id: number; name: string } | null>(null);
+  const [creating, setCreating] = useState(false);
+  return (
     <div>
-      <h2>Accounts</h2>
+      <PageHeader title="Accounts" sub="Each account has its own cash, holdings, settings and strategies.">
+        <button type="button" className="primary" onClick={() => setCreating(true)}>New account</button>
+      </PageHeader>
       {summary.isPending ? <p className="muted">Loading…</p>
         : summary.isError ? <p className="error" role="alert">Could not load accounts: {summary.error.message}</p>
         : (
@@ -166,42 +190,46 @@ export default function Accounts() {
             {summary.data.map((r) => {
               const isTotal = r.account_id === null;
               const id = r.account_id;
+              const value = (
+                <div className="right">
+                  <span className="t">{money(r.total_cad, "CAD")}</span>
+                  <span className={`s ${r.change_pct != null && Number(r.change_pct) < 0 ? "dn" : ""}`}>
+                    {r.change_pct != null ? pct(r.change_pct) : ""}</span>
+                </div>
+              );
               return (
-                <li key={id ?? "total"} data-testid={isTotal ? "total-row" : undefined}>
-                  <div className="hrow">
-                    <div className="hrow-main static">
-                      <div>
-                        <span className="t">{r.name}</span>
-                        {!isTotal && <span className="s">{r.platform}</span>}
-                      </div>
-                      <div className="right">
-                        <span className="t">{money(r.total_cad, "CAD")}</span>
-                        <span className="s">{r.change_pct != null ? pct(r.change_pct) : ""}</span>
-                      </div>
-                    </div>
-                    {!isTotal && (
-                      <button className="pill o" aria-expanded={openId === id}
-                        onClick={() => setOpenId(openId === id ? null : id)}>
-                        {openId === id ? "Close" : "Settings"}<span className="sr-only"> {r.name}</span>
-                      </button>
-                    )}
-                  </div>
-                  {!isTotal && openId === id && <Panel id={id!} name={r.name} />}
+                <li key={id ?? "total"} className="acct-row" data-testid={isTotal ? "total-row" : undefined}>
+                  {isTotal ? (
+                    <div className="hrow-main static"><span className="t">{r.name}</span>{value}</div>
+                  ) : (
+                    <>
+                      <Link className="hrow-main" to={`/a/${id}`} aria-label={`Open ${r.name}`}>
+                        <span><span className="t">{r.name}</span>{r.platform && <span className="s">{r.platform}</span>}</span>
+                        {value}
+                      </Link>
+                      <span className="row-actions">
+                        <Link className="ghost" to={`/accounts/${id}/import`} aria-label={`Import into ${r.name}`}>Import</Link>
+                        <button type="button" className="pill o" onClick={() => setSettingsFor({ id: id!, name: r.name })}>
+                          Settings<span className="sr-only"> {r.name}</span>
+                        </button>
+                      </span>
+                    </>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
-
-      <h3>New account</h3>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
-        <label>Name <input aria-label="Account name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label>Platform <input aria-label="Platform" value={platform} onChange={(e) => setPlatform(e.target.value)} /></label>
-        <label>Starting cash (CAD, optional) <input aria-label="Starting cash" type="number" min="0" step="any" value={cash}
-          onChange={(e) => setCash(e.target.value)} /></label>
-        <button className="primary" type="submit" disabled={create.isPending}>Create account</button>
-      </form>
-      {create.isError && <p className="error" role="alert">{create.error.message}</p>}
+      {creating && (
+        <Drawer title="New account" onClose={() => setCreating(false)}>
+          <NewAccount onDone={() => setCreating(false)} />
+        </Drawer>
+      )}
+      {settingsFor && (
+        <Drawer title={`${settingsFor.name} settings`} onClose={() => setSettingsFor(null)}>
+          <Panel id={settingsFor.id} />
+        </Drawer>
+      )}
     </div>
   );
 }

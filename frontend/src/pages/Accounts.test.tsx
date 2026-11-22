@@ -75,11 +75,28 @@ describe("Accounts", () => {
   it("new account appears in list", async () => {
     const calls = setup();
     await screen.findByText("Wealthsimple");
+    await userEvent.click(screen.getByRole("button", { name: "New account" }));
+    const panel = screen.getByRole("dialog", { name: "New account" });
+    expect(within(panel).getByLabelText("Account name")).toHaveFocus();
     await userEvent.type(screen.getByLabelText("Account name"), "IBKR");
     await userEvent.type(screen.getByLabelText("Platform"), "IBKR");
     await userEvent.type(screen.getByLabelText("Starting cash"), "1000");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText("$1,000 CAD")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ name: "IBKR", platform: "IBKR", starting_cash_cad: "1000" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();  // the panel closes once created
+  });
+
+  it("rows open the account and link to its import", async () => {
+    setup();
+    expect(await screen.findByRole("link", { name: "Open TFSA" })).toHaveAttribute("href", "/a/1");
+    expect(screen.getByRole("link", { name: "Import into TFSA" })).toHaveAttribute("href", "/accounts/1/import");
+  });
+
+  it("settings panel closes on Escape", async () => {
+    setup();
+    await openPanel();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

@@ -37,11 +37,24 @@ function setup(o: { empty?: boolean; ibkr?: unknown; ibkrEnabled?: boolean; prev
 }
 
 const upload = async (text = "ticker,exchange,currency,shares,avg_cost\n") => {
+  await userEvent.click(await screen.findByRole("tab", { name: "CSV file" }));
   const file = new File([text], "h.csv", { type: "text/csv" });
   await userEvent.upload(screen.getByLabelText("CSV file"), file);
 };
 
 describe("Import", () => {
+  it("opens on IBKR when it is enabled, else on the CSV file", async () => {
+    setup();
+    expect(await screen.findByRole("button", { name: "Load from IBKR" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "From IBKR" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Import holdings into TFSA" })).toBeInTheDocument();
+  });
+
+  it("opens on the CSV file without IBKR", async () => {
+    setup({ ibkrEnabled: false });
+    expect(await screen.findByLabelText("CSV file")).toBeInTheDocument();
+  });
+
   it("csv preview shows floored and unmatched", async () => {
     setup({ preview: [prow("AAPL", "FLOORED", { note: "10.5 → 10" }), prow("ZZZ", "UNMATCHED")] });
     await upload();
@@ -49,7 +62,7 @@ describe("Import", () => {
     expect(screen.getByText("10.5 → 10")).toBeInTheDocument();
     expect(screen.getByText("Unmatched")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
-    expect(screen.getByRole("link", { name: "Download template" }).getAttribute("href")).toMatch(/^data:text\/csv/);
+    expect(screen.getByRole("link", { name: "Download the template" }).getAttribute("href")).toMatch(/^data:text\/csv/);
     expect(screen.getByText(/Wealthsimple format will be added/)).toBeInTheDocument();
   });
 

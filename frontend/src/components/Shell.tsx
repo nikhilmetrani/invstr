@@ -1,31 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useMatch, useNavigate } from "react-router-dom";
-import { getAccounts, putSettings } from "../api";
+import { getAccounts } from "../api";
 import { setLastAccount } from "../account";
-import { applyTheme, useTheme, type Theme } from "../theme";
 import { price } from "../format";
-
-const THEMES: { value: Theme; label: string }[] = [
-  { value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "auto", label: "Auto" },
-];
-
-function ThemeControl() {
-  const theme = useTheme();
-  const pick = (t: Theme) => {
-    applyTheme(t);
-    putSettings({ theme: t }).catch(() => { /* the choice still applies locally */ });
-  };
-  return (
-    <div className="theme" role="group" aria-label="Theme">
-      {THEMES.map((t) => (
-        <button key={t.value} type="button" aria-pressed={theme === t.value} onClick={() => pick(t.value)}>
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+import { StatusBlock, StatusPill } from "./Status";
 
 function AccountSwitcher({ currentId }: { currentId: number | null }) {
   const navigate = useNavigate();
@@ -61,19 +40,24 @@ function AccountSwitcher({ currentId }: { currentId: number | null }) {
   );
 }
 
-/** Left sidebar (top bar on phones), main column, optional right-hand `aside` (the ticket). */
+/** Left sidebar (top bar on phones), main column, optional right-hand `aside` (the ticket column).
+ *  Status (gateway, last price update, Run now) is pinned in the sidebar on every page. */
 export default function Shell({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
-  const m = useMatch("/a/:accountId/*");
+  const home = useMatch("/a/:accountId/*");
+  const imp = useMatch("/accounts/:accountId/import");
+  const m = home ?? imp;
   const id = m ? Number(m.params.accountId) : null;
   const currentId = id !== null && Number.isInteger(id) ? id : null;
   useEffect(() => { if (currentId !== null) setLastAccount(currentId); }, [currentId]);
 
-  const home = currentId !== null ? `/a/${currentId}` : "/";
+  const homeTo = currentId !== null ? `/a/${currentId}` : "/";
   const activity = currentId !== null ? `/a/${currentId}/activity` : "/";
   const links = [
-    { to: home, label: "Home", end: true }, { to: activity, label: "Activity", end: true },
-    { to: "/watchlists", label: "Watchlists", end: false }, { to: "/accounts", label: "Accounts", end: false },
-    { to: "/settings", label: "Settings", end: false },
+    { to: homeTo, label: "Home", short: "Home", end: true },
+    { to: activity, label: "Activity", short: "Activity", end: true },
+    { to: "/watchlists", label: "Watchlists", short: "Lists", end: false },
+    { to: "/accounts", label: "Accounts", short: "Accounts", end: false },
+    { to: "/settings", label: "Settings", short: "Settings", end: false },
   ];
   return (
     <div className={aside ? "shell" : "shell no-aside"}>
@@ -84,12 +68,13 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
           {links.map((l) => <NavLink key={l.label} to={l.to} end={l.end} className="nv">{l.label}</NavLink>)}
         </nav>
         <div className="side-sp" />
-        <ThemeControl />
+        <div className="side-status"><StatusBlock /></div>
+        <div className="top-status"><StatusPill /></div>
       </header>
       <main className="main">{children}</main>
       {aside && <aside className="ticket-col" aria-label="Order ticket">{aside}</aside>}
       <nav className="tabbar" aria-label="Tabs">
-        {links.map((l) => <NavLink key={l.label} to={l.to} end={l.end}>{l.label}</NavLink>)}
+        {links.map((l) => <NavLink key={l.label} to={l.to} end={l.end}>{l.short}</NavLink>)}
       </nav>
     </div>
   );

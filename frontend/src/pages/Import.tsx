@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import PageHeader from "../components/PageHeader";
 import {
   ApiError, getAccountSettings, getDashboard, importCommit, importIbkr, importPreview,
   searchSymbols, upsertSymbol, type ImportPreviewRow, type ImportRowIn, type SymbolRef,
@@ -51,7 +52,8 @@ export default function Import() {
   const qc = useQueryClient();
   const dash = useQuery({ queryKey: ["dashboard", accountId], queryFn: () => getDashboard(accountId) });
   const settings = useQuery({ queryKey: ["settings", accountId], queryFn: () => getAccountSettings(accountId) });
-  const [tab, setTab] = useState<Tab>("csv");
+  const [picked, setTab] = useState<Tab | null>(null);
+  const [over, setOver] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
   const [cad, setCad] = useState("0");
   const [usd, setUsd] = useState("0");
@@ -125,12 +127,12 @@ export default function Import() {
     setError("");
     if (!startsEmpty && dash.data) setConfirming(true); else commit.mutate(false);
   };
-  const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+  const readFile = async (f: File | undefined) => {
     if (!f) return;
     setError("");
     preview.mutate({ csv: await f.text() });
   };
+  const onFile = (e: ChangeEvent<HTMLInputElement>) => readFile(e.target.files?.[0]);
   const setItem = (key: number, patch: Partial<Item>) =>
     setItems((cur) => cur && cur.map((it) => (it.key === key ? { ...it, ...patch } : it)));
   const setRow = (key: number, patch: Partial<Typed>) =>
@@ -145,11 +147,15 @@ export default function Import() {
 
   const name = settings.data?.name ?? "this account";
   const ibkrOff = dash.data && !dash.data.ibkr_enabled;
+  // Open on IBKR when the gateway is in use, else on the CSV file.
+  const tab: Tab = picked ?? (dash.data?.ibkr_enabled ? "ibkr" : "csv");
 
   return (
     <div>
-      <h2>Import holdings</h2>
-      <p className="muted small">Copy your real holdings into {name} to try strategies. Nothing is ordered.</p>
+      <PageHeader title={`Import holdings into ${name}`}
+        sub="Copies your real holdings and cash into this paper account to try strategies. Nothing is ordered.">
+        <Link className="ghost" to="/accounts">Back to accounts</Link>
+      </PageHeader>
       <div className="tabs" role="tablist">
         {([["ibkr", "From IBKR"], ["csv", "CSV file"], ["manual", "Type in"]] as const).map(([t, l]) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""}
@@ -178,10 +184,13 @@ export default function Import() {
 
       {tab === "csv" && (
         <div>
-          <div className="row">
+          <label className={over ? "dropzone over" : "dropzone"}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); void readFile(e.dataTransfer.files?.[0]); }}>
             <input type="file" aria-label="CSV file" accept=".csv,text/csv" onChange={onFile} />
-            <a href={TEMPLATE_HREF} download="invstr-import-template.csv">Download template</a>
-          </div>
+            <b>Choose a CSV file</b>or drop it here
+          </label>
+          <p className="note"><a href={TEMPLATE_HREF} download="invstr-import-template.csv">Download the template</a></p>
           <p className="note">Columns: ticker, exchange, currency, shares, avg_cost. The Wealthsimple format will be added once a sample export is available.</p>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { money, pct, pctPoints } from "./format";
+import { money, pct, pctPoints, day, dateTime, ago } from "./format";
 
 test("money formats CAD", () => {
   expect(money("10110.4", "CAD")).toBe("$10,110 CAD");
@@ -12,4 +12,21 @@ test("pct signs", () => {
 });
 test("pctPoints takes percent units", () => {
   expect(pctPoints("4.30")).toBe("+4.3%");
+});
+
+describe("dates", () => {
+  const now = new Date(2026, 10, 22, 12, 30);
+  it("day names the weekday and drops this year", () => {
+    expect(day("2026-11-20", now)).toBe("Fri 20 Nov");
+    expect(day("2025-12-31", now)).toBe("Wed 31 Dec 2025");
+  });
+  it("dateTime shows local time", () => {
+    const t = new Date(2026, 10, 22, 12, 14).toISOString();
+    expect(dateTime(t, now)).toBe("Sun 22 Nov, 12:14");
+    expect(dateTime("nonsense", now)).toBe("nonsense");
+  });
+  it("ago counts minutes then hours", () => {
+    expect(ago(new Date(2026, 10, 22, 12, 28).toISOString(), now)).toBe("2 min ago");
+    expect(ago(new Date(2026, 10, 22, 9, 30).toISOString(), now)).toBe("3 h ago");
+  });
 });

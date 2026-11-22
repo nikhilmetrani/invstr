@@ -23,6 +23,14 @@ function renderWl() {
 }
 
 describe("Watchlists", () => {
+  it("New watchlist opens a panel at the top, not a form under the list", async () => {
+    mockFetch();
+    renderWl();
+    await userEvent.click(await screen.findByRole("button", { name: "New watchlist" }));
+    expect(screen.getByRole("dialog", { name: "New watchlist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+  });
+
   it("shows the unavailable message when search returns 503", async () => {
     mockFetch();
     renderWl();

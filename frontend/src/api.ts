@@ -241,6 +241,10 @@ export const importCsv = (id: number, csv: string) =>
 export const getSettings = () => request<AppSettings>("/api/settings");
 export const putSettings = (body: Partial<Record<keyof AppSettings, string | number>>) =>
   request<AppSettings>("/api/settings", json("PUT", body));
+export interface AppStatus {
+  ibkr_enabled: boolean; gateway: Gateway | null; last_run: LastRun | null; running: boolean; problems: string[];
+}
+export const getStatus = () => request<AppStatus>("/api/status");
 export const getRuns = () => request<RunRow[]>("/api/runs?limit=30");
 export const startRun = () => post("/api/runs");
 export const upsertSymbol = (ref: SymbolRef) =>
