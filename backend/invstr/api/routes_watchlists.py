@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import csv
+import io
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from invstr.api.deps import SessionDep
+from invstr.api.schemas import SymbolBody, WatchlistBody, jsonable
+from invstr.data.types import SourceUnavailable
+from invstr.models import Symbol, Watchlist, WatchlistItem
+
+router = APIRouter(prefix="/api")
+CURRENCIES = {"CAD", "USD"}
+
+
+def _symbol_view(sym: Symbol) -> dict:
+    return {"id": sym.id, "ticker": sym.ticker, "currency": sym.currency,
+            "exchange": sym.exchange, "con_id": sym.con_id, "name": sym.name}
+
+
+def _watchlist_view(s: Session, wl: Watchlist) -> dict:
+    syms = s.scalars(
+        select(Symbol).join(WatchlistItem, WatchlistItem.symbol_id == Symbol.id)
+        .where(WatchlistItem.watchlist_id == wl.id).order_by(Symbol.ticker))
+    return {"id": wl.id, "name": wl.name, "items": [_symbol_view(x) for x in syms]}
+
+
+def _get(s: Session, watchlist_id: int) -> Watchlist:
+    wl = s.get(Watchlist, watchlist_id)
+    if wl is None:
+        raise HTTPException(404, "watchlist not found")
+    return wl
+
+
+def _find_or_create_symbol(s: Session, ticker: str, currency: str, exchange: str = "",
+                           con_id: int | None = None) -> Symbol:
+    sym = s.scalar(select(Symbol).where(Symbol.ticker == ticker, Symbol.currency == currency))
+    if sym is None:
+        sym = Symbol(ticker=ticker, currency=currency, exchange=exchange, con_id=con_id,
+                     name=ticker)
+        s.add(sym)
+        s.flush()
+    else:
+        if not sym.exchange and exchange:
+            sym.exchange = exchange
+        if sym.con_id is None and con_id is not None:
+            sym.con_id = con_id
+    return sym
+
+
+def _add_item(s: Session, wl: Watchlist, sym: Symbol) -> bool:
+    if s.get(WatchlistItem, (wl.id, sym.id)) is not None:
+        return False
+    s.add(WatchlistItem(watchlist_id=wl.id, symbol_id=sym.id))
+    s.flush()
+    return True
+
+
+@router.get("/watchlists")
+def list_watchlists(s: SessionDep):
+    return jsonable([_watchlist_view(s, wl)
+                     for wl in s.scalars(select(Watchlist).order_by(Watchlist.id))])
+
+
+@router.post("/watchlists", status_code=201)
+def create_watchlist(body: WatchlistBody, s: SessionDep):
+    wl = Watchlist(name=body.name)
+    s.add(wl)
+    try:
+        s.commit()
+    except IntegrityError as e:
+        s.rollback()
+        raise HTTPException(409, "a watchlist with that name already exists") from e
+    return jsonable(_watchlist_view(s, wl))
+
+
+@router.delete("/watchlists/{watchlist_id}", status_code=204)
+def delete_watchlist(watchlist_id: int, s: SessionDep):
+    wl = _get(s, watchlist_id)
+    s.execute(delete(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id))
+    s.delete(wl)
+    s.commit()
+    return Response(status_code=204)
+
+
+@router.post("/watchlists/{watchlist_id}/items", status_code=201)
+def add_item(watchlist_id: int, body: SymbolBody, s: SessionDep):
+    wl = _get(s, watchlist_id)
+    sym = _find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
+    _add_item(s, wl, sym)
+    s.commit()
+    return jsonable(_watchlist_view(s, wl))
+
+
+@router.delete("/watchlists/{watchlist_id}/items/{symbol_id}")
+def remove_item(watchlist_id: int, symbol_id: int, s: SessionDep):
+    wl = _get(s, watchlist_id)
+    item = s.get(WatchlistItem, (wl.id, symbol_id))
+    if item is None:
+        raise HTTPException(404, "symbol is not on this watchlist")
+    s.delete(item)
+    s.commit()
+    return jsonable(_watchlist_view(s, wl))
+
+
+@router.post("/watchlists/{watchlist_id}/import")
+async def import_csv(watchlist_id: int, request: Request, s: SessionDep):
+    """CSV body with header `ticker,currency[,exchange]`. `row` is the file line number
+    (the header is row 1), so it matches what a spreadsheet shows."""
+    wl = _get(s, watchlist_id)
+    text = (await request.body()).decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(text))
+    fields = {(f or "").strip().lower() for f in reader.fieldnames or []}
+    if not {"ticker", "currency"} <= fields:
+        raise HTTPException(422, "CSV header must include ticker,currency")
+    added, skipped = 0, []
+    for row in reader:
+        n = reader.line_num
+        r = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()
+             if isinstance(v, str) or v is None}
+        ticker, ccy = r.get("ticker", "").upper(), r.get("currency", "").upper()
+        if not ticker:
+            skipped.append({"row": n, "reason": "missing ticker"})
+        elif ccy not in CURRENCIES:
+            skipped.append({"row": n, "reason": f"unsupported currency {ccy or '(blank)'!r}"})
+        else:
+            sym = _find_or_create_symbol(s, ticker, ccy, r.get("exchange", ""))
+            if _add_item(s, wl, sym):
+                added += 1
+            else:
+                skipped.append({"row": n, "reason": "already on this watchlist"})
+    s.commit()
+    return {"added": added, "skipped": skipped}
+
+
+@router.get("/symbols/search")
+def search_symbols(request: Request, q: str = Query(min_length=1)):
+    try:
+        refs = request.app.state.symbol_search(q)
+    except SourceUnavailable as e:
+        raise HTTPException(503, "IBKR gateway not connected") from e
+    return [{"ticker": r.ticker, "currency": r.currency, "exchange": r.exchange,
+             "con_id": r.con_id} for r in refs]

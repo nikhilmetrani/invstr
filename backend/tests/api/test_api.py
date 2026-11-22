@@ -1,0 +1,345 @@
+from datetime import date, datetime, time
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from invstr.api.app import create_app
+from invstr.calendar import TORONTO
+from invstr.config import Config
+from invstr.data.types import SourceUnavailable, SymbolRef
+from invstr.engine import daily_run
+from invstr.models import FxRate, Position, Run, Signal, Strategy, Symbol, Trade
+from tests.engine.test_daily_run import D_LAST, FALL, START, _fx
+from tests.fakes import FakeSource, make_bars
+from tests.paper.helpers import FRI, MON, bar, hold, load_bars
+
+SAT = datetime(2026, 11, 21, 12, 0, tzinfo=TORONTO)
+
+
+def make_client(tmp_path, *, now=SAT, sources=None, search=None, ping=lambda: True, **cfg):
+    config = Config(db_path=str(tmp_path / "api.db"), data_sources=[], **cfg)
+    app = create_app(config, sources=sources or [], start_jobs=False, clock=lambda: now,
+                     symbol_search=search, gateway_ping=ping)
+    return TestClient(app)
+
+
+@pytest.fixture
+def client(tmp_path):
+    with make_client(tmp_path) as c:
+        yield c
+
+
+def db(client):
+    return client.app.state.session_factory()
+
+
+def new_signal(client, ticker="AAA", side="BUY", rank=1.0, close="50.0000") -> int:
+    with db(client) as s:
+        sym = Symbol(ticker=ticker, currency="CAD", exchange="", name=ticker)
+        s.add(sym)
+        s.flush()
+        st = s.scalar(select(Strategy))
+        pos_id = None
+        if side == "SELL":
+            pos_id = hold(s, sym, 10, "40", strategy_id=st.id).id
+        sig = Signal(run_date=FRI, strategy_id=st.id, symbol_id=sym.id, side=side,
+                     close=Decimal(close), indicator_value=25.0, rank_score=rank,
+                     status="NEW", position_id=pos_id)
+        s.add(sig)
+        s.commit()
+        return sig.id
+
+
+def test_health(client):
+    assert client.get("/api/health").json() == {"ok": True}
+
+
+def test_dashboard_fresh_db(client):
+    d = client.get("/api/dashboard").json()
+    assert d["account"]["total_cad"] == "100000.00"
+    assert d["account"]["cad_cash"] == "100000.00" and d["account"]["usd_cash"] == "0.00"
+    assert d["account"]["change_pct"] == "0.00" and d["account"]["open_count"] == 0
+    assert d["last_run"] is None and d["problems"] == []
+    assert d["buy_signals"] == d["sell_signals"] == d["positions"] == []
+    assert d["pending_orders"] == [] and d["auto_closed"] == []
+    assert d["gateway"]["connected"] is True
+
+
+def test_dashboard_gateway_down(tmp_path):
+    with make_client(tmp_path, ping=lambda: False) as c:
+        assert c.get("/api/dashboard").json()["gateway"]["connected"] is False
+
+
+def test_act_creates_pending_order_filled_on_monday(client):
+    sid = new_signal(client)
+    r = client.post(f"/api/signals/{sid}/act", json={"risk_pct": "0.5"})
+    assert r.status_code == 200, r.text
+    o = r.json()
+    assert o["status"] == "PENDING" and o["fill_on"] == MON.isoformat()
+    assert o["signal_id"] == sid and o["risk_pct"] == "0.5"
+    d = client.get("/api/dashboard").json()
+    assert [x["id"] for x in d["pending_orders"]] == [o["id"]] and d["buy_signals"] == []
+
+
+def test_act_without_body_and_twice_conflicts(client):
+    sid = new_signal(client)
+    assert client.post(f"/api/signals/{sid}/act").status_code == 200
+    assert client.post(f"/api/signals/{sid}/act").status_code == 409
+    assert client.post("/api/signals/999/act").status_code == 404
+
+
+def test_act_on_sell_signal(client):
+    sid = new_signal(client, side="SELL")
+    o = client.post(f"/api/signals/{sid}/act").json()
+    assert o["side"] == "SELL" and o["position_id"] is not None
+
+
+def test_skip(client):
+    sid = new_signal(client)
+    r = client.post(f"/api/signals/{sid}/skip")
+    assert r.status_code == 200 and r.json()["status"] == "SKIPPED"
+    assert client.post(f"/api/signals/{sid}/skip").status_code == 409
+    assert client.get("/api/dashboard").json()["buy_signals"] == []
+
+
+def test_sell_signal_has_shares_and_pnl(client):
+    new_signal(client, side="SELL")
+    with db(client) as s:
+        sym = s.scalar(select(Symbol))
+        load_bars(s, sym, [bar(FRI, 50.0)])
+        s.commit()
+    row = client.get("/api/dashboard").json()["sell_signals"][0]
+    assert row["shares"] == 10 and row["unrealized_pnl"] == "100.00"
+    assert row["ticker"] == "AAA" and row["strategy_name"] == "RSI 30/70"
+
+
+def test_manual_order_and_cancel(client):
+    new_signal(client)
+    with db(client) as s:
+        sym_id = s.scalar(select(Symbol.id))
+    r = client.post("/api/orders", json={"symbol_id": sym_id, "side": "BUY"})
+    assert r.status_code == 200 and r.json()["strategy_id"] is None
+    assert client.post("/api/orders", json={"symbol_id": sym_id, "side": "BUY"}).status_code == 409
+    assert client.post("/api/orders", json={"symbol_id": 999, "side": "BUY"}).status_code == 422
+    oid = r.json()["id"]
+    assert client.delete(f"/api/orders/{oid}").status_code == 204
+    assert client.delete(f"/api/orders/{oid}").status_code == 409
+    assert client.delete("/api/orders/999").status_code == 404
+
+
+def test_cancel_restores_signal(client):
+    sid = new_signal(client)
+    oid = client.post(f"/api/signals/{sid}/act").json()["id"]
+    client.delete(f"/api/orders/{oid}")
+    assert [x["id"] for x in client.get("/api/dashboard").json()["buy_signals"]] == [sid]
+
+
+def test_deposit_then_account(client):
+    r = client.post("/api/account/deposit", json={"amount_cad": "250.005"})
+    assert r.status_code == 200 and r.json()["CAD"] == "100250.01"
+    a = client.get("/api/account").json()
+    assert a["cad_cash"] == "100250.01" and a["total_cad"] == "100250.01"
+    assert a["fx_charges_total"] == "0.00" and a["positions"] == {"CAD": [], "USD": []}
+
+
+@pytest.mark.parametrize("amt", ["0", "-5", "NaN", "Infinity", "0.001", "abc"])
+def test_deposit_rejects_bad_amounts(client, amt):
+    assert client.post("/api/account/deposit", json={"amount_cad": amt}).status_code == 422
+
+
+def test_convert_needs_rate_then_works_and_overdraw_400(tmp_path):
+    with make_client(tmp_path) as c:
+        body = {"from_ccy": "CAD", "to_ccy": "USD", "amount": "1000", "amount_is": "from"}
+        assert c.post("/api/account/convert", json=body).status_code == 400  # no rate yet
+        with db(c) as s:
+            s.add(FxRate(date=FRI, usd_cad=Decimal("1.40"), source="t"))
+            s.commit()
+        r = c.post("/api/account/convert", json=body)
+        assert r.status_code == 200, r.text
+        assert r.json()["CAD"] == "98985.00" and r.json()["USD"] == "714.29"
+        big = {**body, "amount": "999999"}
+        assert c.post("/api/account/convert", json=big).status_code == 400
+        same = {**body, "to_ccy": "CAD"}
+        assert c.post("/api/account/convert", json=same).status_code == 422
+        assert c.get("/api/account").json()["fx_charges_total"] == "15.00"
+        led = c.get("/api/account/ledger?limit=3").json()
+        assert len(led) == 3 and led[0]["type"] == "cash"
+
+
+def test_ledger_and_history(client):
+    sid = new_signal(client, side="SELL")
+    client.post(f"/api/signals/{sid}/act")
+    led = client.get("/api/account/ledger").json()
+    assert {r["type"] for r in led} == {"cash"}  # no fills until the next run
+    assert client.get("/api/account/history").json() == []
+
+
+def test_auto_closed_lists_recent_stops(client):
+    new_signal(client, side="SELL")
+    with db(client) as s:
+        pos_id = s.scalar(select(Position.id))
+        for d, reason in [(date(2026, 11, 19), "STOP"), (date(2026, 11, 1), "STOP"),
+                          (date(2026, 11, 19), "SIGNAL")]:
+            s.add(Trade(position_id=pos_id, side="SELL", shares=1, price=Decimal(1),
+                        currency="CAD", fill_date=d, reason=reason))
+        s.commit()
+    got = client.get("/api/dashboard").json()["auto_closed"]
+    assert len(got) == 1 and got[0]["reason"] == "STOP" and got[0]["ticker"] == "AAA"
+
+
+def test_csv_import_with_bad_row(client):
+    wid = client.get("/api/watchlists").json()[0]["id"]
+    csv_text = "ticker,currency\nbad,EUR\nshop,cad\nAAPL,USD,\n"
+    r = client.post(f"/api/watchlists/{wid}/import", content=csv_text,
+                    headers={"content-type": "text/csv"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["added"] == 2 and body["skipped"][0]["row"] == 2
+    assert len(body["skipped"]) == 1
+    items = client.get("/api/watchlists").json()[0]["items"]
+    assert [(i["ticker"], i["currency"]) for i in items] == [("AAPL", "USD"), ("SHOP", "CAD")]
+    again = client.post(f"/api/watchlists/{wid}/import", content="ticker,currency\nAAPL,USD\n")
+    assert again.json()["added"] == 0 and again.json()["skipped"][0]["row"] == 2
+    assert client.post(f"/api/watchlists/{wid}/import", content="a,b\n1,2\n").status_code == 422
+
+
+def test_watchlist_crud(client):
+    r = client.post("/api/watchlists", json={"name": "Tech"})
+    assert r.status_code == 201
+    wid = r.json()["id"]
+    assert client.post("/api/watchlists", json={"name": "Tech"}).status_code == 409
+    r = client.post(f"/api/watchlists/{wid}/items",
+                    json={"ticker": " msft ", "currency": "USD", "exchange": "NASDAQ",
+                          "con_id": 272093})
+    assert r.status_code == 201 and r.json()["items"][0]["ticker"] == "MSFT"
+    sym_id = r.json()["items"][0]["id"]
+    client.post(f"/api/watchlists/{wid}/items", json={"ticker": "MSFT", "currency": "USD"})
+    assert len(client.get("/api/watchlists").json()[1]["items"]) == 1
+    assert client.delete(f"/api/watchlists/{wid}/items/{sym_id}").json()["items"] == []
+    assert client.delete(f"/api/watchlists/{wid}/items/{sym_id}").status_code == 404
+    assert client.delete(f"/api/watchlists/{wid}").status_code == 204
+    assert client.delete(f"/api/watchlists/{wid}").status_code == 404
+    bad = client.post(f"/api/watchlists/{wid}/items", json={"ticker": "X", "currency": "EUR"})
+    assert bad.status_code in (404, 422)
+
+
+def test_settings_get_put(client):
+    s = client.get("/api/settings").json()
+    assert s["risk_pct"] == "1.0" and s["relogin_weekday"] == 6
+    r = client.put("/api/settings", json={"risk_pct": "2", "relogin_weekday": 3})
+    assert r.status_code == 200 and r.json()["risk_pct"] == "2"
+    assert client.app.state.monitor.relogin_weekday == 3
+    assert client.get("/api/settings").json()["risk_pct"] == "2"
+
+
+@pytest.mark.parametrize("body", [{"risk_pct": 0}, {"risk_pct": "NaN"}, {"concentration_pct": 101},
+                                  {"relogin_weekday": 9}, {"bogus": 1}])
+def test_settings_invalid_is_422(client, body):
+    assert client.put("/api/settings", json=body).status_code == 422
+
+
+def test_search_gateway_down_is_503(tmp_path):
+    def down(q):
+        raise SourceUnavailable("nope")
+
+    with make_client(tmp_path, search=down) as c:
+        r = c.get("/api/symbols/search?q=aapl")
+        assert r.status_code == 503 and r.json() == {"detail": "IBKR gateway not connected"}
+
+
+def test_search_ok(tmp_path):
+    with make_client(tmp_path, search=lambda q: [SymbolRef("AAPL", "USD", "NASDAQ", 1)]) as c:
+        assert c.get("/api/symbols/search?q=aapl").json() == [
+            {"ticker": "AAPL", "currency": "USD", "exchange": "NASDAQ", "con_id": 1}]
+        assert c.get("/api/symbols/search").status_code == 422
+
+
+def test_runs_409_when_locked(client):
+    assert daily_run.RUN_LOCK.acquire()
+    try:
+        assert client.post("/api/runs").status_code == 409
+    finally:
+        daily_run.RUN_LOCK.release()
+
+
+def test_runs_list_and_problems_use_latest_attempt_per_day(client):
+    with db(client) as s:
+        t = datetime(2026, 11, 20, 22, 0)
+        s.add(Run(market_date=FRI, started_at=t, status="FAILED", message="boom"))
+        s.commit()
+    d = client.get("/api/dashboard").json()
+    assert d["last_run"]["status"] == "FAILED" and d["last_run"]["started_at"].endswith("Z")
+    assert len(d["problems"]) == 1 and "boom" in d["problems"][0]
+    with db(client) as s:
+        s.add(Run(market_date=FRI, started_at=t, status="OK"))
+        s.commit()
+    d = client.get("/api/dashboard").json()
+    assert d["last_run"]["status"] == "OK" and d["problems"] == []
+    runs = client.get("/api/runs?limit=1").json()
+    assert len(runs) == 1 and runs[0]["status"] == "OK"
+
+
+def test_runs_partial_reported_as_problem(client):
+    with db(client) as s:
+        s.add(Run(market_date=FRI, started_at=datetime(2026, 11, 20, 22), status="PARTIAL",
+                  message="stale FX rate from 2026-11-18"))
+        s.commit()
+    p = client.get("/api/dashboard").json()["problems"]
+    assert len(p) == 1 and "stale FX" in p[0]
+
+
+def test_full_flow_run_then_buy_signal(tmp_path):
+    now = datetime.combine(D_LAST, time(18), tzinfo=TORONTO)
+    src = FakeSource("fake", bars={"AAA": make_bars(START, FALL)}, fx=_fx())
+    with make_client(tmp_path, now=now, sources=[src]) as c:
+        wid = c.get("/api/watchlists").json()[0]["id"]
+        c.post(f"/api/watchlists/{wid}/items", json={"ticker": "AAA", "currency": "CAD"})
+        assert c.post("/api/runs").status_code == 202
+        c.app.state.run_thread.join(timeout=60)
+        d = c.get("/api/dashboard").json()
+        assert d["last_run"]["status"] == "OK" and d["last_run"]["market_date"] == D_LAST.isoformat()
+        assert d["last_run"]["sources"] and d["problems"] == []
+        assert len(d["buy_signals"]) == 1
+        sig = d["buy_signals"][0]
+        assert sig["ticker"] == "AAA" and sig["fundable"] is True and sig["side"] == "BUY"
+        assert sig["sizing"]["shares"] > 0 and sig["late"] is False
+        assert d["account"]["change_pct"] == "0.00"
+        assert len(c.get("/api/account/history").json()) == 1
+
+
+def test_start_jobs_false_starts_no_scheduler(tmp_path):
+    import threading
+    with make_client(tmp_path) as c:
+        names = [t.name for t in threading.enumerate()]
+        assert not any("scheduler" in n.lower() or n.startswith("manual") for n in names)
+        assert c.app.state.run_thread is None
+
+
+def test_spa_fallback_and_api_404_json(tmp_path):
+    static = tmp_path / "dist"
+    (static / "assets").mkdir(parents=True)
+    (static / "index.html").write_text("<html>spa</html>")
+    (static / "assets" / "a.js").write_text("console.log(1)")
+    with make_client(tmp_path, static_dir=str(static)) as c:
+        assert "spa" in c.get("/").text
+        assert "spa" in c.get("/positions/3").text
+        assert c.get("/assets/a.js").text == "console.log(1)"
+        assert "spa" in c.get("/../../etc/passwd").text
+        r = c.get("/api/nope")
+        assert r.status_code == 404 and r.json() == {"detail": "Not Found"}
+        assert c.get("/api/health").json() == {"ok": True}
+
+
+def test_no_static_dir_means_plain_404(client):
+    assert client.get("/").status_code == 404
+
+
+def test_money_is_never_a_float(client):
+    new_signal(client)
+    d = client.get("/api/dashboard").json()
+    assert isinstance(d["account"]["total_cad"], str)
+    assert isinstance(d["buy_signals"][0]["close"], str)
+    assert isinstance(d["buy_signals"][0]["sizing"]["stop_price"], str)
+

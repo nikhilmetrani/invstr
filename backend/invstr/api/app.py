@@ -1,0 +1,115 @@
+"""FastAPI app factory. Nothing here runs at import time; launch with
+`uvicorn --factory invstr.api.app:default_app`."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+
+from invstr.api import (
+    routes_account,
+    routes_dashboard,
+    routes_orders,
+    routes_runs,
+    routes_settings,
+    routes_watchlists,
+)
+from invstr.app_settings import get_app_settings
+from invstr.config import Config
+from invstr.data.ibkr import IbkrSource
+from invstr.data.types import BarSource, SymbolRef
+from invstr.data.yahoo import YahooSource
+from invstr.db import init_db, make_engine, make_session_factory
+from invstr.gateway import GatewayMonitor
+from invstr.scheduler import start_scheduler
+from invstr.seed import seed
+
+log = logging.getLogger(__name__)
+
+
+def _build_sources(config: Config) -> list[BarSource]:
+    out: list[BarSource] = []
+    for name in config.data_sources:
+        if name == "ibkr":
+            out.append(IbkrSource(config.ib_host, config.ib_port, config.ib_client_id))
+        elif name == "yahoo":
+            out.append(YahooSource())
+        else:
+            raise ValueError(f"unknown data source: {name!r}")
+    return out
+
+
+def create_app(
+    config: Config,
+    *,
+    sources: list[BarSource] | None = None,
+    start_jobs: bool = True,
+    clock: Callable[[], datetime] | None = None,
+    symbol_search: Callable[[str], list[SymbolRef]] | None = None,
+    gateway_ping: Callable[[], bool] | None = None,
+) -> FastAPI:
+    tz = ZoneInfo(config.tz)
+    clock = clock or (lambda: datetime.now(tz))
+    engine = make_engine(config.db_path)
+    init_db(engine)
+    session_factory = make_session_factory(engine)
+    with session_factory() as s:
+        seed(s, clock().astimezone(tz).date())
+        weekday = get_app_settings(s).relogin_weekday
+
+    ibkr = IbkrSource(config.ib_host, config.ib_port, config.ib_client_id)
+    monitor = GatewayMonitor(gateway_ping or ibkr.ping, weekday, clock)
+    sources = _build_sources(config) if sources is None else sources
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        scheduler = None
+        if start_jobs:
+            scheduler = start_scheduler(config, session_factory, sources, monitor, clock=clock)
+        try:
+            yield
+        finally:
+            if scheduler is not None:
+                scheduler.shutdown(wait=False)
+            engine.dispose()
+
+    app = FastAPI(title="invstr", lifespan=lifespan)
+    app.state.config = config
+    app.state.session_factory = session_factory
+    app.state.sources = sources
+    app.state.clock = clock
+    app.state.monitor = monitor
+    app.state.symbol_search = symbol_search or ibkr.search_symbols
+    app.state.run_thread = None
+
+    for module in (routes_dashboard, routes_account, routes_orders, routes_watchlists,
+                   routes_settings, routes_runs):
+        app.include_router(module.router)
+
+    if config.static_dir:
+        _mount_spa(app, Path(config.static_dir).resolve())
+    return app
+
+
+def _mount_spa(app: FastAPI, root: Path) -> None:
+    index = root / "index.html"
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "Not Found")
+        candidate = (root / path).resolve()
+        if path and candidate.is_file() and candidate.is_relative_to(root):
+            return FileResponse(candidate)
+        return FileResponse(index)
+
+
+def default_app() -> FastAPI:
+    return create_app(Config())
