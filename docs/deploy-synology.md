@@ -52,7 +52,7 @@ The app container runs as root; changing that is fragile with Synology bind-moun
 
 ## IBKR API clients
 
-The app uses three consecutive API client ids starting at `IB_CLIENT_ID` (default 17): 17 for daily runs, 18 for the gateway health check, 19 for symbol search. IB Gateway must allow multiple API clients, and no other tool may use ids 17-19. The gateway runs with `READ_ONLY_API=yes`; the app never places orders.
+The app uses four consecutive API client ids starting at `IB_CLIENT_ID` (default 17): 17 for daily runs, 18 for the gateway health check, 19 for symbol search, 20 for portfolio import. IB Gateway must allow client ids 17-20 (multiple API clients), and no other tool may use them. The gateway runs with `READ_ONLY_API=yes`; the app never places orders.
 
 ## Backups
 
@@ -70,9 +70,12 @@ The DS220+ has 2 GB. Realistic budget: the gateway is capped at 1200 MB (768 MB 
 
 ## Known limitations
 
+- The Wealthsimple CSV format is not supported yet. The template CSV (`ticker,exchange,currency,shares,avg_cost`) or typed rows work today.
 - Dividends are not credited to paper positions; the paper account receives cash only from deposits and sells.
 - Stock splits adjust open positions (shares, average cost, stop) only when the split ratio is clean (p/q with q up to 10). Any other unexplained change in price history is flagged on the dashboard as "price history changed for X — check position", and that symbol's stop is not processed that day.
 
 ## Upgrading
+
+**Back up the database (the data volume) before upgrading.** Migrations 0002 and 0003 (accounts, orders and per-account settings) are one-way. Pending orders from before the upgrade are cancelled, so re-place them from the order ticket. Your existing data moves into account 1, "Paper account".
 
 Back up `invstr.db` first. Then: stop the project, import the new image (Image, Add, Import), clean/rebuild the project so the container is recreated (Project, Action, Clean, then Build), and start it. The database migrates automatically on start.

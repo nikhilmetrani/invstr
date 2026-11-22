@@ -102,3 +102,11 @@ Reading positions and cash from IBKR must work with `READ_ONLY_API=yes` (positio
 - Frontend structure and styling approach for the new look, themes and responsive layout.
 - API shape, for example scoping endpoints by account.
 - Build order. Suggested: accounts and per-account settings → order ticket and limit orders → new look → imports.
+
+## 7. Known limitations
+
+- Wealthsimple CSV import is pending a sample file; only the template CSV and typed rows work.
+- The IBKR import has not been tested against a live gateway.
+- Limit orders fill on daily bars only, so the intraday price path is unknown.
+- An import with USD needs at least one daily run first, to get a USD/CAD rate.
+- Imported holdings have no stop unless one is added.

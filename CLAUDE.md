@@ -28,10 +28,15 @@ FastAPI + SQLite backend with a React SPA (served from `STATIC_DIR` in productio
 - **Daily run pipeline**, in order: ensure_fx, ensure_bars, fill pending orders (sells first, then buys by rank), stops, signals, snapshot. It runs inside `catch_up` under `RunLock`, one transaction per day, with bounded PARTIAL retries.
 - **Money** is `Decimal`, stored as TEXT in SQLite, quantized with `cash()` / `px()`. Never use float for money.
 - **Transactions**: engine functions `flush`; callers `commit`.
-- **Positions are owned by strategies** (`strategy_id`); exits and sizing are per strategy.
+- **Accounts**: every ledger table (cash, positions, orders, trades, snapshots) carries `account_id`, and every ledger query filters by it. Risk %, concentration %, stop %, commission and the FX fee are per account. Bars and FX are fetched once; fills, stops and snapshots run per account.
+- **Signals are global** (per strategy and stock); acting on or skipping one is a per-account `SignalAction`.
+- **Positions are owned by strategies** (`strategy_id`, NULL for imported or manual holdings); exits and sizing are per strategy. A NULL `stop_price` is never sold by `process_stops`.
+- **Orders** come from `OrderRequest` (the only way to place one): MARKET or LIMIT, DAY or GTC, whole shares as typed (cut only when cash is short). Limit buys fill when `low <= limit` at `min(open, limit)`, limit sells when `high >= limit` at `max(open, limit)`; an unfilled DAY order with a bar present becomes EXPIRED, with no bar it waits. Pending limit buys reserve cash.
+- **FX fee** is `fees.FxFee` (`PCT` of the CAD side, or `FIXED` CAD per conversion), booked as its own `FX_CHARGE` cash entry.
+- **Imports** (IBKR read-only, template CSV, typed rows) replace an account's holdings and cash; fractional shares are floored; the value difference is booked as a deposit or withdrawal so TWR does not jump.
 - **Data sources**: IBKR first, Yahoo fallback, with integrity rules for adjusted close. Without `ibkr` in `DATA_SOURCES` (local dev) the app never contacts IB Gateway: no gateway checks, and symbol search uses Yahoo.
 - **The app never places real orders.** The gateway runs with `READ_ONLY_API=yes`. Do not add order placement.
-- **IBKR client ids**: three consecutive ids from `IB_CLIENT_ID` (default 17): +0 daily runs, +1 gateway health check, +2 symbol search.
+- **IBKR client ids**: four consecutive ids from `IB_CLIENT_ID` (default 17): +0 daily runs, +1 gateway health check, +2 symbol search, +3 import.
 - Migrations are Alembic (`backend/alembic`), applied by `init_db` on start; it finds `alembic/` and `alembic.ini` relative to the backend directory.
 
 Design and plans: `docs/superpowers/specs/` and `docs/superpowers/plans/`. Deployment: `docs/deploy-synology.md`.
