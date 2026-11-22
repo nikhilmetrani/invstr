@@ -36,7 +36,7 @@ Then point a VNC client at `localhost:5900` with the `VNC_SERVER_PASSWORD`.
 
 ### Startup order
 
-`depends_on` only waits for the gateway container to start, not for login and 2FA. The app therefore starts before the gateway is logged in. That is safe: IBKR connection failures are treated as the source being unavailable, runs fall back to Yahoo data, and the dashboard shows the gateway as disconnected. A run that happens before you approve 2FA may use Yahoo data, and the dashboard shows which source was used.
+`depends_on` only waits for the gateway container to start, not for login and 2FA. The app therefore starts before the gateway is logged in. That is safe: IBKR connection failures are treated as the source being unavailable, runs fall back to Yahoo data, and the dashboard shows the gateway as disconnected. A run that happens before you approve 2FA may use Yahoo data; the dashboard shows the gateway as disconnected until login completes.
 
 ### Live mode, read-only
 
