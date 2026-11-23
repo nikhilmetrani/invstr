@@ -85,7 +85,7 @@ export interface AccountDashboard {
   change_pct: string; today_change_cad: string;
   /** Profit in CAD excluding deposits and imports. */
   since_start_cad: string;
-  usd_cad: string | null; stale_fx: boolean;
+  usd_cad: string | null; stale_fx: boolean; auto_trade: boolean;
 }
 export interface Dashboard {
   account: AccountDashboard; gateway: Gateway | null; ibkr_enabled: boolean;

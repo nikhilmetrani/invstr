@@ -21,11 +21,20 @@ const locked = {
 };
 const old = { ...seed, id: 3, name: "Old one", archived: true, active: false, locked: true, accounts: [] };
 
-function setup(rows = [seed, locked]) {
+const crow = (over: object = {}) => ({
+  account_id: 4, name: "Trial", strategies: ["RSI swing"], auto_trade: true,
+  series: [{ date: "2026-11-19", return_pct: "0.00" }, { date: "2026-11-20", return_pct: "4.30" }],
+  return_pct: "4.30", max_drawdown_pct: "-2.50",
+  stats: { closed: 3, win_rate: "66.67", avg_gain_pct: "4.20", avg_loss_pct: "-2.10", realized_cad: "310.50" },
+  invested_pct: "35.20", ...over,
+});
+
+function setup(rows = [seed, locked], compare: unknown[] = []) {
   const calls: { url: string; method?: string; body?: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.startsWith("/api/compare")) return ok(compare);
     if (url === "/api/strategies?archived=false") return ok(rows);
     if (url === "/api/strategies?archived=true") return ok([old]);
     if (url === "/api/watchlists") return ok([{ id: 5, name: "Tech", items: [] }, { id: 6, name: "Banks", items: [] }]);
@@ -157,5 +166,45 @@ describe("Strategies page", () => {
     const o = await card("Old one");
     await userEvent.click(o.getByRole("button", { name: "Restore" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/3/restore"))).toBe(true));
+  });
+
+  describe("Compare", () => {
+    it("shows the empty state without tests", async () => {
+      setup();
+      expect(await screen.findByRole("heading", { name: "Compare" })).toBeInTheDocument();
+      expect(await screen.findByText("No strategy tests yet. Use Test this strategy on a strategy to start one."))
+        .toBeInTheDocument();
+    });
+
+    it("renders a table row per account with formatted figures and dashes for nulls", async () => {
+      setup([seed], [crow(), crow({ account_id: 5, name: "Fresh", strategies: [], series: [], return_pct: null,
+        max_drawdown_pct: null, invested_pct: null,
+        stats: { closed: 0, win_rate: null, avg_gain_pct: null, avg_loss_pct: null, realized_cad: null } })]);
+      const trial = within(await screen.findByRole("row", { name: /Trial/ }));
+      for (const text of ["RSI swing", "+4.3%", "-2.5%", "3", "67%", "+4.2%", "-2.1%", "35.2%"]) {
+        expect(trial.getByText(text)).toBeInTheDocument();
+      }
+      const fresh = within(screen.getByRole("row", { name: /Fresh/ }));
+      expect(fresh.getAllByText("—").length).toBeGreaterThanOrEqual(6);
+      for (const h of ["Account", "Strategies", "Return", "Largest drop", "Trades", "Win rate", "Avg gain", "Avg loss", "In holdings"]) {
+        expect(screen.getByRole("columnheader", { name: h })).toBeInTheDocument();
+      }
+    });
+
+    it("include-all asks the API for every account", async () => {
+      const calls = setup([seed], [crow()]);
+      await screen.findByRole("row", { name: /Trial/ });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Include all accounts" }));
+      await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/compare?include_all=true")).toBe(true));
+    });
+
+    it("has range tabs", async () => {
+      setup([seed], [crow()]);
+      await screen.findByRole("row", { name: /Trial/ });
+      const one = screen.getByRole("button", { name: "1M" });
+      await userEvent.click(one);
+      expect(one).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
+    });
   });
 });

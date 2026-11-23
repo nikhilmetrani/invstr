@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getStrategiesFull, getWatchlists,
+  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getStrategiesFull, getWatchlists,
   restoreStrategy, testStrategy, updateStrategy,
-  type CondOp, type Condition, type Indicator, type Operand, type StrategyDef, type StrategyRow, type Watchlist,
+  type CompareRow, type CondOp, type Condition, type HistoryRange, type Indicator, type Operand, type StrategyDef, type StrategyRow, type Watchlist,
 } from "../api";
+import CompareChart from "../components/CompareChart";
 import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
 import { gain, money, pctPoints } from "../format";
@@ -277,6 +278,72 @@ function Card({ r, watchlists, onEdit, onTest }: {
   );
 }
 
+const COMPARE_RANGES: { value: HistoryRange; label: string }[] = [
+  { value: "1M", label: "1M" }, { value: "3M", label: "3M" }, { value: "1Y", label: "1Y" }, { value: "ALL", label: "All" },
+];
+const dash = (v: string | null | undefined, f: (v: string) => string) => (v == null ? "—" : f(v));
+const COMPARE_COLUMNS = ["Account", "Strategies", "Return", "Largest drop", "Trades", "Win rate", "Avg gain", "Avg loss", "In holdings"];
+
+function CompareTable({ rows }: { rows: CompareRow[] }) {
+  return (
+    <div className="cmp-table-wrap">
+      <table className="cmp-table">
+        <thead><tr>{COMPARE_COLUMNS.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.account_id}>
+              <td>{r.name}</td>
+              <td>{r.strategies.length ? r.strategies.join(", ") : "—"}</td>
+              <td>{dash(r.return_pct, pctPoints)}</td>
+              <td>{dash(r.max_drawdown_pct, pctPoints)}</td>
+              <td>{r.stats.closed}</td>
+              <td>{dash(r.stats.win_rate, (v) => `${Math.round(Number(v))}%`)}</td>
+              <td>{dash(r.stats.avg_gain_pct, pctPoints)}</td>
+              <td>{dash(r.stats.avg_loss_pct, pctPoints)}</td>
+              <td>{dash(r.invested_pct, (v) => `${Number(v).toFixed(1)}%`)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Compare() {
+  const [includeAll, setIncludeAll] = useState(false);
+  const [range, setRange] = useState<HistoryRange>("ALL");
+  const q = useQuery({ queryKey: ["compare", includeAll], queryFn: () => getCompare(includeAll) });
+  return (
+    <section aria-label="Compare">
+      <div className="cmp-head">
+        <h2>Compare</h2>
+        <label className="cmp-all">
+          <input type="checkbox" checked={includeAll} onChange={(e) => setIncludeAll(e.target.checked)} />
+          Include all accounts
+        </label>
+      </div>
+      {q.isPending ? <p className="muted">Loading…</p>
+        : q.isError ? <p className="error" role="alert">Could not load the comparison: {q.error.message}</p>
+        : q.data.length === 0 ? (
+          <p className="muted">No strategy tests yet. Use Test this strategy on a strategy to start one.</p>
+        ) : (
+          <>
+            <div className="chart-head">
+              <div className="tabs" role="group" aria-label="Compare range">
+                {COMPARE_RANGES.map((r) => (
+                  <button key={r.value} type="button" aria-pressed={r.value === range}
+                    className={r.value === range ? "on" : undefined} onClick={() => setRange(r.value)}>{r.label}</button>
+                ))}
+              </div>
+            </div>
+            <CompareChart rows={q.data} range={range} />
+            <CompareTable rows={q.data} />
+          </>
+        )}
+    </section>
+  );
+}
+
 export default function Strategies() {
   const [archived, setArchived] = useState(false);
   const [editing, setEditing] = useState<StrategyRow | "new" | null>(null);
@@ -299,6 +366,7 @@ export default function Strategies() {
         : list.data.map((r) => (
           <Card key={r.id} r={r} watchlists={watchlists} onEdit={() => setEditing(r)} onTest={() => setTesting(r)} />
         ))}
+      <Compare />
       {editing && (
         <Drawer title={editing === "new" ? "New strategy" : "Edit strategy"} onClose={() => setEditing(null)}>
           <Builder row={editing === "new" ? null : editing} watchlists={watchlists} onDone={() => setEditing(null)} />

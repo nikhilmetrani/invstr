@@ -190,6 +190,7 @@ def test_dashboard_fresh_db(client):
     assert a["buying_power"] == {"CAD": "100000.00", "USD": "0.00"}
     assert a["fx_fees_cad"] == "0.00" and a["change_pct"] == "0.00"
     assert a["today_change_cad"] == "0.00" and a["usd_cad"] is None
+    assert a["auto_trade"] is False
     assert d["last_run"] is None
     # The starting deposit is dated Friday's session (M8), which the first catch-up runs.
     assert d["problems"] == ["missed: 2026-11-20 not processed yet"]
@@ -198,6 +199,11 @@ def test_dashboard_fresh_db(client):
     assert d["gateway"] is None  # not checked yet; the dashboard never pings
     client.app.state.monitor.check()
     assert client.get(f"{A}/dashboard").json()["gateway"]["connected"] is True
+
+
+def test_dashboard_reports_auto_trade(client):
+    client.put(f"{A}/settings", json={"auto_trade": True})
+    assert client.get(f"{A}/dashboard").json()["account"]["auto_trade"] is True
 
 
 def test_dashboard_gateway_down(tmp_path):

@@ -27,7 +27,7 @@ const pos = (over: Partial<PositionView> = {}): PositionView => ({
 function dash(over: Partial<Dashboard> = {}): Dashboard {
   return {
     account: { total_cad: "104320.18", cad_cash: "61880.00", usd_cash: "5.00", buying_power: { CAD: "1", USD: "1" },
-      fx_fees_cad: "412.90", change_pct: "4.32", today_change_cad: "312.40", since_start_cad: "4000.00", usd_cad: "1.37", stale_fx: false },
+      fx_fees_cad: "412.90", change_pct: "4.32", today_change_cad: "312.40", since_start_cad: "4000.00", usd_cad: "1.37", stale_fx: false, auto_trade: false },
     gateway: null, ibkr_enabled: false,
     last_run: { id: 1, market_date: "2026-11-20", started_at: "", finished_at: "", status: "OK",
       sources: [{ symbol: "AMD", source: "ibkr" }], late: false, missing_symbols: [], message: "" },
@@ -72,6 +72,19 @@ describe("Home", () => {
     expect(screen.getByText("Buying power")).toBeInTheDocument();
     // The ticket column is always there, with an empty state until something is picked.
     expect(screen.getByText("Nothing selected")).toBeInTheDocument();
+  });
+
+  it("tells an auto-trading account that its signals are traded automatically", async () => {
+    const base = dash();
+    setup(dash({ account: { ...base.account, auto_trade: true } }));
+    expect(await screen.findByText(
+      "Trades its signals automatically. Signals left here weren't bought (not enough cash or room).")).toBeInTheDocument();
+  });
+
+  it("does not show the automatic line for a manual account", async () => {
+    setup(dash());
+    await screen.findByText("$104,320.18");
+    expect(screen.queryByText(/Trades its signals automatically/)).toBeNull();
   });
 
   it("since-start dollars come from the API and take its sign", async () => {

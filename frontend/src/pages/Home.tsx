@@ -181,6 +181,9 @@ export default function Home() {
       <div className="cols">
         <div>
           <h4>Signals{d.last_run ? ` · ${shortDate(d.last_run.market_date)}` : ""}</h4>
+          {a.auto_trade && (
+            <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>
+          )}
           <SignalList signals={signals} selectedId={selectedSignal} busy={skip.isPending}
             onSkip={(s) => skip.mutate(s.id)}
             onOpen={(s) => setTicket({

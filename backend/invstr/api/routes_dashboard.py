@@ -19,7 +19,16 @@ from invstr.calendar import latest_completed_session, run_days
 from invstr.data.store import last_close_on_or_before
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.engine.signals import fundable_flags, visible_signals
-from invstr.models import AccountSnapshot, CashEntry, Position, Run, Signal, Strategy, Symbol
+from invstr.models import (
+    Account,
+    AccountSnapshot,
+    CashEntry,
+    Position,
+    Run,
+    Signal,
+    Strategy,
+    Symbol,
+)
 from invstr.money import cash, px
 from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
 from invstr.paper.valuation import account_value, since_start_pct
@@ -185,6 +194,7 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
             "since_start_cad": cash(val.total_cad - net),
             "today_change_cad": _today_change(s, today, val.total_cad, account_id=account_id),
             "usd_cad": val.usd_cad if val.usd_cad > 0 else None, "stale_fx": val.stale_fx,
+            "auto_trade": bool(s.scalar(select(Account.auto_trade).where(Account.id == account_id))),
         },
         "gateway": gateway,
         "ibkr_enabled": request.app.state.ibkr_enabled,
