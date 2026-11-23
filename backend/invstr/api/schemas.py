@@ -8,11 +8,22 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invstr.data.store import last_close_on_or_before
+from invstr.day.orders import BracketRequest
+from invstr.day.replay import DEFAULT_DAYS
+from invstr.day.rules import StopSpec, TargetSpec
 from invstr.models import Order, Position, Run, Strategy, Symbol, Trade
 from invstr.money import cash, px
 from invstr.paper.orders import OrderRequest
@@ -82,11 +93,30 @@ class StopBody(BaseModel):
     stop_price: Price | None  # required: null clears the stop
 
 
+class DaySettingsBody(BaseModel):
+    """Partial day-trading settings; ranges are enforced by the accounts module (ValueError ->
+    422), types here."""
+
+    model_config = ConfigDict(extra="forbid")
+    max_daily_loss_kind: str | None = None
+    max_daily_loss_value: Annotated[Decimal, Field(lt=Decimal("1e9"), allow_inf_nan=False)] | None = None
+    also_sell_on_loss_limit: StrictBool | None = None
+    max_trades_per_day: StrictInt | None = None
+    max_open_positions: StrictInt | None = None
+    max_position_pct: Annotated[Decimal, Field(lt=Decimal("1e9"), allow_inf_nan=False)] | None = None
+    no_buys_after: str | None = None
+    slippage_pct: Annotated[Decimal, Field(lt=Decimal("1e9"), allow_inf_nan=False)] | None = None
+    sell_at_close: StrictBool | None = None
+
+
 class AccountBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Annotated[str, Field(min_length=1, max_length=100)]
     platform: Annotated[str, Field(max_length=100)] = ""
     starting_cash_cad: Positive | None = None
+    kind: Literal["INVESTING", "DAY"] = "INVESTING"
+    starting_cash_usd: Positive | None = None  # day accounts
+    day_settings: DaySettingsBody | None = None  # day accounts; omitted ones use the defaults
 
     @field_validator("name")
     @classmethod
@@ -96,7 +126,7 @@ class AccountBody(BaseModel):
             raise ValueError("name must not be blank")
         return v
 
-    @field_validator("starting_cash_cad")
+    @field_validator("starting_cash_cad", "starting_cash_usd")
     @classmethod
     def _quantize(cls, v: Decimal | None) -> Decimal | None:
         return None if v is None else money(v)
@@ -370,9 +400,37 @@ class WsBulkBody(BaseModel):
         return self
 
 
+class BracketBody(BaseModel):
+    """A day-trading bracket ticket. No shares means: size from the account's risk per trade."""
+
+    model_config = ConfigDict(extra="forbid")
+    symbol_id: int
+    shares: Shares | None = None
+    order_type: Literal["MARKET", "LIMIT"] = "MARKET"
+    limit_price: Price | None = None
+    stop: StopSpec
+    target: TargetSpec = TargetSpec()
+    strategy_id: int | None = None
+    note: Annotated[str, Field(max_length=200)] = ""
+
+    def to_request(self) -> BracketRequest:
+        return BracketRequest(
+            symbol_id=self.symbol_id, shares=self.shares, risk_sized=self.shares is None,
+            order_type=self.order_type, limit_price=self.limit_price, stop=self.stop,
+            target=self.target, strategy_id=self.strategy_id, note=self.note)
+
+
+class DayReplayBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    strategy_id: int
+    days: int = DEFAULT_DAYS
+    account_id: int | None = None  # copy this day account's settings
+
+
 class StrategyCreateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
+    kind: Literal["INVESTING", "DAY"] = "INVESTING"
     definition: dict
     watchlist_ids: list[int] = []
 

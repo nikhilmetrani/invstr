@@ -569,6 +569,7 @@ def replay_day(s: Session, replay_id: int, day: date) -> list[dict]:
     """The replay's trades on `day`, in fill order (times in Toronto)."""
     rep = _replay(s, replay_id)
     return [{"id": t.id, "at": None if t.filled_at is None else t.filled_at.isoformat(),
+             "filled_at": None if t.filled_at is None else t.filled_at.isoformat(),
              "time": None if t.filled_at is None else t.filled_at.replace(tzinfo=UTC)
              .astimezone(TORONTO).strftime("%H:%M"),
              "symbol_id": sym.id, "ticker": sym.ticker, "currency": sym.currency,

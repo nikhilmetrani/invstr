@@ -602,7 +602,7 @@ def _trades(s: Session, account_id: int, day: date) -> list[dict]:
                    Trade.fill_date == day)
             .order_by(Trade.filled_at, Trade.id)):
         out.append({
-            "id": t.id, "at": _iso(t.filled_at),
+            "id": t.id, "at": _iso(t.filled_at), "filled_at": _iso(t.filled_at),
             "time": None if t.filled_at is None else _hhmm(t.filled_at),
             "symbol_id": sym.id, "ticker": sym.ticker, "currency": sym.currency,
             "shares": qty_str(t.shares), "buy": _money(t.avg_cost), "sell": str(t.price),

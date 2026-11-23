@@ -209,12 +209,12 @@ def all_accounts_summary(s: Session, d: date) -> list[dict]:
     rows: list[dict] = []
     series: list[dict[date, tuple[Decimal, Decimal]]] = []
     snap_dates: list[set[date]] = []
-    for acc in s.scalars(select(Account).order_by(Account.id)):
+    for acc in s.scalars(select(Account).where(Account.kind != "REPLAY").order_by(Account.id)):
         pts, pts_with_d = _points_with_live(s, d, acc.id)
         series.append(pts_with_d)
         snap_dates.append(set(pts))
         rows.append({"account_id": acc.id, "name": acc.name, "platform": acc.platform,
-                     "total_cad": pts_with_d[d][0],
+                     "kind": acc.kind, "total_cad": pts_with_d[d][0],
                      "change_pct": _since_start(pts, pts_with_d)})
     first_snap = min((k for pts in snap_dates for k in pts), default=None)
     dates = sorted({k for pts in series for k in pts})
@@ -231,7 +231,7 @@ def all_accounts_summary(s: Session, d: date) -> list[dict]:
                 net += n_
         total_points.append((tot, net))
     total_change = _chain(total_points) * 100 if first_snap is not None else None
-    rows.append({"account_id": None, "name": "Total", "platform": "",
+    rows.append({"account_id": None, "name": "Total", "platform": "", "kind": None,
                  "total_cad": cash(sum((r["total_cad"] for r in rows), Decimal(0))),
                  "change_pct": total_change})
     return rows

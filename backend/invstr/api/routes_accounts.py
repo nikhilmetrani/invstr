@@ -7,15 +7,18 @@ from sqlalchemy import select
 
 from invstr.accounts import (
     create_account,
+    day_settings,
     delete_account,
     set_account_strategies,
     update_account,
+    update_day_settings,
 )
 from invstr.api.deps import AccountDep, SessionDep, today_of
 from invstr.api.routes_import import backfill_or_raise, link, load_symbols, snapshot_into
 from invstr.api.schemas import (
     AccountBody,
     AccountSettingsBody,
+    DaySettingsBody,
     IbkrImportBody,
     ImportCommitBody,
     ImportPreviewBody,
@@ -26,6 +29,7 @@ from invstr.data.ibkr import UnknownIbkrAccount
 from invstr.data.types import SourceUnavailable
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.models import Strategy, Symbol
+from invstr.paper.cash import deposit
 from invstr.paper.imports import (
     ImportRow,
     NoRate,
@@ -34,6 +38,7 @@ from invstr.paper.imports import (
 )
 from invstr.paper.wealthsimple import parse_activities, ref_of
 from invstr.services.accounts import settings_view, summary_rows
+from invstr.services.day import require_day
 
 router = APIRouter(prefix="/api/accounts")
 
@@ -48,15 +53,24 @@ def list_accounts(request: Request, s: SessionDep):
 
 @router.post("", status_code=201)
 def new_account(body: AccountBody, request: Request, s: SessionDep):
+    day = body.kind == "DAY"
+    if not day and (body.starting_cash_usd is not None or body.day_settings is not None):
+        raise HTTPException(422, "USD cash and day settings are only for day-trading accounts")
+    today = today_of(request)
     try:
-        acc = create_account(s, body.name, body.platform, body.starting_cash_cad,
-                             on=today_of(request))
-    except ValueError as e:  # the name is already taken (blank names fail validation)
+        acc = create_account(
+            s, body.name, body.platform, body.starting_cash_cad, on=today, kind=body.kind,
+            day_settings=body.day_settings.model_dump(exclude_unset=True) if body.day_settings
+            else None)
+        if body.starting_cash_usd is not None:
+            deposit(s, body.starting_cash_usd, today, "Starting paper cash",
+                    account_id=acc.id, currency="USD")
+    except ValueError as e:  # the name is taken (409), or a day setting is out of range
         s.rollback()
-        raise HTTPException(409, str(e)) from e
+        raise HTTPException(409 if "already exists" in str(e) else 422, str(e)) from e
     s.commit()
-    row = next(r for r in summary_rows(s, today_of(request)) if r["account_id"] == acc.id)
-    return jsonable({"id": acc.id, "name": acc.name, "platform": acc.platform,
+    row = next(r for r in summary_rows(s, today) if r["account_id"] == acc.id)
+    return jsonable({"id": acc.id, "name": acc.name, "platform": acc.platform, "kind": acc.kind,
                      "total_cad": row["total_cad"], "change_pct": row["change_pct"]})
 
 
@@ -83,6 +97,33 @@ def summary(request: Request, s: SessionDep):
 @router.get("/{account_id}/settings")
 def read_settings(account_id: AccountDep, s: SessionDep):
     return settings_view(s, account_id)
+
+
+def _day_settings_view(s, account_id: int) -> dict:
+    try:
+        require_day(s, account_id)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return jsonable(day_settings(s, account_id))
+
+
+@router.get("/{account_id}/day-settings")
+def read_day_settings(account_id: AccountDep, s: SessionDep):
+    return _day_settings_view(s, account_id)
+
+
+@router.patch("/{account_id}/day-settings")
+def write_day_settings(account_id: AccountDep, body: DaySettingsBody, request: Request,
+                       s: SessionDep):
+    _day_settings_view(s, account_id)  # 422 for an investing account
+    try:
+        update_day_settings(s, account_id, today=today_of(request),
+                            **body.model_dump(exclude_unset=True))
+    except ValueError as e:
+        s.rollback()
+        raise HTTPException(422, str(e)) from e
+    s.commit()
+    return _day_settings_view(s, account_id)
 
 
 @router.put("/{account_id}/settings")

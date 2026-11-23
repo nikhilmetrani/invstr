@@ -215,6 +215,7 @@ def register_read_tools(server: MCPServer, state) -> None:
             if account_id is not None:
                 get_account_row(s, account_id)
             accounts = list(s.scalars(select(Account).where(
+                Account.kind != "REPLAY",
                 *([] if account_id is None else [Account.id == account_id])).order_by(Account.id)))
             actions = {(a.signal_id, a.account_id): a.status for a in s.scalars(
                 select(SignalAction).where(SignalAction.signal_id.in_([x.id for x in sigs])))}

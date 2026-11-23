@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from invstr.api.deps import SessionDep, today_of
@@ -16,6 +18,7 @@ from invstr.services.scorecard import scorecard
 from invstr.services.strategies import (
     StrategyNotRunnable,
     compare_rows,
+    start_day_test,
     start_strategy_test,
     strategy_row,
     strategy_rows,
@@ -40,8 +43,10 @@ def _not_found(e: LookupError) -> HTTPException:
 
 
 @router.get("/strategies")
-def list_strategies(request: Request, s: SessionDep, archived: bool = False):
-    return strategy_rows(s, archived=archived, today=today_of(request))
+def list_strategies(request: Request, s: SessionDep, archived: bool = False,
+                    kind: Literal["DAY", "INVESTING", "all"] = "INVESTING"):
+    return strategy_rows(s, archived=archived, today=today_of(request),
+                         kind=None if kind == "all" else kind)
 
 
 def _one(request, s, strategy_id: int) -> dict:
@@ -52,7 +57,7 @@ def _one(request, s, strategy_id: int) -> dict:
 def new_strategy(body: StrategyCreateBody, request: Request, s: SessionDep):
     try:
         st = create_strategy(s, name=body.name, definition=body.definition,
-                             watchlist_ids=body.watchlist_ids)
+                             watchlist_ids=body.watchlist_ids, kind=body.kind)
     except ValueError as e:
         s.rollback()
         raise HTTPException(422, str(e)) from e
@@ -119,9 +124,15 @@ def remove_strategy(strategy_id: int, s: SessionDep):
 def test_strategy(strategy_id: int, request: Request, s: SessionDep,
                   body: StrategyTestBody | None = None):
     body = body or StrategyTestBody()
+    activated = None
     try:
-        acc = start_strategy_test(s, strategy_id, name=body.name,
-                                  starting_cash_cad=body.starting_cash_cad, today=today_of(request))
+        if get_strategy(s, strategy_id).kind == "DAY":
+            acc, activated = start_day_test(s, strategy_id, name=body.name,
+                                            today=today_of(request))
+        else:
+            acc = start_strategy_test(s, strategy_id, name=body.name,
+                                      starting_cash_cad=body.starting_cash_cad,
+                                      today=today_of(request))
     except LookupError as e:
         s.rollback()
         raise _not_found(e) from e
@@ -132,12 +143,14 @@ def test_strategy(strategy_id: int, request: Request, s: SessionDep,
         s.rollback()
         raise HTTPException(422, str(e)) from e
     s.commit()
-    return {"account_id": acc.id, "name": acc.name}
+    out = {"account_id": acc.id, "name": acc.name}
+    return out if activated is None else {**out, "activated": activated}
 
 
 @router.get("/compare")
-def compare(request: Request, s: SessionDep, include_all: bool = False):
-    return compare_rows(s, include_all=include_all, today=today_of(request))
+def compare(request: Request, s: SessionDep, include_all: bool = False,
+            kind: Literal["DAY", "INVESTING"] = "INVESTING"):
+    return compare_rows(s, include_all=include_all, today=today_of(request), kind=kind)
 
 
 @router.get("/claude/scorecard")

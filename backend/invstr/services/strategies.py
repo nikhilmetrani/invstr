@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from invstr.accounts import (
     create_account,
@@ -15,6 +15,7 @@ from invstr.accounts import (
 )
 from invstr.api.schemas import jsonable
 from invstr.app_settings import get_app_settings
+from invstr.day.replay import START_CASH
 from invstr.day.text import describe_day_strategy
 from invstr.models import (
     Account,
@@ -25,6 +26,7 @@ from invstr.models import (
     Symbol,
     Trade,
 )
+from invstr.paper.cash import deposit
 from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
 from invstr.paper.valuation import account_value, fx_on_or_before, holdings_value_cad
 from invstr.strategies import get_strategy, is_locked
@@ -46,15 +48,19 @@ def _trades(s, *where) -> list[Trade]:
 def strategy_row(s, st: Strategy, today: date) -> dict:
     accounts = s.execute(
         select(Account.id, Account.name).join(AccountStrategy, AccountStrategy.account_id == Account.id)
-        .where(AccountStrategy.strategy_id == st.id).order_by(Account.id)).all()
+        .where(AccountStrategy.strategy_id == st.id, Account.kind != "REPLAY")
+        .order_by(Account.id)).all()
     open_pos = list(s.scalars(select(Position).where(
         Position.strategy_id == st.id, Position.status == "OPEN")))
-    return {"id": st.id, "name": st.name, "kind": st.kind, "definition": st.definition,
+    row = {"id": st.id, "name": st.name, "kind": st.kind, "definition": st.definition,
             "watchlist_ids": st.watchlist_ids, "active": st.active, "archived": st.archived,
             "locked": is_locked(s, st.id), "created_by": st.created_by, "reason": st.reason,
             "accounts": [{"id": i, "name": n} for i, n in accounts],
             "stats": trade_stats(_trades(s, Position.strategy_id == st.id)),
             "open_value_cad": _open_value_cad(s, open_pos, today)}
+    if st.kind == "DAY":
+        row["rules_text"] = describe_day_strategy(st.definition)
+    return row
 
 
 def describe_rules(kind: str, definition: dict) -> str:
@@ -68,6 +74,19 @@ def strategy_rows(s, *, archived: bool, today: date, kind: str | None = "INVESTI
     if kind is not None:
         q = q.where(Strategy.kind == kind)
     return jsonable([strategy_row(s, st, today) for st in s.scalars(q)])
+
+
+def _trades_per_day(s, account_id: int) -> str | None:
+    """Buys per trading day: the account's BUY trades over its snapshot days from the first buy
+    on; None without buys."""
+    buys = list(s.scalars(select(Trade.fill_date).join(Position, Position.id == Trade.position_id)
+                          .where(Position.account_id == account_id, Trade.side == "BUY")))
+    if not buys:
+        return None
+    first = min(buys)
+    days = s.scalar(select(func.count()).select_from(AccountSnapshot).where(
+        AccountSnapshot.account_id == account_id, AccountSnapshot.date >= first))
+    return str((Decimal(len(buys)) / max(days or 0, 1)).quantize(Decimal("0.01")))
 
 
 def _compare_row(s, acc: Account) -> dict:
@@ -96,11 +115,17 @@ def _compare_row(s, acc: Account) -> dict:
     return row
 
 
-def compare_rows(s, *, include_all: bool, today: date) -> list[dict]:
-    q = select(Account).where(Account.kind == "INVESTING").order_by(Account.id)
+def compare_rows(s, *, include_all: bool, today: date, kind: str = "INVESTING") -> list[dict]:
+    """Comparison rows of the INVESTING or DAY accounts (never REPLAY); DAY rows add
+    `trades_per_day`."""
+    q = select(Account).where(Account.kind == kind).order_by(Account.id)
     if not include_all:
         q = q.where(Account.auto_trade.is_(True))
-    return jsonable([_compare_row(s, a) for a in s.scalars(q)])
+    rows = [_compare_row(s, a) for a in s.scalars(q)]
+    if kind == "DAY":
+        for row in rows:
+            row["trades_per_day"] = _trades_per_day(s, row["account_id"])
+    return jsonable(rows)
 
 
 class StrategyNotRunnable(ValueError):
@@ -129,3 +154,26 @@ def start_strategy_test(s, strategy_id: int, *, name: str | None = None,
     set_account_strategies(s, acc.id, [st.id])
     update_account(s, acc.id, auto_trade=True)
     return acc
+
+
+def start_day_test(s, strategy_id: int, *, name: str | None = None, today: date
+                   ) -> tuple[Account, bool]:
+    """"Run it live": a new DAY account (C$25,000 and US$25,000, the day settings defaults)
+    running only this DAY strategy, auto trading on. A paused strategy is activated (the
+    click is explicit intent); returns (account, activated). LookupError for an unknown
+    strategy, StrategyNotRunnable for an archived one or one that is not a DAY strategy.
+    Flushes."""
+    st = get_strategy(s, strategy_id)
+    if st.kind != "DAY":
+        raise StrategyNotRunnable("only day-trading strategies run live")
+    if st.archived:
+        raise StrategyNotRunnable("this strategy is archived; restore it first")
+    activated = not st.active
+    st.active = True
+    acc = create_account(s, unique_account_name(s, name or st.name), platform="Day test",
+                         kind="DAY")
+    for ccy, amount in START_CASH:
+        deposit(s, amount, today, "Starting paper cash", account_id=acc.id, currency=ccy)
+    set_account_strategies(s, acc.id, [st.id])
+    update_account(s, acc.id, auto_trade=True)
+    return acc, activated
