@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getScorecard, getStrategiesFull, getWatchlists,
+  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getScorecard, type Scorecard, getStrategiesFull, getWatchlists,
   restoreStrategy, testStrategy, updateStrategy,
   type CompareRow, type HistoryRange, type PositionsRecord, type StrategyDef, type StrategyRow, type Watchlist,
 } from "../api";
@@ -254,6 +254,8 @@ function RecordRow({ who, r }: { who: string; r: PositionsRecord }) {
   );
 }
 
+const hasStrategies = (s: Scorecard) => Object.values(s.strategies).some((rows) => rows.length > 0);
+
 /** Claude's own record next to the owner's: manual holdings vs the ones Claude opened, and test strategies. */
 function ScorecardBlock() {
   const q = useQuery({ queryKey: ["claude-scorecard"], queryFn: getScorecard });
@@ -262,21 +264,26 @@ function ScorecardBlock() {
       <h3>Claude scorecard</h3>
       {q.isPending ? <p className="muted">Loading…</p>
         : q.isError ? <p className="muted">Could not load the scorecard: {q.error.message}</p>
-        : q.data.since === null ? <p className="muted">No Claude activity yet</p>
+        : q.data.since === null && !hasStrategies(q.data) ? <p className="muted">No Claude activity yet</p>
         : (
           <>
-            <p className="strat-meta">Holdings Claude opened, and your manual ones, since {day(q.data.since)} (CAD).</p>
-            <div className="cmp-table-wrap">
-              <table className="cmp-table" aria-label="Positions">
-                <thead><tr>{["", "Closed", "Win rate", "Avg gain", "Avg loss", "Realized", "Open P&L"].map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
-                <tbody>
-                  <RecordRow who="Claude" r={q.data.positions.claude} />
-                  <RecordRow who="You" r={q.data.positions.owner} />
-                </tbody>
-              </table>
-            </div>
+            {q.data.since !== null && (
+              <>
+                <p className="strat-meta">Holdings Claude opened, and your manual ones, since {day(q.data.since)} (CAD).</p>
+                <div className="cmp-table-wrap">
+                  <table className="cmp-table" aria-label="Positions">
+                    <thead><tr>{["", "Closed", "Win rate", "Avg gain", "Avg loss", "Realized", "Open P&L"].map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+                    <tbody>
+                      <RecordRow who="Claude" r={q.data.positions.claude} />
+                      <RecordRow who="You" r={q.data.positions.owner} />
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
             {q.data.strategies.claude.length > 0 && (<><h4>Strategies Claude created</h4><CompareTable rows={q.data.strategies.claude} /></>)}
             {q.data.strategies.owner.length > 0 && (<><h4>Your strategies</h4><CompareTable rows={q.data.strategies.owner} /></>)}
+            {q.data.strategies.mixed.length > 0 && (<><h4>Tests of both your strategies and Claude's</h4><CompareTable rows={q.data.strategies.mixed} /></>)}
           </>
         )}
     </section>

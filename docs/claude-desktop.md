@@ -4,6 +4,10 @@ invstr can serve an MCP server (Model Context Protocol) at `/mcp`, in the same p
 
 Everything stays on your home network. There is no extra login: whoever can open invstr's web page can use the tools. Everything is paper money; the app never places real orders.
 
+## 0. Update the app first
+
+The MCP server ships in the invstr image, so the NAS needs the new image before the setting does anything. Build it on your Mac with `scripts/build-image.sh`, import `dist/invstr-image.tar.gz` on the NAS (Container Manager > Image > Add > Import), and Clean and Build the project as in "Upgrading" in `docs/deploy-synology.md` (back up `invstr.db` first). Changing an environment variable later (step 1) also needs the container recreated (Project > Action > Clean, then Build), not just restarted: a restart keeps the old environment.
+
 ## 1. Turn it on
 
 The `MCP` setting has three values:
@@ -14,17 +18,19 @@ The `MCP` setting has three values:
 | `read` | Read tools only. |
 | `write` | Read tools and the change tools. |
 
-Set it for the invstr container, then restart the project. In `docker-compose.yml`, under `app` > `environment`:
+Set it for the invstr container, then recreate it. In `docker-compose.yml`, under `app` > `environment` (there is a commented example line there):
 
 ```yaml
       MCP: write
 ```
 
-On the Synology NAS, edit the project in Container Manager (Project > invstr > Action > Stop, edit `docker-compose.yml`, Build / Start). For local development: `MCP=write DB_PATH=./dev.db DATA_SOURCES='["yahoo"]' .uv/bin/uv run uvicorn --factory invstr.api.app:default_app --port 8000`.
+On the Synology NAS, edit the project in Container Manager (Project > invstr > Action > Stop, edit `docker-compose.yml`, then Action > Clean and Build). For local development: `MCP=write DB_PATH=./dev.db DATA_SOURCES='["yahoo"]' .uv/bin/uv run uvicorn --factory invstr.api.app:default_app --port 8000`.
 
 ## 2. Connect Claude Desktop
 
 Claude Desktop's "add connector by URL" goes through Anthropic's servers, which cannot reach a NAS that is only on your home network. Use a small local bridge, `mcp-remote`, that runs on your computer (it needs Node.js, which provides `npx`).
+
+Find the full path of `npx` in a terminal: `which npx` (for example `/opt/homebrew/bin/npx`, or `~/.nvm/versions/node/<version>/bin/npx` written out in full). Claude Desktop, when opened from Finder or the Dock, does not get the PATH that nvm or Homebrew set up in your shell, so a bare `npx` is not found.
 
 Open Claude Desktop > Settings > Developer > Edit Config, and add this to `claude_desktop_config.json` (keep any other servers you already have):
 
@@ -32,14 +38,14 @@ Open Claude Desktop > Settings > Developer > Edit Config, and add this to `claud
 {
   "mcpServers": {
     "invstr": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://<nas-ip>:8080/mcp", "--allow-http"]
+      "command": "/opt/homebrew/bin/npx",
+      "args": ["-y", "mcp-remote@0.16.7", "http://<nas-ip>:8080/mcp", "--allow-http"]
     }
   }
 }
 ```
 
-Replace `<nas-ip>:8080` with the address you use for the invstr web page (compose maps the app to port 8080; a local dev server is `localhost:8000`). `--allow-http` is needed because the connection is plain HTTP on your home network. Quit Claude Desktop completely and open it again.
+Replace the `command` with your own `which npx` path (in the `args`, `mcp-remote` is pinned to a version so a later release cannot change what runs on your computer), and replace `<nas-ip>:8080` with the address you use for the invstr web page (compose maps the app to port 8080; a local dev server is `localhost:8000`). `--allow-http` is needed because the connection is plain HTTP on your home network. Quit Claude Desktop completely and open it again.
 
 ## 3. Check that it works
 
@@ -50,11 +56,23 @@ Replace `<nas-ip>:8080` with the address you use for the invstr web page (compos
   ```
   curl -s -X POST http://<nas-ip>:8080/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
   ```
-- If the tools do not appear, look at Claude Desktop's MCP log (Settings > Developer), and check the NAS address and that the container restarted with `MCP` set.
+- If Claude Desktop's MCP log says `spawn npx ENOENT`, the `command` is not the full path of `npx`: use the output of `which npx`.
+- If the tools do not appear, look at Claude Desktop's MCP log (Settings > Developer), and check the NAS address and that the container was recreated (Clean and Build, not only restarted) with `MCP` set.
 
 ## 4. Turn it off
 
-Set `MCP: off` (or remove the line) and restart the container. `/mcp` then disappears. To disconnect Claude Desktop only, delete the `invstr` entry from `claude_desktop_config.json` and restart Claude Desktop.
+Set `MCP: "off"` (quoted: unquoted, YAML reads `off` as false) or remove the line, then recreate the container (Clean and Build). `/mcp` then disappears. To disconnect Claude Desktop only, delete the `invstr` entry from `claude_desktop_config.json` and restart Claude Desktop.
+
+## What Claude can change and how you approve it
+
+In `write` mode Claude can place and cancel paper orders, create, edit, duplicate, pause and archive strategies, start strategy tests, save holding plans and change watchlists. It cannot do anything outside invstr, and it never places real orders. Each change takes two calls:
+
+1. **Preview.** Claude calls the tool without a `token`. Nothing is saved. invstr returns a one-line `summary` of what would happen, with the numbers (shares, estimated cost, stop, warnings), and a `token` valid for 10 minutes. Claude should show you this line.
+2. **Confirm.** Claude calls the tool again with the same arguments plus that `token` and the `summary`. Claude Desktop shows you this call, summary included, and asks you to approve it. Approve change tools each time; never choose "Always allow" for them, or Claude can apply changes without you reading them.
+
+If the numbers moved between the two steps (a new price, say), the result says `changed: true`, nothing is applied, and a new preview with a new summary and token comes back; Claude must show it and confirm again.
+
+Every applied change is logged. Look under Activity > "Actions by Claude" (on an account's Activity page it shows the changes to that account and those not tied to an account) for what changed, when, and the reason Claude gave. Orders, strategies and plan changes Claude made also carry a "by Claude" tag in the app. Change tools are marked as write tools to Claude Desktop (not read-only, may change data); read tools are marked read-only.
 
 ## What Claude can read
 

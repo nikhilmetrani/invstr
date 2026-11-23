@@ -11,6 +11,7 @@ services:
       IB_PORT: "4003"        # gateway container's live API port (socat)
       IB_CLIENT_ID: "17"     # app uses 17, 18, 19 (see docs/deploy-synology.md)
       TZ: America/Toronto
+      # MCP: "off"   # off | read | write — see docs/claude-desktop.md
     depends_on:
       - ib-gateway
     restart: unless-stopped

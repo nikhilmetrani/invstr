@@ -392,12 +392,14 @@ export interface PositionsRecord extends TradeStats { open_positions: number; op
 export interface Scorecard {
   since: string | null;
   positions: { claude: PositionsRecord; owner: PositionsRecord };
-  strategies: { claude: CompareRow[]; owner: CompareRow[] };
+  strategies: { claude: CompareRow[]; owner: CompareRow[]; mixed: CompareRow[] };
 }
 export const getScorecard = () => request<Scorecard>("/api/claude/scorecard");
 export interface ClaudeAction {
   id: number; created_at: string; tool: string; summary: string; reason: string;
   account_id: number | null; strategy_id: number | null; plan_id: number | null;
 }
-export const getClaudeActions = (limit = 20) =>
-  request<{ total: number; actions: ClaudeAction[] }>(`/api/claude/actions?limit=${limit}`);
+/** With `accountId`, the actions on that account and those on no account. */
+export const getClaudeActions = (limit = 20, accountId?: number) =>
+  request<{ total: number; actions: ClaudeAction[] }>(
+    `/api/claude/actions?limit=${limit}${accountId ? `&account_id=${accountId}` : ""}`);

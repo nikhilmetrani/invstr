@@ -6,6 +6,7 @@ import math
 from datetime import timedelta
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 from sqlalchemy import func, select
 
 from invstr.api.schemas import jsonable, open_position_views, pending_order_views, trade_view
@@ -35,6 +36,7 @@ from invstr.services.strategies import compare_rows, strategy_rows
 from invstr.strategy.rules import Operand, operand_series
 from invstr.strategy.text import describe_strategy
 
+READ_ONLY = ToolAnnotations(readOnlyHint=True)
 MAX_DAYS = 3650
 MAX_ROWS = 500
 MAX_SESSIONS = 400
@@ -62,7 +64,7 @@ def register_read_tools(server: MCPServer, state) -> None:
     def run(fn):
         return with_session(state, fn)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def list_accounts() -> dict:
         """Every paper account with its value, cash and return since it started (percent)."""
         def go(s):
@@ -77,7 +79,7 @@ def register_read_tools(server: MCPServer, state) -> None:
             return {"accounts": jsonable(out)}
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def get_account(account_id: int) -> dict:
         """One account: its settings (risk %, concentration, stop %, fees, auto trading,
         assigned strategy ids), cash, open holdings (with stop price, owning strategy, who
@@ -101,7 +103,7 @@ def register_read_tools(server: MCPServer, state) -> None:
                 "pending_orders": pending_order_views(s, account_id=account_id)})
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def get_trades(account_id: int, days: int = 90, limit: int = 100, offset: int = 0) -> dict:
         """Trades (fills) of an account, newest first, from the last `days` days (default 90).
         Paged by `limit` (default 100, max 500) and `offset`; `total` counts all in the window.
@@ -121,7 +123,7 @@ def register_read_tools(server: MCPServer, state) -> None:
                 {**trade_view(t, sym, pos), "strategy_id": pos.strategy_id} for t, sym, pos in rows]})
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def get_cash_ledger(account_id: int, days: int = 90, limit: int = 100,
                         offset: int = 0) -> dict:
         """Cash entries of an account (deposits, buys, sells, FX conversions and charges,
@@ -141,7 +143,7 @@ def register_read_tools(server: MCPServer, state) -> None:
                  "kind": e.kind, "trade_id": e.trade_id, "note": e.note} for e in rows]})
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def get_value_history(account_id: int, days: int = 90) -> dict:
         """Daily value of an account (CAD) with net deposits, oldest first, last `days` days
         (default 90, max 3650)."""
@@ -155,7 +157,7 @@ def register_read_tools(server: MCPServer, state) -> None:
                                          "net_deposits_cad": r.net_deposits_cad} for r in rows]})
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def list_strategies(include_archived: bool = False) -> dict:
         """Strategies with their rules in plain words and as data, watchlists, active /
         archived / locked (locked = traded, rules can no longer change), trade stats and open
@@ -169,29 +171,30 @@ def register_read_tools(server: MCPServer, state) -> None:
                                    for r in rows]}
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def compare_strategies(include_all: bool = False) -> dict:
         """Compare test accounts (those with auto trading on; every account with
         include_all): return %, largest drop, win rate, average gain / loss, how invested."""
         return run(lambda s: {"accounts": compare_rows(
             s, include_all=include_all, today=today(state))})
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def claude_scorecard() -> dict:
         """Claude's own record. `positions`: closed trades, win rate, average gain / loss %,
         realized P&L (CAD) and open P&L (CAD) of the holdings Claude opened, next to the
         owner's manual holdings (no strategy, not imported) since Claude's first order.
-        `strategies`: test accounts of strategies Claude created next to the owner's, with
-        return, largest drop and win rate. Use it to say honestly how earlier suggestions did."""
+        `strategies`: strategy test accounts whose strategies Claude created (`claude`) next to
+        the owner's (`owner`), and tests mixing both (`mixed`), with return, largest drop and
+        win rate. Use it to say honestly how earlier suggestions did."""
         return run(lambda s: scorecard(s, today(state)))
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def claude_actions(limit: int = 50, offset: int = 0) -> dict:
         """What Claude changed through this connection, newest first (time, tool, one-line
         summary, reason). Paged by `limit` (default 50, max 500) and `offset`."""
         return run(lambda s: list_actions(s, limit=limit, offset=offset))
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def get_signals(days: int = 5, strategy_id: int | None = None,
                     account_id: int | None = None, limit: int = 100, offset: int = 0) -> dict:
         """Signals of the last `days` days (default 5), newest and strongest first, optionally
@@ -249,7 +252,7 @@ def register_read_tools(server: MCPServer, state) -> None:
             return jsonable({"total": total, "offset": max(offset, 0), "signals": out})
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def list_plans(account_id: int) -> dict:
         """Holding plans of an account: caps, exit price, steps and their status, reviews,
         history and what needs attention."""
@@ -262,7 +265,7 @@ def register_read_tools(server: MCPServer, state) -> None:
             return jsonable({"plans": [plan_row(s, p, d, items) for p in found]})
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def get_stock(ticker_or_symbol_id: int | str, sessions: int = 60) -> dict:
         """Stored daily bars of a stock with the indicator values strategy rules use (RSI 14,
         SMA 20/50/200, EMA 20, volatility, average volume, lowest low, highest high and days
@@ -285,7 +288,7 @@ def register_read_tools(server: MCPServer, state) -> None:
                     "currency": sym.currency, "name": sym.name, "sessions": rows}
         return run(go)
 
-    @server.tool()
+    @server.tool(annotations=READ_ONLY)
     def get_status() -> dict:
         """The data gateway, the latest daily run (and whether one is running now) and any
         run problems."""

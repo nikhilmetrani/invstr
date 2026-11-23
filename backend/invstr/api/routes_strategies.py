@@ -147,5 +147,5 @@ def claude_scorecard(request: Request, s: SessionDep):
 
 @router.get("/claude/actions")
 def claude_actions(s: SessionDep, limit: int = Query(50, ge=1, le=500),
-                   offset: int = Query(0, ge=0)):
-    return list_actions(s, limit=limit, offset=offset)
+                   offset: int = Query(0, ge=0), account_id: int | None = None):
+    return list_actions(s, limit=limit, offset=offset, account_id=account_id)

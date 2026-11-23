@@ -57,3 +57,11 @@ def test_requests_with_an_origin_header_are_refused(tmp_path):
         assert c.post("/mcp", json=INIT, headers=HEADERS).status_code == 200
         # the web app itself is unaffected
         assert c.get("/api/accounts", headers={"Origin": "http://192.168.1.50:8000"}).status_code == 200
+
+
+def test_well_known_paths_are_404_not_the_spa(tmp_path):
+    app = make_app(tmp_path, mcp="read", static_dir=_spa(tmp_path))
+    with TestClient(app) as c:
+        assert c.get("/.well-known/oauth-authorization-server").status_code == 404
+        assert c.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
+        assert "spa" in c.get("/accounts").text

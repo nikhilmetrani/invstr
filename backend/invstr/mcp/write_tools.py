@@ -17,11 +17,13 @@ from decimal import Decimal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 from sqlalchemy import select
 
 from invstr import strategies
 from invstr.accounts import get_account
 from invstr.api.schemas import SymbolBody, jsonable
+from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.mcp import confirm
 from invstr.mcp.common import find_symbol, today, with_session
@@ -49,6 +51,7 @@ from invstr.services.strategies import strategy_test_plan
 from invstr.strategy.text import describe_conditions, describe_strategy
 
 CLAUDE = "claude"
+WRITES = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 BUSY = "invstr is busy (a daily run or price fetch is in progress); try again shortly"
 LINKED = "This account is linked to Wealthsimple; the next import replaces its holdings and cash."
 STALE = ("this token is unknown, expired, already used or was issued for other arguments; "
@@ -104,11 +107,14 @@ def _lock_text(s, strategy_id: int) -> str:
             else "rules editable (it has not traded)")
 
 
-def _check_reason(reason: str) -> None:
-    if not reason or not reason.strip():
+def _check_reason(reason: str) -> str:
+    """The reason, stripped; ToolError if blank or too long."""
+    reason = (reason or "").strip()
+    if not reason:
         raise ToolError("reason is required: one short line saying why")
     if len(reason) > MAX_REASON:
         raise ToolError(f"reason can be at most {MAX_REASON} characters")
+    return reason
 
 
 def _preview_out(tool: str, args: dict, p: Preview) -> dict:
@@ -120,11 +126,15 @@ def two_step(state, tool: str, args: dict, token: str | None, summary: str | Non
              act: Callable) -> dict:
     """Preview (`token` None) or confirm a write. `act(s) -> Outcome` makes the change
     (flushing only) and describes it; it runs for the preview too, in a rolled-back session."""
-    _check_reason(args["reason"])
+    args["reason"] = _check_reason(args["reason"])  # stripped once; `act` reads args["reason"]
     if token is None:
-        if RUN_LOCK.locked():
+        if not RUN_LOCK.acquire():
             raise ToolError(BUSY)
-        return _preview_out(tool, args, with_session(state, act, commit=False).preview)
+        try:
+            out = with_session(state, act, commit=False)
+        finally:
+            RUN_LOCK.release()
+        return _preview_out(tool, args, out.preview)
     if summary is None:
         raise ToolError("confirming needs the preview's summary as well as its token")
     if not RUN_LOCK.acquire():
@@ -140,7 +150,7 @@ def two_step(state, tool: str, args: dict, token: str | None, summary: str | Non
             o = act(s)
             if o.preview.summary == stored:  # the one place every applied write is logged
                 record_action(
-                    s, tool=tool, summary=stored, reason=args["reason"].strip(), now=state.clock(),
+                    s, tool=tool, summary=stored, reason=args["reason"], now=state.clock(),
                     account_id=args.get("account_id") or o.result.get("account_id"),
                     strategy_id=args.get("strategy_id") or o.result.get("strategy_id"),
                     plan_id=o.result.get("plan_id"))
@@ -250,12 +260,38 @@ def _order_text(order: Order, sym: Symbol) -> str:
     return f"{order.side.title()} {qty_str(order.shares)} {sym.ticker} {price}"
 
 
+def _resolve_listing(state, ticker: str, currency: str) -> SymbolRef:
+    """The one listing of `ticker` in `currency` that the app's stock search finds (the search
+    the watchlist screen uses); ValueError, naming the candidates, if none or several match."""
+    try:
+        found = state.symbol_search(ticker)
+    except SourceUnavailable as e:
+        raise ValueError("stock search is unavailable right now (IBKR gateway not connected); "
+                         "try again later") from e
+    exact = list({(r.ticker, r.currency, r.exchange, r.con_id): r for r in found
+                  if r.ticker.upper() == ticker.upper() and r.currency == currency}.values())
+    if len(exact) == 1:
+        return exact[0]
+
+    def options(refs) -> str:
+        return ", ".join(f"{r.ticker} on {r.exchange or 'unknown exchange'} in {r.currency}"
+                         for r in refs[:10])
+
+    if exact:
+        raise ValueError(f"{ticker} in {currency} matches several listings ({options(exact)}); "
+                         "the app cannot tell them apart, so add it in the app")
+    if found:
+        raise ValueError(f"no listing of {ticker} in {currency}; the search found: "
+                         f"{options(found)}")
+    raise ValueError(f"the stock search finds nothing for {ticker}")
+
+
 # --- the tools ------------------------------------------------------------------------------
 
 
 def register_write_tools(server: MCPServer, state) -> None:
     def tool(description: str):
-        return server.tool(description=description + TWO_STEP)
+        return server.tool(description=description + TWO_STEP, annotations=WRITES)
 
     @tool("Place a PAPER order (never a real one) in an account: BUY or SELL `shares` (up to 4 "
           "decimal places) of a stored stock, MARKET (fills at the next open) or LIMIT with "
@@ -282,7 +318,7 @@ def register_write_tools(server: MCPServer, state) -> None:
             req = OrderRequest(side=side.upper(), symbol_id=sym.id, shares=shares,
                                order_type=order_type.upper(), limit_price=limit_price,
                                tif=tif.upper(), stop_mode="PCT", stop_value=stop_pct,
-                               position_id=position_id, created_by=CLAUDE, reason=reason)
+                               position_id=position_id, created_by=CLAUDE, reason=args["reason"])
             pv = preview_order(s, account_id, req, today=today(state))
             cur = sym.currency
             held = ""
@@ -342,7 +378,7 @@ def register_write_tools(server: MCPServer, state) -> None:
         def act(s) -> Outcome:
             st = strategies.create_strategy(s, name=name, definition=definition,
                                             watchlist_ids=watchlist_ids or [],
-                                            created_by=CLAUDE, reason=reason)
+                                            created_by=CLAUDE, reason=args["reason"])
             rules = describe_strategy(st.definition)
             text = (f'Create strategy "{st.name}": {rules}; '
                     f"{_watchlists_text(s, st.watchlist_ids)} · {_lock_text(s, st.id)}")
@@ -392,7 +428,7 @@ def register_write_tools(server: MCPServer, state) -> None:
 
         def act(s) -> Outcome:
             src = strategies.get_strategy(s, strategy_id)
-            st = strategies.duplicate_strategy(s, strategy_id, created_by=CLAUDE, reason=reason)
+            st = strategies.duplicate_strategy(s, strategy_id, created_by=CLAUDE, reason=args["reason"])
             rules = describe_strategy(st.definition)
             text = (f'Duplicate strategy "{src.name}" as "{st.name}": {rules} · '
                     f"{_lock_text(s, src.id)} (the copy is editable)")
@@ -493,7 +529,7 @@ def register_write_tools(server: MCPServer, state) -> None:
             if plan is None:
                 plan = plans.create_plan(s, account_id=account_id, symbol_id=sym.id, today=d)
             plans.save_plan(s, plan.id, parsed, today=d)
-            plans.log_claude(s, plan, reason, today=d)
+            plans.log_claude(s, plan, args["reason"], today=d)
             s.flush()
             return Outcome(Preview(f"{head}: " + "; ".join(changes),
                                    {"body": parsed.model_dump(mode="json")}, _linked(acc)),
@@ -501,8 +537,11 @@ def register_write_tools(server: MCPServer, state) -> None:
 
         return jsonable(two_step(state, "save_plan", args, token, summary, act))
 
-    @tool("Add a stock to a watchlist by `ticker` and `currency` (CAD or USD); a stock new to "
-          "invstr has its price history fetched in the background.")
+    @tool("Add a stock to a watchlist by `ticker` and `currency` (CAD or USD). The ticker is "
+          "looked up with the app's stock search (as in the watchlist screen) and must match "
+          "exactly one listing; if it matches none or several, the error lists the candidates "
+          "and you can try again with the right currency or ticker. A stock new to invstr has "
+          "its price history fetched in the background.")
     def add_to_watchlist(watchlist_id: int, ticker: str, currency: str, reason: str,
                          token: str | None = None, summary: str | None = None) -> dict:
         args = {"watchlist_id": watchlist_id, "ticker": ticker, "currency": currency,
@@ -510,12 +549,15 @@ def register_write_tools(server: MCPServer, state) -> None:
 
         def act(s) -> Outcome:
             wl = watchlists.get_watchlist(s, watchlist_id)
-            ref = SymbolBody(ticker=ticker, currency=currency.upper())
-            sym = watchlists.find_or_create_symbol(s, ref.ticker, ref.currency)
+            body = SymbolBody(ticker=ticker, currency=currency.upper())
+            ref = _resolve_listing(state, body.ticker, body.currency)
+            sym = watchlists.find_or_create_symbol(s, ref.ticker, ref.currency, ref.exchange,
+                                                   ref.con_id)
             if not watchlists.add_to_watchlist(s, wl, sym):
-                raise ValueError(f"{ref.ticker} is already on this watchlist")
+                raise ValueError(f"{sym.ticker} is already on this watchlist")
             stored = s.scalar(select(Bar.date).where(Bar.symbol_id == sym.id).limit(1)) is not None
-            text = (f'Add {sym.ticker} ({sym.currency}) to watchlist "{wl.name}"; '
+            where = f"{sym.exchange}, {sym.currency}" if sym.exchange else sym.currency
+            text = (f'Add {sym.ticker} ({where}) to watchlist "{wl.name}"; '
                     + ("its prices are already stored" if stored else "its prices will be fetched"))
             sym_id = sym.id
             return Outcome(Preview(text), {"watchlist_id": wl.id, "symbol_id": sym_id},

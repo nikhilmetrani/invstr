@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from invstr.models import ClaudeAction, Order, Trade
+from invstr.models import AccountStrategy, ClaudeAction, Order, Trade
 from invstr.services.claude_actions import record_action
 from invstr.services.scorecard import scorecard
 from invstr.services.strategies import start_strategy_test
@@ -57,7 +57,7 @@ def test_scorecard_empty(client):  # noqa: F811
         out = scorecard(s, MON)
     assert out["since"] is None
     assert out["positions"]["claude"]["closed"] == 0
-    assert out["strategies"] == {"claude": [], "owner": []}
+    assert out["strategies"] == {"claude": [], "owner": [], "mixed": []}
     assert client.get("/api/claude/scorecard").json()["since"] is None
 
 
@@ -81,6 +81,24 @@ def test_scorecard_numbers(client):  # noqa: F811
     assert [r["name"] for r in out["strategies"]["claude"]] == [names[0]]
     assert [r["name"] for r in out["strategies"]["owner"]] == [names[1]]
     assert client.get("/api/claude/scorecard").json()["since"] == "2026-11-10"
+
+
+def test_scorecard_strategies_only_test_accounts_and_mixed(client):  # noqa: F811
+    with db(client) as s:
+        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF, watchlist_ids=[],
+                               created_by="claude", reason="why")
+        theirs = create_strategy(s, name="Theirs", definition=SEED_RSI_DEF, watchlist_ids=[])
+        # account 1 (not a "Paper test" account) runs a Claude strategy: not listed
+        s.add(AccountStrategy(account_id=1, strategy_id=mine.id))
+        acc = start_strategy_test(s, mine.id, today=MON)
+        s.add(AccountStrategy(account_id=acc.id, strategy_id=theirs.id))  # now mixed
+        only = start_strategy_test(s, theirs.id, today=MON)
+        s.flush()
+        ids = (acc.id, only.id)
+        out = scorecard(s, MON)
+    assert out["strategies"]["claude"] == []
+    assert [r["account_id"] for r in out["strategies"]["mixed"]] == [ids[0]]
+    assert [r["account_id"] for r in out["strategies"]["owner"]] == [ids[1]]
 
 
 def test_views_carry_created_by_and_reason(client):  # noqa: F811
@@ -116,6 +134,17 @@ def test_actions_api_pages_newest_first(client):  # noqa: F811
     assert out["actions"][0]["account_id"] == 1
     out = client.get("/api/claude/actions?limit=2&offset=2").json()
     assert [a["summary"] for a in out["actions"]] == ["S0"]
+
+
+def test_actions_api_filters_by_account_keeping_unscoped_rows(client):  # noqa: F811
+    with db(client) as s:
+        for summary, acc in [("on1", 1), ("on2", 2), ("none", None)]:
+            record_action(s, tool="t", summary=summary, reason="r",
+                          now=datetime(2026, 11, 23, 12), account_id=acc)
+        s.commit()
+    out = client.get("/api/claude/actions?account_id=1").json()
+    assert out["total"] == 2 and [a["summary"] for a in out["actions"]] == ["none", "on1"]
+    assert client.get("/api/claude/actions").json()["total"] == 3
 
 
 def test_summary_marks_a_claude_test_account(client):  # noqa: F811

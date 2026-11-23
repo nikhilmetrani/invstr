@@ -11,7 +11,7 @@ def test_claude_scorecard_tool_on_an_empty_record(app, server):
     assert not err
     assert out["since"] is None
     assert out["positions"]["claude"]["closed"] == 0
-    assert out["strategies"] == {"claude": [], "owner": []}
+    assert out["strategies"] == {"claude": [], "owner": [], "mixed": []}
 
 
 def test_claude_scorecard_sees_claude_orders(app, server):

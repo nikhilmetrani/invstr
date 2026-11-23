@@ -3,6 +3,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select
 
+from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.mcp import confirm
 from invstr.mcp.server import build_mcp
@@ -348,22 +349,38 @@ def test_save_plan_needs_body_or_template(wserver):
 # --- watchlists --------------------------------------------------------------------------------
 
 
+def fake_search(app, *refs, raises=None):
+    def search(q):
+        if raises:
+            raise raises
+        return list(refs)
+
+    app.state.symbol_search = search
+
+
 def test_add_and_remove_watchlist_stock(app, wserver):
+    fake_search(app, SymbolRef("BBB", "USD", "NASDAQ", 111), SymbolRef("BBB", "CAD", "TSE", 222),
+                SymbolRef("BBBX", "USD", "NYSE", 333))
     with app.state.session_factory() as s:
         wl = s.scalar(select(Watchlist).where(Watchlist.name == "Main"))
         wid = wl.id
     args = {"watchlist_id": wid, "ticker": "bbb", "currency": "USD", "reason": "worth watching"}
     p = preview(wserver, "add_to_watchlist", **args)
-    assert p["summary"] == 'Add BBB (USD) to watchlist "Main"; its prices will be fetched.'
+    assert p["summary"] == 'Add BBB (NASDAQ, USD) to watchlist "Main"; its prices will be fetched.'
     assert count(app, Symbol, Symbol.ticker == "BBB") == 0
     out = confirm_call(wserver, "add_to_watchlist", p, **args)[1]
     assert out["applied"]
     app.state.backfill_thread.join(5)
     assert count(app, WatchlistItem, WatchlistItem.watchlist_id == wid) == 1
+    with app.state.session_factory() as s:
+        bbb = s.scalars(select(Symbol).where(Symbol.ticker == "BBB")).one()
+        assert (bbb.exchange, bbb.con_id, bbb.currency) == ("NASDAQ", 111, "USD")
 
+    fake_search(app, SymbolRef("AAA", "CAD", "TSE", 5))
     args = {"watchlist_id": wid, "ticker": "AAA", "currency": "CAD", "reason": "x"}
     p = preview(wserver, "add_to_watchlist", **args)
-    assert p["summary"] == 'Add AAA (CAD) to watchlist "Main"; its prices are already stored.'
+    assert p["summary"].startswith('Add AAA (')
+    assert 'to watchlist "Main"; its prices are already stored.' in p["summary"]
 
     args = {"watchlist_id": wid, "ticker_or_symbol_id": "BBB", "reason": "lost interest"}
     p = preview(wserver, "remove_from_watchlist", **args)
@@ -409,3 +426,59 @@ def test_strategy_summaries_say_whether_the_rules_are_locked(app, wserver):
     assert "rules locked (it has traded)" in p["summary"]
     p = preview(wserver, "create_strategy", name="Fresh", definition=NEW_DEF, reason="r")
     assert "rules editable (it has not traded)" in p["summary"]
+
+
+def test_reason_is_stripped_once_everywhere(app, wserver):
+    args = {**BUY, "reason": "  padded reason \n"}
+    p = preview(wserver, "place_paper_order", **args)
+    assert confirm_call(wserver, "place_paper_order", p, **args)[1]["applied"] is True
+    with app.state.session_factory() as s:
+        order = s.scalars(select(Order).where(Order.created_by == "claude")).one()
+        action = s.scalars(select(ClaudeAction)).one()
+    assert order.reason == action.reason == "padded reason"
+    sargs = {"name": "Padded", "definition": NEW_DEF, "reason": " why \n"}
+    p = preview(wserver, "create_strategy", **sargs)
+    assert confirm_call(wserver, "create_strategy", p, **sargs)[1]["applied"] is True
+    with app.state.session_factory() as s:
+        st = s.scalars(select(Strategy).where(Strategy.name == "Padded")).one()
+        acts = list(s.scalars(select(ClaudeAction).order_by(ClaudeAction.id)))
+    assert st.reason == acts[-1].reason == "why"
+
+
+def test_tools_carry_read_only_and_destructive_hints(wserver):
+    import asyncio
+
+    from mcp.client import Client
+
+    async def go():
+        async with Client(wserver) as c:
+            return (await c.list_tools()).tools
+
+    tools = {t.name: t.annotations for t in asyncio.run(go())}
+    for name in WRITE_TOOLS:
+        assert (tools[name].read_only_hint, tools[name].destructive_hint) == (False, True), name
+    for name in set(tools) - WRITE_TOOLS:
+        assert tools[name].read_only_hint is True, name
+
+
+def test_add_to_watchlist_refuses_unresolvable_tickers(app, wserver):
+    with app.state.session_factory() as s:
+        wid = s.scalar(select(Watchlist.id).where(Watchlist.name == "Main"))
+    args = {"watchlist_id": wid, "ticker": "ZZZ", "currency": "USD", "reason": "x"}
+
+    fake_search(app)
+    err, msg = call(wserver, "add_to_watchlist", **args)
+    assert err and "finds nothing for ZZZ" in msg
+
+    fake_search(app, SymbolRef("ZZZ", "CAD", "TSE", 1), SymbolRef("ZZZY", "USD", "NYSE", 2))
+    err, msg = call(wserver, "add_to_watchlist", **args)
+    assert err and "no listing of ZZZ in USD" in msg and "ZZZ on TSE in CAD" in msg
+
+    fake_search(app, SymbolRef("ZZZ", "USD", "NYSE", 1), SymbolRef("ZZZ", "USD", "ARCA", 2))
+    err, msg = call(wserver, "add_to_watchlist", **args)
+    assert err and "several listings" in msg and "NYSE" in msg and "ARCA" in msg
+
+    fake_search(app, raises=SourceUnavailable("down"))
+    err, msg = call(wserver, "add_to_watchlist", **args)
+    assert err and "unavailable" in msg
+    assert count(app, Symbol, Symbol.ticker == "ZZZ") == 0

@@ -50,7 +50,9 @@ const claudeTrade = { type: "trade", id: 5, date: "2026-11-21", currency: "CAD",
   reason: "MANUAL", ticker: "SHOP", realized_pnl: null, created_by: "claude", created_reason: "Dip looks bought" };
 
 function setupActions(actions: object[]) {
+  const urls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    urls.push(url);
     if (url.startsWith("/api/accounts/3/ledger")) return new Response(JSON.stringify([claudeTrade, ...ledger]));
     if (url.startsWith("/api/claude/actions")) return new Response(JSON.stringify({ total: actions.length, actions }));
     return new Response("{}", { status: 404 });
@@ -58,6 +60,7 @@ function setupActions(actions: object[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/a/3/activity"]}>
     <Routes><Route path="/a/:accountId/activity" element={<Activity />} /></Routes></MemoryRouter></QueryClientProvider>);
+  return urls;
 }
 
 it("activity tags a trade Claude made, with its reason", async () => {
@@ -67,12 +70,13 @@ it("activity tags a trade Claude made, with its reason", async () => {
 });
 
 it("activity lists Actions by Claude, and hides the section when there are none", async () => {
-  setupActions([{ id: 1, created_at: "2026-11-23T17:00:00Z", tool: "set_strategy_active",
+  const urls = setupActions([{ id: 1, created_at: "2026-11-23T17:00:00Z", tool: "set_strategy_active",
     summary: 'Pause strategy "RSI" · rules locked (it has traded).', reason: "Too many whipsaws",
     account_id: null, strategy_id: 1, plan_id: null }]);
   const sec = within(await screen.findByRole("region", { name: "Actions by Claude" }));
   expect(sec.getByText(/Pause strategy "RSI"/)).toBeInTheDocument();
   expect(sec.getByText(/Too many whipsaws/)).toBeInTheDocument();
+  expect(urls).toContain("/api/claude/actions?limit=20&account_id=3");  // this account's, plus unscoped
 });
 
 it("activity hides Actions by Claude when empty", async () => {

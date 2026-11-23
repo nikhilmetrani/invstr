@@ -31,7 +31,7 @@ const crow = (over: object = {}) => ({
 
 const noScore = { since: null, positions: {
   claude: { ...stats, open_positions: 0, open_pnl_cad: "0.00" }, owner: { ...stats, open_positions: 0, open_pnl_cad: "0.00" },
-}, strategies: { claude: [], owner: [] } };
+}, strategies: { claude: [], owner: [], mixed: [] } };
 
 function setup(rows: object[] = [seed, locked], compare: unknown[] = [], score: unknown = noScore) {
   const calls: { url: string; method?: string; body?: any }[] = [];
@@ -245,9 +245,18 @@ describe("Strategies page", () => {
       expect(await screen.findByText("No Claude activity yet")).toBeInTheDocument();
     });
 
+    it("with only strategies and no Claude orders yet, shows the strategy tables and no positions", async () => {
+      setup([seed], [], { ...noScore, strategies: { claude: [crow({ name: "Claude trial" })], owner: [], mixed: [crow({ name: "Both trial" })] } });
+      const sc = within(await screen.findByRole("region", { name: "Claude scorecard" }));
+      expect(await sc.findByText("Claude trial")).toBeInTheDocument();
+      expect(sc.getByText("Both trial")).toBeInTheDocument();
+      expect(sc.queryByRole("table", { name: "Positions" })).not.toBeInTheDocument();
+      expect(sc.queryByText("No Claude activity yet")).not.toBeInTheDocument();
+    });
+
     it("shows Claude's record next to the owner's", async () => {
       setup([seed], [], { since: "2026-11-10", positions: { claude: rec({}), owner: rec({ closed: 1, win_rate: "100.00",
-        realized_cad: "30.00", open_pnl_cad: "-10.00" }) }, strategies: { claude: [crow({ name: "Claude trial" })], owner: [crow({ name: "My trial" })] } });
+        realized_cad: "30.00", open_pnl_cad: "-10.00" }) }, strategies: { claude: [crow({ name: "Claude trial" })], owner: [crow({ name: "My trial" })], mixed: [] } });
       const sc = within(await screen.findByRole("region", { name: "Claude scorecard" }));
       expect(await sc.findByText(/since .*10 Nov/)).toBeInTheDocument();
       const positions = within(sc.getByRole("table", { name: "Positions" }));

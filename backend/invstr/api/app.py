@@ -170,7 +170,7 @@ def _mount_spa(app: FastAPI, root: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        if path == "api" or path.startswith("api/"):
+        if path == "api" or path.startswith(("api/", ".well-known/")):
             raise HTTPException(404, "Not Found")
         candidate = (root / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(root):

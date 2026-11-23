@@ -52,16 +52,21 @@ def _block(s, where: tuple, *, today: date, trade_since: date | None,
     return {**asdict(stats), "open_positions": counted, "open_pnl_cad": cash(open_pnl)}
 
 
-def _strategy_rows(s, claude: bool) -> list[dict]:
-    """Compare rows of the auto-trading accounts whose strategies Claude did (or did not) create."""
-    rows = []
-    for acc in s.scalars(select(Account).where(Account.auto_trade.is_(True)).order_by(Account.id)):
-        made_by = list(s.scalars(select(Strategy.created_by).join(
+def _strategy_rows(s) -> dict[str, list[dict]]:
+    """Compare rows of the strategy test accounts (platform "Paper test", the same rule as the
+    Claude tag on the account), by who created the strategies they run: all Claude (`claude`),
+    all the owner (`owner`) or both (`mixed`)."""
+    out: dict[str, list[dict]] = {"claude": [], "owner": [], "mixed": []}
+    for acc in s.scalars(select(Account).where(Account.auto_trade.is_(True),
+                                               Account.platform == "Paper test")
+                         .order_by(Account.id)):
+        made_by = {c == CLAUDE for c in s.scalars(select(Strategy.created_by).join(
             AccountStrategy, AccountStrategy.strategy_id == Strategy.id)
-            .where(AccountStrategy.account_id == acc.id)))
-        if made_by and (CLAUDE in made_by) == claude:
-            rows.append(_compare_row(s, acc))
-    return rows
+            .where(AccountStrategy.account_id == acc.id))}
+        if made_by:
+            out["mixed" if len(made_by) > 1 else "claude" if True in made_by else "owner"].append(
+                _compare_row(s, acc))
+    return out
 
 
 def scorecard(s, today: date) -> dict:
@@ -70,5 +75,4 @@ def scorecard(s, today: date) -> dict:
                   open_since=None)
     owner = _block(s, OWNER_MANUAL, today=today, trade_since=since, open_since=since)
     return jsonable({"since": since, "positions": {"claude": mine, "owner": owner},
-                     "strategies": {"claude": _strategy_rows(s, True),
-                                    "owner": _strategy_rows(s, False)}})
+                     "strategies": _strategy_rows(s)})

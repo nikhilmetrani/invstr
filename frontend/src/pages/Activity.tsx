@@ -60,8 +60,8 @@ function Row({ r }: { r: LedgerRow }) {
 }
 
 /** What Claude changed through the connection (edits, pauses, cancels, watchlist changes); hidden when none. */
-function ClaudeActions() {
-  const q = useQuery({ queryKey: ["claude-actions"], queryFn: () => getClaudeActions() });
+function ClaudeActions({ accountId }: { accountId: number }) {
+  const q = useQuery({ queryKey: ["claude-actions", accountId], queryFn: () => getClaudeActions(20, accountId) });
   const actions = q.data?.actions ?? [];
   if (actions.length === 0) return null;
   return (
@@ -104,7 +104,7 @@ export default function Activity() {
         : q.isError ? <p className="error" role="alert">Could not load activity: {q.error.message}</p>
         : rows.length === 0 ? <p className="muted">Nothing here yet.</p>
         : <ul className="plain">{rows.map((r) => <Row key={`${r.type}-${r.id}`} r={r} />)}</ul>}
-      <ClaudeActions />
+      <ClaudeActions accountId={accountId} />
     </div>
   );
 }
