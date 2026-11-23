@@ -127,6 +127,8 @@ def test_strategy(strategy_id: int, request: Request, s: SessionDep,
     activated = None
     try:
         if get_strategy(s, strategy_id).kind == "DAY":
+            if body.starting_cash_cad is not None:
+                raise ValueError("day tests start with C$25,000 + US$25,000")
             acc, activated = start_day_test(s, strategy_id, name=body.name,
                                             today=today_of(request))
         else:

@@ -126,11 +126,12 @@ def stop_from_spec(spec: dict, price: Decimal, df: pd.DataFrame | None) -> Decim
     return stop if 0 < stop < price else None
 
 
-def _estimated_stop(s: Session, req: BracketRequest, sym: Symbol, price: Decimal,
+def _estimated_stop(s: Session, spec: StopSpec | DayOrder, sym: Symbol, price: Decimal,
                     at: datetime, fill_after: datetime, or_minutes: int) -> Decimal:
     open_ = session_open_ts(sym.currency, local_date(fill_after))
     df = load_minutes(s, sym.id, open_, at + timedelta(seconds=1))
-    stop = stop_from_spec(_spec_json(req.stop, or_minutes), price, df)
+    json = spec.stop if isinstance(spec, DayOrder) else _spec_json(spec, or_minutes)
+    stop = stop_from_spec(json, price, df)
     return stop_for(price, FALLBACK_STOP_PCT) if stop is None else stop
 
 
@@ -150,7 +151,7 @@ def _risk_shares(s: Session, account_id: int, req: BracketRequest, sym: Symbol,
         portfolio_value_cad=total, risk_pct=acc.risk_pct,
         concentration_pct=settings.max_position_pct, stop_pct=FALLBACK_STOP_PCT, price=price,
         fx_to_cad=rate,
-        stop_price=_estimated_stop(s, req, sym, price, at, fill_after, or_minutes)))
+        stop_price=_estimated_stop(s, req.stop, sym, price, at, fill_after, or_minutes)))
     shares = min(sizing.shares, max_size_shares(
         price, total_cad=total, max_pct=settings.max_position_pct, rate=rate,
         slippage_pct=settings.slippage_pct, commission=cash(acc.commission_per_trade)))
@@ -167,6 +168,58 @@ def _est_cost_cad(s: Session, account_id: int, sym: Symbol, shares: Decimal, pri
     rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else Decimal(0))
     return est_cost_cad(price, shares, rate=rate, slippage_pct=settings.slippage_pct,
                         commission=cash(account_settings(s, account_id).commission_per_trade))
+
+
+def buy_fill_price(base: Decimal, slippage_pct: Decimal) -> Decimal:
+    """The price a buy fills at: `base` plus slippage."""
+    return px(base * (1 + slippage_pct / 100))
+
+
+def target_from_spec(spec: dict, price: Decimal, stop: Decimal) -> Decimal | None:
+    """The target for a fill at `price` with `stop`, from a PCT or R spec; None for NONE and
+    for a LEVEL (read from the session's bars at the fill)."""
+    if spec["kind"] == "PCT":
+        return px(price * (1 + D(spec["pct"]) / 100))
+    if spec["kind"] == "R":
+        return px(price + D(spec["r"]) * (price - stop))
+    return None
+
+
+@dataclass(frozen=True)
+class BracketEstimate:
+    shares: Decimal
+    est_cost_cad: Decimal
+    fill_price: Decimal
+    stop: Decimal
+    target: Decimal | None
+    risk_cad: Decimal
+    warnings: list[str]
+
+
+def estimate_bracket(s: Session, order: DayOrder, *, at: datetime) -> BracketEstimate:
+    """What a placed bracket order is expected to fill at, with its stop, target and the money
+    at risk (CAD). A LEVEL stop or target is estimated from the bars so far (stop) or left
+    unset (target) with a warning."""
+    sym = s.get(Symbol, order.symbol_id)
+    settings = day_settings(s, order.account_id)
+    price = order.limit_price if order.order_type == "LIMIT" else latest_price(s, sym.id, at)
+    fill = buy_fill_price(price, settings.slippage_pct)
+    stop = _estimated_stop(s, order, sym, fill, at, fill_after_for(sym.currency, at),
+                           _or_minutes(s, order.strategy_id))
+    fx = fx_on_or_before(s, local_date(at))
+    rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else None)
+    if rate is None:  # place_bracket refuses a USD stock with no rate first
+        raise ValueError(NO_RATE)
+    warnings = []
+    if order.target["kind"] == "LEVEL":
+        warnings.append("the target is a price level; it is set when the order fills")
+    if order.stop["kind"] == "LEVEL":
+        warnings.append("the stop is a price level; it is set when the order fills")
+    commission = cash(account_settings(s, order.account_id).commission_per_trade)
+    return BracketEstimate(
+        shares=order.shares, est_cost_cad=cash((fill * order.shares + commission) * rate),
+        fill_price=fill, stop=stop, target=target_from_spec(order.target, fill, stop),
+        risk_cad=cash((fill - stop) * order.shares * rate), warnings=warnings)
 
 
 def place_bracket(s: Session, account_id: int, req: BracketRequest, *, at: datetime) -> DayOrder:

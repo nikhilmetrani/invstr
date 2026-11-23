@@ -86,6 +86,7 @@ from invstr.day.scan import (
     previous_sessions,
     run_scan,
     scan_picks,
+    scan_rows,
     stored_days,
     symbol_ref,
     watch_list,
@@ -96,7 +97,6 @@ from invstr.models import (
     Account,
     DayEvent,
     DayOrder,
-    DayScan,
     IntradayBar,
     Position,
     SettingKV,
@@ -568,7 +568,7 @@ def live_state(s: Session, account_id: int, *, now: datetime) -> dict:
         "sell_at_close": sell_at_close_applies(settings, day),
         "positions": _positions(s, account_id, now_utc),
         "trades": _trades(s, account_id, day),
-        "scan": _scan(s, day),
+        "scan": scan_rows(s, day),
         "events": _events(s, account_id),
     }
 
@@ -609,15 +609,6 @@ def _trades(s: Session, account_id: int, day: date) -> list[dict]:
             "reason": t.reason, "pnl": _money(t.realized_pnl),
         })
     return out
-
-
-def _scan(s: Session, day: date) -> list[dict]:
-    return [{"market": r.market, "rank": r.rank, "symbol_id": r.symbol_id, "ticker": ticker,
-             "gap_pct": r.gap_pct, "rel_volume": r.rel_volume, "source": r.source,
-             "reason": r.reason}
-            for r, ticker in s.execute(
-                select(DayScan, Symbol.ticker).join(Symbol, Symbol.id == DayScan.symbol_id)
-                .where(DayScan.date == day).order_by(DayScan.market.desc(), DayScan.rank))]
 
 
 def _events(s: Session, account_id: int) -> list[dict]:

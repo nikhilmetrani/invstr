@@ -137,7 +137,7 @@ def test_create_account_and_list(client):
     rows = client.get("/api/accounts").json()
     assert [(x["id"], x["name"], x["total_cad"]) for x in rows] == [
         (1, "Paper account", "100000.00"), (created["id"], "Wealthsimple", "25000.00")]
-    assert set(rows[0]) == {"id", "name", "platform", "total_cad", "change_pct"}
+    assert set(rows[0]) == {"id", "name", "platform", "kind", "total_cad", "change_pct"}
     # no starting cash given: an empty account
     bare = client.post("/api/accounts", json={"name": "Empty"}).json()
     assert bare["total_cad"] == "0.00"

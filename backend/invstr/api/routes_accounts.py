@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
 from invstr.accounts import (
+    AccountNameTaken,
     create_account,
     day_settings,
     delete_account,
@@ -47,6 +48,7 @@ router = APIRouter(prefix="/api/accounts")
 def list_accounts(request: Request, s: SessionDep):
     rows = summary_rows(s, today_of(request))[:-1]  # the last row is the total
     return jsonable([{"id": r["account_id"], "name": r["name"], "platform": r["platform"],
+                      "kind": r["kind"],
                       "total_cad": r["total_cad"], "change_pct": r["change_pct"]}
                      for r in rows])
 
@@ -65,9 +67,12 @@ def new_account(body: AccountBody, request: Request, s: SessionDep):
         if body.starting_cash_usd is not None:
             deposit(s, body.starting_cash_usd, today, "Starting paper cash",
                     account_id=acc.id, currency="USD")
-    except ValueError as e:  # the name is taken (409), or a day setting is out of range
+    except AccountNameTaken as e:
         s.rollback()
-        raise HTTPException(409 if "already exists" in str(e) else 422, str(e)) from e
+        raise HTTPException(409, str(e)) from e
+    except ValueError as e:  # a day setting is out of range
+        s.rollback()
+        raise HTTPException(422, str(e)) from e
     s.commit()
     row = next(r for r in summary_rows(s, today) if r["account_id"] == acc.id)
     return jsonable({"id": acc.id, "name": acc.name, "platform": acc.platform, "kind": acc.kind,

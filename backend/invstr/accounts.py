@@ -39,6 +39,10 @@ _DECIMAL_FIELDS = (
 _EDITABLE = {"name", "platform", "fx_fee_kind", "auto_trade", *_DECIMAL_FIELDS}
 
 
+class AccountNameTaken(ValueError):
+    """An account with that name already exists."""
+
+
 @dataclass
 class AccountSettings:
     risk_pct: Decimal
@@ -169,7 +173,7 @@ def _clean_name(s: Session, name, exclude_id: int | None = None) -> str:
         raise ValueError("name must not be empty")
     other = s.scalar(select(Account).where(Account.name == name))
     if other is not None and other.id != exclude_id:
-        raise ValueError(f"an account named {name!r} already exists")
+        raise AccountNameTaken(f"an account named {name!r} already exists")
     return name
 
 

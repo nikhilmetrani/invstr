@@ -11,6 +11,7 @@ from invstr.api import routes_day
 from invstr.calendar import TORONTO
 from invstr.models import (
     Account,
+    DayEvent,
     DayOrder,
     DayReplay,
     DayScan,
@@ -182,6 +183,7 @@ def test_preview_returns_the_numbers_and_never_writes(client):
     assert Decimal(p["est_cost_cad"]) > Decimal(1000) and p["warnings"] == []
     with db(client) as d:
         assert d.scalar(select(DayOrder.id)) is None
+        assert d.scalar(select(DayEvent.id)) is None
     sized = client.post(url, json={**{k: v for k, v in TICKET.items() if k != "shares"},
                                    "symbol_id": sym}).json()
     assert sized["refused"] is None and Decimal(sized["shares"]) > 0
@@ -365,6 +367,8 @@ def test_run_it_live_creates_a_day_account_and_activates(client):
     assert client.get(f"/api/day/accounts/{aid}/live").json()["cash"] == {
         "CAD": "25000.00", "USD": "25000.00"}
     assert client.get(f"/api/accounts/{aid}/day-settings").json()["max_trades_per_day"] == 10
+    cash_given = client.post(f"/api/strategies/{sid}/test", json={"starting_cash_cad": "5"})
+    assert cash_given.status_code == 422 and "C$25,000" in cash_given.json()["detail"]
     again = client.post(f"/api/strategies/{sid}/test").json()  # already active
     assert again["activated"] is False and again["account_id"] != aid
     client.post(f"/api/strategies/{sid}/archive")
@@ -410,3 +414,25 @@ def test_replay_accounts_are_hidden_everywhere_the_ui_lists_accounts(client):
     assert summary[-1]["total_cad"] == "100000.00"  # the replay's C$25,000 is not in the total
     card = next(r for r in client.get("/api/strategies?kind=DAY").json() if r["id"] == sid)
     assert card["accounts"] == []  # the replay account is not an account of the strategy
+
+
+def test_account_list_carries_kind(client):
+    aid = day_acct(client)
+    assert {r["id"]: r["kind"] for r in client.get("/api/accounts").json()} == {
+        1: "INVESTING", aid: "DAY"}
+
+
+def test_replay_thread_failure_marks_the_replay_failed(client, monkeypatch):
+    monkeypatch.undo()  # the real launch_replay, with run_replay failing before its own try
+    def boom(*a, **k):
+        raise RuntimeError("no luck")
+    monkeypatch.setattr(routes_day, "run_replay", boom)
+    r = client.post("/api/day/replays", json={"strategy_id": day_strategy_id(client), "days": 2})
+    assert r.status_code == 201
+    import time
+    for _ in range(100):
+        got = client.get(f"/api/day/replays/{r.json()['id']}").json()
+        if got["status"] == "FAILED":
+            break
+        time.sleep(0.05)
+    assert got["status"] == "FAILED" and got["message"] == "no luck"

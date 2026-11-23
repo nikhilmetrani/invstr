@@ -32,9 +32,11 @@ from invstr.day.orders import (
     DEFAULT_OR_MINUTES,
     FALLBACK_STOP_PCT,
     BracketRequest,
+    buy_fill_price,
     place_bracket,
     sell_now,
     stop_from_spec,
+    target_from_spec,
 )
 from invstr.day.rules import DayStrategyDef, buy_signal, level_value, sell_signal, strength
 from invstr.fees import FxFee, fx_fee_of
@@ -98,7 +100,7 @@ def _buy_price(c: _Ctx, order: DayOrder) -> Decimal | None:
         if D(str(c.bar.low)) > limit:
             return None
         base = min(open_, limit)
-    return px(base * (1 + c.slip / 100))
+    return buy_fill_price(base, c.slip)
 
 
 def _sell_price(c: _Ctx, base: Decimal) -> Decimal:
@@ -121,10 +123,8 @@ def _target_at_fill(c: _Ctx, order: DayOrder, price: Decimal, stop: Decimal, bef
     kind = spec["kind"]
     if kind == "NONE":
         return None
-    if kind == "PCT":
-        return px(price * (1 + D(spec["pct"]) / 100))
-    if kind == "R":
-        return px(price + D(spec["r"]) * (price - stop))
+    if kind in ("PCT", "R"):
+        return target_from_spec(spec, price, stop)
     level = (float("nan") if before is None else
              level_value(spec["level"], before, spec.get("or_minutes", DEFAULT_OR_MINUTES)))
     if not math.isnan(level) and px(D(level)) > price:

@@ -277,3 +277,13 @@ def _symbol_for(s: Session, h: ScanHit) -> Symbol:
         s.add(sym)
         s.flush()
     return sym
+
+
+def scan_rows(s: Session, day: date) -> list[dict]:
+    """The day's scan picks, by market (US first) and rank."""
+    return [{"market": r.market, "rank": r.rank, "symbol_id": r.symbol_id, "ticker": ticker,
+             "gap_pct": r.gap_pct, "rel_volume": r.rel_volume, "source": r.source,
+             "reason": r.reason}
+            for r, ticker in s.execute(
+                select(DayScan, Symbol.ticker).join(Symbol, Symbol.id == DayScan.symbol_id)
+                .where(DayScan.date == day).order_by(DayScan.market.desc(), DayScan.rank))]

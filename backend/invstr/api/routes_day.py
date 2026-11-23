@@ -14,12 +14,13 @@ from invstr.day.live import live_state
 from invstr.day.orders import cancel_day_order, place_bracket, sell_now
 from invstr.day.replay import (
     ALREADY_RUNNING,
+    BUSY,
     delete_replay,
     replay_day,
     run_replay,
     start_replay,
 )
-from invstr.models import Symbol
+from invstr.models import DayReplay, Symbol
 from invstr.services.day import (
     order_view,
     preview_bracket,
@@ -30,6 +31,7 @@ from invstr.services.day import (
 )
 
 router = APIRouter(prefix="/api/day")
+_START_LOCK = threading.Lock()
 logger = logging.getLogger(__name__)
 
 
@@ -123,30 +125,45 @@ def replays(s: SessionDep):
     return replay_rows(s)
 
 
+def _mark_failed(session_factory, replay_id: int, error: Exception) -> None:
+    try:
+        with session_factory() as s:
+            rep = s.get(DayReplay, replay_id)
+            if rep is not None and rep.status in BUSY:
+                rep.status, rep.message = "FAILED", str(error) or type(error).__name__
+                rep.finished_at = datetime.now(UTC).replace(tzinfo=None)
+                s.commit()
+    except Exception:
+        logger.exception("could not mark replay %s failed", replay_id)
+
+
 def launch_replay(state, replay_id: int) -> None:
     """Run the replay in a daemon thread with its own sessions."""
     def work():
         try:
             run_replay(state.session_factory, replay_id, state.replay_sources,
                        bar_sources=state.sources, clock=state.clock)
-        except Exception:  # run_replay records its own failures; this is a last resort
+        except Exception as e:  # run_replay records its own failures; this covers the rest
             logger.exception("replay %s thread failed", replay_id)
+            _mark_failed(state.session_factory, replay_id, e)
 
     threading.Thread(target=work, name=f"replay-{replay_id}", daemon=True).start()
 
 
 @router.post("/replays", status_code=201)
 def new_replay(body: DayReplayBody, request: Request, s: SessionDep):
-    try:
-        rep = start_replay(s, body.strategy_id, days=body.days, account_id=body.account_id,
-                           today=today_of(request), sources=request.app.state.replay_sources)
-    except LookupError as e:
-        s.rollback()
-        raise HTTPException(404, str(e)) from e
-    except ValueError as e:
-        s.rollback()
-        raise HTTPException(409 if str(e) == ALREADY_RUNNING else 422, str(e)) from e
-    s.commit()
+    with _START_LOCK:  # the one-at-a-time check and the commit are one step
+        try:
+            rep = start_replay(s, body.strategy_id, days=body.days, account_id=body.account_id,
+                               today=today_of(request),
+                               sources=request.app.state.replay_sources)
+        except LookupError as e:
+            s.rollback()
+            raise HTTPException(404, str(e)) from e
+        except ValueError as e:
+            s.rollback()
+            raise HTTPException(409 if str(e) == ALREADY_RUNNING else 422, str(e)) from e
+        s.commit()
     launch_replay(request.app.state, rep.id)
     return jsonable(replay_detail(s, rep.id))
 
