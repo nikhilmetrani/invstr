@@ -33,8 +33,8 @@ from invstr.strategy.rules import Condition
 
 MAX_EXITS = 5
 MAX_STEPS = 5
-MAX_REVIEWS = 20
-MAX_TEXT = 500
+MAX_REVIEWS = 5
+MAX_TEXT = 200
 LOCKED_STEP = ("ORDERED", "DONE")
 
 
@@ -93,8 +93,13 @@ class StepIn(BaseModel):
     @field_validator("amount")
     @classmethod
     def _amount(cls, v, info):
-        if info.data.get("amount_kind") == "SHARES" and not is_qty(v):
-            raise ValueError("shares take at most 4 decimal places")
+        if info.data.get("amount_kind") == "SHARES":
+            if not is_qty(v):
+                raise ValueError("shares take at most 4 decimal places")
+        elif cash(v) <= 0:
+            raise ValueError("amount rounds to zero")
+        else:
+            v = cash(v)
         return v
 
 
@@ -268,9 +273,10 @@ def _child(s: Session, model, plan_id: int, child_id: int):
 
 def hit_exit(s: Session, plan_id: int, exit_id: int, hit: bool, *, today: date) -> PlanExit:
     ex = _child(s, PlanExit, _get_plan(s, plan_id).id, exit_id)
-    ex.hit_on = today if hit else None
-    _log(s, plan_id, today, "EXIT_HIT" if hit else "EXIT_UNHIT", ex.text)
-    s.flush()
+    if (ex.hit_on is not None) != hit:
+        ex.hit_on = today if hit else None
+        _log(s, plan_id, today, "EXIT_HIT" if hit else "EXIT_UNHIT", ex.text)
+        s.flush()
     return ex
 
 
@@ -308,6 +314,8 @@ def close_review(s: Session, plan_id: int, review_id: int, outcome: str, *,
     outcome = outcome.strip()
     if not outcome:
         raise ValueError("outcome can't be empty")
+    if len(outcome) > MAX_TEXT:
+        raise ValueError(f"outcome is limited to {MAX_TEXT} characters")
     rv.done_on, rv.outcome = today, outcome
     _log(s, plan_id, today, "REVIEW_CLOSED", outcome)
     s.flush()
@@ -348,6 +356,8 @@ def plan_figures(s: Session, plan: HoldingPlan, today: date) -> PlanFigures:
     rate = None if fx is None else fx.rate
     usd = symbol.currency == "USD"
     figs = PlanFigures(shares, avg, symbol.currency, None, None, None, None)
+    if usd and rate is None:
+        return figs
     if not positions:
         figs.value_cad = Decimal("0.00")
     else:

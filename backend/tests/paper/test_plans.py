@@ -94,6 +94,11 @@ def test_save_stores_everything_and_validates_trigger_kinds(s):
         "op": "below", "right": {"kind": "number", "value": 30}}]})]},
     {"steps": [step({"kind": "EVENT", "text": ""})]},
     {"steps": [step(amount_kind="LOTS")]},
+    {"reviews": [{"on": "2026-12-01", "note": "n"}] * 6},
+    {"exits": [{"text": "x" * 201}]},
+    {"steps": [step({"kind": "EVENT", "text": "x" * 201})]},
+    {"reviews": [{"on": "2026-12-01", "note": "x" * 201}]},
+    {"steps": [step(amount_kind="CAD", amount="0.004")]},
 ])
 def test_save_rejects_bad_input(s, kw):
     _, plan = mk(s)
@@ -233,6 +238,43 @@ def test_hit_skip_tick_and_events(s):
         plans.skip_step(s, plan.id, 999, today=MON)
     with pytest.raises(LookupError):
         plans.close_review(s, plan.id, 999, "x", today=MON)
+
+
+def test_exit_and_note_at_limit_ok_outcome_over_limit_rejected(s):
+    _, plan = mk(s)
+    plans.save_plan(s, plan.id, body(exits=[{"text": "x" * 200}],
+                                     reviews=[{"on": "2026-12-01", "note": "y" * 200}] * 5),
+                    today=FRI)
+    rv = s.scalar(select(PlanReview))
+    with pytest.raises(ValueError):
+        plans.close_review(s, plan.id, rv.id, "z" * 201, today=MON)
+    plans.close_review(s, plan.id, rv.id, "z" * 200, today=MON)
+
+
+def test_cad_step_amount_is_quantized_to_cents(s):
+    _, plan = mk(s)
+    plans.save_plan(s, plan.id, body(steps=[step(amount_kind="CAD", amount="500.456")]), today=FRI)
+    assert s.scalar(select(PlanStep)).amount == Decimal("500.46")
+
+
+def test_hit_exit_repeat_is_a_noop(s):
+    _, plan = mk(s)
+    plans.save_plan(s, plan.id, body(exits=[{"text": "x"}]), today=FRI)
+    ex = s.scalar(select(PlanExit))
+    plans.hit_exit(s, plan.id, ex.id, False, today=MON)
+    plans.hit_exit(s, plan.id, ex.id, True, today=MON)
+    plans.hit_exit(s, plan.id, ex.id, True, today=TUE)
+    assert ex.hit_on == MON
+    kinds = [e.kind for e in s.scalars(select(PlanEvent))]
+    assert kinds.count("EXIT_HIT") == 1 and "EXIT_UNHIT" not in kinds
+
+
+def test_figures_usd_no_position_no_rate(s):
+    _, plan = mk(s, "UUU", "USD")
+    plans.save_plan(s, plan.id, body(max_value_cad="2000", max_loss_cad="100"), today=FRI)
+    f = plans.plan_figures(s, plan, FRI)
+    assert (f.shares, f.value_cad, f.room_cad, f.loss_cad, f.suggested_exit) == (
+        0, None, None, None, None)
 
 
 def test_close_review_needs_outcome(s):
