@@ -12,7 +12,7 @@ from invstr.accounts import account_settings
 from invstr.api.deps import AccountDep, SessionDep, now_of, today_of
 from invstr.api.schemas import OrderBody, StopBody, jsonable, order_view, position_view
 from invstr.data.store import last_close_on_or_before
-from invstr.engine.signals import skip_signal, suggest
+from invstr.engine.signals import skip_signal, strategy_stop_pct, suggest
 from invstr.fees import fee_cad, fx_fee_of
 from invstr.models import Order, Position, Signal, SignalAction, Strategy, Symbol
 from invstr.money import cash, px, qty_str
@@ -52,10 +52,10 @@ def _holdings(s: Session, account_id: int, symbol_id: int) -> list[dict]:
 
 
 def _buy_sizing(s: Session, req: OrderRequest, basis: Decimal, account_id: int,
-                today) -> tuple[Sizing | None, Decimal | None, bool]:
+                today, default_stop_pct: Decimal) -> tuple[Sizing | None, Decimal | None, bool]:
     """(sizing, effective stop, stop_ignored) for a buy ticket.
 
-    The typed stop drives the sizing; NONE sizes from the account's stop_pct but sets no
+    The typed stop drives the sizing; NONE sizes from default_stop_pct but sets no
     stop. A PRICE stop at or above the price is ignored (as at fill)."""
     typed = None
     if req.stop_mode == "PCT" and req.stop_value is not None:
@@ -64,7 +64,7 @@ def _buy_sizing(s: Session, req: OrderRequest, basis: Decimal, account_id: int,
         typed = px(req.stop_value)
     try:
         sizing = suggest(s, account_id=account_id, symbol_id=req.symbol_id, price=basis,
-                         stop_price=typed, today=today)
+                         stop_price=typed, today=today, stop_pct=default_stop_pct)
     except ValueError:
         return None, None, req.stop_mode == "PRICE"
     return sizing, (None if req.stop_mode == "NONE" else sizing.stop_price), False
@@ -99,10 +99,15 @@ def preview(account_id: AccountDep, body: OrderBody, request: Request, s: Sessio
     est = cash(basis * req.shares)
     warnings: list[str] = []
     suggested = max_shares = stop_price = None
+    default_stop = account_settings(s, account_id).stop_pct
+    if req.signal_id is not None:
+        sig = s.get(Signal, req.signal_id)
+        if sig is not None:
+            default_stop = strategy_stop_pct(s, sig.strategy_id)
     convert_cad = fee_charge = ZERO
 
     if req.side == "BUY":
-        sizing, stop_price, ignored = _buy_sizing(s, req, basis, account_id, today)
+        sizing, stop_price, ignored = _buy_sizing(s, req, basis, account_id, today, default_stop)
         if sizing is not None:
             suggested, max_shares = sizing.shares, min(sizing.by_risk, sizing.by_cap)
             if req.shares > max_shares:
@@ -137,7 +142,7 @@ def preview(account_id: AccountDep, body: OrderBody, request: Request, s: Sessio
 
     return jsonable({
         "price_basis": basis, "suggested_shares": suggested, "max_shares": max_shares,
-        "stop_price": stop_price, "est_cost": est, "currency": sym.currency,
+        "stop_price": stop_price, "default_stop_pct": default_stop, "est_cost": est, "currency": sym.currency,
         "convert_cad": convert_cad, "fx_fee_cad": fee_charge, "total_cad": total,
         "buying_power_after_cad": cash(power_cad - total), "warnings": warnings,
         "holdings": _holdings(s, account_id, sym.id),

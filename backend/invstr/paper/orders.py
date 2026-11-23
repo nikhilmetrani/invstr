@@ -143,6 +143,14 @@ def _act_on_signal(s: Session, signal_id: int, account_id: int,
         action.position_id = position_id if position_id is not None else action.position_id
 
 
+def _default_stop_pct(s: Session, sig: Signal | None, account_stop_pct: Decimal) -> Decimal:
+    """A buy from a signal defaults to its strategy's stop %, any other to the account's."""
+    if sig is None:
+        return account_stop_pct
+    from invstr.engine.signals import strategy_stop_pct  # signals imports this module
+    return strategy_stop_pct(s, sig.strategy_id)
+
+
 def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime) -> Order:
     """Record a PENDING order to fill from the next session's bar. Only flushes."""
     settings = account_settings(s, account_id)
@@ -161,7 +169,7 @@ def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime
         position_id = None
         stop_mode, stop_value = req.stop_mode, req.stop_value
         if stop_mode == "PCT" and stop_value is None:
-            stop_value = settings.stop_pct
+            stop_value = _default_stop_pct(s, sig, settings.stop_pct)
         if stop_value is not None:
             stop_value = D(stop_value)
 

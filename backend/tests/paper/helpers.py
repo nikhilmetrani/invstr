@@ -9,6 +9,7 @@ from invstr.data.store import FxResult, ensure_bars
 from invstr.data.types import Bar
 from invstr.models import CashEntry, Position, Strategy, Symbol
 from invstr.money import D, cash, px
+from invstr.strategy.rules import SEED_RSI_DEF
 from tests.fakes import FakeSource
 
 FRI = date(2026, 11, 20)
@@ -28,7 +29,7 @@ def symbol(s, ticker: str, currency: str = "CAD") -> Symbol:
 
 
 def strategy(s, name: str) -> Strategy:
-    st = Strategy(name=name, definition={}, active=True)
+    st = Strategy(name=name, definition=SEED_RSI_DEF, active=True)
     s.add(st)
     s.flush()
     return st

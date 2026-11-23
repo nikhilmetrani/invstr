@@ -1374,3 +1374,19 @@ def test_adding_a_stock_signals_on_the_latest_close(tmp_path):
         # Adding it again does nothing new.
         c.post(f"/api/watchlists/{wl}/items", json={"ticker": "DROP", "currency": "CAD"})
         assert len(c.get(f"{A}/dashboard").json()["buy_signals"]) == 1
+
+
+def test_preview_default_stop_pct_strategy_vs_account(client):
+    sid = new_signal(client)
+    sym_id = priced(client, sid)
+    with db(client) as s:
+        st = s.scalar(select(Strategy))
+        st.definition = {**st.definition, "stop_pct": 5}
+        s.commit()
+    body = {"side": "BUY", "symbol_id": sym_id, "shares": 1}
+    plain = client.post(f"{A}/orders/preview", json=body).json()
+    assert plain["default_stop_pct"] == "10"
+    assert plain["suggested_shares"] == "200.0000"
+    sig = client.post(f"{A}/orders/preview", json={**body, "signal_id": sid}).json()
+    assert sig["default_stop_pct"] == "5"
+    assert sig["stop_price"] == "47.5000"

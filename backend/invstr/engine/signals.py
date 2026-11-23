@@ -29,6 +29,7 @@ from invstr.paper.orders import NO_CASH, max_affordable_shares
 from invstr.paper.positions import exposure_for_symbol
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import Sizing, SizingInput, size_position
+from invstr.strategies import scanned_symbol_ids
 from invstr.strategy.rules import StrategyDef, buy_mask, operand_series, sell_mask, strength
 
 NO_ROOM = "no room under risk limits"
@@ -41,6 +42,12 @@ def universe(s: Session) -> list[Symbol]:
         .where(Symbol.id.in_(select(WatchlistItem.symbol_id)))
         .order_by(Symbol.id)
     ))
+
+
+def strategy_stop_pct(s: Session, strategy_id: int) -> Decimal:
+    """The strategy's stop %, from its definition."""
+    st = s.get(Strategy, strategy_id)
+    return D(f"{StrategyDef.model_validate(st.definition).stop_pct:g}")
 
 
 def _upsert(s: Session, d: date, strategy_id: int, symbol_id: int, side: str, *, close: Decimal,
@@ -76,11 +83,13 @@ def _num(x) -> float | None:
 
 def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
     """Account-agnostic signals. BUYs ignore holdings (visible_signals hides per account);
-    SELLs are per open position, plus one per assigned strategy for imported holdings."""
+    SELLs are per open position, plus one per assigned strategy for imported holdings.
+
+    Every strategy is visited. Only active ones buy, and only active ones sell imported
+    holdings; paused and archived strategies still sell the positions they own."""
     out: list[Signal] = []
-    strategies = list(s.scalars(select(Strategy).where(Strategy.active.is_(True))
-                                .order_by(Strategy.id)))
-    symbols = universe(s)
+    strategies = list(s.scalars(select(Strategy).order_by(Strategy.id)))
+    symbols = {sym.id: sym for sym in universe(s)}
     pending_sell_pos = set(s.scalars(select(Order.position_id).where(
         Order.status == "PENDING", Order.side == "SELL", Order.position_id.is_not(None))))
     open_positions = list(s.scalars(select(Position).where(Position.status == "OPEN")
@@ -93,7 +102,9 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
         sd = StrategyDef.model_validate(st.definition)
         first_left = sd.buy_all[0].left
 
-        for sym in symbols:
+        scanned = scanned_symbol_ids(s, st) if st.active else set()
+        for sym_id in sorted(scanned & symbols.keys()):
+            sym = symbols[sym_id]
             df = get_frame(s, sym.id, d)
             if d not in df.index:
                 continue
@@ -109,7 +120,8 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
 
         for pos in open_positions:
             owns = pos.strategy_id == st.id
-            imported = pos.source == "IMPORT" and st.id in assigned.get(pos.account_id, set())
+            imported = (st.active and pos.source == "IMPORT"
+                        and st.id in assigned.get(pos.account_id, set()))
             if not (owns or imported) or pos.id in pending_sell_pos:
                 continue
             df = get_frame(s, pos.symbol_id, d)
@@ -126,15 +138,15 @@ def visible_signals(s: Session, *, account_id: int, today: date) -> list[Signal]
     """NEW signals this account can act on, strongest first.
 
     BUYs need an active, assigned strategy. A SELL of a position the strategy opened needs
-    only an active strategy (it closes what it opened, even once unassigned); a SELL of an
-    imported position also needs the strategy assigned.
+    nothing more (it closes what it opened, even once paused, archived or unassigned); a SELL
+    of an imported position needs the strategy active and assigned.
     """
     assigned = account_strategy_ids(s, account_id)
     acted = select(SignalAction.signal_id).where(SignalAction.account_id == account_id)
+    active = {st.id for st in s.scalars(select(Strategy).where(Strategy.active.is_(True)))}
     sigs = s.scalars(
         select(Signal)
-        .join(Strategy, Strategy.id == Signal.strategy_id)
-        .where(Signal.status == "NEW", Strategy.active.is_(True), Signal.id.not_in(acted))
+        .where(Signal.status == "NEW", Signal.id.not_in(acted))
         .order_by(Signal.rank_score.desc(), Signal.id)
     )
     positions = {p.id: p for p in s.scalars(select(Position).where(
@@ -153,9 +165,10 @@ def visible_signals(s: Session, *, account_id: int, today: date) -> list[Signal]
             pos = positions.get(sig.position_id)
             if pos is None or pos.status != "OPEN" or pos.id in pending_sell_pos:
                 continue
-            if pos.strategy_id != sig.strategy_id and sig.strategy_id not in assigned:
+            if pos.strategy_id != sig.strategy_id and not (
+                    sig.strategy_id in active and sig.strategy_id in assigned):
                 continue
-        elif (sig.strategy_id not in assigned or (sig.strategy_id, sig.symbol_id) in held
+        elif (sig.strategy_id not in active or sig.strategy_id not in assigned or (sig.strategy_id, sig.symbol_id) in held
               or sig.id in pending_buys):
             continue
         out.append(sig)
@@ -192,6 +205,8 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
     portfolio = account_value(s, today, account_id=account_id).total_cad
     commission = cash(settings.commission_per_trade)
     views: dict[int, SignalView] = {}
+    # Planned loss and exposure (CAD) of the buys funded in this pass, per symbol.
+    funded: dict[int, tuple[Decimal, Decimal]] = {}
 
     for i, sig in enumerate(signals):
         if not (sig.side == "BUY" and sig.status == "NEW"):
@@ -207,13 +222,15 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
             views[i] = SignalView(sig, None, None, False)
             continue
         fx_to_cad = rate if usd else Decimal(1)
+        stop_pct = strategy_stop_pct(s, sig.strategy_id)
         planned, exposure = exposure_for_symbol(s, sym.id, sig.close, fx_to_cad,
-                                                account_id=account_id,
-                                                stop_pct=settings.stop_pct)
+                                                account_id=account_id, stop_pct=stop_pct)
+        extra_planned, extra_exposure = funded.get(sym.id, (Decimal(0), Decimal(0)))
+        planned, exposure = planned + extra_planned, exposure + extra_exposure
         try:
             sizing = size_position(SizingInput(
                 portfolio_value_cad=portfolio, risk_pct=settings.risk_pct,
-                concentration_pct=settings.concentration_pct, stop_pct=settings.stop_pct,
+                concentration_pct=settings.concentration_pct, stop_pct=stop_pct,
                 price=sig.close, fx_to_cad=fx_to_cad,
                 existing_planned_loss_cad=planned, existing_exposure_cad=exposure))
         except ValueError:
@@ -239,13 +256,19 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
             bal["CAD"] -= conv
             cost_cad = cash(from_usd * rate) + conv
         views[i] = SignalView(sig, sizing, cost_cad, True)
+        funded[sym.id] = (
+            extra_planned + n * (sig.close - sizing.stop_price) * fx_to_cad,
+            extra_exposure + n * sig.close * fx_to_cad)
     return [views[i] for i in range(len(signals))]
 
 
 def suggest(s: Session, *, account_id: int, symbol_id: int, price: Decimal,
-            stop_price: Decimal | None, today: date) -> Sizing:
-    """Ticket suggestion and max for the account, from the stop typed (else its stop_pct)."""
+            stop_price: Decimal | None, today: date,
+            stop_pct: Decimal | None = None) -> Sizing:
+    """Ticket suggestion and max for the account, from the stop typed (else `stop_pct`,
+    else the account's)."""
     settings = account_settings(s, account_id)
+    stop_pct = settings.stop_pct if stop_pct is None else stop_pct
     sym = s.get(Symbol, symbol_id)
     fxr = fx_on_or_before(s, today)
     if sym.currency == "USD":
@@ -255,10 +278,10 @@ def suggest(s: Session, *, account_id: int, symbol_id: int, price: Decimal,
     else:
         fx_to_cad = Decimal(1)
     planned, exposure = exposure_for_symbol(s, symbol_id, price, fx_to_cad,
-                                            account_id=account_id, stop_pct=settings.stop_pct)
+                                            account_id=account_id, stop_pct=stop_pct)
     return size_position(SizingInput(
         portfolio_value_cad=account_value(s, today, account_id=account_id).total_cad,
         risk_pct=settings.risk_pct, concentration_pct=settings.concentration_pct,
-        stop_pct=settings.stop_pct, price=price, fx_to_cad=fx_to_cad,
+        stop_pct=stop_pct, price=price, fx_to_cad=fx_to_cad,
         existing_planned_loss_cad=planned, existing_exposure_cad=exposure,
         stop_price=stop_price))
