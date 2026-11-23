@@ -32,11 +32,12 @@ const toOperandForm = (o: Operand): OperandForm => o.kind === "number"
   : { kind: "indicator", indicator: o.indicator!, period: String(o.params.period ?? 14), value: "" };
 const toCondForm = (c: Condition): CondForm => ({ left: toOperandForm(c.left), op: c.op, right: toOperandForm(c.right) });
 
-function fromRow(r: StrategyRow | null): BuilderForm {
+function fromRow(r: StrategyRow | null, watchlists: Watchlist[]): BuilderForm {
+  const known = new Set(watchlists.map((w) => w.id));
   if (!r) return { name: "", buy: [newBuy()], sell: [newSell()], stop: "10", allLists: true, lists: [] };
   return {
     name: r.name, buy: r.definition.buy_all.map(toCondForm), sell: r.definition.sell_any.map(toCondForm),
-    stop: String(r.definition.stop_pct), allLists: r.watchlist_ids.length === 0, lists: r.watchlist_ids,
+    stop: String(r.definition.stop_pct), allLists: r.watchlist_ids.length === 0, lists: r.watchlist_ids.filter((id) => known.has(id)), // drop lists deleted since
   };
 }
 
@@ -125,7 +126,7 @@ function Rules({ title, prefix, rows, set, fresh }: {
 function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchlists: Watchlist[]; onDone: () => void }) {
   const qc = useQueryClient();
   const locked = row?.locked ?? false;
-  const [f, setF] = useState(() => fromRow(row));
+  const [f, setF] = useState(() => fromRow(row, watchlists));
   const [localError, setLocalError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: () => {
@@ -243,6 +244,7 @@ function Card({ r, watchlists, onEdit, onTest }: {
           </button>
         )}
       </div>
+      {!r.archived && <p className="strat-meta">Pausing or archiving stops new buy signals. Orders already placed still fill.</p>}
       <p className="strat-rules">{describeStrategy(r.definition)}</p>
       <p className="strat-meta">Stocks: {lists}</p>
       <p className="strat-meta">Accounts: {r.accounts.length ? r.accounts.map((a) => a.name).join(", ") : "none"}</p>
@@ -267,7 +269,8 @@ function Card({ r, watchlists, onEdit, onTest }: {
               <button type="button" className="link" onClick={() => act.mutate(() => duplicateStrategy(r.id))}>Duplicate</button>
               <button type="button" className="link" onClick={onTest}>Test this strategy</button>
               {r.locked
-                ? <button type="button" className="link" onClick={() => act.mutate(() => archiveStrategy(r.id))}>Archive</button>
+                ? <button type="button" className="link" title="Orders already placed still fill"
+                    onClick={() => act.mutate(() => archiveStrategy(r.id))}>Archive</button>
                 : <button type="button" className="danger-link" onClick={() => setAsking(true)}>Delete</button>}
             </>
           )}
@@ -338,6 +341,7 @@ function Compare() {
             </div>
             <CompareChart rows={q.data} range={range} />
             <CompareTable rows={q.data} />
+            <p className="strat-meta">Table figures are since each account started.</p>
           </>
         )}
     </section>

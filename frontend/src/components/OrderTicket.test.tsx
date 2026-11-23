@@ -9,7 +9,7 @@ const shop = { id: 8, ticker: "SHOP", currency: "CAD" as Currency, exchange: "TS
 
 function preview(over: Partial<OrderPreview> = {}): OrderPreview {
   return {
-    price_basis: "142.1000", suggested_shares: "40.0000", max_shares: "52.0000", stop_price: "127.89",
+    price_basis: "142.1000", suggested_shares: "40.0000", max_shares: "52.0000", stop_price: "127.89", default_stop_pct: "10.00",
     est_cost: "5684.00", currency: "USD", convert_cad: "7831.30", fx_fee_cad: "115.73",
     total_cad: "7947.03", buying_power_after_cad: "2000.00", warnings: [], holdings: [], ...over,
   };
@@ -52,6 +52,12 @@ describe("OrderTicket", () => {
     setup();
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
     expect(screen.getByText("Risk rules suggest 40 (max 52)")).toBeInTheDocument();
+  });
+
+  it("default stop label uses the strategy stop from the preview", async () => {
+    setup({ default_stop_pct: "5.00" });
+    await waitFor(() => expect(screen.getByRole("option", { name: "5%" })).toBeInTheDocument());
+    expect(screen.queryByRole("option", { name: "10%" })).not.toBeInTheDocument();
   });
 
   it("limit shows price field and note", async () => {

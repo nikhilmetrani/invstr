@@ -167,6 +167,8 @@ def test_strategy(strategy_id: int, request: Request, s: SessionDep,
         raise _not_found(e) from e
     if st.archived:
         raise HTTPException(409, "this strategy is archived; restore it first")
+    if not st.active:
+        raise HTTPException(409, "this strategy is paused; resume it first")
     cash_cad = body.starting_cash_cad or get_app_settings(s).starting_cash_cad
     try:
         acc = create_account(s, unique_account_name(s, body.name or st.name),

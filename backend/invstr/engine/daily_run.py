@@ -122,6 +122,11 @@ def _flagged_earlier(s: Session, d: date) -> set[str]:
     return out
 
 
+def _later_day_done(s: Session, d: date) -> bool:
+    return s.scalar(select(Run.id).where(
+        Run.market_date > d, Run.status.in_(("OK", "PARTIAL"))).limit(1)) is not None
+
+
 def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run:
     """Process market date `d`; returns its Run. Commits on success.
 
@@ -179,8 +184,9 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             fill_orders_for(s, d, fx, account_id=account_id)
             process_stops(s, d, fx, account_id=account_id, skip_symbols=skip)
         generate_signals(s, d, late=late)
-        for account_id in accounts:
-            notes += auto_trade(s, d, account_id=account_id)  # no-op unless auto_trade is on
+        if not _later_day_done(s, d):  # a retried older day must not trade on stale signals
+            for account_id in accounts:
+                notes += auto_trade(s, d, account_id=account_id)  # no-op unless auto_trade is on
         for account_id in accounts:
             snapshot(s, d, fx, account_id=account_id)
 

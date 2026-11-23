@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import date
 from decimal import Decimal
 
@@ -29,7 +30,7 @@ def symbol(s, ticker: str, currency: str = "CAD") -> Symbol:
 
 
 def strategy(s, name: str) -> Strategy:
-    st = Strategy(name=name, definition=SEED_RSI_DEF, active=True)
+    st = Strategy(name=name, definition=copy.deepcopy(SEED_RSI_DEF), active=True)
     s.add(st)
     s.flush()
     return st

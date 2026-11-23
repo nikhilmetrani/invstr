@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from sqlalchemy import select
 
 from invstr.accounts import set_account_strategies, update_account
@@ -10,6 +12,7 @@ from tests.paper.helpers import FRI, MON, bar, cash_entry, hold, load_bars, stra
 
 def _world(s, auto=True, cad="100000"):
     st = strategy(s, "S")
+    st.definition = {**st.definition, "stop_pct": 5}
     set_account_strategies(s, 1, [st.id])
     update_account(s, 1, auto_trade=auto)
     cash_entry(s, "CAD", cad, kind="DEPOSIT")
@@ -35,16 +38,19 @@ def _orders(s):
 
 
 def test_buys_strongest_first_while_cash_lasts(s):
-    st = _world(s, cad="3000")
+    st = _world(s, cad="11500")
+    held = _stock(s, "HHH")
+    hold(s, held, 200, "50", strategy_id=st.id)  # 1500 cash left; a buy is 10% of 11500
     a, b = _stock(s, "AAA"), _stock(s, "BBB")
     _sig(s, st, a, rank=0.2)
     sb = _sig(s, st, b, rank=0.9)
     notes = auto_trade(s, FRI, account_id=1)
     orders = _orders(s)
-    assert notes == [] and orders[0].symbol_id == b.id and orders[0].signal_id == sb.id
+    assert notes == [] and len(orders) == 1
+    assert orders[0].symbol_id == b.id and orders[0].signal_id == sb.id
     assert all(o.side == "BUY" and o.order_type == "MARKET" and o.tif == "DAY" for o in orders)
     o = orders[0]
-    assert o.strategy_id == st.id and o.stop_mode == "PCT" and o.stop_value == D("10")
+    assert o.strategy_id == st.id and o.stop_mode == "PCT" and o.stop_value == D("5")
     assert o.fill_on == MON
 
 
@@ -115,5 +121,27 @@ def test_refused_order_is_noted_and_others_go_on(s, monkeypatch):
 
     monkeypatch.setattr(autotrade, "place_order", refuse_sells)
     notes = auto_trade(s, FRI, account_id=1)
-    assert notes == ["auto: skipped AAA sell: sell order 12 is already pending for this position"]
+    assert notes == ["auto (Paper account): skipped AAA sell: sell order 12 is already pending for this position"]
     assert [o.side for o in _orders(s)] == ["BUY"]
+
+
+def test_older_buy_signal_is_not_bought(s):
+    st = _world(s)
+    sym = _stock(s, "AAA")
+    old = _sig(s, st, sym)
+    old.run_date = FRI - timedelta(days=7)
+    s.flush()
+    assert auto_trade(s, FRI, account_id=1) == []
+    assert _orders(s) == []
+
+
+def test_orders_are_rolled_back_with_the_caller(s):
+    s.commit()  # nothing written in the open transaction
+    st = _world(s)
+    s.commit()
+    _sig(s, st, _stock(s, "AAA"))
+    s.commit()
+    auto_trade(s, FRI, account_id=1)
+    assert len(_orders(s)) == 1
+    s.rollback()
+    assert _orders(s) == []

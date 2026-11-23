@@ -73,7 +73,7 @@ export interface OrderView {
 export interface PreviewHolding { id: number; source: string; strategy_name: string | null; shares: string }
 export interface OrderPreview {
   price_basis: string; suggested_shares: string | null; max_shares: string | null;
-  stop_price: string | null; est_cost: string; currency: Currency;
+  stop_price: string | null; default_stop_pct: string; est_cost: string; currency: Currency;
   convert_cad: string; fx_fee_cad: string;
   /** CAD. For a SELL this is negative (net proceeds). */
   total_cad: string;

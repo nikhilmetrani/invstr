@@ -99,6 +99,8 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
                     definition: dict | None = None, watchlist_ids: list[int] | None = None,
                     active: bool | None = None) -> Strategy:
     st = get_strategy(s, strategy_id)
+    if active and st.archived:
+        raise ValueError("this strategy is archived; restore it first")
     new_name = _clean_name(s, name, exclude_id=st.id) if name is not None else None
     new_def = None
     if definition is not None:

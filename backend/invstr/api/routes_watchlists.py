@@ -16,7 +16,7 @@ from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
 from invstr.calendar import latest_completed_session
 from invstr.data.types import SourceUnavailable
 from invstr.engine.daily_run import RUN_LOCK, backfill_bars, refresh_latest_signals
-from invstr.models import Symbol, Watchlist, WatchlistItem
+from invstr.models import Strategy, Symbol, Watchlist, WatchlistItem
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -87,6 +87,14 @@ def create_watchlist(body: WatchlistBody, s: SessionDep):
 @router.delete("/watchlists/{watchlist_id}", status_code=204)
 def delete_watchlist(watchlist_id: int, s: SessionDep):
     wl = _get(s, watchlist_id)
+    users = [st for st in s.scalars(select(Strategy).order_by(Strategy.id))
+             if wl.id in (st.watchlist_ids or [])]
+    for st in users:
+        if len(st.watchlist_ids) == 1:  # an empty list would mean "all watchlists"
+            raise HTTPException(
+                409, f"used by strategy {st.name}; change its stock lists first")
+    for st in users:
+        st.watchlist_ids = [i for i in st.watchlist_ids if i != wl.id]
     s.execute(delete(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id))
     s.delete(wl)
     s.commit()

@@ -37,7 +37,7 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
   const [localError, setLocalError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: () => putAccountSettings(id, f),
-    onSuccess: () => { for (const k of ["accounts", "summary", "account-settings"]) qc.invalidateQueries({ queryKey: [k] }); },
+    onSuccess: () => { for (const k of ["accounts", "summary", "account-settings", "compare", "strategies"]) qc.invalidateQueries({ queryKey: [k] }); },
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();

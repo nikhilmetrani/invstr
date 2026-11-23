@@ -129,3 +129,25 @@ def test_compare_with_snapshots_and_stats(client):  # noqa: F811
     with db(client) as s:
         assert s.scalar(select(Position.id).where(Position.strategy_id == sid)) is not None
         assert s.get(Strategy, sid) is not None
+
+
+def test_test_endpoint_refuses_paused(client):  # noqa: F811
+    sid = client.post("/api/strategies", json=body("Mine")).json()["id"]
+    client.put(f"/api/strategies/{sid}", json={"active": False})
+    r = client.post(f"/api/strategies/{sid}/test")
+    assert r.status_code == 409 and "resume it first" in r.json()["detail"]
+
+
+def test_delete_watchlist_updates_strategies(client):  # noqa: F811
+    a = client.post("/api/watchlists", json={"name": "A"}).json()["id"]
+    b = client.post("/api/watchlists", json={"name": "B"}).json()["id"]
+    both = client.post("/api/strategies", json={**body("Both"), "watchlist_ids": [a, b]}).json()
+    only = client.post("/api/strategies", json={**body("Only"), "watchlist_ids": [b]}).json()
+    r = client.delete(f"/api/watchlists/{b}")
+    assert r.status_code == 409 and "used by strategy Only" in r.json()["detail"]
+    ids = {x["id"]: x["watchlist_ids"] for x in client.get("/api/strategies").json()}
+    assert ids[both["id"]] == [a, b] and ids[only["id"]] == [b]
+    client.put(f"/api/strategies/{only['id']}", json={"watchlist_ids": [a]})
+    assert client.delete(f"/api/watchlists/{b}").status_code == 204
+    ids = {x["id"]: x["watchlist_ids"] for x in client.get("/api/strategies").json()}
+    assert ids[both["id"]] == [a] and ids[only["id"]] == [a]

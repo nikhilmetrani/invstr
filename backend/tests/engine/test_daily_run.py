@@ -592,3 +592,15 @@ def test_auto_trade_notes_go_in_the_message_not_the_status(s, monkeypatch):
     _, src = _world(s)
     run = run_day(s, D_LAST, [src], late=False)
     assert run.status == "OK" and run.message == "auto: skipped AAA buy: nope"
+
+
+def test_retried_older_day_does_not_auto_trade(s, monkeypatch):
+    _, src = _world(s)
+    calls = []
+    monkeypatch.setattr(daily_run, "auto_trade",
+                        lambda s, d, *, account_id: calls.append(d) or [])
+    _run_row(s, D_LAST, "PARTIAL")
+    run_day(s, RUN_DAYS[-2], [src], late=False)
+    assert calls == []
+    run_day(s, D_LAST, [src], late=False)
+    assert calls == [D_LAST]

@@ -177,3 +177,11 @@ def test_locked_raw_seed_definition_resubmit(s, acc):
     s.flush()
     assert is_locked(s, st.id)
     update_strategy(s, st.id, definition=deepcopy(SEED_RSI_DEF))
+
+
+def test_cannot_resume_an_archived_strategy(s):
+    st = make(s)
+    archive_strategy(s, st.id)
+    with pytest.raises(ValueError, match="restore it first"):
+        update_strategy(s, st.id, active=True)
+    assert update_strategy(s, st.id, active=False).archived is True

@@ -29,7 +29,7 @@ const crow = (over: object = {}) => ({
   invested_pct: "35.20", ...over,
 });
 
-function setup(rows = [seed, locked], compare: unknown[] = []) {
+function setup(rows: object[] = [seed, locked], compare: unknown[] = []) {
   const calls: { url: string; method?: string; body?: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
@@ -127,6 +127,21 @@ describe("Strategies page", () => {
     await userEvent.click(a.getByRole("button", { name: "Delete RSI swing" }));
     await screen.findAllByRole("article");
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/strategies/1"]);
+  });
+
+  it("editing drops watchlists that no longer exist and the page explains pausing", async () => {
+    const calls = setup([{ ...seed, watchlist_ids: [5, 99] }]);
+    const a = await card("RSI swing");
+    expect(a.getByText(/Orders already placed still fill/)).toBeInTheDocument();
+    await userEvent.click(a.getByRole("button", { name: "Edit" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save" }));
+    await screen.findAllByRole("article");
+    expect(calls.find((c) => c.method === "PUT")?.body.watchlist_ids).toEqual([5]);
+  });
+
+  it("compare table says its figures run from account start", async () => {
+    setup([seed], [crow()]);
+    expect(await screen.findByText("Table figures are since each account started.")).toBeInTheDocument();
   });
 
   it("locked strategies offer Archive, not Delete", async () => {

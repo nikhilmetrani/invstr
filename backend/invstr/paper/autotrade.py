@@ -29,13 +29,14 @@ def auto_trade(s: Session, d: date, *, account_id: int) -> list[str]:
     now = datetime.combine(d, RUN_TIME, tzinfo=TORONTO)
     notes: list[str] = []
 
+    name = get_account(s, account_id).name
+
     def place(req: OrderRequest, label: str) -> None:
         sym = s.get(Symbol, req.symbol_id)
-        try:
-            with s.begin_nested():
-                place_order(s, req, account_id=account_id, now=now)
+        try:  # place_order raises before it adds anything, so a refusal leaves no trace
+            place_order(s, req, account_id=account_id, now=now)
         except (ValueError, DuplicateOrder) as e:
-            notes.append(f"auto: skipped {sym.ticker if sym else req.symbol_id} {label}: {e}")
+            notes.append(f"auto ({name}): skipped {sym.ticker if sym else req.symbol_id} {label}: {e}")
 
     signals = visible_signals(s, account_id=account_id, today=d)
     for sig in signals:
@@ -46,7 +47,7 @@ def auto_trade(s: Session, d: date, *, account_id: int) -> list[str]:
             continue
         place(OrderRequest("SELL", pos.symbol_id, pos.shares, position_id=pos.id,
                            signal_id=sig.id), "sell")
-    buys = [sig for sig in signals if sig.side == "BUY"]
+    buys = [sig for sig in signals if sig.side == "BUY" and sig.run_date == d]
     for view in fundable_flags(s, buys, d, account_id=account_id):
         if view.fundable and view.sizing is not None:
             sig = view.signal

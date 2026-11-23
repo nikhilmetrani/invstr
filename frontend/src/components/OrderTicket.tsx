@@ -71,7 +71,6 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const [error, setError] = useState<string | null>(null);
 
   const settings = useQuery({ queryKey: ["account-settings", accountId], queryFn: () => getAccountSettings(accountId) });
-  const defaultPct = settings.data ? `${Number(settings.data.stop_pct)}%` : "Default";
 
   const [holdings, setHoldings] = useState<PreviewHolding[]>([]);
   const selected = side === "SELL"
@@ -110,6 +109,9 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
     retry: false,
   });
   const p = preview.data;
+  // The preview knows the signal's strategy stop; the account setting is the fallback.
+  const stopPct = p?.default_stop_pct ?? settings.data?.stop_pct;
+  const defaultPct = stopPct != null ? `${Number(stopPct)}%` : "Default";
 
   useEffect(() => { if (p) setHoldings(p.holdings); }, [p]);
 
