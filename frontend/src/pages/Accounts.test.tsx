@@ -20,6 +20,10 @@ function setup() {
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url === "/api/accounts/summary") return ok(summary);
     if (url === "/api/strategies") return ok([{ id: 1, name: "RSI" }, { id: 2, name: "SMA" }]);
+    if (url === "/api/accounts/1" && init?.method === "DELETE") {
+      summary = [summary[1]];
+      return new Response(null, { status: 204 });
+    }
     if (url === "/api/accounts/1/settings" && init?.method === "PUT") return ok(settings);
     if (url === "/api/accounts/1/settings") return ok(settings);
     if (url === "/api/accounts" && init?.method === "POST") {
@@ -98,5 +102,18 @@ describe("Accounts", () => {
     await openPanel();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("deletes an account after confirming", async () => {
+    const calls = setup();
+    await openPanel();
+    const dlg = screen.getByRole("dialog");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Delete account" }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    await userEvent.click(within(dlg).getByRole("button", { name: "Delete TFSA" }));
+    await screen.findByText("Total");
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/accounts/1"]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open TFSA" })).not.toBeInTheDocument();
   });
 });

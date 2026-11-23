@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
-  convert, createAccount, deposit, getAccountSettings, getStrategies, getSummary, putAccountSettings,
+  convert, createAccount, deleteAccount, deposit, getAccountSettings, getStrategies, getSummary, putAccountSettings,
   type AccountSettings, type Currency, type FxFeeKind, type Strategy,
 } from "../api";
 import { money, pct } from "../format";
@@ -128,7 +128,30 @@ function CashForms({ id }: { id: number }) {
   );
 }
 
-function Panel({ id }: { id: number }) {
+function DeleteAccount({ id, name, onDone }: { id: number; name: string; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const del = useMutation({
+    mutationFn: () => deleteAccount(id),
+    onSuccess: async () => { onDone(); await qc.invalidateQueries(); },
+  });
+  if (!asking)
+    return <button type="button" className="link" onClick={() => setAsking(true)}>Delete account</button>;
+  return (
+    <div role="group" aria-label="Delete account">
+      <p>Delete <b>{name}</b>? Its cash, holdings, orders, trades and value history are removed for good.
+        Signals and watchlists stay.</p>
+      <div className="actions">
+        <button type="button" className="danger" disabled={del.isPending} onClick={() => del.mutate()}>
+          {del.isPending ? "Deleting…" : `Delete ${name}`}</button>
+        <button type="button" className="link" onClick={() => setAsking(false)}>Cancel</button>
+      </div>
+      {del.isError && <p className="error" role="alert">{del.error.message}</p>}
+    </div>
+  );
+}
+
+function Panel({ id, name, onDeleted }: { id: number; name: string; onDeleted: () => void }) {
   const [cash, setCash] = useState(false);
   const settings = useQuery({ queryKey: ["account-settings", id], queryFn: () => getAccountSettings(id) });
   const strategies = useQuery({ queryKey: ["strategies"], queryFn: getStrategies });
@@ -140,6 +163,9 @@ function Panel({ id }: { id: number }) {
       <div className="drawer-sec">
         <button type="button" className="link" onClick={() => setCash(!cash)}>Deposit or convert cash</button>
         {cash && <CashForms id={id} />}
+      </div>
+      <div className="drawer-sec">
+        <DeleteAccount id={id} name={name} onDone={onDeleted} />
       </div>
     </div>
   );
@@ -228,7 +254,7 @@ export default function Accounts() {
       )}
       {settingsFor && (
         <Drawer title={`${settingsFor.name} settings`} onClose={() => setSettingsFor(null)}>
-          <Panel id={settingsFor.id} />
+          <Panel id={settingsFor.id} name={settingsFor.name} onDeleted={() => setSettingsFor(null)} />
         </Drawer>
       )}
     </div>

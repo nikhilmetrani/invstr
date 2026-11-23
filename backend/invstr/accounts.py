@@ -2,10 +2,22 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from invstr.models import Account, AccountStrategy, CashEntry, Strategy
+from invstr.models import (
+    Account,
+    AccountFlow,
+    AccountSnapshot,
+    AccountStrategy,
+    CashEntry,
+    Order,
+    Position,
+    Signal,
+    SignalAction,
+    Strategy,
+    Trade,
+)
 from invstr.money import cash
 
 RSI_STRATEGY_NAME = "RSI 30/70"
@@ -139,3 +151,27 @@ def create_account(s: Session, name: str, platform: str = "",
                         note="Starting paper cash"))
     s.flush()
     return acc
+
+
+def delete_account(s: Session, account_id: int) -> None:
+    """Delete an account and everything in its ledger. Refuses to delete the last account.
+
+    Sell signals for its positions go too (signals are global, but a sell signal only
+    concerns the position it would close)."""
+    get_account(s, account_id)
+    if s.scalar(select(Account.id).where(Account.id != account_id).limit(1)) is None:
+        raise ValueError("can't delete the only account")
+    pos_ids = select(Position.id).where(Position.account_id == account_id)
+    sell_ids = select(Signal.id).where(Signal.position_id.in_(pos_ids))
+    s.execute(delete(SignalAction).where(
+        (SignalAction.account_id == account_id) | SignalAction.signal_id.in_(sell_ids)))
+    s.execute(delete(Order).where(Order.account_id == account_id))
+    s.execute(update(Order).where(Order.signal_id.in_(sell_ids)).values(signal_id=None))
+    s.execute(delete(Signal).where(Signal.id.in_(sell_ids)))
+    s.execute(delete(CashEntry).where(CashEntry.account_id == account_id))
+    s.execute(delete(Trade).where(Trade.position_id.in_(pos_ids)))
+    s.execute(delete(Position).where(Position.account_id == account_id))
+    for model in (AccountSnapshot, AccountFlow, AccountStrategy):
+        s.execute(delete(model).where(model.account_id == account_id))
+    s.execute(delete(Account).where(Account.id == account_id))
+    s.flush()

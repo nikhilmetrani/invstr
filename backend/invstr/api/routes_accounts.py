@@ -8,6 +8,7 @@ from sqlalchemy import select
 from invstr.accounts import (
     account_strategy_ids,
     create_account,
+    delete_account,
     get_account,
     set_account_strategies,
     update_account,
@@ -25,6 +26,7 @@ from invstr.api.schemas import (
 )
 from invstr.data.ibkr import UnknownIbkrAccount
 from invstr.data.types import SourceUnavailable
+from invstr.engine.daily_run import RUN_LOCK
 from invstr.models import Strategy, Symbol
 from invstr.money import cash
 from invstr.paper.imports import (
@@ -65,6 +67,21 @@ def new_account(body: AccountBody, request: Request, s: SessionDep):
     row = next(r for r in summary_rows(s, today_of(request)) if r["account_id"] == acc.id)
     return jsonable({"id": acc.id, "name": acc.name, "platform": acc.platform,
                      "total_cad": row["total_cad"], "change_pct": row["change_pct"]})
+
+
+@router.delete("/{account_id}", status_code=204)
+def remove_account(account_id: AccountDep, s: SessionDep):
+    """Delete an account with its cash, holdings, orders, trades and history."""
+    if not RUN_LOCK.acquire():
+        raise HTTPException(409, "a daily run is in progress, try again shortly")
+    try:
+        delete_account(s, account_id)
+        s.commit()
+    except ValueError as e:  # the only account
+        s.rollback()
+        raise HTTPException(409, str(e)) from e
+    finally:
+        RUN_LOCK.release()
 
 
 @router.get("/summary")

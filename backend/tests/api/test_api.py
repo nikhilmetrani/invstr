@@ -1300,3 +1300,56 @@ def test_orders_accept_fractional_shares_to_four_places(client):
     assert r.status_code == 201 and r.json()["shares"] == "2.1234"
     for bad in ("0", "-1", "1.23456", "abc"):
         assert client.post(f"{A}/orders", json={**base, "shares": bad}).status_code == 422, bad
+
+
+def test_delete_account_removes_its_ledger_only(client):
+    from invstr.models import (
+        Account,
+        AccountFlow,
+        AccountSnapshot,
+        AccountStrategy,
+        Order,
+        SignalAction,
+    )
+    two = new_account(client)
+    with db(client) as s:
+        sym = Symbol(ticker="DEL", currency="CAD", exchange="", name="DEL")
+        s.add(sym)
+        s.flush()
+        st = s.scalar(select(Strategy))
+        mine = hold(s, sym, 10, "40", strategy_id=st.id, account_id=two)
+        theirs = hold(s, sym, 5, "40", strategy_id=st.id, account_id=1)
+        s.add(Trade(position_id=mine.id, side="BUY", shares=Decimal(10), price=Decimal(40),
+                    currency="CAD", fill_date=FRI, reason="MANUAL"))
+        sig = Signal(run_date=FRI, strategy_id=st.id, symbol_id=sym.id, side="SELL",
+                     close=Decimal(50), rank_score=1.0, position_id=mine.id)
+        keep = Signal(run_date=FRI, strategy_id=st.id, symbol_id=sym.id, side="SELL",
+                      close=Decimal(50), rank_score=1.0, position_id=theirs.id)
+        s.add_all([sig, keep])
+        s.flush()
+        s.add(SignalAction(signal_id=sig.id, account_id=two, status="SKIPPED"))
+        s.add(Order(account_id=two, symbol_id=sym.id, side="SELL", shares=Decimal(10),
+                    position_id=mine.id, signal_id=sig.id, fill_on=MON))
+        s.add(AccountSnapshot(account_id=two, date=FRI, total_cad=Decimal(1),
+                              net_deposits_cad=Decimal(1), usd_cad=Decimal(1)))
+        s.add(AccountFlow(account_id=two, date=FRI, amount_cad=Decimal(1), kind="IMPORT"))
+        s.commit()
+        keep_id = keep.id
+
+    assert client.delete(f"/api/accounts/{two}").status_code == 204
+    assert client.get(f"/api/accounts/{two}/settings").status_code == 404
+    with db(client) as s:
+        for model in (CashEntry, Position, Order, SignalAction, AccountSnapshot, AccountFlow,
+                      AccountStrategy):
+            assert s.scalars(select(model).where(model.account_id == two)).all() == []
+        assert s.scalars(select(Trade)).all() == []
+        assert [x.id for x in s.scalars(select(Signal))] == [keep_id]
+        assert s.get(Account, 1) is not None
+        assert len(s.scalars(select(Position).where(Position.account_id == 1)).all()) == 1
+
+
+def test_delete_last_account_is_refused(client):
+    r = client.delete(A)
+    assert r.status_code == 409
+    assert "only account" in r.json()["detail"]
+    assert client.delete("/api/accounts/99").status_code == 404

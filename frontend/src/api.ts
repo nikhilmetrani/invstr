@@ -155,6 +155,7 @@ export const getAccounts = () => request<AccountSummary[]>("/api/accounts");
 export const getSummary = () => request<SummaryRow[]>("/api/accounts/summary");
 export const createAccount = (body: NewAccountBody) =>
   request<AccountSummary>("/api/accounts", json("POST", body));
+export const deleteAccount = (a: number) => request<void>(acct(a), { method: "DELETE" });
 export const getAccountSettings = (a: number) => request<AccountSettings>(`${acct(a)}/settings`);
 export const putAccountSettings = (a: number, body: AccountSettingsBody) =>
   request<AccountSettings>(`${acct(a)}/settings`, json("PUT", body));
