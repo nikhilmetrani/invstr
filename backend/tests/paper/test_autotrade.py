@@ -1,0 +1,119 @@
+from sqlalchemy import select
+
+from invstr.accounts import set_account_strategies, update_account
+from invstr.models import Order, Signal
+from invstr.money import D
+from invstr.paper.autotrade import auto_trade
+from invstr.paper.orders import DuplicateOrder
+from tests.paper.helpers import FRI, MON, bar, cash_entry, hold, load_bars, strategy, symbol
+
+
+def _world(s, auto=True, cad="100000"):
+    st = strategy(s, "S")
+    set_account_strategies(s, 1, [st.id])
+    update_account(s, 1, auto_trade=auto)
+    cash_entry(s, "CAD", cad, kind="DEPOSIT")
+    return st
+
+
+def _stock(s, ticker, price=50, currency="CAD"):
+    sym = symbol(s, ticker, currency)
+    load_bars(s, sym, [bar(FRI, price)])
+    return sym
+
+
+def _sig(s, st, sym, side="BUY", rank=0.3, position_id=None):
+    sig = Signal(run_date=FRI, strategy_id=st.id, symbol_id=sym.id, side=side,
+                 close=D("50"), indicator_value=25.0, rank_score=rank, position_id=position_id)
+    s.add(sig)
+    s.flush()
+    return sig
+
+
+def _orders(s):
+    return list(s.scalars(select(Order).order_by(Order.id)))
+
+
+def test_buys_strongest_first_while_cash_lasts(s):
+    st = _world(s, cad="3000")
+    a, b = _stock(s, "AAA"), _stock(s, "BBB")
+    _sig(s, st, a, rank=0.2)
+    sb = _sig(s, st, b, rank=0.9)
+    notes = auto_trade(s, FRI, account_id=1)
+    orders = _orders(s)
+    assert notes == [] and orders[0].symbol_id == b.id and orders[0].signal_id == sb.id
+    assert all(o.side == "BUY" and o.order_type == "MARKET" and o.tif == "DAY" for o in orders)
+    o = orders[0]
+    assert o.strategy_id == st.id and o.stop_mode == "PCT" and o.stop_value == D("10")
+    assert o.fill_on == MON
+
+
+def test_sells_an_owned_position(s):
+    st = _world(s)
+    sym = _stock(s, "AAA")
+    pos = hold(s, sym, 10, "50", strategy_id=st.id)
+    _sig(s, st, sym, side="SELL", position_id=pos.id)
+    assert auto_trade(s, FRI, account_id=1) == []
+    (o,) = _orders(s)
+    assert o.side == "SELL" and o.shares == D("10") and o.position_id == pos.id
+
+
+def test_never_sells_imported_or_manual(s):
+    st = _world(s)
+    a, b = _stock(s, "AAA"), _stock(s, "BBB")
+    imported = hold(s, a, 10, "50", strategy_id=st.id)
+    imported.source = "IMPORT"
+    manual = hold(s, b, 10, "50", strategy_id=None)
+    _sig(s, st, a, side="SELL", position_id=imported.id)
+    _sig(s, st, b, side="SELL", position_id=manual.id)
+    auto_trade(s, FRI, account_id=1)
+    assert _orders(s) == []
+
+
+def test_auto_off_places_nothing(s):
+    st = _world(s, auto=False)
+    _sig(s, st, _stock(s, "AAA"))
+    assert auto_trade(s, FRI, account_id=1) == []
+    assert _orders(s) == []
+
+
+def test_unfundable_signals_are_left(s):
+    st = _world(s, cad="0")
+    _sig(s, st, _stock(s, "AAA"))
+    usd = _stock(s, "UUU", currency="USD")
+    _sig(s, st, usd, rank=0.5)
+    assert auto_trade(s, FRI, account_id=1) == []
+    assert _orders(s) == []
+
+
+def test_rerun_places_nothing_twice(s):
+    st = _world(s)
+    sym = _stock(s, "AAA")
+    held = _stock(s, "BBB")
+    pos = hold(s, held, 10, "50", strategy_id=st.id)
+    _sig(s, st, sym)
+    _sig(s, st, held, side="SELL", position_id=pos.id)
+    auto_trade(s, FRI, account_id=1)
+    assert len(_orders(s)) == 2
+    assert auto_trade(s, FRI, account_id=1) == []
+    assert len(_orders(s)) == 2
+
+
+def test_refused_order_is_noted_and_others_go_on(s, monkeypatch):
+    from invstr.paper import autotrade
+    st = _world(s)
+    a, b = _stock(s, "AAA"), _stock(s, "BBB")
+    pos = hold(s, a, 10, "50", strategy_id=st.id)
+    _sig(s, st, a, side="SELL", position_id=pos.id)
+    _sig(s, st, b)
+    real = autotrade.place_order
+
+    def refuse_sells(s, req, **kw):
+        if req.side == "SELL":
+            raise DuplicateOrder("sell order 12 is already pending for this position")
+        return real(s, req, **kw)
+
+    monkeypatch.setattr(autotrade, "place_order", refuse_sells)
+    notes = auto_trade(s, FRI, account_id=1)
+    assert notes == ["auto: skipped AAA sell: sell order 12 is already pending for this position"]
+    assert [o.side for o in _orders(s)] == ["BUY"]

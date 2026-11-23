@@ -562,3 +562,33 @@ def test_ibkr_breaker_resets_on_success():
         except SourceUnavailable:
             pass
     assert len(inner.calls) == 9 and not b.tripped and b.name == "ibkr"
+
+
+def test_auto_trade_buys_fill_on_the_next_day_of_a_catch_up(s):
+    from invstr.accounts import update_account
+    sym, src = _world(s)
+    update_account(s, 1, auto_trade=True)
+    s.commit()
+    run1 = run_day(s, RUN_DAYS[-2], [src], late=True)
+    order = s.scalar(select(Order).where(Order.symbol_id == sym.id))
+    assert order is not None and order.status == "PENDING" and order.fill_on == D_LAST
+    assert order.signal_id is not None and run1.status == "OK"
+    run_day(s, D_LAST, [src], late=False)
+    assert order.status == "FILLED"
+    bar_last = s.scalar(select(Bar).where(Bar.symbol_id == sym.id, Bar.date == D_LAST))
+    trade = s.scalar(select(Trade))
+    assert trade.fill_date == D_LAST and trade.price == Decimal(str(bar_last.open))
+
+
+def test_auto_trade_off_places_no_orders_in_a_run(s):
+    sym, src = _world(s)
+    run_day(s, D_LAST, [src], late=False)
+    assert _count(s, Order) == 0
+
+
+def test_auto_trade_notes_go_in_the_message_not_the_status(s, monkeypatch):
+    monkeypatch.setattr(daily_run, "auto_trade",
+                        lambda s, d, *, account_id: ["auto: skipped AAA buy: nope"])
+    _, src = _world(s)
+    run = run_day(s, D_LAST, [src], late=False)
+    assert run.status == "OK" and run.message == "auto: skipped AAA buy: nope"

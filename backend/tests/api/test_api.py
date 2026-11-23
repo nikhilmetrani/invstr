@@ -148,14 +148,17 @@ def test_account_settings_get_put(client):
     b = new_account(client)  # copies this account's settings, so create it before editing
     assert s["strategy_ids"] == [1] and set(s) == {
         "name", "platform", "risk_pct", "concentration_pct", "stop_pct",
-        "commission_per_trade", "fx_fee_kind", "fx_fee_value", "strategy_ids"}
+        "commission_per_trade", "fx_fee_kind", "fx_fee_value", "strategy_ids", "auto_trade"}
     r = client.put(f"{A}/settings", json={"risk_pct": "2", "fx_fee_kind": "FIXED",
                                           "fx_fee_value": "9.99", "name": "Main",
                                           "strategy_ids": []})
     assert r.status_code == 200, r.text
     got = client.get(f"{A}/settings").json()
     assert got["risk_pct"] == "2" and got["fx_fee_kind"] == "FIXED" and got["name"] == "Main"
-    assert got["strategy_ids"] == []
+    assert got["strategy_ids"] == [] and got["auto_trade"] is False
+    r = client.put(f"{A}/settings", json={"auto_trade": True})
+    assert r.status_code == 200 and r.json()["auto_trade"] is True
+    assert client.get(f"{A}/settings").json()["auto_trade"] is True
     # other accounts untouched
     assert client.get(f"/api/accounts/{b}/settings").json()["risk_pct"] == "1.0"
 

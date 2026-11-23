@@ -25,7 +25,7 @@ _ZERO, _HUNDRED = Decimal(0), Decimal(100)
 _DECIMAL_FIELDS = (
     "risk_pct", "concentration_pct", "stop_pct", "commission_per_trade", "fx_fee_value",
 )
-_EDITABLE = {"name", "platform", "fx_fee_kind", *_DECIMAL_FIELDS}
+_EDITABLE = {"name", "platform", "fx_fee_kind", "auto_trade", *_DECIMAL_FIELDS}
 
 
 @dataclass
@@ -110,6 +110,10 @@ def update_account(s: Session, account_id: int, **changes) -> Account:
         acc.name = _clean_name(s, changes["name"], exclude_id=acc.id)
     if "platform" in changes:
         acc.platform = str(changes["platform"])
+    if "auto_trade" in changes:
+        if not isinstance(changes["auto_trade"], bool):
+            raise ValueError("auto_trade must be true or false")
+        acc.auto_trade = changes["auto_trade"]
     for k, v in merged.items():
         setattr(acc, k, v)
     s.flush()

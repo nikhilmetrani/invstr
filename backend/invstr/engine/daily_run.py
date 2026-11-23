@@ -34,6 +34,7 @@ from invstr.data.store import ensure_bars, ensure_fx, last_close_on_or_before
 from invstr.data.types import BarSource
 from invstr.engine.signals import generate_signals, universe
 from invstr.models import Bar, Order, Position, Run, Symbol
+from invstr.paper.autotrade import auto_trade
 from invstr.paper.orders import fill_orders_for
 from invstr.paper.positions import apply_split
 from invstr.paper.stops import process_stops
@@ -178,6 +179,8 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             fill_orders_for(s, d, fx, account_id=account_id)
             process_stops(s, d, fx, account_id=account_id, skip_symbols=skip)
         generate_signals(s, d, late=late)
+        for account_id in accounts:
+            notes += auto_trade(s, d, account_id=account_id)  # no-op unless auto_trade is on
         for account_id in accounts:
             snapshot(s, d, fx, account_id=account_id)
 

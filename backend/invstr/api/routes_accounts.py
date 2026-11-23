@@ -95,7 +95,7 @@ def _settings_view(s, account_id: int) -> dict:
         "name": a.name, "platform": a.platform, "risk_pct": a.risk_pct,
         "concentration_pct": a.concentration_pct, "stop_pct": a.stop_pct,
         "commission_per_trade": a.commission_per_trade, "fx_fee_kind": a.fx_fee_kind,
-        "fx_fee_value": a.fx_fee_value,
+        "fx_fee_value": a.fx_fee_value, "auto_trade": a.auto_trade,
         "strategy_ids": sorted(account_strategy_ids(s, account_id)),
     })
 

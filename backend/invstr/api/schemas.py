@@ -117,6 +117,7 @@ class AccountSettingsBody(BaseModel):
     fx_fee_kind: str | None = None
     fx_fee_value: _Num | None = None
     strategy_ids: list[int] | None = None
+    auto_trade: bool | None = None
 
 
 class DepositBody(BaseModel):
