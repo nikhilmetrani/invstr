@@ -29,8 +29,13 @@ def now_of(request: Request) -> datetime:
     return request.app.state.clock()
 
 
+def today_from_state(state) -> date:
+    """Today in the app's time zone, by the app's clock (the MCP tools have no Request)."""
+    return state.clock().astimezone(ZoneInfo(state.config.tz)).date()
+
+
 def today_of(request: Request) -> date:
-    return now_of(request).astimezone(ZoneInfo(request.app.state.config.tz)).date()
+    return today_from_state(request.app.state)
 
 
 def fx_fresh_on(request: Request) -> date:

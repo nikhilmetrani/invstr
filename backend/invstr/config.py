@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings
 
 
@@ -9,3 +11,5 @@ class Config(BaseSettings):
     data_sources: list[str] = ["ibkr", "yahoo"]
     static_dir: str | None = None
     tz: str = "America/Toronto"
+    # Claude Desktop connection (MCP server at /mcp): off | read (read tools only) | write
+    mcp: Literal["off", "read", "write"] = "off"

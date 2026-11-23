@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from mcp.server.transport_security import TransportSecuritySettings
 
 from invstr.api import (
     routes_account,
@@ -33,6 +34,7 @@ from invstr.data.yahoo import YahooSource
 from invstr.data.yahoo import search_symbols as yahoo_search_symbols
 from invstr.db import init_db, make_engine, make_session_factory
 from invstr.gateway import GatewayMonitor
+from invstr.mcp.server import build_mcp
 from invstr.scheduler import start_scheduler
 from invstr.seed import seed, starting_deposit_date
 
@@ -95,12 +97,16 @@ def create_app(
         if start_jobs:
             scheduler = start_scheduler(config, session_factory, sources, monitor, clock=clock)
         try:
-            yield
+            async with AsyncExitStack() as stack:
+                if config.mcp != "off":
+                    await stack.enter_async_context(mcp_server.session_manager.run())
+                yield
         finally:
             if scheduler is not None:
                 scheduler.shutdown(wait=False)
             engine.dispose()
 
+    mcp_server = None  # built once the app (and its state) exists
     app = FastAPI(title="invstr", lifespan=lifespan)
     app.state.config = config
     app.state.session_factory = session_factory
@@ -118,9 +124,26 @@ def create_app(
                    routes_plans):
         app.include_router(module.router)
 
+    if config.mcp != "off":
+        mcp_server = build_mcp(app.state, config.mcp)
+        _mount_mcp(app, mcp_server)
+
     if config.static_dir:
         _mount_spa(app, Path(config.static_dir).resolve())
     return app
+
+
+def _mount_mcp(app: FastAPI, server) -> None:
+    """Serve the MCP server at exactly /mcp (stateless streamable HTTP). Its routes are added
+    to the app itself, not mounted under a prefix, so /mcp needs no redirect; this runs before
+    the SPA catch-all. The session manager is started in the app's lifespan.
+
+    DNS-rebinding protection is off: it only accepts a localhost Host header, and Claude
+    Desktop reaches the NAS by its address. invstr is reachable from the home network only."""
+    mcp_app = server.streamable_http_app(
+        stateless_http=True, transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=False))
+    app.router.routes.extend(mcp_app.routes)
 
 
 def _mount_spa(app: FastAPI, root: Path) -> None:

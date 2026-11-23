@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Request
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invstr.api.deps import AccountDep, SessionDep, fx_fresh_on, now_of, today_of
@@ -17,15 +17,12 @@ from invstr.api.schemas import (
 )
 from invstr.calendar import latest_completed_session, run_days
 from invstr.data.store import last_close_on_or_before
-from invstr.engine.daily_run import RUN_LOCK
 from invstr.engine.signals import fundable_flags, visible_signals
 from invstr.models import (
     Account,
     AccountSnapshot,
-    CashEntry,
     HoldingPlan,
     Position,
-    Run,
     Signal,
     Strategy,
     Symbol,
@@ -34,42 +31,10 @@ from invstr.money import cash, px
 from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
 from invstr.paper.plans import attention
 from invstr.paper.valuation import account_value, since_start_pct
+from invstr.services.status import latest_runs, problems_for, recording_since, status_view
 from invstr.strategy.rules import StrategyDef
 
 router = APIRouter(prefix="/api")
-
-PROBLEM_RUN_DAYS = 10
-
-
-def _latest_runs(s: Session) -> dict:
-    """Latest attempt (highest id) per market date."""
-    out = {}
-    for r in s.scalars(select(Run).order_by(Run.id)):
-        out[r.market_date] = r
-    return out
-
-
-def problems_for(runs: dict, latest: date | None, since: date | None) -> list[str]:
-    """Problems among the last 10 run days up to `latest` (the latest completed session).
-
-    `since` is when the app started recording (days before it are not "missed")."""
-    if latest is None:
-        return []
-    window = run_days(latest - timedelta(days=21), latest)[-PROBLEM_RUN_DAYS:]
-    out = []
-    for d in window:
-        r = runs.get(d)
-        if r is None:
-            if since is not None and d >= since:
-                out.append(f"missed: {d.isoformat()} not processed yet")
-            continue
-        if r.status != "OK":
-            detail = f": {r.message}" if r.message else ""
-            label = {"FAILED": "run failed", "PARTIAL": "run incomplete"}.get(r.status, r.status)
-            out.append(f"{d.isoformat()} {label}{detail}")
-        if r.late:
-            out.append(f"caught up late: {d.isoformat()}")
-    return out
 
 
 def _run_days_ago(d: date, latest: date | None) -> int | None:
@@ -125,13 +90,6 @@ def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | No
     return row
 
 
-def _recording_since(s: Session, runs: dict) -> date | None:
-    starts = [s.scalar(select(func.min(CashEntry.date)))]
-    starts.append(min(runs) if runs else None)
-    starts = [x for x in starts if x is not None]
-    return min(starts) if starts else None
-
-
 @router.get("/health")
 def health():
     return {"ok": True}
@@ -140,17 +98,7 @@ def health():
 @router.get("/status")
 def status(request: Request, s: SessionDep):
     """App-wide status for the sidebar: gateway, latest run, run problems. Never pings."""
-    monitor = request.app.state.monitor
-    runs = _latest_runs(s)
-    last_run = runs[max(runs)] if runs else None
-    return jsonable({
-        "ibkr_enabled": request.app.state.ibkr_enabled,
-        "gateway": monitor.status if monitor is not None else None,
-        "last_run": None if last_run is None else run_view(last_run),
-        "running": RUN_LOCK.locked(),
-        "problems": problems_for(runs, latest_completed_session(now_of(request)),
-                                 _recording_since(s, runs)),
-    })
+    return status_view(request.app.state, s)
 
 
 def _today_change(s: Session, today: date, total: Decimal, *, account_id: int) -> Decimal:
@@ -178,7 +126,7 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
     # None until the scheduler's first check (or always, in Yahoo-only mode); never pings here
     gateway = monitor.status if monitor is not None else None
 
-    runs = _latest_runs(s)
+    runs = latest_runs(s)
     last_run = runs[max(runs)] if runs else None
 
     sigs = visible_signals(s, account_id=account_id, today=today)
@@ -202,7 +150,7 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
         "ibkr_enabled": request.app.state.ibkr_enabled,
         "last_run": None if last_run is None else run_view(last_run),
         "problems": problems_for(runs, latest_completed_session(now_of(request)),
-                                 _recording_since(s, runs)),
+                                 recording_since(s, runs)),
         "buy_signals": [r for r in rows if r["side"] == "BUY"],
         "sell_signals": [r for r in rows if r["side"] == "SELL"],
         "positions": open_position_views(s, today, account_id=account_id),

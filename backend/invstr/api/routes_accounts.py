@@ -6,10 +6,8 @@ from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 
 from invstr.accounts import (
-    account_strategy_ids,
     create_account,
     delete_account,
-    get_account,
     set_account_strategies,
     update_account,
 )
@@ -28,23 +26,16 @@ from invstr.data.ibkr import UnknownIbkrAccount
 from invstr.data.types import SourceUnavailable
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.models import Strategy, Symbol
-from invstr.money import cash
 from invstr.paper.imports import (
     ImportRow,
     NoRate,
     parse_template_csv,
     preview,
 )
-from invstr.paper.valuation import all_accounts_summary
 from invstr.paper.wealthsimple import parse_activities, ref_of
+from invstr.services.accounts import settings_view, summary_rows
 
 router = APIRouter(prefix="/api/accounts")
-
-
-def summary_rows(s, today) -> list[dict]:
-    """all_accounts_summary with change_pct rounded to 2 places."""
-    return [{**r, "change_pct": None if r["change_pct"] is None else cash(r["change_pct"])}
-            for r in all_accounts_summary(s, today)]
 
 
 @router.get("")
@@ -89,20 +80,9 @@ def summary(request: Request, s: SessionDep):
     return jsonable(summary_rows(s, today_of(request)))
 
 
-def _settings_view(s, account_id: int) -> dict:
-    a = get_account(s, account_id)
-    return jsonable({
-        "name": a.name, "platform": a.platform, "risk_pct": a.risk_pct,
-        "concentration_pct": a.concentration_pct, "stop_pct": a.stop_pct,
-        "commission_per_trade": a.commission_per_trade, "fx_fee_kind": a.fx_fee_kind,
-        "fx_fee_value": a.fx_fee_value, "auto_trade": a.auto_trade,
-        "strategy_ids": sorted(account_strategy_ids(s, account_id)),
-    })
-
-
 @router.get("/{account_id}/settings")
 def read_settings(account_id: AccountDep, s: SessionDep):
-    return _settings_view(s, account_id)
+    return settings_view(s, account_id)
 
 
 @router.put("/{account_id}/settings")
@@ -121,7 +101,7 @@ def write_settings(account_id: AccountDep, body: AccountSettingsBody, s: Session
         s.rollback()
         raise HTTPException(422, str(e)) from e
     s.commit()
-    return _settings_view(s, account_id)
+    return settings_view(s, account_id)
 
 
 @router.post("/{account_id}/import/preview")
@@ -199,4 +179,4 @@ def import_holdings(account_id: AccountDep, body: ImportCommitBody, request: Req
         s.rollback()
         raise HTTPException(409, str(e)) from e
     s.commit()
-    return _settings_view(s, account_id)
+    return settings_view(s, account_id)

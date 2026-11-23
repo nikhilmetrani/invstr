@@ -19,7 +19,7 @@ Frontend (`cd frontend`): `npm ci`, `npm run dev`, `npm test -- --run`, `npm run
 
 Image for the NAS (linux/amd64): `scripts/build-image.sh` writes `dist/invstr-image.tar.gz`.
 
-Config is env-only, no prefix (`backend/invstr/config.py`): `DB_PATH`, `IB_HOST`, `IB_PORT`, `IB_CLIENT_ID`, `DATA_SOURCES`, `STATIC_DIR`, `TZ`.
+Config is env-only, no prefix (`backend/invstr/config.py`): `DB_PATH`, `IB_HOST`, `IB_PORT`, `IB_CLIENT_ID`, `DATA_SOURCES`, `STATIC_DIR`, `TZ`, `MCP` (`off` | `read` | `write`).
 
 ## Architecture
 
@@ -44,6 +44,7 @@ FastAPI + SQLite backend with a React SPA (served from `STATIC_DIR` in productio
 - **Data sources**: IBKR first, Yahoo fallback, with integrity rules for adjusted close. Without `ibkr` in `DATA_SOURCES` (local dev) the app never contacts IB Gateway: no gateway checks, and symbol search uses Yahoo.
 - **The app never places real orders.** The gateway runs with `READ_ONLY_API=yes`. Do not add order placement.
 - **IBKR client ids**: four consecutive ids from `IB_CLIENT_ID` (default 17): +0 daily runs, +1 gateway health check, +2 symbol search, +3 import.
+- **MCP server** for Claude Desktop (`backend/invstr/mcp/`, setup in `docs/claude-desktop.md`): off by default (`MCP`), mounted at exactly `/mcp` before the SPA catch-all, stateless streamable HTTP, session manager started in the app lifespan. mcp 2.x (`MCPServer`, not `FastMCP`). Tools run in a thread with their own session via `with_session`; only `ToolError` messages reach Claude (`with_session` turns LookupError/ValueError into one). Shared view logic lives in `invstr/services/`, not in routes. Don't name a test directory `mcp` with an `__init__.py` (it shadows the SDK).
 - Migrations are Alembic (`backend/alembic`), applied by `init_db` on start; it finds `alembic/` and `alembic.ini` relative to the backend directory.
 
 Design and plans: `docs/superpowers/specs/` and `docs/superpowers/plans/`. Deployment: `docs/deploy-synology.md`.
