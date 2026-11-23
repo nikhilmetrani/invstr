@@ -11,7 +11,12 @@ from invstr.models import (
     AccountSnapshot,
     AccountStrategy,
     CashEntry,
+    HoldingPlan,
     Order,
+    PlanEvent,
+    PlanExit,
+    PlanReview,
+    PlanStep,
     Position,
     Signal,
     SignalAction,
@@ -165,6 +170,13 @@ def delete_account(s: Session, account_id: int) -> None:
     get_account(s, account_id)
     if s.scalar(select(Account.id).where(Account.id != account_id).limit(1)) is None:
         raise ValueError("can't delete the only account")
+    # Plans first: their steps reference orders (and orders reference steps).
+    plan_ids = select(HoldingPlan.id).where(HoldingPlan.account_id == account_id)
+    step_ids = select(PlanStep.id).where(PlanStep.plan_id.in_(plan_ids))
+    s.execute(update(Order).where(Order.plan_step_id.in_(step_ids)).values(plan_step_id=None))
+    for model in (PlanEvent, PlanReview, PlanStep, PlanExit):
+        s.execute(delete(model).where(model.plan_id.in_(plan_ids)))
+    s.execute(delete(HoldingPlan).where(HoldingPlan.account_id == account_id))
     pos_ids = select(Position.id).where(Position.account_id == account_id)
     sell_ids = select(Signal.id).where(Signal.position_id.in_(pos_ids))
     s.execute(delete(SignalAction).where(

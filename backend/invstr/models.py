@@ -225,6 +225,7 @@ class Order(Base):
     fill_on: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String, default="PENDING")  # PENDING|FILLED|CANCELLED|EXPIRED
     note: Mapped[str] = mapped_column(String, default="")
+    plan_step_id: Mapped[int | None] = mapped_column(ForeignKey("plan_steps.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -249,6 +250,64 @@ class Run(Base):
     late: Mapped[bool] = mapped_column(Boolean, default=False)
     missing_symbols: Mapped[list] = mapped_column(JSON, default=list)
     message: Mapped[str] = mapped_column(String, default="")
+
+
+class HoldingPlan(Base):
+    """A plan for one stock in one account: caps, a hard exit price, thesis exits, steps, reviews."""
+
+    __tablename__ = "holding_plans"
+    __table_args__ = (UniqueConstraint("account_id", "symbol_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
+    max_value_cad: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    max_loss_cad: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    exit_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
+
+
+class PlanExit(Base):
+    """A thesis exit: a text the owner ticks (hit_on) when it happens."""
+
+    __tablename__ = "plan_exits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("holding_plans.id"))
+    position: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(String)
+    hit_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class PlanStep(Base):
+    __tablename__ = "plan_steps"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("holding_plans.id"))
+    position: Mapped[int] = mapped_column(Integer)
+    amount_kind: Mapped[str] = mapped_column(String)  # SHARES|CAD
+    amount: Mapped[Decimal] = mapped_column(DecimalText)
+    trigger: Mapped[dict] = mapped_column(JSON)  # PRICE|RULES|DATE|EVENT, see paper/plans.py
+    status: Mapped[str] = mapped_column(String, default="WAITING")  # WAITING|READY|ORDERED|DONE|SKIPPED
+    ready_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+
+
+class PlanReview(Base):
+    __tablename__ = "plan_reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("holding_plans.id"))
+    on: Mapped[date] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(String, default="")
+    done_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    outcome: Mapped[str] = mapped_column(String, default="")
+
+
+class PlanEvent(Base):
+    __tablename__ = "plan_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("holding_plans.id"))
+    date: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String)
+    text: Mapped[str] = mapped_column(String, default="")
 
 
 class SettingKV(Base):
