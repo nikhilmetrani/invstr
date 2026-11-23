@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    false,
     func,
     text,
 )
@@ -67,6 +68,9 @@ class Strategy(Base):
     name: Mapped[str] = mapped_column(String, unique=True)
     definition: Mapped[dict] = mapped_column(JSON)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    watchlist_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now(), nullable=True)
 
 
 class Bar(Base):
@@ -103,6 +107,7 @@ class Account(Base):
     fx_fee_value: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal("1.5"))
     # The real account this one was imported from, e.g. "wealthsimple:H22766705"; NULL otherwise.
     external_ref: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
+    auto_trade: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class AccountStrategy(Base):

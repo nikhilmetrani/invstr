@@ -19,6 +19,8 @@ SEED_RSI_DEF = {
     "stop_pct": 10,
 }
 
+PERIOD_INDICATORS = {"rsi", "sma", "ema", "avg_volume"}
+
 IndicatorName = Literal["rsi", "sma", "ema", "close", "open", "high", "low", "volume", "avg_volume"]
 
 
@@ -34,6 +36,13 @@ class Operand(BaseModel):
             raise ValueError("indicator operand requires 'indicator'")
         if self.kind == "number" and self.value is None:
             raise ValueError("number operand requires 'value'")
+        if self.kind == "indicator":
+            if self.indicator in PERIOD_INDICATORS:
+                period = self.params.get("period")
+                if set(self.params) != {"period"} or not 2 <= period <= 200:
+                    raise ValueError(f"{self.indicator} requires params {{'period': n}} with 2 <= n <= 200")
+            elif self.params:
+                raise ValueError(f"{self.indicator} takes no params")
         return self
 
 
@@ -44,9 +53,9 @@ class Condition(BaseModel):
 
 
 class StrategyDef(BaseModel):
-    buy_all: list[Condition] = Field(min_length=1)
-    sell_any: list[Condition] = Field(min_length=1)
-    stop_pct: float = 10.0
+    buy_all: list[Condition] = Field(min_length=1, max_length=5)
+    sell_any: list[Condition] = Field(min_length=1, max_length=5)
+    stop_pct: float = Field(10.0, gt=0, lt=100)
 
 
 def operand_series(op: Operand, df: pd.DataFrame) -> pd.Series:
