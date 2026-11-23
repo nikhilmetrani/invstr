@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import Icon from "./Icon";
 import { createPortal } from "react-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
@@ -170,6 +171,18 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
         </div>
         <button type="button" className="tk-close" aria-label="Close ticket" onClick={onClose}>×</button>
       </div>
+      <div className="tk-actions">
+        {!confirming ? (
+          <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>
+            <Icon name="check" />Review {verb}</button>
+        ) : (
+          <>
+            <button type="button" className="go" disabled={blocked || placing} onClick={place}>
+              <Icon name={side === "BUY" ? "buy" : "sell"} />Place {verb} order</button>
+            <button type="button" className="link" onClick={() => setReviewed(null)}><Icon name="back" />Back</button>
+          </>
+        )}
+      </div>
       <Seg label="Side" value={side} onChange={(v) => switchSide(v)}
         options={[{ value: "BUY", text: "Buy" }, { value: "SELL", text: "Sell", disabled: !canSell }]} />
       <Seg label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
@@ -241,22 +254,16 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
       {preview.error && !preview.isFetching && (
         <div className="tk-warn" role="alert">
           {(preview.error as Error).message}{" "}
-          <button type="button" className="link" onClick={() => void preview.refetch()}>Try again</button>
+          <button type="button" className="link" onClick={() => void preview.refetch()}><Icon name="refresh" />Try again</button>
         </div>
       )}
       {warnings.length > 0 && (
         <ul className="tk-warn plain">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
       )}
 
-      {!confirming ? (
-        <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>Review {verb}</button>
-      ) : (
-        <div className="confirm">
-          <div className="note">
-            {qty(reviewed.shares)} shares{reviewed.limit_price ? ` at limit ${price(reviewed.limit_price)}` : " at market"}
-          </div>
-          <button type="button" className="go" disabled={blocked || placing} onClick={place}>Place {verb} order</button>
-          <button type="button" className="link" onClick={() => setReviewed(null)}>Back</button>
+      {confirming && reviewed && (
+        <div className="note">
+          {qty(reviewed.shares)} shares{reviewed.limit_price ? ` at limit ${price(reviewed.limit_price)}` : " at market"}
         </div>
       )}
       {error && <div className="tk-warn" role="alert">{error}</div>}

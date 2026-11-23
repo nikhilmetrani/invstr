@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Icon from "./Icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   closePlanReview, getPlans, previewOrder, skipPlanStep,
@@ -32,7 +33,7 @@ function ReviewRow({ item, busy, onClose }: { item: ReviewItem; busy: boolean; o
       <input type="text" aria-label={`Outcome for ${item.ticker} review`} placeholder="Outcome" value={outcome}
         onChange={(e) => setOutcome(e.target.value)} maxLength={200} />
       <button type="button" className="link small" aria-label={`Close review ${item.ticker}`}
-        disabled={busy || !outcome.trim()} onClick={() => onClose(outcome.trim())}>Close review</button>
+        disabled={busy || !outcome.trim()} onClick={() => onClose(outcome.trim())}><Icon name="check" />Close review</button>
     </div>
   );
 }
@@ -98,7 +99,7 @@ export default function PlanCard({ accountId, items, usdCad, onBuy, onSell }: {
                 <span className="s">{i.text} · {shortDate(i.hit_on)}</span>
               </span>
             </div>
-            <button type="button" className="link small" aria-label={`Exit now ${i.ticker}`} onClick={() => onSell(i.symbol_id)}>Exit now</button>
+            <button type="button" className="link small" aria-label={`Exit now ${i.ticker}`} onClick={() => onSell(i.symbol_id)}><Icon name="logout" />Exit now</button>
           </div>
         );
         if (i.kind === "STEP") {
@@ -112,9 +113,9 @@ export default function PlanCard({ accountId, items, usdCad, onBuy, onSell }: {
                 </span>
               </div>
               <button type="button" className="link small" aria-label={`Buy ${i.ticker} step ${n}`}
-                disabled={buying === i.step_id} onClick={() => void buy(i)}>Buy</button>
+                disabled={buying === i.step_id} onClick={() => void buy(i)}><Icon name="buy" />Buy</button>
               <button type="button" className="link small" aria-label={`Skip ${i.ticker} step ${n}`}
-                disabled={skip.isPending} onClick={() => skip.mutate(i)}>Skip</button>
+                disabled={skip.isPending} onClick={() => skip.mutate(i)}><Icon name="skip" />Skip</button>
             </div>
           );
         }

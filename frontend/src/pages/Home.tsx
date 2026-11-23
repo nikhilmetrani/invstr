@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import Icon from "../components/Icon";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -61,7 +62,7 @@ function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boo
             </span>
           </div>
           <button type="button" className="link small" aria-label={`Cancel order ${o.ticker ?? ""}`} disabled={busy}
-            onClick={() => onCancel(o)}>Cancel</button>
+            onClick={() => onCancel(o)}><Icon name="x" />Cancel</button>
         </div>
       ))}
     </div>

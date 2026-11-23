@@ -1,4 +1,5 @@
 import type { CondOp, Condition, Indicator, Operand } from "../api";
+import Icon from "./Icon";
 import { INDICATOR_LABELS, NEEDS_PERIOD, OP_LABELS } from "../strategyText";
 
 const INDICATORS = Object.keys(INDICATOR_LABELS) as Indicator[];
@@ -72,12 +73,12 @@ export function Rules({ title, prefix, noun = " rule", rows, set, fresh }: {
             </select>
             <OperandEditor label={`${n} right type`} o={c.right} allowNumber set={(right) => patch(i, { ...c, right })} />
             <button type="button" className="link" aria-label={`Remove ${prefix.toLowerCase()}${noun} ${i + 1}`}
-              onClick={() => set(rows.filter((_, j) => j !== i))}>Remove</button>
+              onClick={() => set(rows.filter((_, j) => j !== i))}><Icon name="x" />Remove</button>
           </div>
         );
       })}
       {rows.length < MAX_ROWS &&
-        <button type="button" className="link" onClick={() => set([...rows, fresh()])}>Add {prefix.toLowerCase()}{noun}</button>}
+        <button type="button" className="link" onClick={() => set([...rows, fresh()])}><Icon name="plus" />Add {prefix.toLowerCase()}{noun}</button>}
     </div>
   );
 }

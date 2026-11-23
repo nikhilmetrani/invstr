@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getStrategiesFull, getWatchlists,
@@ -6,7 +6,8 @@ import {
   type CompareRow, type HistoryRange, type StrategyDef, type StrategyRow, type Watchlist,
 } from "../api";
 import CompareChart from "../components/CompareChart";
-import Drawer from "../components/Drawer";
+import Drawer, { DrawerActions } from "../components/Drawer";
+import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
 import { gain, money, pctPoints } from "../format";
 import { Rules, condBody, newBuy, newSell, operandError, toCondForm, type CondForm } from "../components/ConditionRows";
@@ -67,8 +68,14 @@ function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchli
   const toggleList = (id: number) => setF({
     ...f, lists: f.lists.includes(id) ? f.lists.filter((x) => x !== id) : [...f.lists, id],
   });
+  const formId = useId();
   return (
-    <form className="builder" onSubmit={submit}>
+    <form id={formId} className="builder" onSubmit={submit}>
+      <DrawerActions>
+        <button className="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save</button>
+      </DrawerActions>
+      {localError && <p className="error" role="alert">{localError}</p>}
+      {save.isError && <p className="error" role="alert">{save.error.message}</p>}
       <label className="fld">Name
         <input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       {locked ? (
@@ -96,11 +103,6 @@ function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchli
           </label>
         ))}
       </div>
-      <div className="actions">
-        <button className="primary" type="submit" disabled={save.isPending}>Save</button>
-      </div>
-      {localError && <p className="error" role="alert">{localError}</p>}
-      {save.isError && <p className="error" role="alert">{save.error.message}</p>}
     </form>
   );
 }
@@ -109,6 +111,7 @@ function TestForm({ row, onDone }: { row: StrategyRow; onDone: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(row.name);
   const [cash, setCash] = useState("");
+  const formId = useId();
   const start = useMutation({
     mutationFn: () => testStrategy(row.id, {
       ...(name.trim() ? { name: name.trim() } : {}), ...(cash.trim() ? { starting_cash_cad: cash.trim() } : {}),
@@ -119,17 +122,17 @@ function TestForm({ row, onDone }: { row: StrategyRow; onDone: () => void }) {
     },
   });
   return (
-    <form onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
+    <form id={formId} onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
+      <DrawerActions>
+        <button className="primary" type="submit" form={formId} disabled={start.isPending}><Icon name="flask" />Start test</button>
+      </DrawerActions>
+      {start.isError && <p className="error" role="alert">{start.error.message}</p>}
       <p className="muted small">Creates a paper account that trades only this strategy automatically.</p>
       <label className="fld">Account name
         <input aria-label="Account name" value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label className="fld">Starting cash, CAD
         <input aria-label="Starting cash" type="number" min="0" step="any" value={cash} placeholder="Default"
           onChange={(e) => setCash(e.target.value)} /></label>
-      <div className="actions">
-        <button className="primary" type="submit" disabled={start.isPending}>Start test</button>
-      </div>
-      {start.isError && <p className="error" role="alert">{start.error.message}</p>}
     </form>
   );
 }
@@ -179,23 +182,23 @@ function Card({ r, watchlists, onEdit, onTest }: {
           <p>Delete <b>{r.name}</b>? It has never traded; its signals are removed too.</p>
           <div className="strat-actions">
             <button type="button" className="danger" disabled={act.isPending}
-              onClick={() => act.mutate(() => deleteStrategy(r.id))}>Delete {r.name}</button>
-            <button type="button" className="link" onClick={() => setAsking(false)}>Cancel</button>
+              onClick={() => act.mutate(() => deleteStrategy(r.id))}><Icon name="trash" />Delete {r.name}</button>
+            <button type="button" className="link" onClick={() => setAsking(false)}><Icon name="x" />Cancel</button>
           </div>
         </div>
       ) : (
         <div className="strat-actions">
           {r.archived ? (
-            <button type="button" className="pill o" onClick={() => act.mutate(() => restoreStrategy(r.id))}>Restore</button>
+            <button type="button" className="pill o" onClick={() => act.mutate(() => restoreStrategy(r.id))}><Icon name="restore" />Restore</button>
           ) : (
             <>
-              <button type="button" className="pill o" onClick={onEdit}>Edit</button>
-              <button type="button" className="link" onClick={() => act.mutate(() => duplicateStrategy(r.id))}>Duplicate</button>
-              <button type="button" className="link" onClick={onTest}>Test this strategy</button>
+              <button type="button" className="pill o" onClick={onEdit}><Icon name="edit" />Edit</button>
+              <button type="button" className="link" onClick={() => act.mutate(() => duplicateStrategy(r.id))}><Icon name="copy" />Duplicate</button>
+              <button type="button" className="link" onClick={onTest}><Icon name="flask" />Test this strategy</button>
               {r.locked
                 ? <button type="button" className="link" title="Orders already placed still fill"
-                    onClick={() => act.mutate(() => archiveStrategy(r.id))}>Archive</button>
-                : <button type="button" className="danger-link" onClick={() => setAsking(true)}>Delete</button>}
+                    onClick={() => act.mutate(() => archiveStrategy(r.id))}><Icon name="archive" />Archive</button>
+                : <button type="button" className="danger-link" onClick={() => setAsking(true)}><Icon name="trash" />Delete</button>}
             </>
           )}
         </div>
@@ -285,8 +288,8 @@ export default function Strategies() {
     <div>
       <PageHeader title="Strategies" sub="Rules that find buy and sell signals, and can trade automatically in a paper account.">
         <button type="button" className={archived ? "ghost on" : "ghost"} aria-pressed={archived}
-          onClick={() => setArchived(!archived)}>Archived</button>
-        <button type="button" className="primary" onClick={() => setEditing("new")}>New strategy</button>
+          onClick={() => setArchived(!archived)}><Icon name="archive" />Archived</button>
+        <button type="button" className="primary" onClick={() => setEditing("new")}><Icon name="plus" />New strategy</button>
       </PageHeader>
       {list.isPending ? <p className="muted">Loading…</p>
         : list.isError ? <p className="error" role="alert">Could not load strategies: {list.error.message}</p>

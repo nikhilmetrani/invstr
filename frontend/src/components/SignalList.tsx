@@ -1,4 +1,5 @@
 import type { SignalRow } from "../api";
+import Icon from "./Icon";
 import { qty } from "../format";
 
 function detail(s: SignalRow): string {
@@ -21,10 +22,10 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy }
         <div key={s.id} className={s.id === selectedId ? "hrow sel" : "hrow"}>
           <button type="button" className="hrow-main" onClick={() => onOpen(s)}>
             <span><span className="t">{s.ticker}</span><span className="s">{detail(s)}</span></span>
-            <span className={s.side === "BUY" ? "pill" : "pill o"}>{s.side === "BUY" ? "Buy" : "Sell"}</span>
+            <span className={s.side === "BUY" ? "pill" : "pill o"}><Icon name={s.side === "BUY" ? "buy" : "sell"} />{s.side === "BUY" ? "Buy" : "Sell"}</span>
           </button>
           <button type="button" className="link small" aria-label={`Skip ${s.ticker}`} disabled={busy}
-            onClick={() => onSkip(s)}>Skip</button>
+            onClick={() => onSkip(s)}><Icon name="skip" />Skip</button>
         </div>
       ))}
     </div>

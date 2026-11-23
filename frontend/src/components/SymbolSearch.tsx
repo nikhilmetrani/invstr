@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Icon from "./Icon";
 import { useMutation } from "@tanstack/react-query";
 import { ApiError, searchSymbols, type SymbolRef } from "../api";
 
@@ -13,7 +14,7 @@ export default function SymbolSearch({ onPick, label }: { onPick: (r: SymbolRef)
       <div className="row">
         <input aria-label={label} value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" disabled={!q.trim() || search.isPending} onClick={() => search.mutate(q.trim())}>
-          Search
+          <Icon name="search" />Search
         </button>
       </div>
       {err && <p className="error" role="alert">{err}</p>}

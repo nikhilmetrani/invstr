@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   closePlanReview, createPlan, deletePlan, getPlanTemplates, getPlans, hitPlanExit, savePlan, skipPlanStep,
   tickPlanStep, type HoldingPlan, type PlanBody, type PlanTrigger, type PositionView, type StepStatus,
 } from "../api";
 import { price, qty } from "../format";
-import Drawer from "./Drawer";
+import Drawer, { DrawerActions } from "./Drawer";
+import Icon from "./Icon";
 import { Rules, condBody, newBuy, operandError, toCondForm, type CondForm } from "./ConditionRows";
 
 const MAX = 5;
@@ -74,7 +75,7 @@ function Templates({ accountId, symbolId, onUse }: {
       </label>
       {chosen && <p className="tpl-desc">{chosen.description}</p>}
       <div className="tpl-act">
-        {chosen && <button type="button" className="ghost" onClick={() => onUse(chosen.body)}>Use this template</button>}
+        {chosen && <button type="button" className="ghost" onClick={() => onUse(chosen.body)}><Icon name="check" />Use this template</button>}
         <span className="muted small">Fills in the form from your current holding. Nothing is saved until you press Save plan.</span>
       </div>
     </div>
@@ -151,6 +152,7 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
   const [f, setF] = useState(() => fromPlan(initial));
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const formId = useId();
 
   const refresh = () => Promise.all([
     qc.invalidateQueries({ queryKey: ["plans", accountId] }),
@@ -206,7 +208,24 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
   const cur = plan?.currency;
 
   return (
-    <form className="builder plan-editor" onSubmit={submit}>
+    <form id={formId} className="builder plan-editor" onSubmit={submit}>
+      <DrawerActions>
+        <button className="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save plan</button>
+        {plan && (
+          <span className="spacer">
+            {!confirming
+              ? <button type="button" className="link danger-link" onClick={() => setConfirming(true)}><Icon name="trash" />Delete plan</button>
+              : (
+                <span className="confirm">
+                  <p className="small">This deletes the plan and its history. Your holding and its stop stay.</p>
+                  <button type="button" className="danger" disabled={remove.isPending} onClick={() => remove.mutate()}><Icon name="trash" />Yes, delete the plan</button>
+                  <button type="button" className="link" onClick={() => setConfirming(false)}><Icon name="x" />Keep it</button>
+                </span>
+              )}
+          </span>
+        )}
+      </DrawerActions>
+      {error && <p className="error" role="alert">{error}</p>}
       {plan && <Figures plan={plan} />}
       {positions.length > 0 && (
         <p className="small" data-testid="plan-stops">
@@ -215,7 +234,7 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
         </p>
       )}
       {positions.length > 0 && f.exits.some((x) => x.hit_on) && (
-        <button type="button" className="link" onClick={onExit}>Exit now</button>
+        <button type="button" className="link" onClick={onExit}><Icon name="logout" />Exit now</button>
       )}
 
       {!f.steps.some(stepLocked) && !f.reviews.some((r) => r.done_on) && !f.exits.some((x) => x.hit_on) && (
@@ -240,15 +259,15 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
             <button type="button" className="link" disabled={act.isPending}
               aria-label={`${x.hit_on ? "Undo" : "Mark"} thesis exit ${i + 1} hit`}
               onClick={() => act.mutate((id) => hitPlanExit(accountId, id, x.id!, !x.hit_on))}>
-              {x.hit_on ? "Undo hit" : "Mark hit"}</button>
+              <Icon name={x.hit_on ? "restore" : "check"} />{x.hit_on ? "Undo hit" : "Mark hit"}</button>
           )}
           {x.hit_on && <span className="tag">Hit {x.hit_on}</span>}
           <button type="button" className="link" aria-label={`Remove thesis exit ${i + 1}`}
-            onClick={() => setF({ ...f, exits: without(f.exits, i) })}>Remove</button>
+            onClick={() => setF({ ...f, exits: without(f.exits, i) })}><Icon name="x" />Remove</button>
         </div>
       ))}
       {f.exits.length < MAX && (
-        <button type="button" className="link" onClick={() => setF({ ...f, exits: [...f.exits, { text: "", hit_on: null }] })}>Add thesis exit</button>
+        <button type="button" className="link" onClick={() => setF({ ...f, exits: [...f.exits, { text: "", hit_on: null }] })}><Icon name="plus" />Add thesis exit</button>
       )}
 
       <h4>Add steps</h4>
@@ -304,20 +323,20 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
             <div className="cond">
               {s.id != null && s.trig === "EVENT" && s.status === "WAITING" && (
                 <button type="button" className="link" disabled={act.isPending}
-                  onClick={() => act.mutate((id) => tickPlanStep(accountId, id, s.id!))}>Event happened (step {n})</button>
+                  onClick={() => act.mutate((id) => tickPlanStep(accountId, id, s.id!))}><Icon name="check" />Event happened (step {n})</button>
               )}
               {s.id != null && (s.status === "WAITING" || s.status === "READY") && (
                 <button type="button" className="link" disabled={act.isPending}
-                  onClick={() => act.mutate((id) => skipPlanStep(accountId, id, s.id!))}>Skip step {n}</button>
+                  onClick={() => act.mutate((id) => skipPlanStep(accountId, id, s.id!))}><Icon name="skip" />Skip step {n}</button>
               )}
               {!lock && <button type="button" className="link" aria-label={`Remove step ${n}`}
-                onClick={() => setF({ ...f, steps: without(f.steps, i) })}>Remove</button>}
+                onClick={() => setF({ ...f, steps: without(f.steps, i) })}><Icon name="x" />Remove</button>}
             </div>
           </div>
         );
       })}
       {f.steps.length < MAX && (
-        <button type="button" className="link" onClick={() => setF({ ...f, steps: [...f.steps, blankStep()] })}>Add step</button>
+        <button type="button" className="link" onClick={() => setF({ ...f, steps: [...f.steps, blankStep()] })}><Icon name="plus" />Add step</button>
       )}
 
       <h4>Reviews</h4>
@@ -332,7 +351,7 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
               <input type="text" aria-label={`Review ${n} note`} maxLength={200} disabled={lock} value={r.note}
                 onChange={(e) => setF({ ...f, reviews: replace(f.reviews, i, { note: e.target.value }) })} />
               {!lock && <button type="button" className="link" aria-label={`Remove review ${n}`}
-                onClick={() => setF({ ...f, reviews: without(f.reviews, i) })}>Remove</button>}
+                onClick={() => setF({ ...f, reviews: without(f.reviews, i) })}><Icon name="x" />Remove</button>}
             </div>
             {lock && <p className="muted small">Closed {r.done_on}: {r.outcome}</p>}
             {!lock && r.id != null && (
@@ -341,7 +360,7 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
                   onChange={(e) => setF({ ...f, reviews: replace(f.reviews, i, { outcome: e.target.value }) })} />
                 <button type="button" className="link" aria-label={`Close review ${n}`}
                   disabled={closeReview.isPending || !r.outcome.trim()}
-                  onClick={() => closeReview.mutate({ id: r.id!, outcome: r.outcome.trim() })}>Close review</button>
+                  onClick={() => closeReview.mutate({ id: r.id!, outcome: r.outcome.trim() })}><Icon name="check" />Close review</button>
               </div>
             )}
           </div>
@@ -349,13 +368,9 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
       })}
       {f.reviews.length < MAX && (
         <button type="button" className="link"
-          onClick={() => setF({ ...f, reviews: [...f.reviews, { on: "", note: "", done_on: null, outcome: "" }] })}>Add review</button>
+          onClick={() => setF({ ...f, reviews: [...f.reviews, { on: "", note: "", done_on: null, outcome: "" }] })}><Icon name="plus" />Add review</button>
       )}
 
-      <div className="actions">
-        <button className="primary" type="submit" disabled={save.isPending}>Save plan</button>
-      </div>
-      {error && <p className="error" role="alert">{error}</p>}
 
       {plan && plan.events.length > 0 && (
         <div className="drawer-sec">
@@ -363,19 +378,6 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
           <ul className="plain small">
             {plan.events.map((e) => <li key={e.id}>{e.date} · {e.kind}{e.text ? `: ${e.text}` : ""}</li>)}
           </ul>
-        </div>
-      )}
-      {plan && (
-        <div className="drawer-sec">
-          {!confirming
-            ? <button type="button" className="link" onClick={() => setConfirming(true)}>Delete plan</button>
-            : (
-              <>
-                <p className="small">This deletes the plan and its history. Your holding and its stop stay.</p>
-                <button type="button" className="link" disabled={remove.isPending} onClick={() => remove.mutate()}>Yes, delete the plan</button>
-                <button type="button" className="link" onClick={() => setConfirming(false)}>Keep it</button>
-              </>
-            )}
         </div>
       )}
     </form>

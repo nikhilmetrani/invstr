@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Icon from "./Icon";
 import type { Currency, PositionView } from "../api";
 import { price, qty } from "../format";
 
@@ -54,20 +55,20 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
               aria-expanded={menu === p.id} onClick={() => setMenu(menu === p.id ? null : p.id)}>⋯</button>
             {menu === p.id && (
               <div className="hmenu" role="menu">
-                <button type="button" role="menuitem" onClick={() => { setMenu(null); onSell(p); }}>Sell</button>
+                <button type="button" role="menuitem" onClick={() => { setMenu(null); onSell(p); }}><Icon name="sell" />Sell</button>
                 <button type="button" role="menuitem" onClick={() => {
                   setMenu(null); setEditing(p.id); setStop(p.stop_price ?? ""); setError(null);
-                }}>Edit stop</button>
-                <button type="button" role="menuitem" onClick={() => { setMenu(null); onPlan(p); }}>Plan</button>
+                }}><Icon name="edit" />Edit stop</button>
+                <button type="button" role="menuitem" onClick={() => { setMenu(null); onPlan(p); }}><Icon name="list" />Plan</button>
               </div>
             )}
             {editing === p.id && (
               <form className="stopform" onSubmit={(e) => { e.preventDefault(); void save(p, stop.trim() || null); }}>
                 <label>Stop price <input type="number" step="0.01" min="0" value={stop}
                   onChange={(e) => setStop(e.target.value)} /></label>
-                <button type="submit" className="primary">Save stop</button>
-                {p.stop_price && <button type="button" className="link" onClick={() => void save(p, null)}>Remove stop</button>}
-                <button type="button" className="link" onClick={() => setEditing(null)}>Cancel</button>
+                <button type="submit" className="primary"><Icon name="save" />Save stop</button>
+                {p.stop_price && <button type="button" className="link" onClick={() => void save(p, null)}><Icon name="x" />Remove stop</button>}
+                <button type="button" className="link" onClick={() => setEditing(null)}><Icon name="x" />Cancel</button>
                 {error && <span className="error small" role="alert">{error}</span>}
               </form>
             )}

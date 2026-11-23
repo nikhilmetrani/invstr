@@ -1,26 +1,43 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-/** A side panel on desktop, a bottom sheet on phones. Closes on Escape, the backdrop or ×. */
-export default function Drawer({ title, onClose, children }: {
-  title: string; onClose: () => void; children: ReactNode;
+const Slot = createContext<HTMLElement | null>(null);
+
+/** Renders its children in the drawer's action bar (under the title), from anywhere inside the drawer's content. */
+export function DrawerActions({ children }: { children: ReactNode }) {
+  const slot = useContext(Slot);
+  return slot ? createPortal(children, slot) : null;
+}
+
+/** A side panel on desktop, a bottom sheet on phones. Closes on Escape, the backdrop or ×.
+ * The title row and the action bar stay pinned at the top while the content scrolls. */
+export default function Drawer({ title, onClose, actions, children }: {
+  title: string; onClose: () => void; actions?: ReactNode; children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", onKey);
-    panel.current?.querySelector<HTMLElement>("input, select, textarea, button:not(.drawer-x)")?.focus();
+    const p = panel.current;
+    (p?.querySelector<HTMLElement>(".drawer-body input, .drawer-body select, .drawer-body textarea")
+      ?? p?.querySelector<HTMLElement>("button:not(.drawer-x)"))?.focus();
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   return createPortal(
     <div className="drawer-wrap">
       <div className="backdrop" data-testid="backdrop" onClick={onClose} />
       <div ref={panel} className="drawer" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="drawer-head">
-          <h3>{title}</h3>
-          <button type="button" className="drawer-x" aria-label="Close" onClick={onClose}>×</button>
+        <div className="drawer-top">
+          <div className="drawer-head">
+            <h3>{title}</h3>
+            <button type="button" className="drawer-x" aria-label="Close" onClick={onClose}>×</button>
+          </div>
+          <div className="drawer-actions" ref={setSlot}>{actions}</div>
         </div>
-        {children}
+        <Slot.Provider value={slot}>
+          <div className="drawer-body">{children}</div>
+        </Slot.Provider>
       </div>
     </div>,
     document.body,

@@ -60,7 +60,7 @@ describe("Accounts", () => {
     const v = within(form).getByLabelText("FX fee value");
     await userEvent.clear(v);
     await userEvent.type(v, "4.95");
-    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
     const put = calls.find((c) => c.method === "PUT")!;
     expect(put.body).toMatchObject({ fx_fee_kind: "FIXED", fx_fee_value: "4.95", strategy_ids: [1, 3] });
@@ -72,7 +72,7 @@ describe("Accounts", () => {
     const v = within(form).getByLabelText("FX fee value");
     await userEvent.clear(v);
     await userEvent.type(v, "101");
-    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await within(form).findByText(/FX fee percent must be between 0 and 100/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
   });
@@ -124,7 +124,7 @@ describe("Accounts", () => {
     expect(within(form).queryByRole("checkbox", { name: "Old" })).not.toBeInTheDocument();
     await userEvent.click(within(form).getByRole("checkbox", { name: "Trade signals automatically" }));
     await userEvent.click(within(form).getByRole("checkbox", { name: "SMA" }));
-    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
     expect(calls.find((c) => c.method === "PUT")!.body).toMatchObject({ auto_trade: true, strategy_ids: [1, 3, 2] });
   });

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getStatus, startRun, type AppStatus } from "../api";
 import { ago, day, dateTime } from "../format";
-import Drawer from "./Drawer";
+import Drawer, { DrawerActions } from "./Drawer";
+import Icon from "./Icon";
 
 type Tone = "ok" | "warn" | "bad";
 interface Line { tone: Tone; text: string; when: string }
@@ -58,15 +59,18 @@ function Lines({ lines }: { lines: Line[] }) {
 }
 
 function Body({ st, run, problems }: { st: AppStatus; run: ReturnType<typeof useStatus>["run"]; problems: boolean }) {
+  const btn = (
+    <button type="button" className="st-run" disabled={run.isPending || st.running} onClick={() => run.mutate()}>
+      <Icon name="refresh" />{st.running ? "Updating…" : "Run now"}
+    </button>
+  );
   return (
     <>
       <Lines lines={statusLines(st)} />
       {problems && st.problems.length > 0 && (
         <ul className="st-problems">{st.problems.map((p) => <li key={p}>{p}</li>)}</ul>
       )}
-      <button type="button" className="st-run" disabled={run.isPending || st.running} onClick={() => run.mutate()}>
-        {st.running ? "Updating…" : "Run now"}
-      </button>
+      {problems ? <DrawerActions>{btn}</DrawerActions> : btn}
       {run.isError && <p className="error small" role="alert">{run.error.message}</p>}
     </>
   );

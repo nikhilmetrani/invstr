@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
@@ -7,7 +7,8 @@ import {
 } from "../api";
 import { money, pct } from "../format";
 import { describeStrategy } from "../strategyText";
-import Drawer from "../components/Drawer";
+import Drawer, { DrawerActions } from "../components/Drawer";
+import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
 
 type Form = Omit<AccountSettings, "strategy_ids"> & { strategy_ids: number[] };
@@ -36,6 +37,7 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
   const qc = useQueryClient();
   const [f, setF] = useState<Form>(s);
   const [localError, setLocalError] = useState<string | null>(null);
+  const formId = useId();
   const save = useMutation({
     mutationFn: () => putAccountSettings(id, f),
     onSuccess: () => { for (const k of ["accounts", "summary", "account-settings", "compare", "strategies"]) qc.invalidateQueries({ queryKey: [k] }); },
@@ -51,7 +53,14 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
     ...f, strategy_ids: f.strategy_ids.includes(sid) ? f.strategy_ids.filter((x) => x !== sid) : [...f.strategy_ids, sid],
   });
   return (
-    <form onSubmit={submit} aria-label={`Settings for ${s.name}`}>
+    <form id={formId} onSubmit={submit} aria-label={`Settings for ${s.name}`}>
+      <DrawerActions>
+        <button className="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save</button>
+        <Link className="ghost" to={`/accounts/${id}/import`}><Icon name="upload" />Import holdings</Link>
+      </DrawerActions>
+      {localError && <p className="error" role="alert">{localError}</p>}
+      {save.isError && <p className="error" role="alert">{save.error.message}</p>}
+      {save.isSuccess && !localError && <p className="muted">Saved.</p>}
       <label className="fld">Name
         <input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       <label className="fld">Platform
@@ -96,13 +105,6 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
           ))}
         </ul>
       </div>
-      <div className="actions">
-        <button className="primary" type="submit" disabled={save.isPending}>Save</button>
-        <Link to={`/accounts/${id}/import`}>Import holdings</Link>
-      </div>
-      {localError && <p className="error" role="alert">{localError}</p>}
-      {save.isError && <p className="error" role="alert">{save.error.message}</p>}
-      {save.isSuccess && !localError && <p className="muted">Saved.</p>}
     </form>
   );
 }
@@ -126,7 +128,7 @@ function CashForms({ id }: { id: number }) {
       <form className="row" onSubmit={(e) => { e.preventDefault(); if (amt) dep.mutate(); }}>
         <label>Deposit (CAD) <input type="number" step="any" min="0" aria-label="Deposit amount" value={amt}
           onChange={(e) => setAmt(e.target.value)} /></label>
-        <button className="primary" type="submit" disabled={dep.isPending}>Deposit</button>
+        <button className="primary" type="submit" disabled={dep.isPending}><Icon name="plus" />Deposit</button>
       </form>
       {dep.isError && <p className="error" role="alert">{dep.error.message}</p>}
       {dep.isSuccess && <p className="muted">Deposited.</p>}
@@ -134,7 +136,7 @@ function CashForms({ id }: { id: number }) {
         <label>Convert <select aria-label="Direction" value={dir} onChange={(e) => setDir(e.target.value as typeof dir)}>
           <option value="CAD-USD">CAD to USD</option><option value="USD-CAD">USD to CAD</option></select></label>
         <input type="number" step="any" min="0" aria-label="Convert amount" value={cAmt} onChange={(e) => setCAmt(e.target.value)} />
-        <button className="primary" type="submit" disabled={conv.isPending}>Convert</button>
+        <button className="primary" type="submit" disabled={conv.isPending}><Icon name="refresh" />Convert</button>
       </form>
       {conv.isError && <p className="error" role="alert">{conv.error.message}</p>}
       {conv.isSuccess && <p className="muted">Converted.</p>}
@@ -149,19 +151,23 @@ function DeleteAccount({ id, name, onDone }: { id: number; name: string; onDone:
     mutationFn: () => deleteAccount(id),
     onSuccess: async () => { onDone(); await qc.invalidateQueries(); },
   });
-  if (!asking)
-    return <button type="button" className="link" onClick={() => setAsking(true)}>Delete account</button>;
   return (
-    <div role="group" aria-label="Delete account">
-      <p>Delete <b>{name}</b>? Its cash, holdings, orders, trades and value history are removed for good.
-        Signals and watchlists stay.</p>
-      <div className="actions">
-        <button type="button" className="danger" disabled={del.isPending} onClick={() => del.mutate()}>
-          {del.isPending ? "Deleting…" : `Delete ${name}`}</button>
-        <button type="button" className="link" onClick={() => setAsking(false)}>Cancel</button>
-      </div>
-      {del.isError && <p className="error" role="alert">{del.error.message}</p>}
-    </div>
+    <DrawerActions>
+      <span className="spacer" role={asking ? "group" : undefined} aria-label={asking ? "Delete account" : undefined}>
+        {!asking ? (
+          <button type="button" className="danger-link" onClick={() => setAsking(true)}><Icon name="trash" />Delete account</button>
+        ) : (
+          <span className="confirm">
+            <p className="small">Delete <b>{name}</b>? Its cash, holdings, orders, trades and value history are removed for good.
+              Signals and watchlists stay.</p>
+            <button type="button" className="danger" disabled={del.isPending} onClick={() => del.mutate()}>
+              <Icon name="trash" />{del.isPending ? "Deleting…" : `Delete ${name}`}</button>
+            <button type="button" className="link" onClick={() => setAsking(false)}><Icon name="x" />Cancel</button>
+            {del.isError && <p className="error" role="alert">{del.error.message}</p>}
+          </span>
+        )}
+      </span>
+    </DrawerActions>
   );
 }
 
@@ -175,12 +181,10 @@ function Panel({ id, name, onDeleted }: { id: number; name: string; onDeleted: (
         : settings.isError ? <p className="error" role="alert">{settings.error.message}</p>
         : <SettingsPanel id={id} s={settings.data} strategies={strategies.data ?? []} />}
       <div className="drawer-sec">
-        <button type="button" className="link" onClick={() => setCash(!cash)}>Deposit or convert cash</button>
+        <button type="button" className="link" onClick={() => setCash(!cash)}><Icon name="plus" />Deposit or convert cash</button>
         {cash && <CashForms id={id} />}
       </div>
-      <div className="drawer-sec">
-        <DeleteAccount id={id} name={name} onDone={onDeleted} />
-      </div>
+      <DeleteAccount id={id} name={name} onDone={onDeleted} />
     </div>
   );
 }
@@ -190,6 +194,7 @@ function NewAccount({ onDone }: { onDone: (id: number) => void }) {
   const [name, setName] = useState("");
   const [platform, setPlatform] = useState("");
   const [cash, setCash] = useState("");
+  const formId = useId();
   const create = useMutation({
     mutationFn: () => createAccount({ name: name.trim(), ...(platform.trim() ? { platform: platform.trim() } : {}),
       ...(cash.trim() ? { starting_cash_cad: cash.trim() } : {}) }),
@@ -199,17 +204,17 @@ function NewAccount({ onDone }: { onDone: (id: number) => void }) {
     },
   });
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
+    <form id={formId} onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
+      <DrawerActions>
+        <button className="primary" type="submit" form={formId} disabled={!name.trim() || create.isPending}><Icon name="plus" />Create account</button>
+      </DrawerActions>
+      {create.isError && <p className="error" role="alert">{create.error.message}</p>}
       <label className="fld">Name <input aria-label="Account name" value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label className="fld">Platform (optional) <input aria-label="Platform" value={platform} placeholder="Wealthsimple"
         onChange={(e) => setPlatform(e.target.value)} /></label>
       <label className="fld">Starting cash, CAD <input aria-label="Starting cash" type="number" min="0" step="any" value={cash}
         placeholder="Default" onChange={(e) => setCash(e.target.value)} /></label>
       <p className="note">Leave starting cash empty to use the default from Settings. You can import your real holdings after creating it.</p>
-      <div className="actions">
-        <button className="primary" type="submit" disabled={!name.trim() || create.isPending}>Create account</button>
-      </div>
-      {create.isError && <p className="error" role="alert">{create.error.message}</p>}
     </form>
   );
 }
@@ -221,9 +226,9 @@ export default function Accounts() {
   return (
     <div>
       <PageHeader title="Accounts" sub="Each account has its own cash, holdings, settings and strategies.">
-        <Link className="ghost phone-only" to="/settings">Settings</Link>
-        <Link className="ghost" to="/import/wealthsimple">Import Wealthsimple</Link>
-        <button type="button" className="primary" onClick={() => setCreating(true)}>New account</button>
+        <Link className="ghost phone-only" to="/settings"><Icon name="settings" />Settings</Link>
+        <Link className="ghost" to="/import/wealthsimple"><Icon name="upload" />Import Wealthsimple</Link>
+        <button type="button" className="primary" onClick={() => setCreating(true)}><Icon name="plus" />New account</button>
       </PageHeader>
       {summary.isPending ? <p className="muted">Loading…</p>
         : summary.isError ? <p className="error" role="alert">Could not load accounts: {summary.error.message}</p>
@@ -250,9 +255,9 @@ export default function Accounts() {
                         {value}
                       </Link>
                       <span className="row-actions">
-                        <Link className="ghost" to={`/accounts/${id}/import`} aria-label={`Import into ${r.name}`}>Import</Link>
+                        <Link className="ghost" to={`/accounts/${id}/import`} aria-label={`Import into ${r.name}`}><Icon name="upload" />Import</Link>
                         <button type="button" className="pill o" onClick={() => setSettingsFor({ id: id!, name: r.name })}>
-                          Settings<span className="sr-only"> {r.name}</span>
+                          <Icon name="settings" />Settings<span className="sr-only"> {r.name}</span>
                         </button>
                       </span>
                     </>

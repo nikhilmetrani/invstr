@@ -6,6 +6,7 @@ import {
   type ImportPreviewRow, type SymbolRef, type WsBulkItem, type WsFileAccount,
 } from "../api";
 import Drawer from "../components/Drawer";
+import Icon from "../components/Icon";
 import { qty } from "../format";
 import PageHeader from "../components/PageHeader";
 import SymbolSearch from "../components/SymbolSearch";
@@ -97,7 +98,7 @@ function AccountCard({ a, set }: { a: Acct; set: (patch: Partial<Acct>) => void 
                         </td>
                         <td>{r.p.status !== "INVALID" && (
                           <button type="button" className="link" onClick={() => setRow(r.key, { excluded: !r.excluded })}>
-                            {r.excluded ? "Include" : "Exclude"}<span className="sr-only"> {r.p.row.ticker}</span>
+                            <Icon name={r.excluded ? "plus" : "x"} />{r.excluded ? "Include" : "Exclude"}<span className="sr-only"> {r.p.row.ticker}</span>
                           </button>
                         )}</td>
                       </tr>
@@ -162,11 +163,11 @@ export default function WealthsimpleImport() {
     <div>
       <PageHeader title="Import Wealthsimple accounts"
         sub="Every account in the export becomes a paper account. Accounts imported before are replaced. Nothing is ordered.">
-        <Link className="ghost" to="/accounts">Cancel</Link>
+        <Link className="ghost" to="/accounts"><Icon name="x" />Cancel</Link>
         {accts && (
           <button type="button" className="primary" disabled={chosen.length === 0 || blocked || commit.isPending}
             onClick={start}>
-            {commit.isPending ? "Importing…" : `Import ${chosen.length} ${chosen.length === 1 ? "account" : "accounts"}`}
+            <Icon name="upload" />{commit.isPending ? "Importing…" : `Import ${chosen.length} ${chosen.length === 1 ? "account" : "accounts"}`}
           </button>
         )}
       </PageHeader>
@@ -199,15 +200,14 @@ export default function WealthsimpleImport() {
       )}
 
       {confirming && (
-        <Drawer title="Replace accounts?" onClose={() => setConfirming(false)}>
+        <Drawer title="Replace accounts?" onClose={() => setConfirming(false)} actions={<>
+          <button type="button" className="primary" disabled={commit.isPending} onClick={() => commit.mutate()}>
+            <Icon name="upload" />Replace and import</button>
+          <button type="button" className="link" onClick={() => setConfirming(false)}><Icon name="x" />Cancel</button>
+        </>}>
           <p>These were imported before. Their holdings and cash are replaced, and pending orders are cancelled.
             Trade history is kept.</p>
           <ul>{replacing.map((n) => <li key={n}>{n}</li>)}</ul>
-          <div className="actions">
-            <button type="button" className="primary" disabled={commit.isPending} onClick={() => commit.mutate()}>
-              Replace and import</button>
-            <button type="button" className="link" onClick={() => setConfirming(false)}>Cancel</button>
-          </div>
         </Drawer>
       )}
     </div>

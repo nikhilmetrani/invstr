@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
+import Icon from "../components/Icon";
 import SymbolSearch from "../components/SymbolSearch";
 import { qty } from "../format";
 import {
@@ -152,7 +153,7 @@ export default function Import() {
     <div>
       <PageHeader title={`Import holdings into ${name}`}
         sub="Copies your real holdings and cash into this paper account to try strategies. Nothing is ordered.">
-        <Link className="ghost" to="/accounts">Back to accounts</Link>
+        <Link className="ghost" to="/accounts"><Icon name="back" />Back to accounts</Link>
       </PageHeader>
       <div className="tabs" role="tablist">
         {([["ibkr", "From IBKR"], ["csv", "CSV file"], ["manual", "Type in"]] as const).map(([t, l]) => (
@@ -173,7 +174,7 @@ export default function Import() {
               )}
               <button className="primary" disabled={ibkr.isPending || (ibkrAccounts.length > 1 && !code)}
                 onClick={() => { setError(""); ibkr.mutate(code || undefined); }}>
-                {ibkrAccounts.length > 1 ? "Load account" : "Load from IBKR"}
+                <Icon name="download" />{ibkrAccounts.length > 1 ? "Load account" : "Load from IBKR"}
               </button>
             </div>
           )}
@@ -188,7 +189,7 @@ export default function Import() {
             <input type="file" aria-label="CSV file" accept=".csv,text/csv" onChange={onFile} />
             <b>Choose a CSV file</b>or drop it here
           </label>
-          <p className="note"><a href={TEMPLATE_HREF} download="invstr-import-template.csv">Download the template</a></p>
+          <p className="note"><a href={TEMPLATE_HREF} download="invstr-import-template.csv"><Icon name="download" />Download the template</a></p>
           <p className="note">Accepts a Wealthsimple activities export, or the template with columns
             ticker, exchange, currency, shares, avg_cost. To import every account in a Wealthsimple file
             at once, use <Link to="/import/wealthsimple">Import all Wealthsimple accounts</Link>.</p>
@@ -199,7 +200,7 @@ export default function Import() {
                 {wsAccounts.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
               </select>
               <button className="primary" disabled={!wsAccount || ws.isPending}
-                onClick={() => { setError(""); ws.mutate({ csv: wsCsv, account: wsAccount }); }}>Load account</button>
+                onClick={() => { setError(""); ws.mutate({ csv: wsCsv, account: wsAccount }); }}><Icon name="download" />Load account</button>
             </div>
           )}
         </div>
@@ -211,7 +212,7 @@ export default function Import() {
             <div key={r.key} className="row">
               {r.ref ? (
                 <span><b>{r.ref.ticker}</b> <span className="muted small">{r.ref.exchange}</span>{" "}
-                  <button type="button" className="link" onClick={() => setRow(r.key, { ref: null, symbolId: null })}>change</button></span>
+                  <button type="button" className="link" onClick={() => setRow(r.key, { ref: null, symbolId: null })}><Icon name="edit" />change</button></span>
               ) : <SymbolSearch label={`Search symbol ${r.key + 1}`} onPick={(ref) => pickTyped.mutate({ key: r.key, ref })} />}
               <input type="number" aria-label={`Shares ${r.key + 1}`} placeholder="Shares" value={r.shares}
                 onChange={(e) => setRow(r.key, { shares: e.target.value })} />
@@ -222,10 +223,10 @@ export default function Import() {
           ))}
           <div className="row">
             <button type="button" onClick={() => setTyped((c) => [...c, { key: c.length, ref: null, symbolId: null, shares: "", avg_cost: "" }])}>
-              Add row
+              <Icon name="plus" />Add row
             </button>
             <button type="button" className="primary" disabled={typedReady.length === 0 || preview.isPending}
-              onClick={reviewTyped}>Review</button>
+              onClick={reviewTyped}><Icon name="check" />Review</button>
           </div>
         </div>
       )}
@@ -276,7 +277,7 @@ export default function Import() {
                       <td>
                         {it.p.status === "INVALID" ? <span className="muted small">excluded</span> : (
                           <button type="button" className="link" onClick={() => setItem(it.key, { excluded: !it.excluded })}>
-                            {it.excluded ? "Include" : "Exclude"} {it.p.row.ticker}
+                            <Icon name={it.excluded ? "plus" : "x"} />{it.excluded ? "Include" : "Exclude"} {it.p.row.ticker}
                           </button>
                         )}
                       </td>
@@ -296,13 +297,13 @@ export default function Import() {
             <div className="banner" role="alertdialog" aria-label="Confirm replace">
               <p>This replaces all holdings and cash in {name}. Pending orders are cancelled. Trade history is kept.</p>
               <div className="row">
-                <button className="primary" disabled={commit.isPending} onClick={() => commit.mutate(true)}>Replace and import</button>
-                <button className="link" onClick={() => setConfirming(false)}>Cancel</button>
+                <button className="primary" disabled={commit.isPending} onClick={() => commit.mutate(true)}><Icon name="upload" />Replace and import</button>
+                <button className="link" onClick={() => setConfirming(false)}><Icon name="x" />Cancel</button>
               </div>
             </div>
           ) : (
             <button className="primary" disabled={pending.length > 0 || negativeCash || commit.isPending || dash.isPending || (importable.length === 0 && Number(cad) === 0 && Number(usd) === 0)}
-              onClick={onImport}>Import</button>
+              onClick={onImport}><Icon name="upload" />Import</button>
           )}
         </section>
       )}
