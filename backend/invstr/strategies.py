@@ -18,6 +18,7 @@ from invstr.models import (
 from invstr.strategy.rules import StrategyDef
 
 MAX_NAME = 60
+MAX_REASON = 200
 
 
 class StrategyLocked(ValueError):
@@ -86,10 +87,18 @@ def scanned_symbol_ids(s: Session, st: Strategy) -> set[int]:
     return set(s.scalars(q))
 
 
+def _clean_reason(reason: str | None) -> str | None:
+    if reason is not None and len(reason) > MAX_REASON:
+        raise ValueError(f"reason can be at most {MAX_REASON} characters")
+    return reason
+
+
 def create_strategy(s: Session, *, name: str, definition: dict,
-                    watchlist_ids: list[int]) -> Strategy:
+                    watchlist_ids: list[int], created_by: str | None = None,
+                    reason: str | None = None) -> Strategy:
     st = Strategy(name=_clean_name(s, name), definition=_clean_definition(definition),
-                  watchlist_ids=_clean_watchlists(s, watchlist_ids), active=True, archived=False)
+                  watchlist_ids=_clean_watchlists(s, watchlist_ids), active=True, archived=False,
+                  created_by=created_by, reason=_clean_reason(reason))
     s.add(st)
     s.flush()
     return st
@@ -130,7 +139,8 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
     return st
 
 
-def duplicate_strategy(s: Session, strategy_id: int) -> Strategy:
+def duplicate_strategy(s: Session, strategy_id: int, *, created_by: str | None = None,
+                       reason: str | None = None) -> Strategy:
     src = get_strategy(s, strategy_id)
     n = 1
     while True:
@@ -140,7 +150,8 @@ def duplicate_strategy(s: Session, strategy_id: int) -> Strategy:
             break
         n += 1
     st = Strategy(name=name, definition=deepcopy(src.definition),
-                  watchlist_ids=list(src.watchlist_ids), active=True, archived=False)
+                  watchlist_ids=list(src.watchlist_ids), active=True, archived=False,
+                  created_by=created_by, reason=_clean_reason(reason))
     s.add(st)
     s.flush()
     return st

@@ -72,6 +72,8 @@ class Strategy(Base):
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime | None] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String, nullable=True)  # NULL = owner, "claude"
+    reason: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class Bar(Base):
@@ -155,6 +157,8 @@ class Position(Base):
     closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String, default="OPEN")  # OPEN|CLOSED|REPLACED
     source: Mapped[str] = mapped_column(String, default="APP")  # APP|IMPORT
+    created_by: Mapped[str | None] = mapped_column(String, nullable=True)  # NULL = owner, "claude"
+    reason: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class Trade(Base):
@@ -226,6 +230,8 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String, default="PENDING")  # PENDING|FILLED|CANCELLED|EXPIRED
     note: Mapped[str] = mapped_column(String, default="")
     plan_step_id: Mapped[int | None] = mapped_column(ForeignKey("plan_steps.id"), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String, nullable=True)  # NULL = owner, "claude"
+    reason: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 

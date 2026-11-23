@@ -151,6 +151,13 @@ def _log(s: Session, plan_id: int, today: date, kind: str, text: str = "") -> No
     s.add(PlanEvent(plan_id=plan_id, date=today, kind=kind, text=text))
 
 
+def log_claude(s: Session, plan: HoldingPlan, reason: str, *, today: date) -> None:
+    """Record that Claude changed the plan, with its reason."""
+    if len(reason) > MAX_TEXT:
+        raise ValueError(f"reason can be at most {MAX_TEXT} characters")
+    _log(s, plan.id, today, "CLAUDE", reason)
+
+
 def create_plan(s: Session, *, account_id: int, symbol_id: int, today: date) -> HoldingPlan:
     if s.get(Account, account_id) is None:
         raise LookupError(f"account {account_id} not found")

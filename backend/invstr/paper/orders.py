@@ -39,6 +39,9 @@ STOP_MODES = ("PCT", "PRICE", "NONE")
 _ZERO, _HUNDRED = Decimal(0), Decimal(100)
 
 
+MAX_REASON = 200
+
+
 class DuplicateOrder(Exception):
     pass
 
@@ -67,6 +70,8 @@ class OrderRequest:
     position_id: int | None = None
     signal_id: int | None = None
     plan_step_id: int | None = None  # a READY holding-plan step this BUY carries out
+    created_by: str | None = None  # NULL = owner, "claude"
+    reason: str | None = None
 
     def __post_init__(self) -> None:
         if self.side not in SIDES:
@@ -80,6 +85,8 @@ class OrderRequest:
         object.__setattr__(self, "shares", shares)
         if self.plan_step_id is not None and self.side != "BUY":
             raise ValueError("plan_step_id is only for BUY orders")
+        if self.reason is not None and len(self.reason) > MAX_REASON:
+            raise ValueError(f"reason can be at most {MAX_REASON} characters")
         if self.order_type not in ORDER_TYPES:
             raise ValueError(f"unknown order type: {self.order_type!r}")
         if self.order_type == "LIMIT":
@@ -187,6 +194,7 @@ def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime
         tif=req.tif, stop_mode=stop_mode, stop_value=stop_value, position_id=position_id,
         signal_id=req.signal_id, rank_score=sig.rank_score if sig is not None else None,
         fill_on=next_fill_date(now, sym.currency), status="PENDING",
+        created_by=req.created_by, reason=req.reason,
     )
     s.add(order)
     if sig is not None:
@@ -315,12 +323,17 @@ def _fill_sell(s: Session, order: Order, price: Decimal, d: date, fx: FxResult,
 
 
 def _merge_target(s: Session, order: Order) -> Position | None:
-    """The account's OPEN app-made position in the symbol for the order's strategy."""
+    """The account's OPEN app-made position in the symbol for the order's strategy.
+
+    Claude's buys never merge, and Claude's positions are never a merge target.
+    """
+    if order.created_by == "claude":
+        return None
     strategy_match = (Position.strategy_id.is_(None) if order.strategy_id is None
                       else Position.strategy_id == order.strategy_id)
     return s.scalar(select(Position).where(
         Position.account_id == order.account_id, Position.status == "OPEN",
-        Position.source == "APP", Position.symbol_id == order.symbol_id, strategy_match,
+        Position.source == "APP", Position.created_by.is_(None), Position.symbol_id == order.symbol_id, strategy_match,
     ).order_by(Position.id).limit(1))
 
 
@@ -343,7 +356,8 @@ def _fill_buy(s: Session, order: Order, sym: Symbol, price: Decimal, d: date, fx
     if pos is None:
         pos = Position(account_id=order.account_id, strategy_id=order.strategy_id,
                        symbol_id=sym.id, shares=Decimal(0), avg_cost=price, opened_on=d,
-                       status="OPEN", source="APP")
+                       status="OPEN", source="APP", created_by=order.created_by,
+                       reason=order.reason)
         s.add(pos)
     total = qty(pos.shares + n)
     pos.avg_cost = px((pos.avg_cost * pos.shares + price * n) / total)
