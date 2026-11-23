@@ -281,3 +281,10 @@ a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px;
 .plan-row input[type="text"] { flex: 1 1 120px; min-width: 0; font-size: 13px; }
 .plan-step { border-top: 1px solid var(--line); padding: 6px 0; }
 .plan-editor input[type="text"], .plan-editor input[type="date"] { font-size: 14px; }
+.tpl { padding: 11px 0; border-top: 1px solid var(--line); }
+.tpl-pick { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.tpl-pick select { font-size: 15px; font-weight: 500; min-width: 0; max-width: 60%; }
+.tpl-desc { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--mute); }
+.tpl-act { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; }
+.tpl-act .ghost { flex: none; }
+.tpl-act .muted { flex: 1 1 200px; }

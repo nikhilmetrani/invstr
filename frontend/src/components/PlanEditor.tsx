@@ -65,16 +65,18 @@ function Templates({ accountId, symbolId, onUse }: {
   if (list.length === 0) return null;
   const chosen = list.find((t) => t.key === pick);
   return (
-    <div className="fld" role="group" aria-label="Templates">
-      <label>Start from a template
+    <div className="tpl" role="group" aria-label="Templates">
+      <label className="tpl-pick">Start from a template
         <select aria-label="Template" value={pick} onChange={(e) => setPick(e.target.value)}>
           <option value="">Choose…</option>
           {list.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
         </select>
       </label>
-      {chosen && <p className="muted small">{chosen.description}</p>}
-      {chosen && <button type="button" className="link" onClick={() => onUse(chosen.body)}>Use this template</button>}
-      <p className="muted small">Fills in the form from your current holding. Nothing is saved until you press Save plan.</p>
+      {chosen && <p className="tpl-desc">{chosen.description}</p>}
+      <div className="tpl-act">
+        {chosen && <button type="button" className="ghost" onClick={() => onUse(chosen.body)}>Use this template</button>}
+        <span className="muted small">Fills in the form from your current holding. Nothing is saved until you press Save plan.</span>
+      </div>
     </div>
   );
 }
