@@ -32,6 +32,7 @@ function dash(over: Partial<Dashboard> = {}): Dashboard {
     last_run: { id: 1, market_date: "2026-11-20", started_at: "", finished_at: "", status: "OK",
       sources: [{ symbol: "AMD", source: "ibkr" }], late: false, missing_symbols: [], message: "" },
     problems: [], buy_signals: [sig()], sell_signals: [], positions: [pos()], pending_orders: [], recent_closed: [],
+    plan_attention: [], plan_symbol_ids: [],
     ...over,
   };
 }
@@ -48,7 +49,7 @@ function setup(d: Dashboard) {
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, problems: [] });
     if (url.endsWith("/dashboard")) return ok(d);
-    if (url.includes("/history") || url.endsWith("/api/accounts")) return ok([]);
+    if (url.includes("/history") || url.endsWith("/api/accounts") || url.endsWith("/plans")) return ok([]);
     return ok({ id: 1 });
   }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -166,5 +167,28 @@ describe("Home", () => {
     await userEvent.click(screen.getByRole("button", { name: "go /a/2" }));
     expect(await screen.findByRole("button", { name: /^AMD/ })).toBeInTheDocument();  // same signal id 11
     expect(screen.queryByTestId("ticket")).not.toBeInTheDocument();
+  });
+
+  it("tags holdings that have a plan and opens the plan editor from the row menu", async () => {
+    setup(dash({ plan_symbol_ids: [9] }));
+    await screen.findByRole("button", { name: /^AAPL/ });
+    expect(screen.getByText("Plan")).toHaveClass("tag");
+    await userEvent.click(screen.getByRole("button", { name: "Menu for AAPL" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Plan" }));
+    expect(await screen.findByRole("dialog", { name: "Plan: AAPL" })).toBeInTheDocument();
+  });
+
+  it("shows the Plans card only when something needs attention", async () => {
+    setup(dash());
+    await screen.findByRole("button", { name: /^AAPL/ });
+    expect(screen.queryByRole("heading", { name: "Plans" })).not.toBeInTheDocument();
+  });
+
+  it("lists plan items above Holdings and opens a sell for Exit now", async () => {
+    setup(dash({ plan_symbol_ids: [9], plan_attention: [
+      { kind: "EXIT", plan_id: 3, symbol_id: 9, ticker: "AAPL", exit_id: 5, text: "CEO leaves", hit_on: "2026-11-20" }] }));
+    expect(await screen.findByRole("heading", { name: "Plans" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Exit now AAPL" }));
+    expect(await screen.findByTestId("ticket")).toHaveTextContent("AAPL|SELL||5");
   });
 });

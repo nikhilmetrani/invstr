@@ -8,8 +8,11 @@ const money = (v: string, c: Currency) => {
 };
 const signed = (v: string, c: Currency) => `${Number(v) < 0 ? "" : "+"}${money(v, c)}`;
 
-export default function HoldingsList({ positions, selectedId, onSell, onSaveStop }: {
+export default function HoldingsList({ positions, selectedId, planSymbolIds = [], onSell, onPlan, onSaveStop }: {
   positions: PositionView[]; selectedId: number | null;
+  /** Stocks that have a holding plan. */
+  planSymbolIds?: number[];
+  onPlan: (p: PositionView) => void;
   onSell: (p: PositionView) => void;
   onSaveStop: (p: PositionView, stop: string | null) => Promise<unknown>;
 }) {
@@ -36,6 +39,7 @@ export default function HoldingsList({ positions, selectedId, onSell, onSaveStop
               <span>
                 <span className="t">{p.ticker}</span>
                 {p.source !== "APP" && <span className="tag">Imported</span>}
+                {planSymbolIds.includes(p.symbol_id) && <span className="tag">Plan</span>}
                 <span className="s">
                   {qty(p.shares)} sh · avg {money(p.avg_cost, p.currency)} ·{" "}
                   {p.stop_price ? `stop ${money(p.stop_price, p.currency)}` : "no stop"}
@@ -54,6 +58,7 @@ export default function HoldingsList({ positions, selectedId, onSell, onSaveStop
                 <button type="button" role="menuitem" onClick={() => {
                   setMenu(null); setEditing(p.id); setStop(p.stop_price ?? ""); setError(null);
                 }}>Edit stop</button>
+                <button type="button" role="menuitem" onClick={() => { setMenu(null); onPlan(p); }}>Plan</button>
               </div>
             )}
             {editing === p.id && (

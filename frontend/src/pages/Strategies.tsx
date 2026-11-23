@@ -3,34 +3,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getStrategiesFull, getWatchlists,
   restoreStrategy, testStrategy, updateStrategy,
-  type CompareRow, type CondOp, type Condition, type HistoryRange, type Indicator, type Operand, type StrategyDef, type StrategyRow, type Watchlist,
+  type CompareRow, type HistoryRange, type StrategyDef, type StrategyRow, type Watchlist,
 } from "../api";
 import CompareChart from "../components/CompareChart";
 import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
 import { gain, money, pctPoints } from "../format";
-import { INDICATOR_LABELS, NEEDS_PERIOD, OP_LABELS, describeStrategy } from "../strategyText";
+import { Rules, condBody, newBuy, newSell, operandError, toCondForm, type CondForm } from "../components/ConditionRows";
+import { describeStrategy } from "../strategyText";
 
-const INDICATORS = Object.keys(INDICATOR_LABELS) as Indicator[];
-const OPS = Object.keys(OP_LABELS) as CondOp[];
-const MAX_ROWS = 5;
-
-// ---- builder form state (numbers kept as typed strings until Save) ----
-interface OperandForm { kind: "indicator" | "number"; indicator: Indicator; period: string; value: string }
-interface CondForm { left: OperandForm; op: CondOp; right: OperandForm }
 interface BuilderForm {
   name: string; buy: CondForm[]; sell: CondForm[]; stop: string; allLists: boolean; lists: number[];
 }
-
-const ind = (indicator: Indicator, period = "14"): OperandForm => ({ kind: "indicator", indicator, period, value: "" });
-const num = (value: string): OperandForm => ({ kind: "number", indicator: "rsi", period: "14", value });
-const newBuy = (): CondForm => ({ left: ind("rsi"), op: "below", right: num("30") });
-const newSell = (): CondForm => ({ left: ind("rsi"), op: "above", right: num("70") });
-
-const toOperandForm = (o: Operand): OperandForm => o.kind === "number"
-  ? num(String(o.value ?? ""))
-  : { kind: "indicator", indicator: o.indicator!, period: String(o.params.period ?? 14), value: "" };
-const toCondForm = (c: Condition): CondForm => ({ left: toOperandForm(c.left), op: c.op, right: toOperandForm(c.right) });
 
 function fromRow(r: StrategyRow | null, watchlists: Watchlist[]): BuilderForm {
   const known = new Set(watchlists.map((w) => w.id));
@@ -39,13 +23,6 @@ function fromRow(r: StrategyRow | null, watchlists: Watchlist[]): BuilderForm {
     name: r.name, buy: r.definition.buy_all.map(toCondForm), sell: r.definition.sell_any.map(toCondForm),
     stop: String(r.definition.stop_pct), allLists: r.watchlist_ids.length === 0, lists: r.watchlist_ids.filter((id) => known.has(id)), // drop lists deleted since
   };
-}
-
-const periodOk = (p: string) => /^\d+$/.test(p) && Number(p) >= 2 && Number(p) <= 200;
-
-function operandError(o: OperandForm): string | null {
-  if (o.kind === "number") return o.value.trim() === "" || !Number.isFinite(Number(o.value)) ? "Enter a number for each rule" : null;
-  return NEEDS_PERIOD.has(o.indicator) && !periodOk(o.period) ? "Periods must be whole numbers from 2 to 200" : null;
 }
 
 function validate(f: BuilderForm, rules: boolean): string | null {
@@ -63,65 +40,9 @@ function validate(f: BuilderForm, rules: boolean): string | null {
   return null;
 }
 
-function operandBody(o: OperandForm): Operand {
-  if (o.kind === "number") return { kind: "number", params: {}, value: Number(o.value) };
-  return { kind: "indicator", indicator: o.indicator, params: NEEDS_PERIOD.has(o.indicator) ? { period: Number(o.period) } : {} };
-}
-const condBody = (c: CondForm): Condition => ({ left: operandBody(c.left), op: c.op, right: operandBody(c.right) });
 const definitionOf = (f: BuilderForm): StrategyDef => ({
   buy_all: f.buy.map(condBody), sell_any: f.sell.map(condBody), stop_pct: Number(f.stop),
 });
-
-function OperandEditor({ label, o, set, allowNumber }: {
-  label: string; o: OperandForm; set: (o: OperandForm) => void; allowNumber: boolean;
-}) {
-  // One select holds "Number" or an indicator; the extra input is its value or period.
-  const choice = o.kind === "number" ? "number" : o.indicator;
-  return (
-    <>
-      <select aria-label={label} value={choice} onChange={(e) => {
-        const v = e.target.value;
-        set(v === "number" ? { ...o, kind: "number" } : { ...o, kind: "indicator", indicator: v as Indicator });
-      }}>
-        {allowNumber && <option value="number">Number</option>}
-        {INDICATORS.map((i) => <option key={i} value={i}>{INDICATOR_LABELS[i]}</option>)}
-      </select>
-      {o.kind === "number"
-        ? <input type="number" step="any" aria-label={`${label.replace(/ type$/, "")} value`} value={o.value}
-            onChange={(e) => set({ ...o, value: e.target.value })} />
-        : NEEDS_PERIOD.has(o.indicator) &&
-          <input type="number" min={2} max={200} aria-label={`${label.replace(/ (type|indicator)$/, "")} period`}
-            value={o.period} onChange={(e) => set({ ...o, period: e.target.value })} />}
-    </>
-  );
-}
-
-function Rules({ title, prefix, rows, set, fresh }: {
-  title: string; prefix: "Buy" | "Sell"; rows: CondForm[]; set: (r: CondForm[]) => void; fresh: () => CondForm;
-}) {
-  const patch = (i: number, c: CondForm) => set(rows.map((r, j) => (j === i ? c : r)));
-  return (
-    <div role="group" aria-label={title}>
-      <h4>{title}</h4>
-      {rows.map((c, i) => {
-        const n = `${prefix} ${i + 1}`;
-        return (
-          <div className="cond" key={i}>
-            <OperandEditor label={`${n} indicator`} o={c.left} allowNumber={false} set={(left) => patch(i, { ...c, left })} />
-            <select aria-label={`${n} operator`} value={c.op} onChange={(e) => patch(i, { ...c, op: e.target.value as CondOp })}>
-              {OPS.map((o) => <option key={o} value={o}>{OP_LABELS[o]}</option>)}
-            </select>
-            <OperandEditor label={`${n} right type`} o={c.right} allowNumber set={(right) => patch(i, { ...c, right })} />
-            <button type="button" className="link" aria-label={`Remove ${prefix.toLowerCase()} rule ${i + 1}`}
-              onClick={() => set(rows.filter((_, j) => j !== i))}>Remove</button>
-          </div>
-        );
-      })}
-      {rows.length < MAX_ROWS &&
-        <button type="button" className="link" onClick={() => set([...rows, fresh()])}>Add {prefix.toLowerCase()} rule</button>}
-    </div>
-  );
-}
 
 function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchlists: Watchlist[]; onDone: () => void }) {
   const qc = useQueryClient();

@@ -224,4 +224,15 @@ describe("OrderTicket", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close ticket" }));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("starts from a plan step: shares, a price stop, and sends plan_step_id", async () => {
+    const { calls, onDone } = setup({}, { initialShares: "10", initialStop: "8.00", planStepId: 8 });
+    expect(screen.getByLabelText("Shares")).toHaveValue(10);
+    expect(screen.getByLabelText("Stop price")).toHaveValue(8);
+    await clickReview();
+    await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const placed = calls.find((c) => c.url.endsWith("/orders"))!;
+    expect(placed.body).toMatchObject({ shares: "10", stop_mode: "PRICE", stop_value: "8.00", plan_step_id: 8 });
+  });
 });

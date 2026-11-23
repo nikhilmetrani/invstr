@@ -62,6 +62,8 @@ export interface OrderRequest {
   order_type?: OrderType; limit_price?: string | null; tif?: Tif;
   stop_mode?: StopMode; stop_value?: string | null;
   position_id?: number | null; signal_id?: number | null;
+  /** A READY holding-plan step this buy fulfils. */
+  plan_step_id?: number | null;
 }
 export interface OrderView {
   id: number; account_id: number; strategy_id: number | null; symbol_id: number;
@@ -92,6 +94,41 @@ export interface Dashboard {
   last_run: LastRun | null; problems: string[];
   buy_signals: SignalRow[]; sell_signals: SignalRow[];
   positions: PositionView[]; pending_orders: OrderView[]; recent_closed: Trade[];
+  plan_attention: PlanAttention[]; plan_symbol_ids: number[];
+}
+
+// --- holding plans ---
+export type StepStatus = "WAITING" | "READY" | "ORDERED" | "DONE" | "SKIPPED";
+export type PlanTrigger =
+  | { kind: "PRICE"; op: "above" | "below"; value: string }
+  | { kind: "RULES"; conditions: Condition[] }
+  | { kind: "DATE"; on: string }
+  | { kind: "EVENT"; text: string };
+export interface PlanExit { id: number; text: string; hit_on: string | null }
+export interface PlanStep {
+  id: number; amount_kind: "SHARES" | "CAD"; amount: string; trigger: PlanTrigger;
+  status: StepStatus; ready_on: string | null; order_id: number | null;
+}
+export interface PlanReview { id: number; on: string; note: string; done_on: string | null; outcome: string }
+export interface PlanEvent { id: number; date: string; kind: string; text: string }
+export type PlanAttention =
+  | { kind: "EXIT"; plan_id: number; symbol_id: number; ticker: string; exit_id: number; text: string; hit_on: string }
+  | { kind: "STEP"; plan_id: number; symbol_id: number; ticker: string; step_id: number; position: number;
+      amount_kind: "SHARES" | "CAD"; amount: string; ready_on: string | null }
+  | { kind: "REVIEW"; plan_id: number; symbol_id: number; ticker: string; review_id: number; on: string; note: string };
+export interface HoldingPlan {
+  id: number; account_id: number; symbol_id: number; ticker: string; name: string; currency: Currency;
+  max_value_cad: string | null; max_loss_cad: string | null; exit_price: string | null; created_at: string;
+  shares: string | null; avg_cost: string | null; value_cad: string | null; room_cad: string | null;
+  loss_cad: string | null; suggested_exit: string | null;
+  exits: PlanExit[]; steps: PlanStep[]; reviews: PlanReview[]; events: PlanEvent[]; attention: PlanAttention[];
+}
+/** The PUT body: whole lists; items with an id are kept, the rest are new. */
+export interface PlanBody {
+  max_value_cad: string | null; max_loss_cad: string | null; exit_price: string | null;
+  exits: { id?: number; text: string }[];
+  steps: { id?: number; amount_kind: "SHARES" | "CAD"; amount: string; trigger: PlanTrigger }[];
+  reviews: { id?: number; on: string; note: string }[];
 }
 
 export class ApiError extends Error {
@@ -324,3 +361,20 @@ export const testStrategy = (id: number, body: { name?: string; starting_cash_ca
   request<{ account_id: number; name: string }>(`${strat(id)}/test`, json("POST", body));
 export const getCompare = (includeAll = false) =>
   request<CompareRow[]>(`/api/compare?include_all=${includeAll}`);
+
+// --- holding plans ---
+const plans = (a: number) => `${acct(a)}/plans`;
+export const getPlans = (a: number) => request<HoldingPlan[]>(plans(a));
+export const createPlan = (a: number, symbol_id: number) =>
+  request<HoldingPlan>(plans(a), json("POST", { symbol_id }));
+export const savePlan = (a: number, id: number, body: PlanBody) =>
+  request<HoldingPlan>(`${plans(a)}/${id}`, json("PUT", body));
+export const deletePlan = (a: number, id: number) => request<void>(`${plans(a)}/${id}`, { method: "DELETE" });
+export const hitPlanExit = (a: number, id: number, exitId: number, hit: boolean) =>
+  request<HoldingPlan>(`${plans(a)}/${id}/exits/${exitId}/hit`, json("POST", { hit }));
+export const tickPlanStep = (a: number, id: number, stepId: number) =>
+  request<HoldingPlan>(`${plans(a)}/${id}/steps/${stepId}/event`, { method: "POST" });
+export const skipPlanStep = (a: number, id: number, stepId: number) =>
+  request<HoldingPlan>(`${plans(a)}/${id}/steps/${stepId}/skip`, { method: "POST" });
+export const closePlanReview = (a: number, id: number, reviewId: number, outcome: string) =>
+  request<HoldingPlan>(`${plans(a)}/${id}/reviews/${reviewId}/close`, json("POST", { outcome }));

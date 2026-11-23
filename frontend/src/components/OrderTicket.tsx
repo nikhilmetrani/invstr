@@ -16,6 +16,10 @@ interface Props {
   side?: OrderSide;
   signalId?: number | null;
   positionId?: number | null;
+  /** A holding-plan step: starting shares, a PRICE stop, and the step this buy fulfils. */
+  initialShares?: string;
+  initialStop?: string;
+  planStepId?: number | null;
   onDone: () => void;
   onClose: () => void;
 }
@@ -54,15 +58,15 @@ function Seg<T extends string>({ label, value, options, onChange }: {
   );
 }
 
-export default function OrderTicket({ accountId, symbol, side: initialSide, signalId, positionId, onDone, onClose }: Props) {
+export default function OrderTicket({ accountId, symbol, side: initialSide, signalId, positionId, initialShares, initialStop, planStepId, onDone, onClose }: Props) {
   const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
   const [side, setSide] = useState<OrderSide>(initialSide ?? "BUY");
   const [orderType, setOrderType] = useState<OrderType>("MARKET");
   const [limit, setLimit] = useState("");
-  const [shares, setShares] = useState("");
-  const [touched, setTouched] = useState(false);
-  const [stopChoice, setStopChoice] = useState<StopChoice>("DEFAULT");
-  const [stopValue, setStopValue] = useState("");
+  const [shares, setShares] = useState(initialShares ?? "");
+  const [touched, setTouched] = useState(initialShares != null);
+  const [stopChoice, setStopChoice] = useState<StopChoice>(initialStop ? "PRICE" : "DEFAULT");
+  const [stopValue, setStopValue] = useState(initialStop ?? "");
   const [tif, setTif] = useState<Tif>("DAY");
   const [chosen, setChosen] = useState<number | null>(positionId ?? null);
   const [reviewed, setReviewed] = useState<OrderRequest | null>(null);
@@ -89,6 +93,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
       limit_price: orderType === "LIMIT" ? limit : null, tif, signal_id: signalId ?? null,
       position_id: side === "SELL" ? (selected?.id ?? null) : null,
     };
+    if (side === "BUY" && planStepId != null) req.plan_step_id = planStepId;
     if (side === "SELL") req.stop_mode = "NONE";
     else if (stopChoice === "NONE") req.stop_mode = "NONE";
     else if (stopChoice === "PRICE") { req.stop_mode = "PRICE"; req.stop_value = stopValue || null; }

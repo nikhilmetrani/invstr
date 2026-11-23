@@ -275,3 +275,9 @@ a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px;
 .cmp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
 .cmp-head h2 { margin: 0; }
 .cmp-all { font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+
+/* ---- holding plans ---- */
+.plan-card { margin-bottom: 18px; }
+.plan-row input[type="text"] { flex: 1 1 120px; min-width: 0; font-size: 13px; }
+.plan-step { border-top: 1px solid var(--line); padding: 6px 0; }
+.plan-editor input[type="text"], .plan-editor input[type="date"] { font-size: 14px; }

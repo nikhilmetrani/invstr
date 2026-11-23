@@ -1,0 +1,142 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import PlanEditor from "./PlanEditor";
+import type { HoldingPlan } from "../api";
+
+const plan = (over: Partial<HoldingPlan> = {}): HoldingPlan => ({
+  id: 3, account_id: 1, symbol_id: 9, ticker: "AAPL", name: "Apple", currency: "USD",
+  max_value_cad: null, max_loss_cad: null, exit_price: null, created_at: "2026-11-01T00:00:00",
+  shares: "30.0000", avg_cost: "190.0000", value_cad: "7900.00", room_cad: null, loss_cad: "120.00", suggested_exit: null,
+  exits: [], steps: [], reviews: [], events: [{ id: 1, date: "2026-11-01", kind: "CREATED", text: "" }], attention: [],
+  ...over,
+});
+
+function setup(plans: HoldingPlan[], saved?: HoldingPlan) {
+  const calls: { url: string; method?: string; body?: any }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (url.endsWith("/plans") && !init?.method) return ok(plans);
+    if (init?.method === "PUT") return ok(saved ?? plans[0]);
+    if (init?.method === "POST" && url.endsWith("/plans")) return ok(plans[0]);
+    return ok(plans[0]);
+  }));
+  const onClose = vi.fn();
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <PlanEditor accountId={1} symbolId={9} ticker="AAPL" onClose={onClose} />
+    </QueryClientProvider>,
+  );
+  return { calls, onClose };
+}
+
+describe("PlanEditor", () => {
+  it("saves a full body: cap, exit price, thesis exit, a RULES step and a review", async () => {
+    const { calls } = setup([plan()]);
+    await userEvent.type(await screen.findByLabelText("Max value (CAD)"), "5000");
+    await userEvent.type(screen.getByLabelText("Max loss (CAD)"), "800");
+    await userEvent.type(screen.getByLabelText("Hard exit price"), "80");
+    await userEvent.click(screen.getByRole("button", { name: "Add thesis exit" }));
+    await userEvent.type(screen.getByLabelText("Thesis exit 1"), "CEO leaves");
+    await userEvent.click(screen.getByRole("button", { name: "Add step" }));
+    await userEvent.type(screen.getByLabelText("Step 1 amount"), "500");
+    await userEvent.selectOptions(screen.getByLabelText("Step 1 amount type"), "CAD");
+    await userEvent.selectOptions(screen.getByLabelText("Step 1 trigger"), "RULES");
+    await userEvent.click(screen.getByRole("button", { name: "Add review" }));
+    await userEvent.type(screen.getByLabelText("Review 1 date"), "2027-01-15");
+    await userEvent.type(screen.getByLabelText("Review 1 note"), "Q4 results");
+    await userEvent.click(screen.getByRole("button", { name: "Save plan" }));
+
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const put = calls.find((c) => c.method === "PUT")!;
+    expect(put.url).toBe("/api/accounts/1/plans/3");
+    expect(put.body).toEqual({
+      max_value_cad: "5000", max_loss_cad: "800", exit_price: "80",
+      exits: [{ text: "CEO leaves" }],
+      steps: [{
+        amount_kind: "CAD", amount: "500",
+        trigger: { kind: "RULES", conditions: [{
+          left: { kind: "indicator", indicator: "rsi", params: { period: 14 } }, op: "below",
+          right: { kind: "number", params: {}, value: 30 },
+        }] },
+      }],
+      reviews: [{ on: "2027-01-15", note: "Q4 results" }],
+    });
+  });
+
+  it("sends ids for kept items and the other trigger kinds", async () => {
+    const p = plan({
+      exits: [{ id: 5, text: "Fraud", hit_on: null }],
+      steps: [{ id: 8, amount_kind: "SHARES", amount: "10.0000", trigger: { kind: "PRICE", op: "below", value: "100" },
+        status: "WAITING", ready_on: null, order_id: null }],
+    });
+    const { calls } = setup([p]);
+    await screen.findByLabelText("Step 1 amount");
+    await userEvent.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const body = calls.find((c) => c.method === "PUT")!.body;
+    expect(body.exits).toEqual([{ id: 5, text: "Fraud" }]);
+    expect(body.steps).toEqual([{ id: 8, amount_kind: "SHARES", amount: "10.0000", trigger: { kind: "PRICE", op: "below", value: "100" } }]);
+  });
+
+  it("locks the fields of ordered steps and closed reviews", async () => {
+    const p = plan({
+      steps: [{ id: 8, amount_kind: "SHARES", amount: "10.0000", trigger: { kind: "DATE", on: "2026-12-01" },
+        status: "ORDERED", ready_on: "2026-12-01", order_id: 4 }],
+      reviews: [{ id: 2, on: "2026-11-10", note: "check", done_on: "2026-11-11", outcome: "fine" }],
+    });
+    setup([p]);
+    expect(await screen.findByLabelText("Step 1 amount")).toBeDisabled();
+    expect(screen.getByLabelText("Step 1 amount type")).toBeDisabled();
+    expect(screen.getByLabelText("Step 1 trigger")).toBeDisabled();
+    expect(screen.getByLabelText("Review 1 note")).toBeDisabled();
+    expect(screen.getByLabelText("Review 1 date")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Remove step 1" })).not.toBeInTheDocument();
+  });
+
+  it("shows live figures and the history", async () => {
+    setup([plan({ max_value_cad: "9000", room_cad: "1100.00", suggested_exit: "164.50" })]);
+    const figs = await screen.findByTestId("plan-figures");
+    expect(within(figs).getByText(/Room/)).toBeInTheDocument();
+    expect(within(figs).getByText("$1,100.00", { exact: false })).toBeInTheDocument();
+    expect(within(figs).getByText("164.50", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/CREATED/)).toBeInTheDocument();
+  });
+
+  it("ticks a thesis exit", async () => {
+    const p = plan({ exits: [{ id: 5, text: "Fraud", hit_on: null }] });
+    const { calls } = setup([p], p);
+    await userEvent.click(await screen.findByRole("button", { name: "Mark thesis exit 1 hit" }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/exits/5/hit") && c.body?.hit === true)).toBe(true));
+  });
+
+  it("deletes the plan after a second click", async () => {
+    const { calls, onClose } = setup([plan()]);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete plan" }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete the plan" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url.endsWith("/plans/3"))).toBe(true));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("creates the plan on first save when none exists", async () => {
+    const created = plan();
+    const calls: { url: string; method?: string; body?: any }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+      if (url.endsWith("/plans") && !init?.method) return ok([]);
+      return ok(created);
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><PlanEditor accountId={1} symbolId={9} ticker="AAPL" onClose={() => {}} /></QueryClientProvider>);
+    await userEvent.type(await screen.findByLabelText("Hard exit price"), "80");
+    await userEvent.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const post = calls.find((c) => c.method === "POST")!;
+    expect(post.body).toEqual({ symbol_id: 9 });
+    expect(calls.find((c) => c.method === "PUT")!.url).toBe("/api/accounts/1/plans/3");
+  });
+});

@@ -11,6 +11,8 @@ import ValueChart from "../components/ValueChart";
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
 import PageHeader from "../components/PageHeader";
+import PlanCard, { type PlanBuy } from "../components/PlanCard";
+import PlanEditor from "../components/PlanEditor";
 import { price, qty } from "../format";
 
 const RANGES: { value: HistoryRange; label: string }[] = [
@@ -19,7 +21,8 @@ const RANGES: { value: HistoryRange; label: string }[] = [
 ];
 const usd = (v: string) => `US${price(v)}`;
 
-interface Ticket { symbol: TicketSymbol; side?: OrderSide; signalId?: number | null; positionId?: number | null; key: string }
+interface Ticket { symbol: TicketSymbol; side?: OrderSide; signalId?: number | null; positionId?: number | null; key: string;
+  initialShares?: string; initialStop?: string; planStepId?: number | null }
 
 function shortDate(iso: string) {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -72,6 +75,7 @@ export default function Home() {
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
   const [q, setQ] = useState("");
+  const [planFor, setPlanFor] = useState<{ symbolId: number; ticker: string } | null>(null);
 
   const dash = useQuery({ queryKey: ["dashboard", accountId], queryFn: () => getDashboard(accountId) });
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
@@ -114,8 +118,22 @@ export default function Home() {
   // The ticket column is always there on desktop, so opening a ticket never shifts the page.
   const aside = ticket ? (
     <OrderTicket key={ticket.key} accountId={accountId} symbol={ticket.symbol} side={ticket.side}
-      signalId={ticket.signalId} positionId={ticket.positionId} onDone={done} onClose={() => setTicket(null)} />
+      signalId={ticket.signalId} positionId={ticket.positionId}
+      initialShares={ticket.initialShares} initialStop={ticket.initialStop} planStepId={ticket.planStepId} onDone={done} onClose={() => setTicket(null)} />
   ) : <TicketEmpty />;
+  const buyPlanStep = (b: PlanBuy) => setTicket({
+    symbol: { id: b.symbolId, ticker: b.ticker, currency: b.currency, exchange: "", last_close: null },
+    side: "BUY", key: `plan-step-${b.stepId}`, initialShares: b.shares, initialStop: b.stop, planStepId: b.stepId,
+  });
+  const sellPlanStock = (symbolId: number) => {
+    const held = d.positions.filter((p) => p.symbol_id === symbolId);
+    if (held.length === 0) return;
+    const p = held[0];
+    setTicket({
+      symbol: { id: p.symbol_id, ticker: p.ticker, currency: p.currency, exchange: p.exchange, last_close: p.last_price },
+      side: "SELL", positionId: held.length === 1 ? p.id : null, key: `plan-exit-${symbolId}`,
+    });
+  };
   const selectedSignal = ticket?.signalId ?? null;
   const selectedPosition = ticket && ticket.signalId == null ? ticket.positionId ?? null : null;
 
@@ -198,8 +216,11 @@ export default function Home() {
           )}
         </div>
         <div>
+          <PlanCard accountId={accountId} items={d.plan_attention} usdCad={a.usd_cad}
+            onBuy={buyPlanStep} onSell={sellPlanStock} />
           <h4>Holdings</h4>
-          <HoldingsList positions={d.positions} selectedId={selectedPosition}
+          <HoldingsList positions={d.positions} selectedId={selectedPosition} planSymbolIds={d.plan_symbol_ids}
+            onPlan={(p) => setPlanFor({ symbolId: p.symbol_id, ticker: p.ticker })}
             onSaveStop={(p, price) => stop.mutateAsync({ id: p.id, price })}
             onSell={(p) => setTicket({
               symbol: { id: p.symbol_id, ticker: p.ticker, currency: p.currency, exchange: p.exchange, last_close: p.last_price },
@@ -207,6 +228,8 @@ export default function Home() {
             })} />
         </div>
       </div>
+      {planFor && <PlanEditor accountId={accountId} symbolId={planFor.symbolId} ticker={planFor.ticker}
+        onClose={() => setPlanFor(null)} />}
     </Shell>
   );
 }
