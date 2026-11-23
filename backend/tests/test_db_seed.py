@@ -21,8 +21,8 @@ def test_seed_creates_starting_deposit_once(s):
 
 def test_seed_creates_active_rsi_strategy_and_main_watchlist(s):
     seed(s, date(2026, 11, 23))
-    st = s.scalars(select(Strategy)).one()
-    assert st.name == "RSI 30/70" and st.active
+    st = s.scalar(select(Strategy).order_by(Strategy.id))
+    assert st.id == 1 and st.name == "RSI 30/70" and st.active
     assert st.definition["stop_pct"] == 10
     assert s.scalars(select(Watchlist)).one().name == "Main"
 
@@ -78,3 +78,27 @@ def test_starting_deposit_date_is_latest_completed_session():  # M8
     assert starting_deposit_date(mon_am) == date(2026, 11, 20)
     mon_pm = datetime(2026, 11, 23, 18, 0, tzinfo=TORONTO)
     assert starting_deposit_date(mon_pm) == date(2026, 11, 23)
+
+
+def test_seed_adds_strategy_library_once(s):
+    from invstr.strategy.library import LIBRARY
+    from invstr.strategy.rules import StrategyDef
+    seed(s, date(2026, 11, 23))
+    names = [st.name for st in s.scalars(select(Strategy).order_by(Strategy.id))]
+    assert names == ["RSI 30/70", *[n for n, _ in LIBRARY]]
+    for st in s.scalars(select(Strategy)):
+        StrategyDef.model_validate(st.definition)
+    # a deleted library strategy doesn't come back, and a reseed adds nothing
+    s.delete(s.scalar(select(Strategy).where(Strategy.name == "Golden cross 50/200")))
+    s.commit()
+    seed(s, date(2026, 11, 24))
+    assert s.scalar(select(Strategy).where(Strategy.name == "Golden cross 50/200")) is None
+    assert len(s.scalars(select(Strategy)).all()) == len(LIBRARY)
+
+
+def test_strategy_library_skips_taken_names(s):
+    s.add(Strategy(name="20-day breakout", definition={"mine": True}, active=False))
+    s.commit()
+    seed(s, date(2026, 11, 23))
+    mine = s.scalars(select(Strategy).where(Strategy.name == "20-day breakout")).one()
+    assert mine.definition == {"mine": True}

@@ -36,6 +36,7 @@ def mk(s, name, *, stop=None, lists=(), active=True, archived=False):
     st.watchlist_ids = list(lists)
     st.active, st.archived = active, archived
     s.flush()
+    assign(s, st)  # unassigned strategies generate no buys
     return st
 
 
@@ -56,7 +57,7 @@ def wlist(s, name):
 
 
 def assign(s, st):
-    s.add(AccountStrategy(account_id=1, strategy_id=st.id))
+    s.merge(AccountStrategy(account_id=1, strategy_id=st.id))
     s.flush()
 
 
@@ -178,3 +179,10 @@ def test_place_order_from_signal_defaults_to_strategy_stop(s):
                          account_id=1, now=now)
     assert manual.stop_value == s.get(Account, 1).stop_pct
     assert isinstance(sig, Signal)
+
+
+def test_unassigned_strategy_generates_no_buys(s):
+    wl = wlist(s, "W")
+    st = strategy(s, "nobody uses me")  # not assigned to any account
+    _, d = stock(s, "AAA", [100 - i for i in range(40)], wl)
+    assert [x for x in generate_signals(s, d, late=False) if x.strategy_id == st.id] == []

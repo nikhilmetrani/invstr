@@ -85,8 +85,9 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
     """Account-agnostic signals. BUYs ignore holdings (visible_signals hides per account);
     SELLs are per open position, plus one per assigned strategy for imported holdings.
 
-    Every strategy is visited. Only active ones buy, and only active ones sell imported
-    holdings; paused and archived strategies still sell the positions they own."""
+    Every strategy is visited. Only active ones assigned to an account buy (nobody sees the
+    buys of an unassigned strategy), and only active ones sell imported holdings; paused and
+    archived strategies still sell the positions they own."""
     out: list[Signal] = []
     strategies = list(s.scalars(select(Strategy).order_by(Strategy.id)))
     symbols = {sym.id: sym for sym in universe(s)}
@@ -97,12 +98,13 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
     assigned: dict[int, set[int]] = {}
     for acct, sid in s.execute(select(AccountStrategy.account_id, AccountStrategy.strategy_id)):
         assigned.setdefault(acct, set()).add(sid)
+    in_use = {sid for ids in assigned.values() for sid in ids}
 
     for st in strategies:
         sd = StrategyDef.model_validate(st.definition)
         first_left = sd.buy_all[0].left
 
-        scanned = scanned_symbol_ids(s, st) if st.active else set()
+        scanned = scanned_symbol_ids(s, st) if st.active and st.id in in_use else set()
         for sym_id in sorted(scanned & symbols.keys()):
             sym = symbols[sym_id]
             df = get_frame(s, sym.id, d)

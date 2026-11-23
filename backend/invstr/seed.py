@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 from invstr.accounts import RSI_STRATEGY_NAME, create_account
 from invstr.app_settings import get_app_settings
 from invstr.calendar import TORONTO, latest_completed_session
-from invstr.models import Account, Strategy, Watchlist
-from invstr.strategy.rules import SEED_RSI_DEF
+from invstr.models import Account, SettingKV, Strategy, Watchlist
+from invstr.strategy.library import LIBRARY
+from invstr.strategy.rules import SEED_RSI_DEF, StrategyDef
 
 
 def starting_deposit_date(now: datetime, tz: ZoneInfo = TORONTO) -> date:
@@ -24,6 +25,7 @@ def seed(s: Session, today: date) -> None:
     (see starting_deposit_date)."""
     if s.scalar(select(Strategy).where(Strategy.name == RSI_STRATEGY_NAME)) is None:
         s.add(Strategy(name=RSI_STRATEGY_NAME, definition=SEED_RSI_DEF, active=True))
+    add_strategy_library(s)
     if s.scalar(select(Watchlist).where(Watchlist.name == "Main")) is None:
         s.add(Watchlist(name="Main"))
     s.flush()
@@ -31,3 +33,24 @@ def seed(s: Session, today: date) -> None:
         create_account(s, "Paper account",
                        starting_cash_cad=get_app_settings(s).starting_cash_cad, on=today)
     s.commit()
+
+
+LIBRARY_KEY = "strategy_library"
+LIBRARY_VERSION = "1"
+
+
+def add_strategy_library(s: Session) -> None:
+    """Add the well-known strategies once per install (a setting remembers it, so a strategy
+    the owner deletes doesn't come back). A name already in use is left alone. Flushes."""
+    done = s.get(SettingKV, LIBRARY_KEY)
+    if done is not None and done.value >= LIBRARY_VERSION:
+        return
+    for name, definition in LIBRARY:
+        if s.scalar(select(Strategy.id).where(Strategy.name == name)) is None:
+            s.add(Strategy(name=name, active=True,
+                           definition=StrategyDef.model_validate(definition).model_dump(mode="json")))
+    if done is None:
+        s.add(SettingKV(key=LIBRARY_KEY, value=LIBRARY_VERSION))
+    else:
+        done.value = LIBRARY_VERSION
+    s.flush()

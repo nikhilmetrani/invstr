@@ -36,7 +36,7 @@ def account_one(s):
 
 
 def assign(s, account_id, st):
-    s.add(AccountStrategy(account_id=account_id, strategy_id=st.id))
+    s.merge(AccountStrategy(account_id=account_id, strategy_id=st.id))
     s.flush()
 
 
@@ -66,6 +66,7 @@ def _setup(s, closes=FALL, ticker="AAA", ccy="CAD", active=True):
     bars, days = _days(closes)
     load_bars(s, sym, bars)
     s.flush()
+    assign(s, 1, st)  # unassigned strategies generate no buys
     return st, sym, days
 
 
@@ -296,6 +297,7 @@ def test_imported_sell_signals_isolated_per_account(s):
 
 def test_imported_position_of_unassigned_strategy_gets_no_sell(s):
     st, sym, days = _setup(s, RISE)
+    s.query(AccountStrategy).filter_by(strategy_id=st.id).delete()  # _setup assigns it
     _imported(s, sym, 1)
     assert generate_signals(s, days[-1], late=False) == []
 
