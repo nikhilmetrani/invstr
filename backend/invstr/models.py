@@ -388,6 +388,7 @@ class DayOrder(Base):
     trade_id: Mapped[int | None] = mapped_column(ForeignKey("trades.id"), nullable=True)
     created_by: Mapped[str | None] = mapped_column(String, nullable=True)
     note: Mapped[str] = mapped_column(String, default="")
+    reason: Mapped[str | None] = mapped_column(String, nullable=True)  # SELL: MANUAL|RULE|LIMIT
 
 
 class DayEvent(Base):

@@ -10,11 +10,11 @@ from invstr.day.data import MinuteBar, store_minutes
 from invstr.day.engine import process_bar
 from invstr.day.orders import BracketRequest, cancel_day_order, place_bracket, sell_now
 from invstr.day.rules import StopSpec, TargetSpec
-from invstr.models import CashEntry, DayEvent, DayOrder, FxRate, Position, Trade
+from invstr.models import Bar, CashEntry, DayEvent, DayOrder, FxRate, Position, Trade
 from invstr.money import px
 from invstr.paper.cash import balances
 from invstr.sizing import stop_for
-from tests.paper.helpers import symbol
+from tests.paper.helpers import symbol as bare_symbol
 
 MON = date(2026, 11, 23)  # EST: 09:30 Toronto = 14:30 UTC, close 21:00 UTC
 CLOSE = datetime(2026, 11, 23, 21, 0)
@@ -24,6 +24,15 @@ def utc(hhmm: str, day: date = MON) -> datetime:
     """Naive UTC for a Toronto wall time on `day` (EST, UTC-5, in late November)."""
     h, m = map(int, hhmm.split(":"))
     return datetime(day.year, day.month, day.day, h, m) + timedelta(hours=5)
+
+
+def symbol(s, ticker, currency="CAD", close=100.0):
+    """A stock with a daily close (FRI) so buys have a price to estimate from."""
+    sym = bare_symbol(s, ticker, currency)
+    s.add(Bar(symbol_id=sym.id, date=date(2026, 11, 20), open=close, high=close, low=close,
+              close=close, adj_close=close, volume=1000, source="fake"))
+    s.flush()
+    return sym
 
 
 def mb(hhmm, o, h=None, lo=None, c=None, day=MON, v=1000):
@@ -151,18 +160,18 @@ def test_usd_buy_with_usd_cash_pays_no_fee(s):
 
 
 def test_buy_cut_to_cash_and_refused_without_cash(s):
-    acc = day_account(s, cad=500)
+    # cash is checked, not reserved, when an order is placed: three orders pass the check
+    acc = day_account(s, cad=1500, max_position_pct=Decimal(100))
     sym = symbol(s, "SHOP")
-    order = place_bracket(s, acc.id, bracket(sym), at=utc("10:00"))
+    orders = [place_bracket(s, acc.id, bracket(sym), at=utc("10:00")) for _ in range(3)]
     run(s, acc, sym, mb("10:01", 100.0))
-    assert order.status == "FILLED" and order.shares == Decimal(10)
-    assert s.get(Trade, order.trade_id).shares == Decimal("4.9975")
-    assert "reduced" in order.note
-    broke = create_account(s, "Broke", kind="DAY")  # no cash at all
-    o2 = place_bracket(s, broke.id, bracket(sym), at=utc("10:00"))
-    run(s, broke, sym, mb("10:01", 100.0))
-    assert o2.status == "REFUSED" and o2.note == "not enough cash"
-    assert any("not enough cash" in t for t in events(s, broke))
+    first, cut, broke = orders
+    assert first.status == "FILLED" and s.get(Trade, first.trade_id).shares == Decimal(10)
+    assert cut.status == "FILLED" and cut.shares == Decimal(10)
+    assert s.get(Trade, cut.trade_id).shares == Decimal("4.9925")  # 499.50 / 100.05
+    assert "reduced" in cut.note
+    assert broke.status == "REFUSED" and broke.note == "not enough cash"
+    assert any("not enough cash" in t for t in events(s, acc))
 
 
 def test_place_bracket_refuses_investing_account(s):
@@ -173,6 +182,7 @@ def test_place_bracket_refuses_investing_account(s):
 
 
 def test_orders_when_closed_fill_from_next_session(s):
+    s.add(FxRate(date=date(2026, 11, 20), usd_cad=Decimal("1.40"), source="fake"))
     acc = day_account(s)
     amd = symbol(s, "AMD", "USD")
     fri, sat, thanksgiving = date(2026, 11, 20), date(2026, 11, 21), date(2026, 11, 26)
@@ -221,8 +231,9 @@ def test_risk_sized_shares(s):
     sym = symbol(s, "SHOP")
     store_minutes(s, sym.id, [mb("09:59", 100.0)], "yahoo")
     order = place_bracket(s, acc.id, bracket(sym, shares=None), at=utc("10:00"))
-    # by risk: 125 / (100 - 99) = 125 shares; by size: 6250 / 100 = 62.5 shares
-    assert order.shares == Decimal("62.5000")
+    # by risk: 125 / (100 - 99) = 125 shares; by size: 6249.99 / 100.05 (with slippage, a cent spare), so the
+    # order passes the max size check
+    assert order.shares == Decimal("62.4686")
     stop = StopSpec(kind="PCT", pct=5)
     o2 = place_bracket(s, acc.id, bracket(sym, shares=None, stop=stop), at=utc("10:00"))
     assert o2.shares == Decimal(25)  # 125 / 5
@@ -230,7 +241,7 @@ def test_risk_sized_shares(s):
 
 def test_risk_sized_without_price_refused(s):
     acc = day_account(s)
-    sym = symbol(s, "SHOP")
+    sym = bare_symbol(s, "SHOP")
     with pytest.raises(ValueError, match="price"):
         place_bracket(s, acc.id, bracket(sym, shares=None), at=utc("10:00"))
 

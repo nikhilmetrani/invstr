@@ -19,9 +19,9 @@ from tests.day.test_orders import (
     events,
     mb,
     run,
+    symbol,
     utc,
 )
-from tests.paper.helpers import symbol
 
 SLIP = Decimal("0.9995")
 STOP = px("99.0495")  # 1% under the 100.05 fill
@@ -161,7 +161,10 @@ def test_buy_filled_on_a_bar_is_checked_for_its_stop_only(s):
     assert p2.status == "CLOSED" and sells(s, p2)[0].reason == "STOP"
 
 
-def test_close_session_without_a_final_bar_uses_the_last_stored_bar(s):
+def test_close_session_without_a_final_bar_uses_the_last_stored_bar(s, monkeypatch):
+    from invstr.day import engine
+
+    monkeypatch.setattr(engine, "_today", lambda: MON)
     acc = day_account(s)
     sym = symbol(s, "SHOP")
     pos = bought(s, acc, sym)
@@ -194,3 +197,30 @@ def test_no_trade_uses_the_limit_reason(s):
     bought(s, acc, sym, order_type="LIMIT", limit="101")
     run(s, acc, sym, mb("15:59", 100.5))
     assert "LIMIT" not in set(s.scalars(select(Trade.reason)))
+
+
+def test_close_session_fallback_note_is_dated_when_not_today(s, monkeypatch):
+    from invstr.day import engine
+
+    monkeypatch.setattr(engine, "_today", lambda: date(2026, 11, 30))
+    acc = day_account(s)
+    sym = symbol(s, "SHOP")
+    pos = bought(s, acc, sym)
+    store_minutes(s, sym.id, [mb("15:50", 100.4, c=100.3)], "yahoo")
+    close_session(s, acc.id, sym.id, close_ts=CLOSE, last_bar=None,
+                  settings=day_settings(s, acc.id))
+    assert pos.status == "CLOSED"
+    assert ("SHOP had no bar at the close; used its last price 100.30 from 15:50 on "
+            "2026-11-23") in events(s, acc)
+
+
+def test_close_session_fallback_only_uses_bars_of_that_day(s):
+    acc = day_account(s)
+    sym = symbol(s, "SHOP")
+    pos = bought(s, acc, sym)
+    store_minutes(s, sym.id, [mb("15:50", 100.4, c=100.3)], "yahoo")  # Monday's, not Tuesday's
+    tue_close = session_close_ts("CAD", date(2026, 11, 24))
+    close_session(s, acc.id, sym.id, close_ts=tue_close, last_bar=None,
+                  settings=day_settings(s, acc.id))
+    assert pos.status == "OPEN" and sells(s, pos) == []
+    assert events(s, acc)[-1] == "SHOP has no price today; not sold at the close"
