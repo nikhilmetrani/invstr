@@ -141,4 +141,77 @@ describe("Accounts", () => {
     expect(await screen.findByText("by Claude")).toHaveAttribute("title", "Dips bounce");
     expect(screen.getAllByText("by Claude")).toHaveLength(1);
   });
+
+  describe("day trading", () => {
+    const dayLimits = { max_daily_loss_kind: "PCT", max_daily_loss_value: "2.00", also_sell_on_loss_limit: false, max_trades_per_day: 10,
+      max_open_positions: 5, max_position_pct: "25.00", no_buys_after: "15:30", slippage_pct: "0.05", sell_at_close: true };
+
+    function setupDay() {
+      const calls: { url: string; method?: string; body?: any }[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+        const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+        calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        if (url === "/api/accounts/summary") return ok([
+          { account_id: 1, name: "TFSA", platform: "", kind: "INVESTING", total_cad: "1", change_pct: "0" },
+          { account_id: 5, name: "ORB live", platform: "", kind: "DAY", total_cad: "2", change_pct: "0" },
+          { account_id: null, name: "Total", platform: "", kind: null, total_cad: "3", change_pct: "0" }]);
+        if (url === "/api/accounts/5/settings" && init?.method === "PUT") return ok(settings);
+        if (url === "/api/accounts/5/settings") return ok({ ...settings, name: "ORB live", strategy_ids: [7] });
+        if (url === "/api/accounts/1/settings") return ok(settings);
+        if (url === "/api/accounts/5/day-settings" && init?.method === "PATCH") return ok(dayLimits);
+        if (url === "/api/accounts/5/day-settings") return ok(dayLimits);
+        if (url === "/api/strategies?archived=false") return ok([{ id: 1, name: "RSI" }]);
+        if (url === "/api/strategies?archived=false&kind=DAY") return ok([{ id: 7, name: "ORB + VWAP", rules_text: "1-min bars, entries 09:35-11:30", definition: {} }]);
+        if (url === "/api/accounts" && init?.method === "POST") return ok({ id: 9, name: "Scalp", platform: "", kind: "DAY" }, 201);
+        return ok({}, 404);
+      }));
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={qc}><MemoryRouter><Accounts /></MemoryRouter></QueryClientProvider>);
+      return calls;
+    }
+
+    it("shows day settings only for a DAY account, with day strategies in the picker", async () => {
+      const calls = setupDay();
+      await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[1]);
+      const form = await screen.findByRole("form", { name: "Settings for ORB live" });
+      expect(within(form).getByRole("group", { name: "Day trading limits" })).toBeInTheDocument();
+      expect(within(form).getByLabelText("No new buys after")).toHaveValue("15:30");
+      expect(within(form).getByText(/Changes to sell at close apply from the next close/)).toBeInTheDocument();
+      const picker = within(within(form).getByRole("group", { name: "Strategies" }));
+      expect(picker.getByText("ORB + VWAP")).toBeInTheDocument();
+      expect(picker.queryByText("RSI")).not.toBeInTheDocument();
+      await userEvent.clear(within(form).getByLabelText("Max trades per day"));
+      await userEvent.type(within(form).getByLabelText("Max trades per day"), "6");
+      await userEvent.click(within(form).getByRole("checkbox", { name: /Sell everything at the close/ }));
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await vi.waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+      expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ max_trades_per_day: 6, sell_at_close: false, no_buys_after: "15:30" });
+    });
+
+    it("an investing account has no day settings and lists investing strategies", async () => {
+      const calls = setupDay();
+      await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[0]);
+      const form = await screen.findByRole("form", { name: "Settings for TFSA" });
+      expect(within(form).queryByRole("group", { name: "Day trading limits" })).not.toBeInTheDocument();
+      expect(within(within(form).getByRole("group", { name: "Strategies" })).getByText("RSI")).toBeInTheDocument();
+      expect(calls.some((c) => c.url.includes("day-settings"))).toBe(false);
+    });
+
+    it("creates a day-trading account with both currencies and the limits", async () => {
+      const calls = setupDay();
+      await userEvent.click(await screen.findByRole("button", { name: "New account" }));
+      const dlg = screen.getByRole("dialog", { name: "New account" });
+      await userEvent.click(within(dlg).getByRole("button", { name: "Day trading" }));
+      expect(within(dlg).getByLabelText("Starting cash CAD")).toHaveValue(25000);
+      expect(within(dlg).getByLabelText("Starting cash USD")).toHaveValue(25000);
+      await userEvent.type(within(dlg).getByLabelText("Account name"), "Scalp");
+      await userEvent.click(within(dlg).getByRole("button", { name: "Create account" }));
+      await vi.waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+      expect(calls.find((c) => c.method === "POST")!.body).toEqual({
+        name: "Scalp", kind: "DAY", starting_cash_cad: "25000", starting_cash_usd: "25000",
+        day_settings: { max_daily_loss_kind: "PCT", max_daily_loss_value: "2", also_sell_on_loss_limit: false, max_trades_per_day: 10,
+          max_open_positions: 5, max_position_pct: "25", no_buys_after: "15:30", slippage_pct: "0.05", sell_at_close: true },
+      });
+    });
+  });
 });

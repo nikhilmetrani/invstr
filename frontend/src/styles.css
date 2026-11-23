@@ -348,3 +348,5 @@ td.wrap { white-space: normal; min-width: 180px; }
 }
 .sellerr { min-height: 1.4em; margin: 0 0 6px; font-size: 12px; }
 .menu-label { padding: 4px 10px 2px; }
+.cond input.mini { width: 48px; }
+.inline-confirm { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }

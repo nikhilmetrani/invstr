@@ -11,7 +11,7 @@ export interface AccountSummary {
 }
 /** One row of /api/accounts/summary; the last row is the total (account_id null). */
 export interface SummaryRow extends Attribution {
-  account_id: number | null; name: string; platform: string; total_cad: string; change_pct: string | null;
+  kind?: AccountKind | null; account_id: number | null; name: string; platform: string; total_cad: string; change_pct: string | null;
 }
 export interface Gateway {
   connected: boolean; checked_at: string; last_connected_at: string | null;
@@ -193,7 +193,16 @@ export interface AccountSettings {
   auto_trade: boolean;
 }
 export type AccountSettingsBody = Partial<Omit<AccountSettings, "strategy_ids">> & { strategy_ids?: number[] };
-export interface NewAccountBody { name: string; platform?: string; starting_cash_cad?: string }
+export interface DaySettings {
+  max_daily_loss_kind: "CAD" | "PCT"; max_daily_loss_value: string; also_sell_on_loss_limit: boolean;
+  max_trades_per_day: number; max_open_positions: number; max_position_pct: string; no_buys_after: string;
+  slippage_pct: string; sell_at_close: boolean; sell_at_close_from?: string | null;
+}
+export type DaySettingsBody = Partial<Omit<DaySettings, "sell_at_close_from">>;
+export interface NewAccountBody {
+  name: string; platform?: string; starting_cash_cad?: string;
+  kind?: AccountKind; starting_cash_usd?: string; day_settings?: DaySettingsBody;
+}
 
 export const getAccounts = () => request<AccountSummary[]>("/api/accounts");
 export const getSummary = () => request<SummaryRow[]>("/api/accounts/summary");
@@ -201,6 +210,9 @@ export const createAccount = (body: NewAccountBody) =>
   request<AccountSummary>("/api/accounts", json("POST", body));
 export const deleteAccount = (a: number) => request<void>(acct(a), { method: "DELETE" });
 export const getAccountSettings = (a: number) => request<AccountSettings>(`${acct(a)}/settings`);
+export const getDaySettings = (a: number) => request<DaySettings>(`${acct(a)}/day-settings`);
+export const patchDaySettings = (a: number, body: DaySettingsBody) =>
+  request<DaySettings>(`${acct(a)}/day-settings`, json("PATCH", body));
 export const putAccountSettings = (a: number, body: AccountSettingsBody) =>
   request<AccountSettings>(`${acct(a)}/settings`, json("PUT", body));
 
@@ -348,7 +360,10 @@ export interface StrategyRow extends Attribution {
   stats: TradeStats; open_value_cad: string | null;
 }
 export interface StrategyBody { name: string; definition: StrategyDef; watchlist_ids: number[] }
+export type StrategyKind = "INVESTING" | "DAY";
 export interface CompareRow {
+  /** Day accounts only: buys per trading day. */
+  trades_per_day?: string | null;
   account_id: number; name: string; strategies: string[]; auto_trade: boolean;
   series: { date: string; return_pct: string }[]; return_pct: string | null;
   max_drawdown_pct: string | null; stats: TradeStats; invested_pct: string | null;
@@ -356,6 +371,13 @@ export interface CompareRow {
 const strat = (id: number) => `/api/strategies/${id}`;
 export const getStrategiesFull = (archived = false) =>
   request<StrategyRow[]>(`/api/strategies?archived=${archived}`);
+export const getDayStrategies = (archived = false) =>
+  request<DayStrategyRow[]>(`/api/strategies?archived=${archived}&kind=DAY`);
+export const createDayStrategy = (body: { name: string; definition: DayStrategyDef; watchlist_ids: number[] }) =>
+  request<DayStrategyRow>("/api/strategies", json("POST", { ...body, kind: "DAY" }));
+export const updateDayStrategy = (id: number,
+  body: { name?: string; definition?: DayStrategyDef; watchlist_ids?: number[]; active?: boolean }) =>
+  request<DayStrategyRow>(strat(id), json("PUT", body));
 export const createStrategy = (body: StrategyBody) =>
   request<StrategyRow>("/api/strategies", json("POST", body));
 export const updateStrategy = (id: number, body: Partial<StrategyBody> & { active?: boolean }) =>
@@ -365,9 +387,57 @@ export const archiveStrategy = (id: number) => request<StrategyRow>(`${strat(id)
 export const restoreStrategy = (id: number) => request<StrategyRow>(`${strat(id)}/restore`, { method: "POST" });
 export const deleteStrategy = (id: number) => request<void>(strat(id), { method: "DELETE" });
 export const testStrategy = (id: number, body: { name?: string; starting_cash_cad?: string }) =>
-  request<{ account_id: number; name: string }>(`${strat(id)}/test`, json("POST", body));
+  request<{ account_id: number; name: string; activated?: boolean }>(`${strat(id)}/test`, json("POST", body));
 export const getCompare = (includeAll = false) =>
   request<CompareRow[]>(`/api/compare?include_all=${includeAll}`);
+export const getDayCompare = (includeAll = false) =>
+  request<CompareRow[]>(`/api/compare?include_all=${includeAll}&kind=DAY`);
+
+// --- day strategies and replays (mirror backend day/rules.py) ---
+export type DayIndicator = "close" | "open" | "high" | "low" | "volume" | "vwap" | "or_high" | "or_low"
+  | "rel_volume" | "gap_pct" | "day_high" | "day_low" | "minutes_since_open"
+  | "rsi" | "sma" | "ema" | "avg_volume" | "lowest_low" | "highest_high";
+export type DayOp = CondOp | "rising" | "falling";
+export interface DayOperand {
+  kind: "indicator" | "number"; indicator?: DayIndicator; params: Record<string, number>;
+  value?: number; scale?: number; bars_ago?: number;
+}
+export interface DayCondition { left: DayOperand; op: DayOp; right?: DayOperand | null; bars?: number }
+export type StopSpec =
+  | { kind: "PCT"; pct: number } | { kind: "LEVEL"; level: "or_low" | "vwap" | "day_low"; buffer_pct?: number }
+  | { kind: "PRICE"; price: number };
+export type TargetSpec =
+  | { kind: "NONE" } | { kind: "PCT"; pct: number } | { kind: "R"; r: number }
+  | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" } | { kind: "PRICE"; price: number };
+export interface DayStrategyDef {
+  markets: ("US" | "CA")[]; use_scan: boolean; top_n: number; bar_minutes: 1 | 5;
+  entry_from: string; entry_until: string; buy_all: DayCondition[]; sell_any: DayCondition[];
+  stop: StopSpec; target: TargetSpec;
+}
+export interface DayStrategyRow extends Omit<StrategyRow, "definition"> {
+  kind: "DAY"; definition: DayStrategyDef; rules_text?: string;
+}
+export type ReplayStatus = "QUEUED" | "RUNNING" | "DONE" | "FAILED";
+export interface ReplayDay { date: string; trades: number; pnl_cad: string }
+export interface ReplayRow {
+  id: number; strategy_id: number; strategy: string | null; account_id: number; days_requested: number;
+  start: string; end: string; status: ReplayStatus; progress: number; message: string; source_note: string;
+  created_by: string | null; reason: string | null; started_at: string | null; finished_at: string | null;
+  return_pct: string | null; largest_drop_pct: string | null; win_rate: string | null;
+  avg_win_pct: string | null; avg_loss_pct: string | null; closed_trades: number;
+  trades_per_day: string | null; days: ReplayDay[];
+}
+export interface ReplayTrade {
+  id: number; time: string | null; ticker: string; currency: Currency; side: "BUY" | "SELL";
+  shares: string; price: string; reason: string; pnl: string | null;
+}
+export const getReplays = () => request<ReplayRow[]>("/api/day/replays");
+export const getReplay = (id: number) => request<ReplayRow>(`/api/day/replays/${id}`);
+export const startReplay = (strategy_id: number, days: number) =>
+  request<ReplayRow>("/api/day/replays", json("POST", { strategy_id, days }));
+export const getReplayDay = (id: number, date: string) =>
+  request<ReplayTrade[]>(`/api/day/replays/${id}/days/${date}`);
+export const deleteReplay = (id: number) => request<void>(`/api/day/replays/${id}`, { method: "DELETE" });
 
 // --- holding plans ---
 const plans = (a: number) => `${acct(a)}/plans`;

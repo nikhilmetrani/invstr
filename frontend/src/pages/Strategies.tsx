@@ -1,10 +1,15 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import {
-  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getScorecard, type Scorecard, getStrategiesFull, getWatchlists,
+  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getDayCompare, getDayStrategies, getReplays,
+  getScorecard, type Scorecard, getStrategiesFull, getWatchlists,
   restoreStrategy, testStrategy, updateStrategy,
-  type CompareRow, type HistoryRange, type PositionsRecord, type StrategyDef, type StrategyRow, type Watchlist,
+  type CompareRow, type DayStrategyRow, type HistoryRange, type PositionsRecord, type ReplayRow, type StrategyDef, type StrategyRow, type Watchlist,
 } from "../api";
+import DayStrategyForm from "../components/DayStrategyForm";
+import ReplayPanel from "../components/ReplayPanel";
+import { describeDayStrategy, describeUniverse } from "../dayStrategyText";
 import ByClaude from "../components/ByClaude";
 import CompareChart from "../components/CompareChart";
 import Drawer, { DrawerActions } from "../components/Drawer";
@@ -108,37 +113,45 @@ function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchli
   );
 }
 
-function TestForm({ row, onDone }: { row: StrategyRow; onDone: () => void }) {
+function TestForm({ row, onDone, live = false }: {
+  row: Pick<StrategyRow, "id" | "name" | "active">; onDone: (accountId: number) => void; live?: boolean;
+}) {
   const qc = useQueryClient();
   const [name, setName] = useState(row.name);
   const [cash, setCash] = useState("");
   const formId = useId();
   const start = useMutation({
     mutationFn: () => testStrategy(row.id, {
-      ...(name.trim() ? { name: name.trim() } : {}), ...(cash.trim() ? { starting_cash_cad: cash.trim() } : {}),
+      ...(name.trim() ? { name: name.trim() } : {}), ...(!live && cash.trim() ? { starting_cash_cad: cash.trim() } : {}),
     }),
-    onSuccess: async () => {
+    onSuccess: async (r) => {
       for (const k of ["compare", "strategies", "accounts", "summary"]) void qc.invalidateQueries({ queryKey: [k] });
-      onDone();
+      onDone(r.account_id);
     },
   });
   return (
     <form id={formId} onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
       <DrawerActions>
-        <button className="primary" type="submit" form={formId} disabled={start.isPending}><Icon name="flask" />Start test</button>
+        <button className="primary" type="submit" form={formId} disabled={start.isPending}>
+          <Icon name={live ? "play" : "flask"} />{live ? "Run it live" : "Start test"}</button>
       </DrawerActions>
       {start.isError && <p className="error" role="alert">{start.error.message}</p>}
-      <p className="muted small">Creates a paper account that trades only this strategy automatically.</p>
+      <p className="muted small">{live
+        ? "Creates a day-trading paper account with C$25,000 and US$25,000 that trades only this strategy automatically."
+        : "Creates a paper account that trades only this strategy automatically."}</p>
+      {live && !row.active && <p className="note">This strategy is paused. Running it live resumes it.</p>}
       <label className="fld">Account name
         <input aria-label="Account name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <label className="fld">Starting cash, CAD
-        <input aria-label="Starting cash" type="number" min="0" step="any" value={cash} placeholder="Default"
-          onChange={(e) => setCash(e.target.value)} /></label>
+      {!live && (
+        <label className="fld">Starting cash, CAD
+          <input aria-label="Starting cash" type="number" min="0" step="any" value={cash} placeholder="Default"
+            onChange={(e) => setCash(e.target.value)} /></label>
+      )}
     </form>
   );
 }
 
-function statsLine(r: StrategyRow): string {
+function statsLine(r: Omit<StrategyRow, "definition">): string {
   const s = r.stats;
   if (s.closed === 0) return "No closed trades yet";
   const parts = [`${s.closed} closed`];
@@ -149,8 +162,11 @@ function statsLine(r: StrategyRow): string {
   return parts.join(" · ");
 }
 
-function Card({ r, watchlists, onEdit, onTest }: {
-  r: StrategyRow; watchlists: Watchlist[]; onEdit: () => void; onTest: () => void;
+type CardRow = Omit<StrategyRow, "definition">;
+
+function Card({ r, rules, universe, watchlists, onEdit, onTest, testLabel = "Test this strategy", testIcon = "flask", extra }: {
+  r: CardRow; rules: string; universe?: string; watchlists: Watchlist[]; onEdit: () => void; onTest: () => void;
+  testLabel?: string; testIcon?: "flask" | "play"; extra?: ReactNode;
 }) {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -173,7 +189,8 @@ function Card({ r, watchlists, onEdit, onTest }: {
           </button>
         )}
       </div>
-      <p className="strat-rules">{describeStrategy(r.definition)}</p>
+      <p className="strat-rules">{rules}</p>
+      {universe && <p className="strat-meta">Markets: {universe}</p>}
       <p className="strat-meta">Stocks: {lists}</p>
       <p className="strat-meta">Accounts: {r.accounts.length ? r.accounts.map((a) => a.name).join(", ") : "none"}</p>
       <p className="strat-meta">{statsLine(r)}{r.open_value_cad != null && ` · open ${money(r.open_value_cad, "CAD")}`}</p>
@@ -195,7 +212,8 @@ function Card({ r, watchlists, onEdit, onTest }: {
             <>
               <button type="button" className="pill o" onClick={onEdit}><Icon name="edit" />Edit</button>
               <button type="button" className="link" onClick={() => act.mutate(() => duplicateStrategy(r.id))}><Icon name="copy" />Duplicate</button>
-              <button type="button" className="link" onClick={onTest}><Icon name="flask" />Test this strategy</button>
+              {extra}
+              <button type="button" className="link" onClick={onTest}><Icon name={testIcon} />{testLabel}</button>
               {r.locked
                 ? <button type="button" className="link" title="Orders already placed still fill"
                     onClick={() => act.mutate(() => archiveStrategy(r.id))}><Icon name="archive" />Archive</button>
@@ -215,11 +233,12 @@ const COMPARE_RANGES: { value: HistoryRange; label: string }[] = [
 const dash = (v: string | null | undefined, f: (v: string) => string) => (v == null ? "—" : f(v));
 const COMPARE_COLUMNS = ["Account", "Strategies", "Return", "Largest drop", "Trades", "Win rate", "Avg gain", "Avg loss", "In holdings"];
 
-function CompareTable({ rows }: { rows: CompareRow[] }) {
+function CompareTable({ rows, perDay = false }: { rows: CompareRow[]; perDay?: boolean }) {
+  const columns = perDay ? [...COMPARE_COLUMNS, "Trades a day"] : COMPARE_COLUMNS;
   return (
     <div className="cmp-table-wrap">
       <table className="cmp-table">
-        <thead><tr>{COMPARE_COLUMNS.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+        <thead><tr>{columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.account_id}>
@@ -232,6 +251,7 @@ function CompareTable({ rows }: { rows: CompareRow[] }) {
               <td>{dash(r.stats.avg_gain_pct, pctPoints)}</td>
               <td>{dash(r.stats.avg_loss_pct, pctPoints)}</td>
               <td>{dash(r.invested_pct, (v) => `${Number(v).toFixed(1)}%`)}</td>
+              {perDay && <td>{dash(r.trades_per_day, (v) => Number(v).toFixed(1))}</td>}
             </tr>
           ))}
         </tbody>
@@ -327,15 +347,116 @@ function Compare() {
   );
 }
 
+/** Live day-trading accounts, apart from the investing comparison. */
+function DayCompare() {
+  const [includeAll, setIncludeAll] = useState(false);
+  const [range, setRange] = useState<HistoryRange>("ALL");
+  const q = useQuery({ queryKey: ["compare", "day", includeAll], queryFn: () => getDayCompare(includeAll) });
+  return (
+    <section aria-label="Day trading comparison">
+      <div className="cmp-head">
+        <h2>Day trading</h2>
+        <label className="cmp-all">
+          <input type="checkbox" checked={includeAll} onChange={(e) => setIncludeAll(e.target.checked)} />
+          Include all accounts
+        </label>
+      </div>
+      {q.isPending ? <p className="muted">Loading…</p>
+        : q.isError ? <p className="error" role="alert">Could not load the comparison: {q.error.message}</p>
+        : q.data.length === 0 ? <p className="muted">No day-trading accounts yet. Use Run it live on a day strategy to start one.</p>
+        : (
+          <>
+            <div className="chart-head">
+              <div className="tabs" role="group" aria-label="Day compare range">
+                {COMPARE_RANGES.map((r) => (
+                  <button key={r.value} type="button" aria-pressed={r.value === range}
+                    className={r.value === range ? "on" : undefined} onClick={() => setRange(r.value)}>{r.label}</button>
+                ))}
+              </div>
+            </div>
+            <CompareChart rows={q.data} range={range} />
+            <CompareTable rows={q.data} perDay />
+            <p className="strat-meta">Table figures are since each account started.</p>
+          </>
+        )}
+    </section>
+  );
+}
+
+const REPLAY_STATUS: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed" };
+
+/** Replays are estimates from past prices, so they sit apart from live results. */
+function ReplayList() {
+  const q = useQuery({
+    queryKey: ["replays"], queryFn: getReplays,
+    refetchInterval: (query) => ((query.state.data ?? []).some((r) => r.status === "QUEUED" || r.status === "RUNNING") ? 5000 : false),
+  });
+  const rows: ReplayRow[] = q.data ?? [];
+  return (
+    <section aria-label="Replays">
+      <h3>Replays (estimates)</h3>
+      {q.isPending ? <p className="muted">Loading…</p>
+        : q.isError ? <p className="error" role="alert">Could not load replays: {q.error.message}</p>
+        : rows.length === 0 ? <p className="muted">No replays yet. Use Replay recent days on a day strategy.</p>
+        : (
+          <>
+            <p className="strat-meta">Replays rebuild past days from stored prices. They are estimates and are not included in the live comparison above.</p>
+            <div className="cmp-table-wrap">
+              <table className="cmp-table" aria-label="Replays">
+                <thead><tr>{["Replay (estimate)", "Strategy", "Days", "Status", "Return", "Largest drop", "Win rate", "Trades a day"]
+                  .map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.id}>
+                      <td>{day(r.start)} to {day(r.end)}</td>
+                      <td>{r.strategy ?? "—"}</td>
+                      <td>{r.days_requested}</td>
+                      <td>{REPLAY_STATUS[r.status] ?? r.status}</td>
+                      <td>{dash(r.return_pct, pctPoints)}</td>
+                      <td>{dash(r.largest_drop_pct, pctPoints)}</td>
+                      <td>{dash(r.win_rate, (v) => `${Math.round(Number(v))}%`)}</td>
+                      <td>{dash(r.trades_per_day, (v) => Number(v).toFixed(1))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {[...new Set(rows.map((r) => r.source_note).filter(Boolean))].map((n) => <p key={n} className="strat-meta">{n}</p>)}
+          </>
+        )}
+    </section>
+  );
+}
+
+type Tab = "investing" | "day";
+const TAB_KEY = "strategies.tab";
+function readTab(): Tab {
+  try { return localStorage.getItem(TAB_KEY) === "day" ? "day" : "investing"; } catch { return "investing"; }
+}
+
 export default function Strategies() {
+  const navigate = useNavigate();
+  const [tab, setTabState] = useState<Tab>(readTab);
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    try { localStorage.setItem(TAB_KEY, t); } catch { /* storage unavailable */ }
+  };
   const [archived, setArchived] = useState(false);
-  const [editing, setEditing] = useState<StrategyRow | "new" | null>(null);
+  const [editing, setEditing] = useState<StrategyRow | DayStrategyRow | "new" | null>(null);
   const [testing, setTesting] = useState<StrategyRow | null>(null);
+  const [live, setLive] = useState<DayStrategyRow | null>(null);
+  const [replaying, setReplaying] = useState<DayStrategyRow | null>(null);
+  const isDay = tab === "day";
   const list = useQuery({
-    queryKey: ["strategies", archived ? "archived" : "active"], queryFn: () => getStrategiesFull(archived),
+    queryKey: ["strategies", archived ? "archived" : "active"], queryFn: () => getStrategiesFull(archived), enabled: !isDay,
+  });
+  const dayList = useQuery({
+    queryKey: ["strategies", "day", archived ? "archived" : "active"], queryFn: () => getDayStrategies(archived), enabled: isDay,
   });
   const wl = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
   const watchlists = wl.data ?? [];
+  const cur = isDay ? dayList : list;
+  const empty = archived ? "No archived strategies." : "No strategies yet.";
   return (
     <div>
       <PageHeader title="Strategies" sub="Rules that find buy and sell signals, and can trade automatically in a paper account.">
@@ -343,22 +464,43 @@ export default function Strategies() {
           onClick={() => setArchived(!archived)}><Icon name="archive" />Archived</button>
         <button type="button" className="primary" onClick={() => setEditing("new")}><Icon name="plus" />New strategy</button>
       </PageHeader>
-      {list.isPending ? <p className="muted">Loading…</p>
-        : list.isError ? <p className="error" role="alert">Could not load strategies: {list.error.message}</p>
-        : list.data.length === 0 ? <p className="muted">{archived ? "No archived strategies." : "No strategies yet."}</p>
+      <div className="tabs" role="group" aria-label="Kind of strategy">
+        <button type="button" aria-pressed={!isDay} className={!isDay ? "on" : undefined} onClick={() => setTab("investing")}>Investing</button>
+        <button type="button" aria-pressed={isDay} className={isDay ? "on" : undefined} onClick={() => setTab("day")}>Day trading</button>
+      </div>
+      {cur.isPending ? <p className="muted">Loading…</p>
+        : cur.isError ? <p className="error" role="alert">Could not load strategies: {cur.error.message}</p>
+        : cur.data.length === 0 ? <p className="muted">{empty}</p>
         : [!archived && <p key="note" className="strat-meta">Pausing or archiving stops new buy signals. Orders already placed still fill.</p>,
-          ...list.data.map((r) => (
-          <Card key={r.id} r={r} watchlists={watchlists} onEdit={() => setEditing(r)} onTest={() => setTesting(r)} />
-          ))]}
-      <Compare />
+          ...(isDay ? (dayList.data ?? []).map((r) => (
+            <Card key={r.id} r={r} rules={r.rules_text ?? describeDayStrategy(r.definition)} universe={describeUniverse(r.definition)}
+              watchlists={watchlists} onEdit={() => setEditing(r)} onTest={() => setLive(r)} testLabel="Run it live" testIcon="play"
+              extra={<button type="button" className="link" onClick={() => setReplaying(r)}><Icon name="refresh" />Replay recent days</button>} />
+          )) : (list.data ?? []).map((r) => (
+            <Card key={r.id} r={r} rules={describeStrategy(r.definition)} watchlists={watchlists}
+              onEdit={() => setEditing(r)} onTest={() => setTesting(r)} />
+          )))]}
+      {isDay ? <><DayCompare /><ReplayList /></> : <Compare />}
       {editing && (
         <Drawer title={editing === "new" ? "New strategy" : "Edit strategy"} onClose={() => setEditing(null)}>
-          <Builder row={editing === "new" ? null : editing} watchlists={watchlists} onDone={() => setEditing(null)} />
+          {isDay
+            ? <DayStrategyForm row={editing === "new" ? null : (editing as DayStrategyRow)} watchlists={watchlists} onDone={() => setEditing(null)} />
+            : <Builder row={editing === "new" ? null : (editing as StrategyRow)} watchlists={watchlists} onDone={() => setEditing(null)} />}
         </Drawer>
       )}
       {testing && (
         <Drawer title="Test this strategy" onClose={() => setTesting(null)}>
           <TestForm row={testing} onDone={() => setTesting(null)} />
+        </Drawer>
+      )}
+      {live && (
+        <Drawer title="Run it live" onClose={() => setLive(null)}>
+          <TestForm row={live} live onDone={(id) => { setLive(null); navigate(`/day/${id}`); }} />
+        </Drawer>
+      )}
+      {replaying && (
+        <Drawer title={`Replay ${replaying.name}`} onClose={() => setReplaying(null)}>
+          <ReplayPanel strategyId={replaying.id} />
         </Drawer>
       )}
     </div>

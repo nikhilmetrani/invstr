@@ -2,17 +2,22 @@ import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
-  convert, createAccount, deleteAccount, deposit, getAccountSettings, getStrategiesFull, getSummary, putAccountSettings,
-  type AccountSettings, type Currency, type FxFeeKind, type StrategyRow,
+  convert, createAccount, deleteAccount, deposit, getAccountSettings, getDayStrategies, getDaySettings, getStrategiesFull, getSummary,
+  patchDaySettings, putAccountSettings,
+  type AccountKind, type AccountSettings, type Currency, type DaySettings, type FxFeeKind,
 } from "../api";
 import { money, pct } from "../format";
+import { describeDayStrategy } from "../dayStrategyText";
 import { describeStrategy } from "../strategyText";
 import ByClaude from "../components/ByClaude";
+import DayLimitsFields, { DEFAULT_LIMITS, limitsBody, limitsFrom, validateLimits, type DayLimits } from "../components/DayLimitsFields";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
 
 type Form = Omit<AccountSettings, "strategy_ids"> & { strategy_ids: number[] };
+/** A strategy of the account's kind, with its rules in words. */
+interface PickRow { id: number; name: string; text: string }
 
 function validate(f: Form): string | null {
   if (!f.name.trim()) return "Name is required";
@@ -33,19 +38,27 @@ function Num({ label, k, f, set }: { label: string; k: keyof Form; f: Form; set:
   );
 }
 
-/** `strategies` are the non-archived ones; assigned archived ids stay in `strategy_ids` untouched. */
-function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; strategies: StrategyRow[] }) {
+/** `strategies` are the non-archived ones of the account's kind; assigned archived ids stay in `strategy_ids` untouched.
+ * `day` is set for a day-trading account, whose limits save together with the rest. */
+function SettingsPanel({ id, s, strategies, day }: { id: number; s: AccountSettings; strategies: PickRow[]; day?: DaySettings }) {
   const qc = useQueryClient();
   const [f, setF] = useState<Form>(s);
+  const [limits, setLimits] = useState<DayLimits>(() => (day ? limitsFrom(day) : DEFAULT_LIMITS));
   const [localError, setLocalError] = useState<string | null>(null);
   const formId = useId();
   const save = useMutation({
-    mutationFn: () => putAccountSettings(id, f),
-    onSuccess: () => { for (const k of ["accounts", "summary", "account-settings", "compare", "strategies"]) qc.invalidateQueries({ queryKey: [k] }); },
+    mutationFn: async () => {
+      const saved = await putAccountSettings(id, f);
+      if (day) await patchDaySettings(id, limitsBody(limits));
+      return saved;
+    },
+    onSuccess: () => {
+      for (const k of ["accounts", "summary", "account-settings", "compare", "strategies", "day-settings", "day-live"]) qc.invalidateQueries({ queryKey: [k] });
+    },
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const err = validate(f);
+    const err = validate(f) ?? (day ? validateLimits(limits) : null);
     setLocalError(err);
     if (!err) save.mutate();
   };
@@ -89,9 +102,10 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
         <label><input type="checkbox" checked={f.auto_trade}
           onChange={(e) => setF({ ...f, auto_trade: e.target.checked })} /> Trade signals automatically</label>
       </div>
+      {day && <DayLimitsFields value={limits} onChange={setLimits} />}
       <div className="pick" role="group" aria-label="Strategies">
         <span className="pick-title">Strategies</span>
-        <span className="muted small">Signals from the ticked strategies show on this account&rsquo;s Home.</span>
+        <span className="muted small">{day ? "Only day-trading strategies can run on this account." : "Signals from the ticked strategies show on this account\u2019s Home."}</span>
         <ul className="pick-list">
           {strategies.map((st) => (
             <li key={st.id}>
@@ -99,7 +113,7 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
                 <input type="checkbox" checked={f.strategy_ids.includes(st.id)} onChange={() => toggle(st.id)} />
                 <span>
                   <span className="t">{st.name}</span>
-                  {st.definition && <span className="s">{describeStrategy(st.definition)}</span>}
+                  {st.text && <span className="s">{st.text}</span>}
                 </span>
               </label>
             </li>
@@ -172,15 +186,23 @@ function DeleteAccount({ id, name, onDone }: { id: number; name: string; onDone:
   );
 }
 
-function Panel({ id, name, onDeleted }: { id: number; name: string; onDeleted: () => void }) {
+function Panel({ id, name, kind, onDeleted }: { id: number; name: string; kind: AccountKind; onDeleted: () => void }) {
   const [cash, setCash] = useState(false);
+  const isDay = kind === "DAY";
   const settings = useQuery({ queryKey: ["account-settings", id], queryFn: () => getAccountSettings(id) });
-  const strategies = useQuery({ queryKey: ["strategies", "active"], queryFn: () => getStrategiesFull(false) });
+  const daySettings = useQuery({ queryKey: ["day-settings", id], queryFn: () => getDaySettings(id), enabled: isDay });
+  const strategies = useQuery({
+    queryKey: ["strategies", isDay ? "day" : "investing-active"],
+    queryFn: async (): Promise<PickRow[]> => isDay
+      ? (await getDayStrategies(false)).map((r) => ({ id: r.id, name: r.name, text: r.rules_text ?? describeDayStrategy(r.definition) }))
+      : (await getStrategiesFull(false)).map((r) => ({ id: r.id, name: r.name, text: r.definition ? describeStrategy(r.definition) : "" })),
+  });
   return (
     <div>
-      {settings.isPending || strategies.isPending ? <p className="muted">Loading…</p>
+      {settings.isPending || strategies.isPending || (isDay && daySettings.isPending) ? <p className="muted">Loading…</p>
         : settings.isError ? <p className="error" role="alert">{settings.error.message}</p>
-        : <SettingsPanel id={id} s={settings.data} strategies={strategies.data ?? []} />}
+        : isDay && daySettings.isError ? <p className="error" role="alert">{daySettings.error.message}</p>
+        : <SettingsPanel id={id} s={settings.data} strategies={strategies.data ?? []} day={daySettings.data} />}
       <div className="drawer-sec">
         <button type="button" className="link" onClick={() => setCash(!cash)}><Icon name="plus" />Deposit or convert cash</button>
         {cash && <CashForms id={id} />}
@@ -192,37 +214,72 @@ function Panel({ id, name, onDeleted }: { id: number; name: string; onDeleted: (
 
 function NewAccount({ onDone }: { onDone: (id: number) => void }) {
   const qc = useQueryClient();
+  const [kind, setKind] = useState<AccountKind>("INVESTING");
   const [name, setName] = useState("");
   const [platform, setPlatform] = useState("");
   const [cash, setCash] = useState("");
+  const [dayCad, setDayCad] = useState("25000");
+  const [dayUsd, setDayUsd] = useState("25000");
+  const [limits, setLimits] = useState<DayLimits>(DEFAULT_LIMITS);
+  const [localError, setLocalError] = useState<string | null>(null);
   const formId = useId();
+  const isDay = kind === "DAY";
   const create = useMutation({
-    mutationFn: () => createAccount({ name: name.trim(), ...(platform.trim() ? { platform: platform.trim() } : {}),
-      ...(cash.trim() ? { starting_cash_cad: cash.trim() } : {}) }),
+    mutationFn: () => createAccount(isDay
+      ? { name: name.trim(), kind: "DAY", ...(platform.trim() ? { platform: platform.trim() } : {}),
+          starting_cash_cad: dayCad.trim(), starting_cash_usd: dayUsd.trim(), day_settings: limitsBody(limits) }
+      : { name: name.trim(), ...(platform.trim() ? { platform: platform.trim() } : {}),
+          ...(cash.trim() ? { starting_cash_cad: cash.trim() } : {}) }),
     onSuccess: (acct) => {
       for (const k of ["accounts", "summary"]) void qc.invalidateQueries({ queryKey: [k] });
       onDone(acct.id);
     },
   });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    const err = !isDay ? null
+      : !(Number(dayCad) > 0) || !(Number(dayUsd) > 0) ? "Starting cash must be above 0 in both currencies" : validateLimits(limits);
+    setLocalError(err);
+    if (!err) create.mutate();
+  };
   return (
-    <form id={formId} onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
+    <form id={formId} onSubmit={submit}>
       <DrawerActions>
         <button className="primary" type="submit" form={formId} disabled={!name.trim() || create.isPending}><Icon name="plus" />Create account</button>
       </DrawerActions>
+      {localError && <p className="error" role="alert">{localError}</p>}
       {create.isError && <p className="error" role="alert">{create.error.message}</p>}
+      <div className="seg" role="group" aria-label="Kind of account">
+        <button type="button" className={!isDay ? "on" : ""} aria-pressed={!isDay} onClick={() => setKind("INVESTING")}>Investing</button>
+        <button type="button" className={isDay ? "on" : ""} aria-pressed={isDay} onClick={() => setKind("DAY")}>Day trading</button>
+      </div>
       <label className="fld">Name <input aria-label="Account name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <label className="fld">Platform (optional) <input aria-label="Platform" value={platform} placeholder="Wealthsimple"
+      <label className="fld">Platform (optional) <input aria-label="Platform" value={platform} placeholder={isDay ? "Paper" : "Wealthsimple"}
         onChange={(e) => setPlatform(e.target.value)} /></label>
-      <label className="fld">Starting cash, CAD <input aria-label="Starting cash" type="number" min="0" step="any" value={cash}
-        placeholder="Default" onChange={(e) => setCash(e.target.value)} /></label>
-      <p className="note">Leave starting cash empty to use the default from Settings. You can import your real holdings after creating it.</p>
+      {isDay ? (
+        <>
+          <label className="fld">Starting cash, CAD <input aria-label="Starting cash CAD" type="number" min="0" step="any" value={dayCad}
+            onChange={(e) => setDayCad(e.target.value)} /></label>
+          <label className="fld">Starting cash, USD <input aria-label="Starting cash USD" type="number" min="0" step="any" value={dayUsd}
+            onChange={(e) => setDayUsd(e.target.value)} /></label>
+          <p className="note">Cash is kept per currency, so US stocks are bought with USD and pay no conversion fee per trade.</p>
+          <DayLimitsFields value={limits} onChange={setLimits} />
+        </>
+      ) : (
+        <>
+          <label className="fld">Starting cash, CAD <input aria-label="Starting cash" type="number" min="0" step="any" value={cash}
+            placeholder="Default" onChange={(e) => setCash(e.target.value)} /></label>
+          <p className="note">Leave starting cash empty to use the default from Settings. You can import your real holdings after creating it.</p>
+        </>
+      )}
     </form>
   );
 }
 
 export default function Accounts() {
   const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
-  const [settingsFor, setSettingsFor] = useState<{ id: number; name: string } | null>(null);
+  const [settingsFor, setSettingsFor] = useState<{ id: number; name: string; kind: AccountKind } | null>(null);
   const [creating, setCreating] = useState(false);
   return (
     <div>
@@ -251,13 +308,13 @@ export default function Accounts() {
                     <div className="hrow-main static"><span className="t">{r.name}</span>{value}</div>
                   ) : (
                     <>
-                      <Link className="hrow-main" to={`/a/${id}`} aria-label={`Open ${r.name}`}>
+                      <Link className="hrow-main" to={r.kind === "DAY" ? `/day/${id}` : `/a/${id}`} aria-label={`Open ${r.name}`}>
                         <span><span className="t">{r.name}</span>{r.created_by === "claude" && <ByClaude reason={r.reason} />}{r.platform && <span className="s">{r.platform}</span>}</span>
                         {value}
                       </Link>
                       <span className="row-actions">
-                        <Link className="ghost" to={`/accounts/${id}/import`} aria-label={`Import into ${r.name}`}><Icon name="upload" />Import</Link>
-                        <button type="button" className="pill o" onClick={() => setSettingsFor({ id: id!, name: r.name })}>
+                        {r.kind !== "DAY" && <Link className="ghost" to={`/accounts/${id}/import`} aria-label={`Import into ${r.name}`}><Icon name="upload" />Import</Link>}
+                        <button type="button" className="pill o" onClick={() => setSettingsFor({ id: id!, name: r.name, kind: r.kind === "DAY" ? "DAY" : "INVESTING" })}>
                           <Icon name="settings" />Settings<span className="sr-only"> {r.name}</span>
                         </button>
                       </span>
@@ -275,7 +332,7 @@ export default function Accounts() {
       )}
       {settingsFor && (
         <Drawer title={`${settingsFor.name} settings`} onClose={() => setSettingsFor(null)}>
-          <Panel id={settingsFor.id} name={settingsFor.name} onDeleted={() => setSettingsFor(null)} />
+          <Panel id={settingsFor.id} name={settingsFor.name} kind={settingsFor.kind} onDeleted={() => setSettingsFor(null)} />
         </Drawer>
       )}
     </div>

@@ -1,0 +1,81 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import Drawer from "./Drawer";
+import ReplayPanel from "./ReplayPanel";
+
+const base = {
+  strategy_id: 4, strategy: "ORB + VWAP", account_id: 30, days_requested: 20, start: "2026-11-02", end: "2026-11-20",
+  progress: 0, message: "", source_note: "Prices came from Yahoo; 1-minute history reaches back about 7 days.",
+  created_by: null, reason: null, started_at: null, finished_at: null, return_pct: null, largest_drop_pct: null,
+  win_rate: null, avg_win_pct: null, avg_loss_pct: null, closed_trades: 0, trades_per_day: null, days: [],
+};
+const running = { ...base, id: 1, status: "RUNNING", progress: 40, message: "Day 8 of 20 · trading" };
+const done = {
+  ...base, id: 1, status: "DONE", progress: 100, message: "Replayed 20 days", return_pct: "3.20", largest_drop_pct: "-1.10",
+  win_rate: "55.00", avg_win_pct: "1.80", avg_loss_pct: "-0.90", closed_trades: 11, trades_per_day: "0.55",
+  days: [{ date: "2026-11-03", trades: 2, pnl_cad: "120.50" }],
+};
+
+function setup(sequence: object[][]) {
+  let n = 0;
+  const calls: { url: string; method?: string; body?: any }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url === "/api/day/replays" && !init?.method) return ok(sequence[Math.min(n++, sequence.length - 1)]);
+    if (url === "/api/day/replays" && init?.method === "POST") return ok(running, 201);
+    if (url === "/api/day/replays/1/days/2026-11-03") {
+      return ok([{ id: 1, time: "09:41", ticker: "AMD", currency: "USD", side: "BUY", shares: "10", price: "152.10", reason: "SIGNAL", pnl: null },
+        { id: 2, time: "10:20", ticker: "AMD", currency: "USD", side: "SELL", shares: "10", price: "154.70", reason: "TARGET", pnl: "26.00" }]);
+    }
+    if (url === "/api/day/replays/1" && init?.method === "DELETE") return new Response(null, { status: 204 });
+    return ok({}, 404);
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Drawer title="Replay" onClose={() => {}}><ReplayPanel strategyId={4} /></Drawer>
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+
+describe("ReplayPanel", () => {
+  it("starts with 20 days, shows progress, then results labelled as an estimate with the source note", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const calls = setup([[], [running], [done]]);
+      const days = await screen.findByLabelText("Trading days to replay");
+      expect(days).toHaveValue(20);
+      await userEvent.click(screen.getByRole("button", { name: "Start replay" }));
+      expect(calls.find((c) => c.method === "POST")!.body).toEqual({ strategy_id: 4, days: 20 });
+      expect(await screen.findByText(/Day 8 of 20 · trading/)).toBeInTheDocument();
+      expect(screen.getByRole("progressbar", { name: "Replay progress" })).toHaveValue(40);
+      expect(screen.getByRole("button", { name: "Start replay" })).toBeDisabled();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await screen.findByText(/Return \+3.2/)).toBeInTheDocument();
+      expect(screen.getAllByText(/Replay \(estimate\)/).length).toBeGreaterThan(0);
+      expect(screen.getByText(/1-minute history reaches back about 7 days/)).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("limits days to 60, opens a day's trades and asks before deleting", async () => {
+    const calls = setup([[done]]);
+    const days = await screen.findByLabelText("Trading days to replay");
+    await userEvent.clear(days);
+    await userEvent.type(days, "61");
+    expect(screen.getByRole("button", { name: "Start replay" })).toBeDisabled();
+    await userEvent.click(await screen.findByRole("button", { name: "Trades on 2026-11-03" }));
+    expect(await screen.findByText(/Sold AMD 10 at/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Delete replay/ }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    const ask = screen.getByRole("group", { name: "Delete replay" });
+    await userEvent.click(within(ask).getByRole("button", { name: "Delete replay" }));
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/day/replays/1"]));
+  });
+
+  it("shows why a replay failed", async () => {
+    setup([[{ ...base, id: 1, status: "FAILED", message: "interrupted by a restart" }]]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("interrupted by a restart");
+  });
+});
