@@ -15,6 +15,9 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_valid
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from invstr.accounts import get_account
+from invstr.calendar import RUN_TIME, TORONTO
+from invstr.data.store import bar_on, get_frame, last_close_on_or_before
 from invstr.models import (
     Account,
     HoldingPlan,
@@ -27,9 +30,9 @@ from invstr.models import (
     Symbol,
     Trade,
 )
-from invstr.money import cash, is_qty, px
+from invstr.money import cash, is_qty, px, qty
 from invstr.paper.valuation import fx_on_or_before, holdings_value_cad
-from invstr.strategy.rules import Condition
+from invstr.strategy.rules import Condition, condition_mask
 
 MAX_EXITS = 5
 MAX_STEPS = 5
@@ -412,3 +415,130 @@ def attention(s: Session, account_id: int, today: date) -> list[dict]:
             out.append({"kind": "REVIEW", **base, "review_id": rv.id, "on": rv.on,
                         "note": rv.note})
     return out
+
+
+# --- plan steps and orders ---------------------------------------------------------------
+
+
+def step_for_order(s: Session, step_id: int, *, account_id: int, symbol_id: int) -> PlanStep:
+    """The READY step a BUY ticket may carry, else ValueError."""
+    st = s.get(PlanStep, step_id)
+    plan = s.get(HoldingPlan, st.plan_id) if st is not None else None
+    if st is None or plan is None or plan.account_id != account_id:
+        raise ValueError(f"unknown plan step: {step_id}")
+    if plan.symbol_id != symbol_id:
+        raise ValueError("plan step is for a different stock")
+    if st.status != "READY":
+        raise ValueError(f"plan step is {st.status.lower()}, not ready")
+    return st
+
+
+def mark_ordered(s: Session, st: PlanStep, order: Order, today: date) -> None:
+    st.status, st.order_id = "ORDERED", order.id
+    order.plan_step_id = st.id
+    _log(s, st.plan_id, today, "STEP_ORDERED", f"Step {st.position + 1}")
+
+
+def _trigger_met(s: Session, plan: HoldingPlan, trigger: dict, d: date) -> bool:
+    kind = trigger["kind"]
+    if kind == "DATE":
+        return date.fromisoformat(trigger["on"]) <= d
+    if kind == "PRICE":
+        b = bar_on(s, plan.symbol_id, d)
+        if b is None:
+            return False
+        value = Decimal(str(trigger["value"]))
+        close = Decimal(str(b.close))
+        return close > value if trigger["op"] == "above" else close < value
+    if kind == "RULES":
+        df = get_frame(s, plan.symbol_id, d)
+        if d not in df.index:
+            return False
+        parsed = _TRIGGER.validate_python(trigger)
+        return all(bool(condition_mask(c, df).loc[d]) for c in parsed.conditions)
+    return False  # EVENT: ticked by the owner
+
+
+def _sync_ordered(s: Session, plan: HoldingPlan, steps: list[PlanStep], d: date) -> None:
+    for st in steps:
+        order = s.get(Order, st.order_id) if st.status == "ORDERED" and st.order_id else None
+        if order is None:
+            continue
+        if order.status == "FILLED":
+            st.status = "DONE"
+            _log(s, plan.id, d, "STEP_DONE", f"Step {st.position + 1}")
+        elif order.status in ("CANCELLED", "EXPIRED"):
+            st.status, st.order_id = "READY", None
+            _log(s, plan.id, d, "STEP_REVERTED",
+                 f"Step {st.position + 1}: order {order.status.lower()}")
+
+
+def _pending_buy_cad(s: Session, plan: HoldingPlan, price: Decimal, mult: Decimal) -> Decimal:
+    total = Decimal(0)
+    for o in s.scalars(select(Order).where(
+            Order.account_id == plan.account_id, Order.symbol_id == plan.symbol_id,
+            Order.side == "BUY", Order.status == "PENDING")):
+        total += (o.limit_price if o.limit_price is not None else price) * o.shares * mult
+    return total
+
+
+def evaluate_plans(s: Session, d: date, *, account_id: int) -> list[str]:
+    """The daily run's plan pass for market date `d` (spec 3.2); returns run-message notes.
+
+    Syncs ORDERED steps with their orders, makes WAITING steps READY when their trigger holds on
+    day `d`, and in an auto_trade account orders every READY step as a paper MARKET DAY buy cut
+    to the cap room. Flushes; the caller commits. A refused order is noted and skipped.
+    """
+    from invstr.paper.orders import DuplicateOrder, OrderRequest, place_order
+
+    account = get_account(s, account_id)
+    now = datetime.combine(d, RUN_TIME, tzinfo=TORONTO)
+    notes: list[str] = []
+    fx = fx_on_or_before(s, d)
+    for plan in s.scalars(select(HoldingPlan).where(HoldingPlan.account_id == account_id)
+                          .order_by(HoldingPlan.id)):
+        steps = list(s.scalars(select(PlanStep).where(PlanStep.plan_id == plan.id)
+                               .order_by(PlanStep.position)))
+        if not steps and not _open_positions(s, account_id, plan.symbol_id):
+            continue
+        _sync_ordered(s, plan, steps, d)
+        for st in steps:
+            if st.status == "WAITING" and _trigger_met(s, plan, st.trigger, d):
+                st.status, st.ready_on = "READY", d
+                _log(s, plan.id, d, "STEP_READY", f"Step {st.position + 1}")
+        if not account.auto_trade:
+            continue
+        symbol = s.get(Symbol, plan.symbol_id)
+        bar = last_close_on_or_before(s, plan.symbol_id, d)
+        usd = symbol.currency == "USD"
+        for st in steps:
+            if st.status != "READY":
+                continue
+            label = f"plan ({account.name}): {symbol.ticker} step {st.position + 1}"
+            if bar is None or (usd and fx is None):
+                notes.append(f"{label} waits — no price")
+                continue
+            price = Decimal(str(bar.close))
+            mult = fx.rate if usd else Decimal(1)
+            shares = (st.amount if st.amount_kind == "SHARES"
+                      else qty(st.amount / (price * mult)))
+            if plan.max_value_cad is not None:
+                room = plan_figures(s, plan, d).room_cad
+                room = Decimal(0) if room is None else max(
+                    Decimal(0), room - _pending_buy_cad(s, plan, price, mult))
+                shares = min(shares, qty(room / (price * mult)))
+            if shares <= 0:
+                notes.append(f"{label} waits — cap reached")
+                continue
+            req = OrderRequest(
+                "BUY", plan.symbol_id, shares,
+                stop_mode="PRICE" if plan.exit_price is not None else "PCT",
+                stop_value=plan.exit_price)
+            try:  # place_order raises before it adds anything, so a refusal leaves no trace
+                order = place_order(s, req, account_id=account_id, now=now)
+            except (ValueError, DuplicateOrder) as e:
+                notes.append(f"{label} skipped: {e}")
+                continue
+            mark_ordered(s, st, order, d)
+    s.flush()
+    return notes

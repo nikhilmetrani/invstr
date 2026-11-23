@@ -10,7 +10,17 @@ from invstr.calendar import TORONTO
 from invstr.config import Config
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.engine import daily_run
-from invstr.models import CashEntry, FxRate, Position, Run, Signal, Strategy, Symbol, Trade
+from invstr.models import (
+    CashEntry,
+    FxRate,
+    PlanStep,
+    Position,
+    Run,
+    Signal,
+    Strategy,
+    Symbol,
+    Trade,
+)
 from tests.engine.test_daily_run import D_LAST, FALL, START, _fx
 from tests.fakes import FakeSource, make_bars
 from tests.paper.helpers import FRI, MON, bar, hold, load_bars
@@ -1400,3 +1410,54 @@ def test_preview_default_stop_pct_strategy_vs_account(client):
     sig = client.post(f"{A}/orders/preview", json={**body, "signal_id": sid}).json()
     assert sig["default_stop_pct"] == "5"
     assert sig["stop_price"] == "47.5000"
+
+
+def _plan_step(client, sym_id, *, max_value=None, trigger=None):
+    from invstr.paper import plans
+    with db(client) as s:
+        plan = plans.create_plan(s, account_id=1, symbol_id=sym_id, today=FRI)
+        plans.save_plan(s, plan.id, plans.PlanBody.model_validate({
+            "max_value_cad": max_value,
+            "steps": [{"amount_kind": "SHARES", "amount": "5",
+                       "trigger": trigger or {"kind": "EVENT", "text": "go"}}]}), today=FRI)
+        st = s.scalar(select(PlanStep))
+        s.commit()
+        return plan.id, st.id
+
+
+def test_order_with_plan_step_marks_it_ordered(client):
+    sym_id = priced(client, new_signal(client))
+    plan_id, step_id = _plan_step(client, sym_id)
+    body = {"side": "BUY", "symbol_id": sym_id, "shares": 5, "plan_step_id": step_id}
+    r = client.post(f"{A}/orders", json=body)
+    assert r.status_code == 422 and "not ready" in r.text  # still WAITING
+    with db(client) as s:
+        from invstr.paper import plans
+        plans.tick_event(s, plan_id, step_id, today=FRI)
+        s.commit()
+    r = client.post(f"{A}/orders", json={**body, "symbol_id": sym_id + 99})
+    assert r.status_code == 422
+    r = client.post(f"{A}/orders", json=body)
+    assert r.status_code == 201, r.text
+    with db(client) as s:
+        st = s.get(PlanStep, step_id)
+        assert st.status == "ORDERED" and st.order_id == r.json()["id"]
+    assert client.post(f"{A}/orders", json=body).status_code == 422  # not twice
+
+
+def test_order_with_plan_step_wrong_account_or_sell_is_422(client):
+    sym_id = priced(client, new_signal(client))
+    _, step_id = _plan_step(client, sym_id)
+    r = client.post(f"{A}/orders", json={"side": "SELL", "symbol_id": sym_id, "shares": 1,
+                                         "position_id": 1, "plan_step_id": step_id})
+    assert r.status_code == 422
+
+
+def test_preview_warns_over_plan_cap(client):
+    sym_id = priced(client, new_signal(client), close=50.0)
+    _plan_step(client, sym_id, max_value="400")
+    body = {"side": "BUY", "symbol_id": sym_id, "shares": 10}  # C$500 > room 400
+    w = client.post(f"{A}/orders/preview", json=body).json()["warnings"]
+    assert "over your plan cap (room C$400.00)" in w
+    w = client.post(f"{A}/orders/preview", json={**body, "shares": 8}).json()["warnings"]
+    assert not any("plan cap" in x for x in w)

@@ -604,3 +604,15 @@ def test_retried_older_day_does_not_auto_trade(s, monkeypatch):
     assert calls == []
     run_day(s, D_LAST, [src], late=False)
     assert calls == [D_LAST]
+
+
+def test_plan_notes_go_in_the_message_and_old_day_skips_plans(s, monkeypatch):
+    _, src = _world(s)
+    calls = []
+    monkeypatch.setattr(daily_run, "evaluate_plans",
+                        lambda s, d, *, account_id: calls.append(d) or ["plan (Main): X step 1 waits"])
+    _run_row(s, D_LAST, "PARTIAL")
+    run_day(s, RUN_DAYS[-2], [src], late=False)
+    assert calls == []
+    run = run_day(s, D_LAST, [src], late=False)
+    assert calls == [D_LAST] and run.status == "OK" and "plan (Main)" in run.message

@@ -14,7 +14,7 @@ from invstr.api.schemas import OrderBody, StopBody, jsonable, order_view, positi
 from invstr.data.store import last_close_on_or_before
 from invstr.engine.signals import skip_signal, strategy_stop_pct, suggest
 from invstr.fees import fee_cad, fx_fee_of
-from invstr.models import Order, Position, Signal, SignalAction, Strategy, Symbol
+from invstr.models import HoldingPlan, Order, Position, Signal, SignalAction, Strategy, Symbol
 from invstr.money import cash, px, qty_str
 from invstr.paper.cash import balances, reserved
 from invstr.paper.orders import (
@@ -24,6 +24,7 @@ from invstr.paper.orders import (
     max_affordable_shares,
     place_order,
 )
+from invstr.paper.plans import plan_figures
 from invstr.paper.valuation import fx_on_or_before
 from invstr.sizing import Sizing, stop_for
 
@@ -114,6 +115,13 @@ def preview(account_id: AccountDep, body: OrderBody, request: Request, s: Sessio
                 warnings.append(f"over your risk limit (max {qty_str(max_shares)})")
             if req.shares > sizing.by_cap:
                 warnings.append("over your concentration limit")
+        plan = s.scalar(select(HoldingPlan).where(
+            HoldingPlan.account_id == account_id, HoldingPlan.symbol_id == sym.id))
+        if plan is not None and plan.max_value_cad is not None:
+            room = plan_figures(s, plan, today).room_cad
+            order_cad = est * (rate if usd else Decimal(1))
+            if room is not None and order_cad > room:
+                warnings.append(f"over your plan cap (room C${room})")
         if ignored:
             warnings.append("stop is at or above the price; it will be ignored")
         need = est + commission

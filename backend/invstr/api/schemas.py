@@ -71,6 +71,7 @@ class OrderBody(BaseModel):
     stop_value: Price | None = None
     position_id: int | None = None
     signal_id: int | None = None
+    plan_step_id: int | None = None
 
     def to_request(self) -> OrderRequest:
         return OrderRequest(**self.model_dump())

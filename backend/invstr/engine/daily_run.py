@@ -36,6 +36,7 @@ from invstr.engine.signals import generate_signals, universe
 from invstr.models import Bar, Order, Position, Run, Symbol
 from invstr.paper.autotrade import auto_trade
 from invstr.paper.orders import fill_orders_for
+from invstr.paper.plans import evaluate_plans
 from invstr.paper.positions import apply_split
 from invstr.paper.stops import process_stops
 from invstr.paper.valuation import snapshot
@@ -187,6 +188,8 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
         if not _later_day_done(s, d):  # a retried older day must not trade on stale signals
             for account_id in accounts:
                 notes += auto_trade(s, d, account_id=account_id)  # no-op unless auto_trade is on
+            for account_id in accounts:
+                notes += evaluate_plans(s, d, account_id=account_id)
         for account_id in accounts:
             snapshot(s, d, fx, account_id=account_id)
 

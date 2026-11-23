@@ -66,6 +66,7 @@ class OrderRequest:
     stop_value: Decimal | None = None
     position_id: int | None = None
     signal_id: int | None = None
+    plan_step_id: int | None = None  # a READY holding-plan step this BUY carries out
 
     def __post_init__(self) -> None:
         if self.side not in SIDES:
@@ -77,6 +78,8 @@ class OrderRequest:
         if not is_qty(shares) or shares <= 0:
             raise ValueError("shares must be more than 0, with at most 4 decimal places")
         object.__setattr__(self, "shares", shares)
+        if self.plan_step_id is not None and self.side != "BUY":
+            raise ValueError("plan_step_id is only for BUY orders")
         if self.order_type not in ORDER_TYPES:
             raise ValueError(f"unknown order type: {self.order_type!r}")
         if self.order_type == "LIMIT":
@@ -158,6 +161,10 @@ def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime
     if sym is None:
         raise ValueError(f"unknown symbol: {req.symbol_id}")
     sig = _signal_for(s, req, account_id)
+    step = None
+    if req.plan_step_id is not None:
+        from invstr.paper.plans import step_for_order  # plans imports valuation, not orders
+        step = step_for_order(s, req.plan_step_id, account_id=account_id, symbol_id=sym.id)
     if req.side == "SELL":
         pos = _position_to_sell(s, req, account_id)
         strategy_id, position_id = pos.strategy_id, pos.id
@@ -185,6 +192,10 @@ def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime
     if sig is not None:
         _act_on_signal(s, sig.id, account_id, position_id)
     s.flush()
+    if step is not None:
+        from invstr.paper.plans import mark_ordered
+        mark_ordered(s, step, order, now.date())
+        s.flush()
     return order
 
 
