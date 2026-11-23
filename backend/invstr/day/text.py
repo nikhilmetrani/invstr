@@ -52,6 +52,8 @@ def describe_day_strategy(defn: DayStrategyDef | dict) -> str:
         parts.append("Sell when " + " or ".join(_condition(c) for c in d.sell_any))
     if d.stop.kind == "PCT":
         parts.append(f"Stop {_n(d.stop.pct)}% below entry")
+    elif d.stop.kind == "PRICE":
+        parts.append(f"Stop at {_n(d.stop.price)}")
     else:
         buf = f" minus {_n(d.stop.buffer_pct)}%" if d.stop.buffer_pct else ""
         parts.append(f"Stop at {LEVELS[d.stop.level]}{buf}")
@@ -62,6 +64,8 @@ def describe_day_strategy(defn: DayStrategyDef | dict) -> str:
         parts.append(f"Target {_n(t.pct)}% above entry")
     elif t.kind == "R":
         parts.append(f"Target {_n(t.r)}x the risk")
+    elif t.kind == "PRICE":
+        parts.append(f"Target at {_n(t.price)}")
     else:
         parts.append(f"Target {LEVELS[t.level]}")
     return " · ".join(parts)

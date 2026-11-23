@@ -68,9 +68,10 @@ class DayCondition(BaseModel):
 
 
 class StopSpec(BaseModel):
-    kind: Literal["PCT", "LEVEL"]
+    kind: Literal["PCT", "LEVEL", "PRICE"]
     pct: float | None = Field(None, gt=0, le=50)
     level: Literal["or_low", "vwap", "day_low"] | None = None
+    price: float | None = Field(None, gt=0)
     buffer_pct: float = Field(0.0, ge=0, le=5)
 
     @model_validator(mode="after")
@@ -79,18 +80,21 @@ class StopSpec(BaseModel):
             raise ValueError("a PCT stop requires 'pct'")
         if self.kind == "LEVEL" and self.level is None:
             raise ValueError("a LEVEL stop requires 'level'")
+        if self.kind == "PRICE" and self.price is None:
+            raise ValueError("a PRICE stop requires 'price'")
         return self
 
 
 class TargetSpec(BaseModel):
-    kind: Literal["PCT", "R", "LEVEL", "NONE"] = "NONE"
+    kind: Literal["PCT", "R", "LEVEL", "PRICE", "NONE"] = "NONE"
     pct: float | None = Field(None, gt=0, le=100)
     r: float | None = Field(None, ge=0.5, le=10)
     level: Literal["vwap", "day_high", "or_high"] | None = None
+    price: float | None = Field(None, gt=0)
 
     @model_validator(mode="after")
     def _check(self):
-        need = {"PCT": "pct", "R": "r", "LEVEL": "level"}.get(self.kind)
+        need = {"PCT": "pct", "R": "r", "LEVEL": "level", "PRICE": "price"}.get(self.kind)
         if need and getattr(self, need) is None:
             raise ValueError(f"a {self.kind} target requires '{need}'")
         return self

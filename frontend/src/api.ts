@@ -423,7 +423,7 @@ export interface DayEventRow {
 }
 export interface ScanRow {
   market: string; rank: number; symbol_id: number; ticker: string;
-  gap_pct: string | null; rel_volume: string | null; source: string | null; reason: string;
+  gap_pct: number | null; rel_volume: number | null; source: string | null; reason: string;
 }
 export interface DayLive {
   as_of: string | null; as_of_local: string | null; delayed: boolean; source: string | null;
@@ -433,10 +433,11 @@ export interface DayLive {
   positions: DayPosition[]; trades: DayTrade[]; scan: ScanRow[]; events: DayEventRow[];
 }
 export type BracketStop =
-  | { kind: "PCT"; pct: number } | { kind: "LEVEL"; level: "or_low" | "vwap" | "day_low" };
+  | { kind: "PCT"; pct: number } | { kind: "LEVEL"; level: "or_low" | "vwap" | "day_low" }
+  | { kind: "PRICE"; price: number };
 export type BracketTarget =
   | { kind: "NONE" } | { kind: "PCT"; pct: number } | { kind: "R"; r: number }
-  | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" };
+  | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" } | { kind: "PRICE"; price: number };
 /** No `shares` means: size from the account's risk per trade. */
 export interface BracketRequest {
   symbol_id: number; shares?: string; order_type: OrderType; limit_price?: string | null;

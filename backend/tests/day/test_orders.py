@@ -344,6 +344,30 @@ def test_level_unavailable_falls_back_to_one_pct_stop(s):
     assert any("1% stop" in t for t in texts) and any("no target" in t for t in texts)
 
 
+def test_price_stop_and_target_are_used_as_typed(s):
+    acc = day_account(s)
+    sym = symbol(s, "SHOP")
+    order = place_bracket(s, acc.id, bracket(sym, stop=StopSpec(kind="PRICE", price=98.5),
+                                             target=TargetSpec(kind="PRICE", price=103)),
+                          at=utc("10:00"))
+    run(s, acc, sym, mb("10:01", 100.0))
+    pos = s.get(Position, order.position_id)
+    assert pos.stop_price == px("98.5") and pos.target_price == px("103")
+
+
+def test_wrong_side_price_stop_and_target_fall_back(s):
+    acc = day_account(s)
+    sym = symbol(s, "SHOP")
+    order = place_bracket(s, acc.id, bracket(sym, stop=StopSpec(kind="PRICE", price=101),
+                                             target=TargetSpec(kind="PRICE", price=100)),
+                          at=utc("10:00"))
+    run(s, acc, sym, mb("10:01", 100.0))
+    pos = s.get(Position, order.position_id)
+    assert pos.stop_price == stop_for(px("100.05"), Decimal(1)) and pos.target_price is None
+    texts = events(s, acc)
+    assert any("1% stop" in t for t in texts) and any("no target" in t for t in texts)
+
+
 def test_strategy_buy_is_signal(s):
     from invstr.day.library import DAY_LIBRARY
     from invstr.strategies import create_strategy

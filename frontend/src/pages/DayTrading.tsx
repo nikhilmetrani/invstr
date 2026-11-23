@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { getAccounts, getDayLive, sellNow, type DayLive, type DayPosition, type DayTrade } from "../api";
@@ -69,7 +69,7 @@ function Positions({ rows, accountId }: { rows: DayPosition[]; accountId: number
   return (
     <section>
       <h4>Open positions</h4>
-      {sell.isError && <p className="error" role="alert">{sell.error.message}</p>}
+      <p className="error sellerr" role="alert">{sell.isError ? sell.error.message : ""}</p>
       {rows.length === 0 ? <p className="muted">No open positions.</p> : (
         <div className="scroll"><table>
           <thead><tr><th>Stock</th><th>Strategy</th><th>Shares</th><th>Entry</th><th>Now</th><th>Stop → Target</th><th>P&amp;L</th><th><span className="sr-only">Sell</span></th></tr></thead>
@@ -126,8 +126,8 @@ function Watching({ scan }: { scan: DayLive["scan"] }) {
               <tbody>{scan.map((r) => (
                 <tr key={`${r.market}-${r.rank}`}>
                   <td>{r.rank}</td><td>{r.market}</td><td><b>{r.ticker}</b></td>
-                  <td>{r.gap_pct == null ? "n/a" : pctPoints(r.gap_pct)}</td>
-                  <td>{r.rel_volume == null ? "n/a" : `${Number(r.rel_volume).toFixed(1)}×`}</td>
+                  <td>{r.gap_pct == null ? "n/a" : pctPoints(String(r.gap_pct))}</td>
+                  <td>{r.rel_volume == null ? "n/a" : `${r.rel_volume.toFixed(1)}×`}</td>
                   <td className="wrap">{r.reason}</td>
                 </tr>
               ))}</tbody>
@@ -139,9 +139,9 @@ function Watching({ scan }: { scan: DayLive["scan"] }) {
   );
 }
 
-function priceLine(d: DayLive) {
+function priceLine(d: DayLive, polling: boolean) {
   if (d.as_of_local == null) return "No prices yet today";
-  return `Prices as of ${d.as_of_local}${d.delayed ? " (15 min delayed)" : ""}${d.source === "yahoo" ? " from Yahoo (stand-in)" : ""} · updates every minute`;
+  return `Prices as of ${d.as_of_local}${d.delayed ? " (15 min delayed)" : ""}${d.source === "yahoo" ? " from Yahoo (stand-in)" : ""}${polling ? " · updates every minute" : ""}`;
 }
 
 function Strip({ d }: { d: DayLive }) {
@@ -162,9 +162,15 @@ function Strip({ d }: { d: DayLive }) {
 }
 
 function Live({ accountId }: { accountId: number }) {
+  // A one-minute tick re-checks the clock, so a page opened before 09:30 starts polling by itself.
+  const [open, setOpen] = useState(() => marketOpen(new Date()));
+  useEffect(() => {
+    const t = setInterval(() => setOpen(marketOpen(new Date())), POLL_MS);
+    return () => clearInterval(t);
+  }, []);
   const live = useQuery({
     queryKey: ["day-live", accountId], queryFn: () => getDayLive(accountId),
-    refetchInterval: () => (marketOpen(new Date()) ? POLL_MS : false),
+    refetchInterval: open ? POLL_MS : false,
   });
   const [logOpen, setLogOpen] = useState(readLogOpen);
   const toggleLog = () => {
@@ -178,7 +184,7 @@ function Live({ accountId }: { accountId: number }) {
   return (
     <div className={logOpen ? "daygrid" : "daygrid logclosed"}>
       <div className="daymain">
-        <p className="muted small dline">{priceLine(d)}</p>
+        <p className="muted small dline">{priceLine(d, open)}</p>
         <Strip d={d} />
         <Positions rows={d.positions} accountId={accountId} />
         <Trades rows={d.trades} />

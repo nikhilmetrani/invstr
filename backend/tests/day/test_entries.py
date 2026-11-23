@@ -114,7 +114,8 @@ def test_signal_places_a_risk_sized_bracket_that_fills_next_bar(s):
     feed.minute("10:00", {sym: 100.0})
     [order] = buys(s, acc)
     assert (order.strategy_id, order.status, order.fill_after) == (st.id, "PENDING", utc("10:01"))
-    assert order.stop == {"kind": "PCT", "pct": 1.0, "level": None, "buffer_pct": 0.0}
+    assert order.stop == {"kind": "PCT", "pct": 1.0, "level": None, "price": None,
+        "buffer_pct": 0.0}
     assert order.shares == Decimal("62.4686")  # risk sized, capped at 25% with slippage
     feed.minute("10:01", {sym: 100.0})
     assert order.status == "FILLED"

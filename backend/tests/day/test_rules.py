@@ -149,3 +149,19 @@ def test_opening_range_ignores_bars_before_open():
     from invstr.day.indicators import opening_range_low
     lo = opening_range_low(pd.concat([pre, rest]), 5)
     assert lo.iloc[-1] == 9
+
+
+def test_price_stop_and_target_validate_and_read_in_words():
+    import pytest
+    from pydantic import ValidationError
+
+    from invstr.day.rules import StopSpec, TargetSpec
+
+    with pytest.raises(ValidationError):
+        StopSpec(kind="PRICE")
+    with pytest.raises(ValidationError):
+        TargetSpec(kind="PRICE", price=0)
+    d = {**DAY_LIBRARY[0][1], "stop": {"kind": "PRICE", "price": 98.5},
+         "target": {"kind": "PRICE", "price": 103}}
+    text = describe_day_strategy(d)
+    assert "Stop at 98.5" in text and "Target at 103" in text

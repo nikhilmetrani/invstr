@@ -112,8 +112,9 @@ def _stop_at_fill(c: _Ctx, order: DayOrder, price: Decimal, before, ticker: str)
     stop = stop_from_spec(spec, price, before)
     if stop is not None:
         return stop
-    c.log("INFO", f"{ticker}: {_LEVEL_NAMES[spec['level']]} not usable for the stop, "
-                  f"used a 1% stop", order.strategy_id)
+    what = (f"the stop price {spec['price']}" if spec["kind"] == "PRICE"
+            else _LEVEL_NAMES[spec["level"]])
+    c.log("INFO", f"{ticker}: {what} not usable for the stop, used a 1% stop", order.strategy_id)
     return stop_for(price, FALLBACK_STOP_PCT)
 
 
@@ -125,6 +126,12 @@ def _target_at_fill(c: _Ctx, order: DayOrder, price: Decimal, stop: Decimal, bef
         return None
     if kind in ("PCT", "R"):
         return target_from_spec(spec, price, stop)
+    if kind == "PRICE":
+        target = target_from_spec(spec, price, stop)
+        if target is None:
+            c.log("INFO", f"{ticker}: the target price {spec['price']} is not above the fill, "
+                          f"no target", order.strategy_id)
+        return target
     level = (float("nan") if before is None else
              level_value(spec["level"], before, spec.get("or_minutes", DEFAULT_OR_MINUTES)))
     if not math.isnan(level) and px(D(level)) > price:

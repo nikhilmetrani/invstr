@@ -19,8 +19,8 @@ function RootRedirect() {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   if (accounts.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
   if (accounts.isError) return <Shell><p className="error" role="alert">Could not load accounts: {accounts.error.message}</p></Shell>;
-  const list = accounts.data;
-  if (list.length === 0) return <Navigate to="/accounts" replace />;
+  const list = accounts.data.filter((a) => a.kind !== "DAY");
+  if (list.length === 0) return <Navigate to={accounts.data.length > 0 ? "/day" : "/accounts"} replace />;
   const last = getLastAccount();
   const target = list.find((a) => a.id === last) ?? list[0];
   return <Navigate to={`/a/${target.id}`} replace />;

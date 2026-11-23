@@ -117,6 +117,9 @@ def stop_from_spec(spec: dict, price: Decimal, df: pd.DataFrame | None) -> Decim
     below the price): the caller falls back to a 1% stop."""
     if spec["kind"] == "PCT":
         return stop_for(price, D(spec["pct"]))
+    if spec["kind"] == "PRICE":
+        stop = px(D(spec["price"]))
+        return stop if 0 < stop < price else None
     if df is None:
         return None
     level = level_value(spec["level"], df, spec.get("or_minutes", DEFAULT_OR_MINUTES))
@@ -176,12 +179,15 @@ def buy_fill_price(base: Decimal, slippage_pct: Decimal) -> Decimal:
 
 
 def target_from_spec(spec: dict, price: Decimal, stop: Decimal) -> Decimal | None:
-    """The target for a fill at `price` with `stop`, from a PCT or R spec; None for NONE and
-    for a LEVEL (read from the session's bars at the fill)."""
+    """The target for a fill at `price` with `stop`, from a PCT, R or PRICE spec (a PRICE at or
+    below the fill gives None); None for NONE and for a LEVEL (read from the session's bars at the fill)."""
     if spec["kind"] == "PCT":
         return px(price * (1 + D(spec["pct"]) / 100))
     if spec["kind"] == "R":
         return px(price + D(spec["r"]) * (price - stop))
+    if spec["kind"] == "PRICE":
+        target = px(D(spec["price"]))
+        return target if target > price else None
     return None
 
 
@@ -215,6 +221,10 @@ def estimate_bracket(s: Session, order: DayOrder, *, at: datetime) -> BracketEst
         warnings.append("the target is a price level; it is set when the order fills")
     if order.stop["kind"] == "LEVEL":
         warnings.append("the stop is a price level; it is set when the order fills")
+    if order.stop["kind"] == "PRICE" and D(order.stop["price"]) >= fill:
+        warnings.append("the stop price is not below the expected fill; a 1% stop is used")
+    if order.target["kind"] == "PRICE" and D(order.target["price"]) <= fill:
+        warnings.append("the target price is not above the expected fill; there is no target")
     commission = cash(account_settings(s, order.account_id).commission_per_trade)
     return BracketEstimate(
         shares=order.shares, est_cost_cad=cash((fill * order.shares + commission) * rate),

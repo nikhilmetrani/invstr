@@ -105,4 +105,15 @@ describe("Shell", () => {
     expect(await within(side).findByRole("link", { name: "Day trading" })).toHaveAttribute("href", "/day");
     expect(within(screen.getByRole("navigation", { name: "Tabs" })).getByRole("link", { name: "Day" })).toBeInTheDocument();
   });
+
+  it("lists DAY accounts under Day trading, linking to /day/:id, not as investing accounts", async () => {
+    setup("/a/1", [...accounts, { id: 3, name: "ORB test", platform: "", total_cad: "1", change_pct: null, kind: "DAY" }]);
+    await screen.findByText(/Paper account/);
+    await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Day trading")).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: /ORB test/ })).toHaveAttribute("href", "/day/3");
+    expect(within(menu).getAllByRole("menuitem").filter((m) => m.tagName === "BUTTON").map((m) => m.textContent))
+      .not.toContainEqual(expect.stringContaining("ORB test"));
+  });
 });

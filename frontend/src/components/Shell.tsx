@@ -10,7 +10,9 @@ function AccountSwitcher({ currentId }: { currentId: number | null }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
-  const list = accounts.data ?? [];
+  const all = accounts.data ?? [];
+  const list = all.filter((a) => a.kind !== "DAY");
+  const dayList = all.filter((a) => a.kind === "DAY");
   const current = list.find((a) => a.id === currentId);
   const choose = (id: number) => {
     setLastAccount(id);
@@ -32,6 +34,17 @@ function AccountSwitcher({ currentId }: { currentId: number | null }) {
               <span>{a.name}</span><span className="muted">{price(a.total_cad)}</span>
             </button>
           ))}
+          {dayList.length > 0 && (
+            <>
+              <div className="sep" />
+              <div className="menu-label muted small" role="presentation">Day trading</div>
+              {dayList.map((a) => (
+                <Link key={a.id} to={`/day/${a.id}`} role="menuitem" onClick={() => setOpen(false)}>
+                  <span>{a.name}</span><span className="muted">{price(a.total_cad)}</span>
+                </Link>
+              ))}
+            </>
+          )}
           <div className="sep" />
           <Link to="/accounts" role="menuitem" onClick={() => setOpen(false)}>All accounts</Link>
         </div>

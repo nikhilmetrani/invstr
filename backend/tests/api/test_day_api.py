@@ -132,7 +132,8 @@ def test_bracket_placed_then_cancelled(client):
     assert r.status_code == 201, r.text
     o = r.json()
     assert (o["status"], o["side"], o["shares"], o["ticker"]) == ("PENDING", "BUY", "10", "AAA")
-    assert o["stop"] == {"kind": "PCT", "pct": 1.0, "level": None, "buffer_pct": 0.0}
+    assert o["stop"] == {"kind": "PCT", "pct": 1.0, "level": None, "price": None,
+        "buffer_pct": 0.0}
     assert client.delete(f"/api/day/accounts/{aid}/orders/{o['id']}").status_code == 204
     with db(client) as d:
         assert d.get(DayOrder, o["id"]).status == "CANCELLED"
@@ -190,6 +191,12 @@ def test_preview_returns_the_numbers_and_never_writes(client):
     lvl = client.post(url, json={**TICKET, "symbol_id": sym,
                                  "target": {"kind": "LEVEL", "level": "vwap"}}).json()
     assert lvl["target"] is None and lvl["warnings"]
+    price = client.post(url, json={**TICKET, "symbol_id": sym, "stop": {"kind": "PRICE", "price": 98.5},
+                                   "target": {"kind": "PRICE", "price": 103}}).json()
+    assert price["stop"] == "98.5000" and price["target"] == "103.0000" and price["warnings"] == []
+    wrong = client.post(url, json={**TICKET, "symbol_id": sym, "stop": {"kind": "PRICE", "price": 101},
+                                   "target": {"kind": "PRICE", "price": 100}}).json()
+    assert wrong["target"] is None and len(wrong["warnings"]) == 2
     with db(client) as d:
         assert d.scalar(select(DayOrder.id)) is None
 

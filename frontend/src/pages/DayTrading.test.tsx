@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -26,8 +26,8 @@ function live(over: Partial<DayLive> = {}): DayLive {
       { id: 2, time: "09:52", symbol_id: 4, ticker: "RIVN", currency: "USD", shares: "10", buy: "13.05", sell: "12.80", reason: "STOP", pnl: "-62.50" },
     ],
     scan: [
-      { market: "US", rank: 1, symbol_id: 1, ticker: "AMD", gap_pct: "4.2", rel_volume: "3.1", source: "yahoo", reason: "gapped up on news" },
-      { market: "US", rank: 2, symbol_id: 3, ticker: "PLTR", gap_pct: "-2.0", rel_volume: "2.5", source: "yahoo", reason: "heavy volume" },
+      { market: "US", rank: 1, symbol_id: 1, ticker: "AMD", gap_pct: 4.2, rel_volume: 3.1, source: "yahoo", reason: "gapped up on news" },
+      { market: "US", rank: 2, symbol_id: 3, ticker: "PLTR", gap_pct: -2.0, rel_volume: 2.5, source: "yahoo", reason: "heavy volume" },
     ],
     events: [
       { id: 2, at: "", time: "09:52", kind: "SELL", text: "RIVN stop hit, sold at 12.80", symbol_id: 4, strategy_id: null },
@@ -63,11 +63,12 @@ function setup(payload: DayLive = live(), path = "/day/5") {
 }
 
 beforeEach(() => { localStorage.clear(); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe("DayTrading", () => {
   it("shows the strip, delayed Yahoo note, positions, trades with reason tags", async () => {
     setup();
-    expect(await screen.findByText(/Prices as of 10:50 \(15 min delayed\) from Yahoo \(stand-in\) · updates every minute/)).toBeInTheDocument();
+    expect(await screen.findByText(/Prices as of 10:50 \(15 min delayed\) from Yahoo \(stand-in\)/)).toBeInTheDocument();
     expect(screen.getByText("+$212")).toBeInTheDocument();
     expect(screen.getByText("4 / 10")).toBeInTheDocument();
     expect(screen.getByText("2 / 5")).toBeInTheDocument();
@@ -125,6 +126,22 @@ describe("DayTrading", () => {
       <Routes><Route path="/day" element={<DayRoot />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText(/no day-trading account yet/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Accounts/ })).toHaveAttribute("href", "/accounts");
+  });
+});
+
+describe("polling", () => {
+  it("starts refetching once the market opens, even if the page was opened before", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-11-23T14:29:30Z")); // Mon 09:29:30 Toronto
+    const calls = setup();
+    const lives = () => calls.filter((c) => c.url.endsWith("/live")).length;
+    expect(await screen.findByText(/Prices as of 10:50/)).toBeInTheDocument();
+    expect(screen.queryByText(/updates every minute/)).not.toBeInTheDocument();
+    expect(lives()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); }); // 09:30:30
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); }); // a poll
+    expect(lives()).toBeGreaterThan(1);
+    expect(screen.getByText(/updates every minute/)).toBeInTheDocument();
   });
 });
 

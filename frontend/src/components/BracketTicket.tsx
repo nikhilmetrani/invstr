@@ -10,8 +10,8 @@ import {
 import { isQty, price, qty } from "../format";
 
 type Sizing = "RISK" | "SHARES";
-type StopKind = "PCT" | "LEVEL";
-type TargetKind = "NONE" | "PCT" | "R" | "LEVEL";
+type StopKind = "PCT" | "LEVEL" | "PRICE";
+type TargetKind = "NONE" | "PCT" | "R" | "LEVEL" | "PRICE";
 type StopLevel = Extract<BracketStop, { kind: "LEVEL" }>["level"];
 type TargetLevel = Extract<BracketTarget, { kind: "LEVEL" }>["level"];
 
@@ -58,14 +58,18 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
   const [targetKind, setTargetKind] = useState<TargetKind>("R");
   const [targetPct, setTargetPct] = useState("2");
   const [targetR, setTargetR] = useState("2");
+  const [stopPrice, setStopPrice] = useState("");
+  const [targetPrice, setTargetPrice] = useState("");
   const [targetLevel, setTargetLevel] = useState<TargetLevel>("or_high");
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const stop: BracketStop | null = stopKind === "LEVEL" ? { kind: "LEVEL", level: stopLevel }
+    : stopKind === "PRICE" ? (positive(stopPrice) ? { kind: "PRICE", price: Number(stopPrice) } : null)
     : positive(stopPct) ? { kind: "PCT", pct: Number(stopPct) } : null;
   const target: BracketTarget | null = targetKind === "NONE" ? { kind: "NONE" }
     : targetKind === "LEVEL" ? { kind: "LEVEL", level: targetLevel }
+    : targetKind === "PRICE" ? (positive(targetPrice) ? { kind: "PRICE", price: Number(targetPrice) } : null)
     : targetKind === "PCT" ? (positive(targetPct) ? { kind: "PCT", pct: Number(targetPct) } : null)
     : positive(targetR) ? { kind: "R", r: Number(targetR) } : null;
   const sharesOk = sizing === "RISK" || isQty(shares);
@@ -74,7 +78,7 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
 
   const request: BracketRequest | null = ready ? {
     symbol_id: symbol.id, order_type: orderType, stop, target,
-    ...(sizing === "SHARES" ? { shares: String(Number(shares)) } : {}),
+    ...(sizing === "SHARES" ? { shares: shares.trim() } : {}),
     ...(orderType === "LIMIT" ? { limit_price: limit } : {}),
   } : null;
   const key = JSON.stringify(request);
@@ -135,11 +139,17 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
         <select value={stopKind} onChange={(e) => setStopKind(e.target.value as StopKind)}>
           <option value="PCT">Percent below</option>
           <option value="LEVEL">A level</option>
+          <option value="PRICE">A price</option>
         </select></label>
-      {stopKind === "PCT" ? (
+      {stopKind === "PRICE" && (
+        <label className="fld"><span>Stop price</span>
+          <input type="number" min="0" step="0.01" value={stopPrice} onChange={(e) => setStopPrice(e.target.value)} /></label>
+      )}
+      {stopKind === "PCT" && (
         <label className="fld"><span>Stop %</span>
           <input type="number" min="0" step="0.1" value={stopPct} onChange={(e) => setStopPct(e.target.value)} /></label>
-      ) : (
+      )}
+      {stopKind === "LEVEL" && (
         <label className="fld"><span>Stop level</span>
           <select value={stopLevel} onChange={(e) => setStopLevel(e.target.value as StopLevel)}>
             {STOP_LEVELS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
@@ -151,6 +161,7 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
           <option value="R">Multiple of the risk</option>
           <option value="PCT">Percent above</option>
           <option value="LEVEL">A level</option>
+          <option value="PRICE">A price</option>
           <option value="NONE">None</option>
         </select></label>
       {targetKind === "R" && (
@@ -160,6 +171,10 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
       {targetKind === "PCT" && (
         <label className="fld"><span>Target %</span>
           <input type="number" min="0" step="0.1" value={targetPct} onChange={(e) => setTargetPct(e.target.value)} /></label>
+      )}
+      {targetKind === "PRICE" && (
+        <label className="fld"><span>Target price</span>
+          <input type="number" min="0" step="0.01" value={targetPrice} onChange={(e) => setTargetPrice(e.target.value)} /></label>
       )}
       {targetKind === "LEVEL" && (
         <label className="fld"><span>Target level</span>

@@ -80,4 +80,18 @@ describe("BracketTicket", () => {
     await userEvent.click(place);
     expect(await screen.findByText("max 10 trades a day reached")).toBeInTheDocument();
   });
+
+  it("sends a fixed stop price and target price", async () => {
+    const { calls } = setup();
+    await pickAmd();
+    await userEvent.selectOptions(screen.getByLabelText("Stop"), "PRICE");
+    await userEvent.type(screen.getByLabelText("Stop price"), "98.5");
+    await userEvent.selectOptions(screen.getByLabelText("Target"), "PRICE");
+    await userEvent.type(screen.getByLabelText("Target price"), "103");
+    await waitFor(() => {
+      const last = calls.filter((c) => c.url.endsWith("/preview")).at(-1)!;
+      expect(last.body.stop).toEqual({ kind: "PRICE", price: 98.5 });
+      expect(last.body.target).toEqual({ kind: "PRICE", price: 103 });
+    });
+  });
 });
