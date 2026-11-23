@@ -60,6 +60,14 @@ def _clean_definition(definition) -> dict:
         raise ValueError(f"invalid strategy definition: {e}") from e
 
 
+def _normalized(definition: dict) -> dict:
+    """Stored definition in normalized form; the raw dict if it no longer validates."""
+    try:
+        return StrategyDef.model_validate(definition).model_dump(mode="json")
+    except ValidationError:
+        return definition
+
+
 def _clean_watchlists(s: Session, ids) -> list[int]:
     ids = list(dict.fromkeys(int(i) for i in ids))
     if ids:
@@ -95,7 +103,7 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
     new_def = None
     if definition is not None:
         new_def = _clean_definition(definition)
-        if new_def != st.definition:
+        if new_def != _normalized(st.definition):
             if is_locked(s, st.id):
                 raise StrategyLocked("this strategy has traded; duplicate it to change its rules")
         else:

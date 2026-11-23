@@ -167,3 +167,13 @@ def test_duplicate_long_name(s):
     a, b = duplicate_strategy(s, st.id), duplicate_strategy(s, st.id)
     assert len(a.name) <= 60 and len(b.name) <= 60 and len({st.name, a.name, b.name}) == 3
     assert a.definition == st.definition and a.definition is not st.definition
+
+
+def test_locked_raw_seed_definition_resubmit(s, acc):
+    st = make(s)
+    st.definition = deepcopy(SEED_RSI_DEF)  # raw, as seed.py stores it
+    s.add(Position(account_id=acc, strategy_id=st.id, symbol_id=1, shares=Decimal(1),
+                   avg_cost=Decimal(1), opened_on=D))
+    s.flush()
+    assert is_locked(s, st.id)
+    update_strategy(s, st.id, definition=deepcopy(SEED_RSI_DEF))
