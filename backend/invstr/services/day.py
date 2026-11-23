@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+import math
+from datetime import UTC, date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from invstr.accounts import get_account
 from invstr.api.schemas import jsonable
-from invstr.day.live import live_state
+from invstr.calendar import TORONTO
+from invstr.day import indicators
+from invstr.day.data import load_minutes, resample
+from invstr.day.limits import day_bounds
+from invstr.day.live import live_state, symbol_history
 from invstr.day.orders import BracketRequest, estimate_bracket, place_bracket
 from invstr.day.replay import replay_day, replay_result
 from invstr.day.scan import scan_rows as day_scan_rows
-from invstr.models import Account, DayOrder, DayReplay, Symbol
+from invstr.models import Account, DayOrder, DayReplay, IntradayBar, Symbol
 from invstr.money import qty_str
 
 NOT_DAY = "this is not a day-trading account"
-__all__ = ["day_accounts", "live_state", "order_view", "preview_bracket", "replay_day",
+__all__ = ["day_accounts", "intraday_view", "live_state", "order_view", "preview_bracket", "replay_day",
            "replay_detail", "replay_rows", "require_day", "scan_rows"]
 
 
@@ -75,3 +80,48 @@ def replay_rows(s: Session) -> list[dict]:
 
 def replay_detail(s: Session, replay_id: int) -> dict:
     return replay_result(s, replay_id)
+
+
+REL_VOLUME_DAYS = 14
+OPENING_RANGE_MINUTES = 5
+
+
+def _f(x) -> float | None:
+    return None if x is None or not math.isfinite(x) else round(float(x), 4)
+
+
+def intraday_view(s: Session, sym: Symbol, day: date | None, bar_minutes: int) -> dict:
+    """One session of a stock's stored intraday bars (default the latest stored) with VWAP,
+    the 5-minute opening range and relative volume (14 days; null until history exists).
+    ValueError for a bar size other than 1 or 5 and when no bars are stored."""
+    if bar_minutes not in (1, 5):
+        raise ValueError("bar_minutes must be 1 or 5")
+    if day is None:
+        last = s.scalar(select(func.max(IntradayBar.ts)).where(IntradayBar.symbol_id == sym.id))
+        if last is None:
+            raise ValueError(f"no intraday bars are stored for {sym.ticker}")
+        day = last.replace(tzinfo=UTC).astimezone(TORONTO).date()
+    start, end = day_bounds(day)
+    df = load_minutes(s, sym.id, start, end)
+    if df.empty:
+        raise ValueError(f"no intraday bars are stored for {sym.ticker} on {day}")
+    history, _ = symbol_history(s, day, sym, REL_VOLUME_DAYS)
+    if bar_minutes != 1:
+        df = resample(df, bar_minutes)
+        history = None if history is None else resample(history, bar_minutes)
+    vwap = indicators.vwap(df)
+    rel = indicators.relative_volume(df, history, REL_VOLUME_DAYS)
+    orh = indicators.opening_range_high(df, OPENING_RANGE_MINUTES).dropna()
+    orl = indicators.opening_range_low(df, OPENING_RANGE_MINUTES).dropna()
+    bars = []
+    for ts, r in df.iterrows():
+        bars.append({"ts": ts.isoformat() + "Z", "time": ts.tz_localize("UTC").tz_convert(TORONTO)
+                     .strftime("%H:%M"), "open": _f(r["open"]), "high": _f(r["high"]),
+                     "low": _f(r["low"]), "close": _f(r["close"]), "volume": int(r["volume"]),
+                     "vwap": _f(vwap[ts]), "rel_volume": _f(rel[ts])})
+    return {"symbol_id": sym.id, "ticker": sym.ticker, "currency": sym.currency,
+            "date": day.isoformat(), "bar_minutes": bar_minutes,
+            "source": str(df["source"].iloc[-1]), "bars": bars,
+            "opening_range": {"minutes": OPENING_RANGE_MINUTES,
+                              "high": _f(orh.iloc[0]) if len(orh) else None,
+                              "low": _f(orl.iloc[0]) if len(orl) else None}}

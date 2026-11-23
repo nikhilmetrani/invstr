@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
-from datetime import timedelta
+from datetime import date, timedelta
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from sqlalchemy import func, select
 
+from invstr.accounts import get_account as get_acc
 from invstr.api.schemas import jsonable, open_position_views, pending_order_views, trade_view
 from invstr.data.store import get_frame
 from invstr.engine.signals import fundable_flags, visible_signals
@@ -29,6 +30,15 @@ from invstr.paper.cash import balances
 from invstr.paper.plans import attention
 from invstr.services.accounts import settings_view, summary_rows
 from invstr.services.claude_actions import list_actions
+from invstr.services.day import (
+    intraday_view,
+    live_state,
+    replay_day,
+    replay_detail,
+    replay_rows,
+    require_day,
+    scan_rows,
+)
 from invstr.services.plans import plan_row
 from invstr.services.scorecard import scorecard
 from invstr.services.status import status_view
@@ -59,6 +69,14 @@ def _num(x) -> float | None:
     return None if x is None or not math.isfinite(x) else round(float(x), 4)
 
 
+def _kind(kind: str | None, *, allow_none: bool = False) -> str | None:
+    if kind is None and allow_none:
+        return None
+    if kind not in ("INVESTING", "DAY"):
+        raise ValueError("kind must be INVESTING or DAY")
+    return kind
+
+
 def register_read_tools(server: MCPServer, state) -> None:
     def run(fn):
         return with_session(state, fn)
@@ -73,6 +91,7 @@ def register_read_tools(server: MCPServer, state) -> None:
             for r in rows:
                 bal = balances(s, as_of=d, account_id=r["account_id"])
                 out.append({"id": r["account_id"], "name": r["name"], "platform": r["platform"],
+                            "kind": r["kind"],
                             "total_cad": r["total_cad"], "change_pct": r["change_pct"],
                             "cad_cash": bal["CAD"], "usd_cash": bal["USD"]})
             return {"accounts": jsonable(out)}
@@ -97,7 +116,8 @@ def register_read_tools(server: MCPServer, state) -> None:
                                  "created_by": pos.created_by, "reason": pos.reason})
             bal = balances(s, as_of=d, account_id=account_id)
             return jsonable({
-                "id": account_id, "settings": settings_view(s, account_id),
+                "id": account_id, "kind": get_acc(s, account_id).kind,
+                "settings": settings_view(s, account_id),
                 "cad_cash": bal["CAD"], "usd_cash": bal["USD"], "holdings": holdings,
                 "pending_orders": pending_order_views(s, account_id=account_id)})
         return run(go)
@@ -157,25 +177,27 @@ def register_read_tools(server: MCPServer, state) -> None:
         return run(go)
 
     @server.tool(annotations=READ_ONLY)
-    def list_strategies(include_archived: bool = False) -> dict:
-        """Strategies with their rules in plain words and as data, watchlists, active /
+    def list_strategies(include_archived: bool = False, kind: str | None = None) -> dict:
+        """Strategies (`kind` INVESTING or DAY; default both) with their rules in plain words and as data, watchlists, active /
         archived / locked (locked = traded, rules can no longer change), trade stats and open
         value."""
         def go(s):
             d = today(state)
-            rows = strategy_rows(s, archived=False, today=d, kind=None)
+            k = _kind(kind, allow_none=True)
+            rows = strategy_rows(s, archived=False, today=d, kind=k)
             if include_archived:
-                rows += strategy_rows(s, archived=True, today=d, kind=None)
+                rows += strategy_rows(s, archived=True, today=d, kind=k)
             return {"strategies": [{**r, "rules": describe_rules(r["kind"], r["definition"])}
                                    for r in rows]}
         return run(go)
 
     @server.tool(annotations=READ_ONLY)
-    def compare_strategies(include_all: bool = False) -> dict:
+    def compare_strategies(include_all: bool = False, kind: str = "INVESTING") -> dict:
         """Compare test accounts (those with auto trading on; every account with
-        include_all): return %, largest drop, win rate, average gain / loss, how invested."""
+        include_all) of `kind` INVESTING (default) or DAY: return %, largest drop, win rate,
+        average gain / loss, how invested; day accounts add trades per day."""
         return run(lambda s: {"accounts": compare_rows(
-            s, include_all=include_all, today=today(state))})
+            s, include_all=include_all, today=today(state), kind=_kind(kind))})
 
     @server.tool(annotations=READ_ONLY)
     def claude_scorecard() -> dict:
@@ -293,3 +315,46 @@ def register_read_tools(server: MCPServer, state) -> None:
         """The data gateway, the latest daily run (and whether one is running now) and any
         run problems."""
         return run(lambda s: status_view(state, s))
+
+    @server.tool(annotations=READ_ONLY)
+    def get_day_live(account_id: int) -> dict:
+        """The live state of a day-trading account now: pnl, limits used (daily loss, trades,
+        open positions), cash, open positions, today's trades, the scan and recent events.
+        `delayed` says the prices are late. Day orders can only be placed by the owner."""
+        def go(s):
+            require_day(s, account_id)
+            return jsonable(live_state(s, account_id, now=state.clock()))
+        return run(go)
+
+    @server.tool(annotations=READ_ONLY)
+    def get_day_scans(date: date | None = None) -> dict:
+        """The day's scan picks (stocks the day-trading scan chose) by market and rank, with
+        gap % and relative volume. Default today."""
+        return run(lambda s: {"scans": scan_rows(s, date or today(state))})
+
+    @server.tool(annotations=READ_ONLY)
+    def list_replays() -> dict:
+        """Replays of day strategies over recent days, newest first, with status and results
+        (return %, largest drop, win rate, trades per day, per-day P&L, source note). Replays
+        are estimates from stored 1-minute prices."""
+        return run(lambda s: {"replays": jsonable(replay_rows(s))})
+
+    @server.tool(annotations=READ_ONLY)
+    def get_replay(replay_id: int, day: date | None = None) -> dict:
+        """One replay's results; with `day`, that day's trades as well."""
+        def go(s):
+            out = jsonable(replay_detail(s, replay_id))
+            if day is not None:
+                out["day_trades"] = jsonable(replay_day(s, replay_id, day))
+            return out
+        return run(go)
+
+    @server.tool(annotations=READ_ONLY)
+    def get_intraday(ticker_or_symbol_id: int | str, date: date | None = None,
+                     bar_minutes: int = 1) -> dict:
+        """One session of stored intraday bars of a stock (default the latest stored; at most
+        one session), `bar_minutes` 1 or 5: open/high/low/close/volume with VWAP and relative
+        volume (14 days, null without history) per bar, and the 5-minute opening range high
+        and low. Times are UTC (`ts`) and Toronto (`time`)."""
+        return run(lambda s: intraday_view(s, find_symbol(s, ticker_or_symbol_id), date,
+                                           bar_minutes))

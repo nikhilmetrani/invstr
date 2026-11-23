@@ -5,7 +5,8 @@ from tests.mcp.conftest import call, tool_names
 
 READ_TOOLS = {"list_accounts", "get_account", "get_trades", "get_value_history", "list_strategies",
               "compare_strategies", "get_signals", "list_plans", "get_stock", "get_status",
-              "get_cash_ledger", "claude_scorecard", "claude_actions"}
+              "get_cash_ledger", "claude_scorecard", "claude_actions", "get_day_live",
+              "get_day_scans", "list_replays", "get_replay", "get_intraday"}
 
 
 def test_read_mode_lists_exactly_the_read_tools(server):

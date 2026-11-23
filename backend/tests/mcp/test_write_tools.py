@@ -28,7 +28,7 @@ LINKED = "This account is linked to Wealthsimple; the next import replaces its h
 BUSY = "invstr is busy (a daily run or price fetch is in progress); try again shortly"
 WRITE_TOOLS = {"place_paper_order", "cancel_paper_order", "create_strategy", "update_strategy",
                "duplicate_strategy", "set_strategy_active", "archive_strategy",
-               "start_strategy_test", "save_plan", "add_to_watchlist", "remove_from_watchlist"}
+               "start_strategy_test", "start_replay", "save_plan", "add_to_watchlist", "remove_from_watchlist"}
 BUY = {"account_id": 1, "ticker_or_symbol_id": "AAA", "side": "BUY", "shares": "5",
        "reason": "RSI is low and the trend is up"}
 NEW_DEF = {"buy_all": [{"left": {"kind": "indicator", "indicator": "rsi", "params": {"period": 14}},

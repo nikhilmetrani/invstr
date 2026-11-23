@@ -65,7 +65,7 @@ Set `MCP: "off"` (quoted: unquoted, YAML reads `off` as false) or remove the lin
 
 ## What Claude can change and how you approve it
 
-In `write` mode Claude can place and cancel paper orders, create, edit, duplicate, pause and archive strategies, start strategy tests, save holding plans and change watchlists. It cannot do anything outside invstr, and it never places real orders. Each change takes two calls:
+In `write` mode Claude can place and cancel paper orders (investing accounts only), create, edit, duplicate, pause and archive strategies, start strategy tests, create and edit day-trading strategies, start replays of them, save holding plans and change watchlists. It cannot do anything outside invstr, and it never places real orders. Each change takes two calls:
 
 1. **Preview.** Claude calls the tool without a `token`. Nothing is saved. invstr returns a one-line `summary` of what would happen, with the numbers (shares, estimated cost, stop, warnings), and a `token` valid for 10 minutes. Claude should show you this line.
 2. **Confirm.** Claude calls the tool again with the same arguments plus that `token` and the `summary`. Claude Desktop shows you this call, summary included, and asks you to approve it. Approve change tools each time; never choose "Always allow" for them, or Claude can apply changes without you reading them.
@@ -77,3 +77,12 @@ Every applied change is logged. Look under Activity > "Actions by Claude" (on an
 ## What Claude can read
 
 Accounts (value, cash, return, settings), holdings with stops and plan links, pending orders, trades, value history, strategies (rules in plain words, stats, open value), the comparison of test accounts, signals with whether each account acted, skipped or could not fund them, holding plans, stored prices with the indicator values the rules use (60 sessions by default, up to 400), the run status, Claude's own scorecard (`claude_scorecard`: the holdings and strategies Claude created next to your manual ones, since Claude's first order) and the log of what Claude changed (`claude_actions`, shown in the app on the Activity page as "Actions by Claude"). History tools return the last 90 days and 100 rows by default and page with `limit` / `offset`.
+
+### Day trading
+
+Claude can read day-trading accounts and results, and write day strategies, but it **cannot place, cancel or sell day orders**: there is no tool for that, and `place_paper_order` refuses a day-trading account. Day orders are yours to place on the Day page; auto trading accounts place them from their strategies.
+
+- Read: `get_day_live(account_id)` (pnl, limits used, positions, trades, scan, events), `get_day_scans(date)` (the morning picks), `list_replays` and `get_replay(replay_id, day)` (results of replays; replay accounts are hidden everywhere else), `get_intraday(ticker_or_symbol_id, date, bar_minutes)` (one session of stored 1- or 5-minute bars with VWAP, the 5-minute opening range and 14-day relative volume), and `list_strategies` / `compare_strategies` with `kind` `DAY` or `INVESTING`. `list_accounts` and `get_account` show each account's `kind`.
+- Write (two-step as above): `create_strategy` with `kind: "DAY"`, `update_strategy`, `duplicate_strategy`, `set_strategy_active` and `archive_strategy` work for day strategies. `start_strategy_test` on a day strategy opens a day account with C$25,000 + US$25,000 and says in the preview which limits apply and whether a paused strategy will be activated. `start_replay(strategy_id, days, account_id)` runs the strategy over its last sessions in the background (one replay at a time); the preview says how many of the requested days can be replayed (Yahoo keeps about 7 days of 1-minute prices) and which stocks are used.
+
+Replays and day tests are estimates; see `docs/day-trading.md` for how they are computed.

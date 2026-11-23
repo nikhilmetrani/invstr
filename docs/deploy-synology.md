@@ -62,7 +62,7 @@ Day trading needs intraday bars and scanner rows from the gateway. Run this once
 docker exec <app container> python -m invstr.day.check
 ```
 
-It prints one line per test: 1-minute bars for AAPL and RY (TSX) for today or the last session, marked `delayed` or `live`, and whether the US and Canadian scanner locations return rows. `OK` means that part works. `FAILED (...)` names the problem (gateway unreachable, client id in use). "no bars" or "no rows" usually means a missing market data subscription, or the market is closed for scanners. Where IBKR can't serve, the app uses Yahoo (1-minute bars for about 7 days, 5-minute for about 60; US scan only) and says so. The check is read-only and always exits 0. Intraday data uses two more client ids: `IB_CLIENT_ID`+4 (live feed and morning scan) and +5 (replay), so the gateway must allow 17-22.
+It prints one line per test: 1-minute bars for AAPL and RY (TSX) for today or the last session, marked `delayed` or `live`, and whether the US and Canadian scanner locations return rows. `OK` means that part works. `FAILED (...)` names the problem (gateway unreachable, client id in use). "no bars" or "no rows" usually means a missing market data subscription, or the market is closed for scanners. Where IBKR can't serve, the app uses Yahoo (1-minute bars for about 7 days, 5-minute for about 60; US scan only) and says so. The check is read-only and always exits 0. Which IBKR market data subscriptions make this work, and what happens without them, is in [`docs/ibkr-market-data.md`](ibkr-market-data.md). Intraday data uses two more client ids: `IB_CLIENT_ID`+4 (live feed and morning scan) and +5 (replay), so the gateway must allow 17-22.
 
 ## Backups
 

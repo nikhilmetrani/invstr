@@ -44,8 +44,10 @@ def today(state) -> date:
 
 
 def get_account_row(s, account_id: int) -> None:
-    """Raise LookupError("account N not found") for an unknown account."""
-    get_account(s, account_id)
+    """Raise LookupError("account N not found") for an unknown account; replay accounts are
+    hidden (list_replays / get_replay are the way to see them)."""
+    if get_account(s, account_id).kind == "REPLAY":
+        raise LookupError(f"account {account_id} not found")
 
 
 def find_symbol(s, ref: int | str) -> Symbol:

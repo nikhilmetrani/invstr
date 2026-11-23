@@ -1,0 +1,24 @@
+# How day-trading paper results are computed
+
+Day trading in invstr is paper trading on 1-minute prices. The live loop and replays use the same
+engine, so a replay of a strategy behaves like the live account would have. The results are
+estimates: real fills depend on the order book, which minute bars do not show.
+
+- **Fills.** An order placed during minute N fills at the open of the next minute's bar, plus
+  slippage (the account's slippage %, 0.05% by default) against you: higher for buys, lower for
+  sells. A limit order fills only if the bar trades through its price.
+- **Stop and target in the same bar.** If one bar reaches both the stop and the target, the stop
+  wins: the position is sold at the stop. Bars do not say which came first, so invstr takes the
+  worse case.
+- **The bar a buy fills.** The target is not credited on the bar the buy fills in, while the stop
+  is. A bar that opens and spikes through the target could have done so before your fill; one
+  that drops through the stop could have come after it.
+- **Sell at close.** With "sell at close" on, open positions are sold on the last bar before the
+  close (Toronto 16:00), and unfilled orders are cancelled.
+- **Limits.** The daily loss limit, trades per day, open positions, position size and "no buys
+  after" are checked on every order, live and in replays.
+- **Replays are estimates.** They use the stored 1-minute prices (Yahoo keeps about 7 days; IBKR
+  more, with market data subscriptions), the morning scan as it can be rebuilt from daily prices
+  and the starter list, and no news. A replay starts with C$25,000 and US$25,000.
+- **Yahoo stand-in.** Without IBKR intraday data, Yahoo prices are delayed and cover fewer days; the
+  Day page and replay notes say so.

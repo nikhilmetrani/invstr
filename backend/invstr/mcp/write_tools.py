@@ -21,9 +21,11 @@ from mcp.types import ToolAnnotations
 from sqlalchemy import select
 
 from invstr import strategies
-from invstr.accounts import get_account
+from invstr.accounts import day_settings, get_account
+from invstr.api.routes_day import _START_LOCK, launch_replay
 from invstr.api.schemas import SymbolBody, jsonable
 from invstr.data.types import SourceUnavailable, SymbolRef
+from invstr.day.replay import replay_days, start_replay
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.mcp import confirm
 from invstr.mcp.common import find_symbol, today, with_session
@@ -46,7 +48,7 @@ from invstr.paper.plan_templates import plan_templates
 from invstr.services import watchlists
 from invstr.services.claude_actions import record_action
 from invstr.services.orders import preview_order
-from invstr.services.strategies import describe_rules, strategy_test_plan
+from invstr.services.strategies import describe_rules, start_day_test, strategy_test_plan
 from invstr.services.strategies import start_strategy_test as start_test
 from invstr.strategy.text import describe_conditions
 
@@ -96,6 +98,15 @@ def _money(v, currency: str = "CAD") -> str:
 
 def _opt_money(v, currency: str = "CAD") -> str:
     return "none" if v is None else _money(v, currency)
+
+
+def _limits_text(d) -> str:
+    loss = f"{d.max_daily_loss_value}%" if d.max_daily_loss_kind == "PCT" \
+        else _money(d.max_daily_loss_value)
+    return (f"limits: stop buying at a {loss} daily loss, {d.max_trades_per_day} trades a day, "
+            f"{d.max_open_positions} open positions, {d.max_position_pct}% of the account per "
+            f"position, no buys after {d.no_buys_after}, {d.slippage_pct}% slippage"
+            + (", sell at close" if d.sell_at_close else ""))
 
 
 def _linked(acc: Account) -> list[str]:
@@ -290,8 +301,8 @@ def _resolve_listing(state, ticker: str, currency: str) -> SymbolRef:
 
 
 def register_write_tools(server: MCPServer, state) -> None:
-    def tool(description: str):
-        return server.tool(description=description + TWO_STEP, annotations=WRITES)
+    def tool(description: str, name: str | None = None):
+        return server.tool(name=name, description=description + TWO_STEP, annotations=WRITES)
 
     @tool("Place a PAPER order (never a real one) in an account: BUY or SELL `shares` (up to 4 "
           "decimal places) of a stored stock, MARKET (fills at the next open) or LIMIT with "
@@ -311,6 +322,8 @@ def register_write_tools(server: MCPServer, state) -> None:
 
         def act(s) -> Outcome:
             acc = get_account(s, account_id)
+            if acc.kind != "INVESTING":
+                raise ValueError("day-trading accounts use bracket orders")
             sym = find_symbol(s, ticker_or_symbol_id)
             buy = side.upper() == "BUY"
             if stop_pct is not None and not buy:
@@ -368,17 +381,22 @@ def register_write_tools(server: MCPServer, state) -> None:
     @tool("Create a strategy (active at once). `definition` is like list_strategies' "
           "definition: buy_all (all must hold), sell_any (any one sells), stop_pct. "
           "`watchlist_ids` picks the stock lists it scans (empty: all watchlists). It trades "
-          "only in accounts it is assigned to; start_strategy_test gives it its own account.")
+          "only in accounts it is assigned to; start_strategy_test gives it its own account. "
+          "`kind` DAY creates a day-trading strategy: `definition` has markets, top_n, "
+          "bar_minutes, entry_from / entry_until (HH:MM), buy_all / sell_any rules on intraday "
+          "indicators, a stop and a target (copy the shape from list_strategies' DAY "
+          "definitions). Day strategies are paused until a test or the owner starts them.")
     def create_strategy(name: str, definition: dict, reason: str,
-                        watchlist_ids: list[int] | None = None,
+                        watchlist_ids: list[int] | None = None, kind: str = "INVESTING",
                         token: str | None = None, summary: str | None = None) -> dict:
         args = {"name": name, "definition": definition, "watchlist_ids": watchlist_ids,
-                "reason": reason}
+                "kind": kind, "reason": reason}
 
         def act(s) -> Outcome:
             st = strategies.create_strategy(s, name=name, definition=definition,
                                             watchlist_ids=watchlist_ids or [],
-                                            created_by=CLAUDE, reason=args["reason"])
+                                            created_by=CLAUDE, reason=args["reason"],
+                                            kind=kind.upper())
             rules = describe_rules(st.kind, st.definition)
             text = (f'Create strategy "{st.name}": {rules}; '
                     f"{_watchlists_text(s, st.watchlist_ids)} · {_lock_text(s, st.id)}")
@@ -471,14 +489,32 @@ def register_write_tools(server: MCPServer, state) -> None:
 
     @tool("Start a strategy test: a new paper account running only this strategy with auto "
           "trading on, named `name` (default: the strategy's) with `starting_cash_cad` "
-          "(default: the app's starting cash). Compare tests with compare_strategies.")
+          "(default: the app's starting cash). A DAY strategy gets a day-trading account with "
+          "C$25,000 + US$25,000 and the day limits (no `starting_cash_cad`); a paused one is "
+          "activated. Compare tests with compare_strategies.")
     def start_strategy_test(strategy_id: int, reason: str, name: str | None = None,
                             starting_cash_cad: Decimal | None = None, token: str | None = None,
                             summary: str | None = None) -> dict:
         args = {"strategy_id": strategy_id, "name": name, "starting_cash_cad": starting_cash_cad,
                 "reason": reason}
 
+        def _day_test(s) -> Outcome:
+            if starting_cash_cad is not None:
+                raise ValueError("day tests start with C$25,000 + US$25,000")
+            st, was_active = strategies.get_strategy(s, strategy_id), None
+            was_active = st.active
+            acc, _ = start_day_test(s, strategy_id, name=name, today=today(state))
+            text = (f'Start a day-trading test of strategy "{st.name}": new account "{acc.name}" '
+                    f"with C$25,000 + US$25,000, auto trading on; "
+                    f"{_limits_text(day_settings(s, acc.id))}")
+            if not was_active:
+                text += f'; the paused strategy "{st.name}" will be activated'
+            return Outcome(Preview(text, {"activates": not was_active}),
+                           {"account_id": acc.id, "name": acc.name})
+
         def act(s) -> Outcome:
+            if strategies.get_strategy(s, strategy_id).kind == "DAY":
+                return _day_test(s)
             st, _, cash_cad = strategy_test_plan(s, strategy_id, name=name,
                                                  starting_cash_cad=starting_cash_cad)
             acc = start_test(s, strategy_id, name=name, starting_cash_cad=starting_cash_cad,
@@ -489,6 +525,39 @@ def register_write_tools(server: MCPServer, state) -> None:
             return Outcome(Preview(text), {"account_id": acc.id, "name": acc.name})
 
         return jsonable(two_step(state, "start_strategy_test", args, token, summary, act))
+
+    @tool("Replay a DAY strategy over its last `days` sessions (default 20, max 60) on stored "
+          "1-minute prices: a hidden REPLAY account with C$25,000 + US$25,000 and the day "
+          "defaults (or the settings of the day account `account_id`) trades them in the "
+          "background; read the result with list_replays / get_replay. Only one replay runs at "
+          "a time. The preview states the days that can really be replayed (the price source "
+          "keeps only some days of 1-minute prices). A replay is an estimate.",
+          name="start_replay")
+    def start_replay_tool(strategy_id: int, reason: str, days: int = 20,
+                          account_id: int | None = None, token: str | None = None,
+                          summary: str | None = None) -> dict:
+        args = {"strategy_id": strategy_id, "days": days, "account_id": account_id,
+                "reason": reason}
+
+        def act(s) -> Outcome:
+            with _START_LOCK:  # same one-at-a-time check as the API
+                rep = start_replay(s, strategy_id, days=days, account_id=account_id,
+                                   created_by=CLAUDE, reason=args["reason"], today=today(state),
+                                   sources=state.replay_sources)
+            st = strategies.get_strategy(s, strategy_id)
+            n = len(replay_days(st, today(state), state.replay_sources, days))
+            cut = rep.source_note.split(";")[0] if rep.source_note else ""
+            settings = (f"the settings of {get_account(s, account_id).name}"
+                        if account_id is not None else "the day test defaults")
+            text = (f'Replay "{st.name}" over {n} of {days} days'
+                    + (f" ({cut})" if cut else "")
+                    + f" with C$25,000 + US$25,000 and {settings}; "
+                    "stocks: scan picks + watchlists + starter list")
+            return Outcome(Preview(text, {"first_day": rep.start, "last_day": rep.end}),
+                           {"replay_id": rep.id},
+                           after_commit=lambda: launch_replay(state, rep.id))
+
+        return jsonable(two_step(state, "start_replay", args, token, summary, act))
 
     @tool("Create or replace the holding plan for a stock in an account, from `body` (shaped "
           "like list_plans' plan: max_value_cad, max_loss_cad, exit_price, exits [{id?, text}], "
