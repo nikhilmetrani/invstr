@@ -1,0 +1,221 @@
+"""Day-trading orders: bracket buys (stop and target attached), sell now, cancel.
+
+Orders are paper only and fill in `day/engine.py` on a later 1-minute bar. Times are naive UTC.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from invstr.accounts import DaySettings, account_settings, day_settings, get_account
+from invstr.calendar import next_session_day, session_close_ts, session_open_ts
+from invstr.day.data import load_minutes, local_date
+from invstr.day.events import log
+from invstr.day.rules import StopSpec, TargetSpec, level_value
+from invstr.models import DayOrder, IntradayBar, Position, Strategy, Symbol
+from invstr.money import D, is_qty, px, qty_str
+from invstr.paper.valuation import account_value, fx_on_or_before
+from invstr.sizing import SizingInput, size_position, stop_for
+
+FALLBACK_STOP_PCT = Decimal(1)
+DEFAULT_OR_MINUTES = 5
+
+
+@dataclass(frozen=True)
+class BracketRequest:
+    """A bracket buy ticket. shares None means: size from the account's risk per trade."""
+
+    symbol_id: int
+    shares: Decimal | None
+    risk_sized: bool
+    order_type: Literal["MARKET", "LIMIT"]
+    limit_price: Decimal | None
+    stop: StopSpec
+    target: TargetSpec
+    strategy_id: int | None = None
+    note: str = ""
+
+    def __post_init__(self):
+        if self.order_type not in ("MARKET", "LIMIT"):
+            raise ValueError("order_type must be MARKET or LIMIT")
+        if self.order_type == "LIMIT":
+            if self.limit_price is None or not D(self.limit_price) > 0:
+                raise ValueError("a limit order needs a limit price above 0")
+        elif self.limit_price is not None:
+            raise ValueError("a market order takes no limit price")
+        if self.shares is None:
+            if not self.risk_sized:
+                raise ValueError("type the shares or size them from the risk per trade")
+        elif not (is_qty(self.shares) and D(self.shares) > 0):
+            raise ValueError("shares must be above 0 with at most 4 decimal places")
+
+
+def check_buy(s: Session, account_id: int, *, at: datetime, symbol_id: int,
+              est_cost_cad: Decimal, settings: DaySettings) -> str | None:
+    """The account limit a buy would break, in plain words, or None. Stub until Task 5."""
+    return None
+
+
+def _utc(ts: datetime) -> datetime:
+    return ts.replace(tzinfo=UTC)
+
+
+def fill_after_for(currency: str, at: datetime) -> datetime:
+    """The first bar an order placed at `at` may fill on: the next minute during the session,
+    the open before it, the next session's open after the close."""
+    day = local_date(at)
+    open_, close = session_open_ts(currency, day), session_close_ts(currency, day)
+    if open_ is None:
+        raise ValueError("the market is closed that day")
+    if at < open_:
+        return open_
+    nxt = at.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    if nxt < close:
+        return nxt
+    return session_open_ts(currency, next_session_day(currency, day))
+
+
+def _or_minutes(s: Session, strategy_id: int | None) -> int:
+    """Opening-range minutes from the strategy's or_high/or_low rules, else 5."""
+    if strategy_id is None:
+        return DEFAULT_OR_MINUTES
+    st = s.get(Strategy, strategy_id)
+    if st is None:
+        raise LookupError(f"strategy {strategy_id} not found")
+    d = st.definition or {}
+    for c in [*d.get("buy_all", []), *d.get("sell_any", [])]:
+        for side in ("left", "right"):
+            op = c.get(side) or {}
+            if op.get("indicator") in ("or_high", "or_low"):
+                return int(op["params"]["minutes"])
+    return DEFAULT_OR_MINUTES
+
+
+def _spec_json(spec, or_minutes: int) -> dict:
+    out = spec.model_dump()
+    if getattr(spec, "level", None) in ("or_low", "or_high"):
+        out["or_minutes"] = or_minutes
+    return out
+
+
+def _last_price(s: Session, symbol_id: int, at: datetime) -> Decimal | None:
+    close = s.scalar(select(IntradayBar.close).where(
+        IntradayBar.symbol_id == symbol_id, IntradayBar.ts <= at)
+        .order_by(IntradayBar.ts.desc()).limit(1))
+    return None if close is None else px(D(close))
+
+
+def _estimated_stop(s: Session, req: BracketRequest, sym: Symbol, price: Decimal,
+                    at: datetime, or_minutes: int) -> Decimal:
+    if req.stop.kind == "PCT":
+        return stop_for(price, D(req.stop.pct))
+    open_ = session_open_ts(sym.currency, local_date(at))
+    df = load_minutes(s, sym.id, open_, at + timedelta(seconds=1))
+    level = level_value(req.stop.level, df, or_minutes)
+    if not math.isnan(level):
+        stop = px(D(level) * (1 - D(req.stop.buffer_pct) / 100))
+        if 0 < stop < price:
+            return stop
+    return stop_for(price, FALLBACK_STOP_PCT)
+
+
+def _risk_shares(s: Session, account_id: int, req: BracketRequest, sym: Symbol,
+                 at: datetime, settings: DaySettings, or_minutes: int) -> Decimal:
+    price = px(req.limit_price) if req.order_type == "LIMIT" else _last_price(s, sym.id, at)
+    if price is None:
+        raise ValueError(f"no price yet for {sym.ticker}; type the shares")
+    day = local_date(at)
+    fx = fx_on_or_before(s, day)
+    if sym.currency == "USD" and fx is None:
+        raise ValueError("no USD/CAD rate yet; type the shares")
+    total = account_value(s, day, fx, account_id=account_id).total_cad
+    sizing = size_position(SizingInput(
+        portfolio_value_cad=total, risk_pct=account_settings(s, account_id).risk_pct,
+        concentration_pct=settings.max_position_pct, stop_pct=FALLBACK_STOP_PCT, price=price,
+        fx_to_cad=fx.rate if sym.currency == "USD" else Decimal(1),
+        stop_price=_estimated_stop(s, req, sym, price, at, or_minutes)))
+    if sizing.shares <= 0:
+        raise ValueError("the risk per trade buys less than 0.0001 share")
+    return sizing.shares
+
+
+def place_bracket(s: Session, account_id: int, req: BracketRequest, *, at: datetime) -> DayOrder:
+    """A PENDING bracket buy filling on the next bar after `at`. Flushes."""
+    acc = get_account(s, account_id)
+    if acc.kind not in ("DAY", "REPLAY"):
+        raise ValueError("bracket orders are for day-trading accounts only")
+    settings = day_settings(s, account_id)
+    sym = s.get(Symbol, req.symbol_id)
+    if sym is None:
+        raise LookupError(f"symbol {req.symbol_id} not found")
+    if session_open_ts(sym.currency, local_date(at)) is None:
+        raise ValueError(f"the {sym.currency} market is closed that day")
+    fill_after = fill_after_for(sym.currency, at)
+    or_minutes = _or_minutes(s, req.strategy_id)
+    shares = (req.shares if req.shares is not None
+              else _risk_shares(s, account_id, req, sym, at, settings, or_minutes))
+    est = px(req.limit_price) if req.order_type == "LIMIT" else _last_price(s, sym.id, at)
+    est_cost_cad = Decimal(0)
+    if est is not None:
+        fx = fx_on_or_before(s, local_date(at))
+        rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else Decimal(0))
+        est_cost_cad = est * shares * rate
+    reason = check_buy(s, account_id, at=at, symbol_id=sym.id, est_cost_cad=est_cost_cad,
+                       settings=settings)
+    if reason:
+        raise ValueError(reason)
+    order = DayOrder(
+        account_id=account_id, strategy_id=req.strategy_id, symbol_id=sym.id, side="BUY",
+        shares=shares, order_type=req.order_type,
+        limit_price=None if req.limit_price is None else px(req.limit_price),
+        stop=_spec_json(req.stop, or_minutes), target=_spec_json(req.target, or_minutes),
+        status="PENDING", placed_at=at, fill_after=fill_after, note=req.note)
+    s.add(order)
+    s.flush()
+    return order
+
+
+def cancel_day_order(s: Session, account_id: int, order_id: int) -> DayOrder:
+    """Cancel a PENDING order of the account. Flushes."""
+    order = s.get(DayOrder, order_id)
+    if order is None or order.account_id != account_id:
+        raise LookupError(f"order {order_id} not found")
+    if order.status != "PENDING":
+        raise ValueError(f"order {order_id} is {order.status.lower()}, not pending")
+    order.status = "CANCELLED"
+    order.note = "cancelled"
+    ticker = s.get(Symbol, order.symbol_id).ticker
+    log(s, at=datetime.now(UTC).replace(tzinfo=None), kind="INFO", account_id=account_id,
+        strategy_id=order.strategy_id, symbol_id=order.symbol_id,
+        text=f"Cancelled {ticker} {order.side.lower()} {qty_str(order.shares)}")
+    return order
+
+
+def sell_now(s: Session, account_id: int, position_id: int, *, at: datetime) -> DayOrder:
+    """A PENDING SELL MARKET order for the whole position, filling on the next bar. Flushes."""
+    pos = s.get(Position, position_id)
+    if pos is None or pos.account_id != account_id:
+        raise LookupError(f"position {position_id} not found")
+    if pos.status != "OPEN":
+        raise ValueError(f"position {position_id} is not open")
+    if s.scalar(select(DayOrder.id).where(
+            DayOrder.position_id == pos.id, DayOrder.side == "SELL",
+            DayOrder.status == "PENDING").limit(1)) is not None:
+        raise ValueError(f"position {position_id} already has a pending sell")
+    sym = s.get(Symbol, pos.symbol_id)
+    if session_open_ts(sym.currency, local_date(at)) is None:
+        raise ValueError(f"the {sym.currency} market is closed that day")
+    order = DayOrder(
+        account_id=account_id, strategy_id=pos.strategy_id, symbol_id=pos.symbol_id,
+        side="SELL", shares=pos.shares, order_type="MARKET", position_id=pos.id,
+        status="PENDING", placed_at=at, fill_after=fill_after_for(sym.currency, at))
+    s.add(order)
+    s.flush()
+    return order

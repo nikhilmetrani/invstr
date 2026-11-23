@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from types import EllipsisType
@@ -72,11 +72,13 @@ def sell_shares(
     reason: str,
     commission: Decimal,
     fx_rate: Decimal,
+    filled_at: datetime | None = None,
 ) -> Trade:
     """Sell `shares` of the position at `price`; proceeds stay in the stock's currency.
 
     A partial sell leaves the position OPEN with fewer shares (avg_cost unchanged). A full
     sell closes it (its shares stay as last held) and supersedes its NEW sell signals.
+    `filled_at` is the fill time of a day trade (naive UTC), None for daily trades.
 
     Realized P&L across partial sells sums exactly to one full sell of the same shares:
     - the price gain is booked as the cent difference of the position's cumulative
@@ -107,7 +109,7 @@ def sell_shares(
         avg_cost=pos.avg_cost,
         # P&L net of commissions (avg_cost stays price-only for the stop).
         realized_pnl=gain - commission - alloc,
-        fx_rate=fx_rate if ccy == "USD" else Decimal(1),
+        fx_rate=fx_rate if ccy == "USD" else Decimal(1), filled_at=filled_at,
     )
     s.add(trade)
     s.flush()
