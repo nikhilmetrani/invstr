@@ -362,3 +362,36 @@ class WsBulkBody(BaseModel):
         if len(set(ids)) != len(ids):
             raise ValueError("two Wealthsimple accounts can't go into the same account")
         return self
+
+
+class StrategyCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    definition: dict
+    watchlist_ids: list[int] = []
+
+
+class StrategyUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = None
+    definition: dict | None = None
+    watchlist_ids: list[int] | None = None
+    active: bool | None = None
+
+
+class StrategyTestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, Field(min_length=1, max_length=100)] | None = None
+    starting_cash_cad: Positive | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():
+            raise ValueError("name can't be blank")
+        return v and v.strip()
+
+    @field_validator("starting_cash_cad")
+    @classmethod
+    def _quantize(cls, v: Decimal | None) -> Decimal | None:
+        return None if v is None else money(v)

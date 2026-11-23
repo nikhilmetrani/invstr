@@ -178,7 +178,8 @@ def test_account_settings_duplicate_name_is_422(client):
 
 
 def test_strategies(client):
-    assert client.get("/api/strategies").json() == [{"id": 1, "name": "RSI 30/70"}]
+    rows = client.get("/api/strategies").json()
+    assert [(r["id"], r["name"]) for r in rows] == [(1, "RSI 30/70")]
 
 
 def test_dashboard_fresh_db(client):
