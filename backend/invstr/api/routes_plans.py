@@ -20,6 +20,7 @@ from invstr.models import (
 )
 from invstr.money import qty_str
 from invstr.paper import plans
+from invstr.paper.plan_templates import plan_templates
 
 router = APIRouter(prefix="/api/accounts/{account_id}/plans")
 
@@ -109,6 +110,16 @@ def list_plans(account_id: AccountDep, request: Request, s: SessionDep):
     found = s.scalars(select(HoldingPlan).where(HoldingPlan.account_id == account_id)
                       .order_by(HoldingPlan.id))
     return jsonable([_plan_row(s, p, today, items) for p in found])
+
+
+@router.get("/templates")
+def templates(account_id: AccountDep, symbol_id: int, request: Request, s: SessionDep):
+    """Ready-made plans filled in from this account's holding of the stock (not saved)."""
+    try:
+        return jsonable(plan_templates(s, account_id=account_id, symbol_id=symbol_id,
+                                       today=today_of(request)))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @router.get("/{plan_id}")

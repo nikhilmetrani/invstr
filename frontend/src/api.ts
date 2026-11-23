@@ -364,6 +364,9 @@ export const getCompare = (includeAll = false) =>
 
 // --- holding plans ---
 const plans = (a: number) => `${acct(a)}/plans`;
+export interface PlanTemplate { key: string; name: string; description: string; body: PlanBody }
+export const getPlanTemplates = (a: number, symbolId: number) =>
+  request<PlanTemplate[]>(`${plans(a)}/templates?symbol_id=${symbolId}`);
 export const getPlans = (a: number) => request<HoldingPlan[]>(plans(a));
 export const createPlan = (a: number, symbol_id: number) =>
   request<HoldingPlan>(plans(a), json("POST", { symbol_id }));

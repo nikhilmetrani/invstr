@@ -173,4 +173,39 @@ describe("PlanEditor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Exit now" }));
     expect(onExit).toHaveBeenCalled();
   });
+
+  it("fills the form from a template and saves it as new items", async () => {
+    const body = {
+      max_value_cad: "18750.00", max_loss_cad: "3800.00", exit_price: "100.0000",
+      exits: [{ text: "Restatement, or the auditor resigns" }],
+      steps: [{ amount_kind: "SHARES" as const, amount: "25.0000",
+        trigger: { kind: "EVENT" as const, text: "Risk resolved" } }],
+      reviews: [{ on: "2027-02-19", note: "Re-test the thesis" }],
+    };
+    const p = plan({ exits: [{ id: 7, text: "Old exit", hit_on: null }] });
+    const calls: { url: string; method?: string; body?: any }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+      if (url.includes("/plans/templates")) return ok([
+        { key: "events", name: "Add after the news", description: "Add only once questions are answered.", body }]);
+      if (url.endsWith("/plans") && !init?.method) return ok([p]);
+      return ok(p);
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}>
+      <PlanEditor accountId={1} symbolId={9} ticker="AAPL" onClose={() => {}} /></QueryClientProvider>);
+    await userEvent.selectOptions(await screen.findByLabelText("Template"), "events");
+    expect(screen.getByText("Add only once questions are answered.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Use this template" }));
+    expect(screen.getByLabelText("Hard exit price")).toHaveValue(100);
+    await userEvent.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const put = calls.find((c) => c.method === "PUT")!.body;
+    expect(put.max_value_cad).toBe("18750.00");
+    expect(put.exits).toEqual([{ text: "Restatement, or the auditor resigns" }]);  // old exit 7 replaced
+    expect(put.steps).toEqual([{ amount_kind: "SHARES", amount: "25.0000",
+      trigger: { kind: "EVENT", text: "Risk resolved" } }]);
+    expect(put.reviews).toEqual([{ on: "2027-02-19", note: "Re-test the thesis" }]);
+  });
 });

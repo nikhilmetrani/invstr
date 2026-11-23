@@ -137,3 +137,35 @@ def test_unknown_field_is_422_and_shares_are_trimmed(client):  # noqa: F811
         hold(s, s.get(Symbol, plan["symbol_id"]), 10, "50")
         s.commit()
     assert client.get(f"{BASE}/{plan['id']}").json()["shares"] == "10"
+
+
+def test_templates_fill_from_the_holding_and_save(client):  # noqa: F811
+    from tests.paper.helpers import FRI, bar, load_bars
+    with db(client) as s:
+        sym = symbol(s, "NV")
+        hold(s, sym, 100, "152", account_id=1)
+        load_bars(s, sym, [bar(FRI, 125.0)])
+        s.commit()
+        sid = sym.id
+    assert client.get(f"{BASE}/templates", params={"symbol_id": 999}).status_code == 404
+    rows = client.get(f"{BASE}/templates", params={"symbol_id": sid}).json()
+    assert [r["key"] for r in rows] == ["hold", "confirmation", "schedule", "events", "mixed"]
+    by = {r["key"]: r["body"] for r in rows}
+    assert (by["hold"]["max_value_cad"], by["hold"]["max_loss_cad"], by["hold"]["exit_price"]) == (
+        "12500.00", "3800.00", "114.0000")
+    assert by["hold"]["steps"] == []
+    assert [st["amount"] for st in by["confirmation"]["steps"]] == ["25.0000", "25.0000"]
+    assert by["confirmation"]["exit_price"] == "100.0000"
+    assert [st["trigger"]["on"] for st in by["schedule"]["steps"]] == [
+        "2026-12-21", "2027-01-20", "2027-02-19"]
+    assert by["schedule"]["max_value_cad"] == "25000.00"
+    assert [st["trigger"]["kind"] for st in by["mixed"]["steps"]] == ["RULES", "EVENT"]
+    plan = client.post(BASE, json={"symbol_id": sid}).json()
+    for r in rows:  # every template is a valid plan body
+        resp = client.put(f"{BASE}/{plan['id']}", json=r["body"])
+        assert resp.status_code == 200, (r["key"], resp.text)
+
+
+def test_templates_need_shares_and_a_price(client):  # noqa: F811
+    sid, _ = mk(client)  # no holding, no bars
+    assert client.get(f"{BASE}/templates", params={"symbol_id": sid}).json() == []

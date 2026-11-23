@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  closePlanReview, createPlan, deletePlan, getPlans, hitPlanExit, savePlan, skipPlanStep, tickPlanStep,
-  type HoldingPlan, type PlanBody, type PlanTrigger, type StepStatus,
+  closePlanReview, createPlan, deletePlan, getPlanTemplates, getPlans, hitPlanExit, savePlan, skipPlanStep,
+  tickPlanStep, type HoldingPlan, type PlanBody, type PlanTrigger, type PositionView, type StepStatus,
 } from "../api";
-import type { PositionView } from "../api";
 import { price, qty } from "../format";
 import Drawer from "./Drawer";
 import { Rules, condBody, newBuy, operandError, toCondForm, type CondForm } from "./ConditionRows";
@@ -27,7 +26,10 @@ const blankStep = (): StepForm => ({
   kind: "SHARES", amount: "", trig: "PRICE", op: "below", value: "", conds: [newBuy()], on: "", text: "",
 });
 
-function stepFrom(s: HoldingPlan["steps"][number]): StepForm {
+type StepLike = Pick<HoldingPlan["steps"][number], "amount_kind" | "amount" | "trigger">
+  & { id?: number; status?: StepStatus };
+
+function stepFrom(s: StepLike): StepForm {
   const t = s.trigger;
   return {
     ...blankStep(), id: s.id, kind: s.amount_kind, amount: String(s.amount), status: s.status, trig: t.kind,
@@ -44,6 +46,38 @@ const fromPlan = (p: HoldingPlan | undefined): Form => ({
   steps: (p?.steps ?? []).map(stepFrom),
   reviews: (p?.reviews ?? []).map((r) => ({ id: r.id, on: r.on, note: r.note, done_on: r.done_on, outcome: r.outcome })),
 });
+
+/** A template's body as a fresh form (no ids: everything in it is new). */
+const fromBody = (b: PlanBody): Form => ({
+  maxValue: b.max_value_cad ?? "", maxLoss: b.max_loss_cad ?? "", exitPrice: b.exit_price ?? "",
+  exits: b.exits.map((x) => ({ text: x.text, hit_on: null })),
+  steps: b.steps.map((s) => stepFrom({ amount_kind: s.amount_kind, amount: s.amount, trigger: s.trigger })),
+  reviews: b.reviews.map((r) => ({ on: r.on, note: r.note, done_on: null, outcome: "" })),
+});
+
+function Templates({ accountId, symbolId, onUse }: {
+  accountId: number; symbolId: number; onUse: (b: PlanBody) => void;
+}) {
+  const q = useQuery({ queryKey: ["plan-templates", accountId, symbolId],
+    queryFn: () => getPlanTemplates(accountId, symbolId) });
+  const [pick, setPick] = useState("");
+  const list = Array.isArray(q.data) ? q.data : [];
+  if (list.length === 0) return null;
+  const chosen = list.find((t) => t.key === pick);
+  return (
+    <div className="fld" role="group" aria-label="Templates">
+      <label>Start from a template
+        <select aria-label="Template" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">Choose…</option>
+          {list.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
+        </select>
+      </label>
+      {chosen && <p className="muted small">{chosen.description}</p>}
+      {chosen && <button type="button" className="link" onClick={() => onUse(chosen.body)}>Use this template</button>}
+      <p className="muted small">Fills in the form from your current holding. Nothing is saved until you press Save plan.</p>
+    </div>
+  );
+}
 
 const stepLocked = (s: StepForm) => s.status === "ORDERED" || s.status === "DONE";
 
@@ -180,6 +214,10 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
       )}
       {positions.length > 0 && f.exits.some((x) => x.hit_on) && (
         <button type="button" className="link" onClick={onExit}>Exit now</button>
+      )}
+
+      {!f.steps.some(stepLocked) && !f.reviews.some((r) => r.done_on) && !f.exits.some((x) => x.hit_on) && (
+        <Templates accountId={accountId} symbolId={symbolId} onUse={(b) => { setF(fromBody(b)); setError(null); }} />
       )}
 
       <label className="fld">Max value (CAD)
