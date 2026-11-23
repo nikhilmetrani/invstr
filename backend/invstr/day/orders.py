@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
+import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -63,22 +64,18 @@ def check_buy(s: Session, account_id: int, *, at: datetime, symbol_id: int,
     return None
 
 
-def _utc(ts: datetime) -> datetime:
-    return ts.replace(tzinfo=UTC)
-
-
 def fill_after_for(currency: str, at: datetime) -> datetime:
-    """The first bar an order placed at `at` may fill on: the next minute during the session,
-    the open before it, the next session's open after the close."""
+    """The first bar an order placed at `at` may fill on: the open before it, the next minute
+    during the session, else (after the close, a weekend or a holiday) the next session's
+    open. The session date of this bar is the day the order counts toward."""
     day = local_date(at)
     open_, close = session_open_ts(currency, day), session_close_ts(currency, day)
-    if open_ is None:
-        raise ValueError("the market is closed that day")
-    if at < open_:
-        return open_
-    nxt = at.replace(second=0, microsecond=0) + timedelta(minutes=1)
-    if nxt < close:
-        return nxt
+    if open_ is not None:
+        if at < open_:
+            return open_
+        nxt = at.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        if nxt < close:
+            return nxt
     return session_open_ts(currency, next_session_day(currency, day))
 
 
@@ -112,22 +109,32 @@ def _last_price(s: Session, symbol_id: int, at: datetime) -> Decimal | None:
     return None if close is None else px(D(close))
 
 
+def stop_from_spec(spec: dict, price: Decimal, df: pd.DataFrame | None) -> Decimal | None:
+    """The stop for a buy at `price` from a stored stop spec; a LEVEL is read from `df` (the
+    session's bars before the fill). None when the level is not usable (no bars, NaN, or not
+    below the price): the caller falls back to a 1% stop."""
+    if spec["kind"] == "PCT":
+        return stop_for(price, D(spec["pct"]))
+    if df is None:
+        return None
+    level = level_value(spec["level"], df, spec.get("or_minutes", DEFAULT_OR_MINUTES))
+    if math.isnan(level):
+        return None
+    stop = px(D(level) * (1 - D(spec.get("buffer_pct", 0)) / 100))
+    return stop if 0 < stop < price else None
+
+
 def _estimated_stop(s: Session, req: BracketRequest, sym: Symbol, price: Decimal,
-                    at: datetime, or_minutes: int) -> Decimal:
-    if req.stop.kind == "PCT":
-        return stop_for(price, D(req.stop.pct))
-    open_ = session_open_ts(sym.currency, local_date(at))
+                    at: datetime, fill_after: datetime, or_minutes: int) -> Decimal:
+    open_ = session_open_ts(sym.currency, local_date(fill_after))
     df = load_minutes(s, sym.id, open_, at + timedelta(seconds=1))
-    level = level_value(req.stop.level, df, or_minutes)
-    if not math.isnan(level):
-        stop = px(D(level) * (1 - D(req.stop.buffer_pct) / 100))
-        if 0 < stop < price:
-            return stop
-    return stop_for(price, FALLBACK_STOP_PCT)
+    stop = stop_from_spec(_spec_json(req.stop, or_minutes), price, df)
+    return stop_for(price, FALLBACK_STOP_PCT) if stop is None else stop
 
 
 def _risk_shares(s: Session, account_id: int, req: BracketRequest, sym: Symbol,
-                 at: datetime, settings: DaySettings, or_minutes: int) -> Decimal:
+                 at: datetime, fill_after: datetime, settings: DaySettings,
+                 or_minutes: int) -> Decimal:
     price = px(req.limit_price) if req.order_type == "LIMIT" else _last_price(s, sym.id, at)
     if price is None:
         raise ValueError(f"no price yet for {sym.ticker}; type the shares")
@@ -140,7 +147,7 @@ def _risk_shares(s: Session, account_id: int, req: BracketRequest, sym: Symbol,
         portfolio_value_cad=total, risk_pct=account_settings(s, account_id).risk_pct,
         concentration_pct=settings.max_position_pct, stop_pct=FALLBACK_STOP_PCT, price=price,
         fx_to_cad=fx.rate if sym.currency == "USD" else Decimal(1),
-        stop_price=_estimated_stop(s, req, sym, price, at, or_minutes)))
+        stop_price=_estimated_stop(s, req, sym, price, at, fill_after, or_minutes)))
     if sizing.shares <= 0:
         raise ValueError("the risk per trade buys less than 0.0001 share")
     return sizing.shares
@@ -155,12 +162,10 @@ def place_bracket(s: Session, account_id: int, req: BracketRequest, *, at: datet
     sym = s.get(Symbol, req.symbol_id)
     if sym is None:
         raise LookupError(f"symbol {req.symbol_id} not found")
-    if session_open_ts(sym.currency, local_date(at)) is None:
-        raise ValueError(f"the {sym.currency} market is closed that day")
     fill_after = fill_after_for(sym.currency, at)
     or_minutes = _or_minutes(s, req.strategy_id)
     shares = (req.shares if req.shares is not None
-              else _risk_shares(s, account_id, req, sym, at, settings, or_minutes))
+              else _risk_shares(s, account_id, req, sym, at, fill_after, settings, or_minutes))
     est = px(req.limit_price) if req.order_type == "LIMIT" else _last_price(s, sym.id, at)
     est_cost_cad = Decimal(0)
     if est is not None:
@@ -182,8 +187,10 @@ def place_bracket(s: Session, account_id: int, req: BracketRequest, *, at: datet
     return order
 
 
-def cancel_day_order(s: Session, account_id: int, order_id: int) -> DayOrder:
-    """Cancel a PENDING order of the account. Flushes."""
+def cancel_day_order(s: Session, account_id: int, order_id: int,
+                     at: datetime | None = None) -> DayOrder:
+    """Cancel a PENDING order of the account; the event is logged at `at` (default now).
+    Flushes."""
     order = s.get(DayOrder, order_id)
     if order is None or order.account_id != account_id:
         raise LookupError(f"order {order_id} not found")
@@ -192,7 +199,7 @@ def cancel_day_order(s: Session, account_id: int, order_id: int) -> DayOrder:
     order.status = "CANCELLED"
     order.note = "cancelled"
     ticker = s.get(Symbol, order.symbol_id).ticker
-    log(s, at=datetime.now(UTC).replace(tzinfo=None), kind="INFO", account_id=account_id,
+    log(s, at=at or datetime.now(UTC).replace(tzinfo=None), kind="INFO", account_id=account_id,
         strategy_id=order.strategy_id, symbol_id=order.symbol_id,
         text=f"Cancelled {ticker} {order.side.lower()} {qty_str(order.shares)}")
     return order
@@ -210,8 +217,6 @@ def sell_now(s: Session, account_id: int, position_id: int, *, at: datetime) -> 
             DayOrder.status == "PENDING").limit(1)) is not None:
         raise ValueError(f"position {position_id} already has a pending sell")
     sym = s.get(Symbol, pos.symbol_id)
-    if session_open_ts(sym.currency, local_date(at)) is None:
-        raise ValueError(f"the {sym.currency} market is closed that day")
     order = DayOrder(
         account_id=account_id, strategy_id=pos.strategy_id, symbol_id=pos.symbol_id,
         side="SELL", shares=pos.shares, order_type="MARKET", position_id=pos.id,

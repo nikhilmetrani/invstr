@@ -3,10 +3,12 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from invstr.accounts import update_day_settings
+from invstr.accounts import day_settings, update_day_settings
 from invstr.calendar import session_close_ts
-from invstr.day.orders import place_bracket
-from invstr.models import FxRate, Position, Trade
+from invstr.day.data import store_minutes
+from invstr.day.engine import close_session
+from invstr.day.orders import place_bracket, sell_now
+from invstr.models import DayOrder, FxRate, Position, Trade
 from invstr.money import px
 from tests.day.test_orders import (
     CLOSE,
@@ -157,3 +159,38 @@ def test_buy_filled_on_a_bar_is_checked_for_its_stop_only(s):
     run(s, acc, sym, mb("10:06", 100.0, h=100.1, lo=98.0))  # stop touched on the fill bar
     p2 = s.get(Position, o2.position_id)
     assert p2.status == "CLOSED" and sells(s, p2)[0].reason == "STOP"
+
+
+def test_close_session_without_a_final_bar_uses_the_last_stored_bar(s):
+    acc = day_account(s)
+    sym = symbol(s, "SHOP")
+    pos = bought(s, acc, sym)
+    store_minutes(s, sym.id, [mb("15:50", 100.4, c=100.3)], "yahoo")
+    run(s, acc, sym, mb("15:50", 100.4, c=100.3))
+    assert pos.status == "OPEN"
+    close_session(s, acc.id, sym.id, close_ts=CLOSE, last_bar=None,
+                  settings=day_settings(s, acc.id))
+    [t] = sells(s, pos)
+    assert (t.reason, t.price, t.filled_at) == ("CLOSE", px(Decimal("100.3") * SLIP),
+                                                utc("15:59"))
+    assert "SHOP had no bar at the close; used its last price 100.30 from 15:50" in events(
+        s, acc)
+
+
+def test_close_cancels_pending_sell_of_a_position_it_sells(s):
+    acc = day_account(s)
+    sym = symbol(s, "SHOP")
+    pos = bought(s, acc, sym)
+    late = sell_now(s, acc.id, pos.id, at=utc("15:59").replace(second=30))
+    assert late.fill_after == utc("09:30", date(2026, 11, 24))  # after today's last bar
+    run(s, acc, sym, mb("15:59", 100.5))
+    assert pos.status == "CLOSED" and sells(s, pos)[0].reason == "CLOSE"
+    assert s.get(DayOrder, late.id).status == "CANCELLED"
+
+
+def test_no_trade_uses_the_limit_reason(s):
+    acc = day_account(s)
+    sym = symbol(s, "SHOP")
+    bought(s, acc, sym, order_type="LIMIT", limit="101")
+    run(s, acc, sym, mb("15:59", 100.5))
+    assert "LIMIT" not in set(s.scalars(select(Trade.reason)))

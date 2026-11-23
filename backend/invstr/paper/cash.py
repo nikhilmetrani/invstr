@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invstr.accounts import account_settings
-from invstr.fees import FxFee, fee_cad
+from invstr.fees import FxFee, cad_needed_for_usd, fee_cad
 from invstr.models import AccountFlow, CashEntry, Order, Symbol
 from invstr.money import cash
 
@@ -139,6 +139,30 @@ def convert(
     s.add_all(entries)
     s.flush()
     return entries
+
+
+def book_buy_cash(s: Session, *, account_id: int, trade_id: int, currency: str, cost: Decimal,
+                  commission: Decimal, bal: dict[str, Decimal], rate: Decimal, fee: FxFee,
+                  on: date) -> None:
+    """Book a buy's cash: the cost and commission in the stock's currency. For a USD buy,
+    first convert the USD shortfall from CAD (with the FX fee); `bal` is the spendable cash
+    the fill was sized against. Flushes."""
+    if currency == "USD":
+        shortfall = cost + commission - bal["USD"]
+        if shortfall > 0:
+            # Guaranteed by the fill's sizing; re-checked against spendable CAD first.
+            if bal["CAD"] - cad_needed_for_usd(shortfall, rate, fee) < 0:
+                raise InsufficientCash(f"shortfall conversion for trade {trade_id} unaffordable")
+            for e in convert(s, account_id=account_id, from_ccy="CAD", to_ccy="USD",
+                             amount=cash(shortfall), amount_is="to", rate=rate, fee=fee,
+                             on=on, note=f"auto-convert for trade {trade_id}"):
+                e.trade_id = trade_id
+    s.add(CashEntry(account_id=account_id, date=on, currency=currency, amount=-cost,
+                    kind="BUY", trade_id=trade_id))
+    if commission > 0:
+        s.add(CashEntry(account_id=account_id, date=on, currency=currency,
+                        amount=-commission, kind="COMMISSION", trade_id=trade_id))
+    s.flush()
 
 
 def fx_charges_total(s: Session, *, account_id: int) -> Decimal:

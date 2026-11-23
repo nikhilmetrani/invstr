@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pandas as pd
@@ -17,14 +17,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invstr.accounts import DaySettings, account_settings
+from invstr.calendar import TORONTO
 from invstr.day.data import MinuteBar, local_date
 from invstr.day.events import log
-from invstr.day.orders import DEFAULT_OR_MINUTES, FALLBACK_STOP_PCT
+from invstr.day.orders import DEFAULT_OR_MINUTES, FALLBACK_STOP_PCT, stop_from_spec
 from invstr.day.rules import level_value
-from invstr.fees import FxFee, cad_needed_for_usd, fx_fee_of
-from invstr.models import CashEntry, DayEvent, DayOrder, Position, Symbol, Trade
+from invstr.fees import FxFee, fx_fee_of
+from invstr.models import DayEvent, DayOrder, IntradayBar, Position, Symbol, Trade
 from invstr.money import D, cash, px, qty_str
-from invstr.paper.cash import InsufficientCash, convert, spendable
+from invstr.paper.cash import book_buy_cash, spendable
 from invstr.paper.orders import max_affordable_shares
 from invstr.paper.positions import sell_shares
 from invstr.paper.valuation import fx_on_or_before
@@ -87,21 +88,11 @@ def _sell_price(c: _Ctx, base: Decimal) -> Decimal:
     return px(base * (1 - c.slip / 100))
 
 
-def _level(spec: dict, before: pd.DataFrame | None) -> float:
-    if before is None:
-        return float("nan")
-    return level_value(spec["level"], before, spec.get("or_minutes", DEFAULT_OR_MINUTES))
-
-
 def _stop_at_fill(c: _Ctx, order: DayOrder, price: Decimal, before, ticker: str) -> Decimal:
     spec = order.stop or {"kind": "PCT", "pct": float(FALLBACK_STOP_PCT)}
-    if spec["kind"] == "PCT":
-        return stop_for(price, D(spec["pct"]))
-    level = _level(spec, before)
-    if not math.isnan(level):
-        stop = px(D(level) * (1 - D(spec.get("buffer_pct", 0)) / 100))
-        if 0 < stop < price:
-            return stop
+    stop = stop_from_spec(spec, price, before)
+    if stop is not None:
+        return stop
     c.log("INFO", f"{ticker}: {_LEVEL_NAMES[spec['level']]} not usable for the stop, "
                   f"used a 1% stop", order.strategy_id)
     return stop_for(price, FALLBACK_STOP_PCT)
@@ -117,7 +108,8 @@ def _target_at_fill(c: _Ctx, order: DayOrder, price: Decimal, stop: Decimal, bef
         return px(price * (1 + D(spec["pct"]) / 100))
     if kind == "R":
         return px(price + D(spec["r"]) * (price - stop))
-    level = _level(spec, before)
+    level = (float("nan") if before is None else
+             level_value(spec["level"], before, spec.get("or_minutes", DEFAULT_OR_MINUTES)))
     if not math.isnan(level) and px(D(level)) > price:
         return px(D(level))
     c.log("INFO", f"{ticker}: {_LEVEL_NAMES[spec['level']]} not usable for the target, "
@@ -157,21 +149,9 @@ def _fill_buy(s: Session, c: _Ctx, order: DayOrder, price: Decimal,
                   commission=c.commission, fx_rate=rate, filled_at=c.bar.ts)
     s.add(trade)
     s.flush()
-    cost = cash(price * n)
-    if usd:
-        shortfall = cost + c.commission - bal["USD"]
-        if shortfall > 0:
-            if bal["CAD"] - cad_needed_for_usd(shortfall, rate, c.fee) < 0:
-                raise InsufficientCash(f"shortfall conversion for trade {trade.id} unaffordable")
-            for e in convert(s, account_id=c.account_id, from_ccy="CAD", to_ccy="USD",
-                             amount=cash(shortfall), amount_is="to", rate=rate, fee=c.fee,
-                             on=c.day, note=f"auto-convert for trade {trade.id}"):
-                e.trade_id = trade.id
-    s.add(CashEntry(account_id=c.account_id, date=c.day, currency=sym.currency, amount=-cost,
-                    kind="BUY", trade_id=trade.id))
-    if c.commission > 0:
-        s.add(CashEntry(account_id=c.account_id, date=c.day, currency=sym.currency,
-                        amount=-c.commission, kind="COMMISSION", trade_id=trade.id))
+    book_buy_cash(s, account_id=c.account_id, trade_id=trade.id, currency=sym.currency,
+                  cost=cash(price * n), commission=c.commission, bal=bal, rate=rate, fee=c.fee,
+                  on=c.day)
     order.status, order.filled_at = "FILLED", c.bar.ts
     order.position_id, order.trade_id = pos.id, trade.id
     s.flush()
@@ -225,6 +205,16 @@ def _open_positions(s: Session, account_id: int, symbol_id: int) -> list[Positio
         Position.status == "OPEN").order_by(Position.id)))
 
 
+def _context(s: Session, account_id: int, sym: Symbol, bar: MinuteBar,
+             settings: DaySettings) -> _Ctx:
+    day = local_date(bar.ts)
+    fx = fx_on_or_before(s, day)
+    return _Ctx(s=s, account_id=account_id, sym=sym, bar=bar, day=day,
+                slip=settings.slippage_pct,
+                commission=cash(account_settings(s, account_id).commission_per_trade),
+                fee=fx_fee_of(s, account_id), rate=None if fx is None else fx.rate, events=[])
+
+
 def process_bar(s: Session, account_id: int, symbol_id: int, bar: MinuteBar, *,
                 settings: DaySettings, close_ts: datetime,
                 day_df: pd.DataFrame | None = None) -> list[DayEvent]:
@@ -232,14 +222,9 @@ def process_bar(s: Session, account_id: int, symbol_id: int, bar: MinuteBar, *,
 
     `close_ts` is the stock's market close that day (naive UTC). `day_df` holds that stock's
     session bars up to and including `bar` (for LEVEL stops and targets; levels use only the
-    bars before the fill bar)."""
+    bars before the fill bar). On the last bar before the close it runs `close_session`."""
     sym = s.get(Symbol, symbol_id)
-    day = local_date(bar.ts)
-    fx = fx_on_or_before(s, day)
-    c = _Ctx(s=s, account_id=account_id, sym=sym, bar=bar, day=day, slip=settings.slippage_pct,
-             commission=cash(account_settings(s, account_id).commission_per_trade),
-             fee=fx_fee_of(s, account_id), rate=None if fx is None else fx.rate, events=[])
-
+    c = _context(s, account_id, sym, bar, settings)
     due = list(s.scalars(select(DayOrder).where(
         DayOrder.account_id == account_id, DayOrder.symbol_id == symbol_id,
         DayOrder.status == "PENDING", DayOrder.fill_after <= bar.ts).order_by(DayOrder.id)))
@@ -251,19 +236,62 @@ def process_bar(s: Session, account_id: int, symbol_id: int, bar: MinuteBar, *,
 
     for pos in _open_positions(s, account_id, symbol_id):
         _check_exits(s, c, pos)
-
+    s.flush()
     if bar.ts >= close_ts - timedelta(minutes=1):
+        c.events += close_session(s, account_id, symbol_id, close_ts=close_ts, last_bar=bar,
+                                  settings=settings)
+    return c.events
+
+
+def close_session(s: Session, account_id: int, symbol_id: int, *, close_ts: datetime,
+                  last_bar: MinuteBar | None, settings: DaySettings) -> list[DayEvent]:
+    """The stock's close for an account: cancel its orders unfilled by the close and, when
+    sell at close applies, sell its OPEN positions at `last_bar`'s close. Without a last bar
+    (none near the close), the latest stored bar's close is used, with an INFO note.
+    Pending sells of a position sold here are cancelled too. Only flushes."""
+    sym = s.get(Symbol, symbol_id)
+    final_ts = close_ts - timedelta(minutes=1)
+    note = None
+    if last_bar is None:
+        row = s.scalar(select(IntradayBar).where(
+            IntradayBar.symbol_id == symbol_id, IntradayBar.ts < close_ts)
+            .order_by(IntradayBar.ts.desc()).limit(1))
+        if row is not None:
+            last_bar = MinuteBar(final_ts, row.close, row.close, row.close, row.close, 0)
+            note = (f"{sym.ticker} had no bar at the close; used its last price "
+                    f"{_fmt(D(str(row.close)))} from {_toronto_hhmm(row.ts)}")
+    c = _context(s, account_id, sym,
+                 last_bar or MinuteBar(final_ts, 0.0, 0.0, 0.0, 0.0, 0), settings)
+    for order in s.scalars(select(DayOrder).where(
+            DayOrder.account_id == account_id, DayOrder.symbol_id == symbol_id,
+            DayOrder.status == "PENDING", DayOrder.fill_after <= close_ts)
+            .order_by(DayOrder.id)):
+        order.status, order.note = "CANCELLED", NOT_FILLED_BY_CLOSE
+        c.log("INFO", f"Cancelled {sym.ticker} {order.side.lower()} "
+                      f"{qty_str(order.shares)}: {NOT_FILLED_BY_CLOSE}", order.strategy_id)
+    positions = _open_positions(s, account_id, symbol_id)
+    if not (positions and sell_at_close_applies(settings, local_date(final_ts))):
+        s.flush()
+        return c.events
+    if last_bar is None:
+        c.log("INFO", f"{sym.ticker} has no price; not sold at the close")
+        s.flush()
+        return c.events
+    if note:
+        c.log("INFO", note)
+    for pos in positions:
+        trade = _sell(s, c, pos, _sell_price(c, D(str(last_bar.close))), "CLOSE")
+        c.log("SELL", f"{sym.ticker} sold at the close, {qty_str(trade.shares)} @ "
+                      f"{_fmt(trade.price)}", pos.strategy_id)
         for order in s.scalars(select(DayOrder).where(
-                DayOrder.account_id == account_id, DayOrder.symbol_id == symbol_id,
-                DayOrder.status == "PENDING", DayOrder.fill_after <= close_ts)
-                .order_by(DayOrder.id)):
-            order.status, order.note = "CANCELLED", NOT_FILLED_BY_CLOSE
-            c.log("INFO", f"Cancelled {sym.ticker} {order.side.lower()} "
-                          f"{qty_str(order.shares)}: {NOT_FILLED_BY_CLOSE}", order.strategy_id)
-        if sell_at_close_applies(settings, day):
-            for pos in _open_positions(s, account_id, symbol_id):
-                trade = _sell(s, c, pos, _sell_price(c, D(str(bar.close))), "CLOSE")
-                c.log("SELL", f"{sym.ticker} sold at the close, {qty_str(trade.shares)} @ "
-                              f"{_fmt(trade.price)}", pos.strategy_id)
+                DayOrder.account_id == account_id, DayOrder.position_id == pos.id,
+                DayOrder.side == "SELL", DayOrder.status == "PENDING")):
+            order.status, order.note = "CANCELLED", "position sold at the close"
+            c.log("INFO", f"Cancelled {sym.ticker} sell {qty_str(order.shares)}: "
+                          f"position sold at the close", order.strategy_id)
     s.flush()
     return c.events
+
+
+def _toronto_hhmm(ts: datetime) -> str:
+    return ts.replace(tzinfo=UTC).astimezone(TORONTO).strftime("%H:%M")

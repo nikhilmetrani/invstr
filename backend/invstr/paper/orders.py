@@ -21,9 +21,9 @@ from invstr.calendar import next_fill_date
 from invstr.data.store import FxResult, bar_on
 from invstr.data.types import Bar
 from invstr.fees import FxFee, cad_needed_for_usd, fx_fee_of
-from invstr.models import CashEntry, Order, Position, Signal, SignalAction, Symbol, Trade
+from invstr.models import Order, Position, Signal, SignalAction, Symbol, Trade
 from invstr.money import QTY_STEP, D, cash, is_qty, px, qty, qty_str
-from invstr.paper.cash import InsufficientCash, convert, spendable
+from invstr.paper.cash import book_buy_cash, spendable
 from invstr.paper.positions import sell_shares
 from invstr.sizing import stop_for
 
@@ -375,22 +375,9 @@ def _fill_buy(s: Session, order: Order, sym: Symbol, price: Decimal, d: date, fx
     s.add(trade)
     s.flush()
 
-    cost = cash(price * n)
-    if usd:
-        shortfall = cost + commission - bal["USD"]
-        if shortfall > 0:
-            # Guaranteed by max_affordable_shares; re-checked against spendable CAD first.
-            if bal["CAD"] - cad_needed_for_usd(shortfall, fx.rate, fee) < 0:
-                raise InsufficientCash(f"shortfall conversion for trade {trade.id} unaffordable")
-            for e in convert(s, account_id=order.account_id, from_ccy="CAD", to_ccy="USD",
-                             amount=cash(shortfall), amount_is="to", rate=fx.rate, fee=fee,
-                             on=d, note=f"auto-convert for trade {trade.id}"):
-                e.trade_id = trade.id
-    s.add(CashEntry(account_id=order.account_id, date=d, currency=sym.currency, amount=-cost,
-                    kind="BUY", trade_id=trade.id))
-    if commission > 0:
-        s.add(CashEntry(account_id=order.account_id, date=d, currency=sym.currency,
-                        amount=-commission, kind="COMMISSION", trade_id=trade.id))
+    book_buy_cash(s, account_id=order.account_id, trade_id=trade.id, currency=sym.currency,
+                  cost=cash(price * n), commission=commission, bal=bal, rate=fx.rate, fee=fee,
+                  on=d)
     order.position_id = pos.id
     if order.signal_id is not None:
         _act_on_signal(s, order.signal_id, order.account_id, pos.id)

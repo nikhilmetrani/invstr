@@ -165,15 +165,23 @@ def test_buy_cut_to_cash_and_refused_without_cash(s):
     assert any("not enough cash" in t for t in events(s, broke))
 
 
-def test_place_bracket_refuses_investing_account_and_closed_market(s):
+def test_place_bracket_refuses_investing_account(s):
     inv = create_account(s, "Invest", starting_cash_cad=Decimal(1000), on=MON)
     sym = symbol(s, "AMD", "USD")
     with pytest.raises(ValueError, match="day-trading"):
         place_bracket(s, inv.id, bracket(sym), at=utc("10:00"))
+
+
+def test_orders_when_closed_fill_from_next_session(s):
     acc = day_account(s)
-    thanksgiving = date(2026, 11, 26)
-    with pytest.raises(ValueError, match="closed"):
-        place_bracket(s, acc.id, bracket(sym), at=utc("10:00", thanksgiving))
+    amd = symbol(s, "AMD", "USD")
+    fri, sat, thanksgiving = date(2026, 11, 20), date(2026, 11, 21), date(2026, 11, 26)
+    o1 = place_bracket(s, acc.id, bracket(amd), at=utc("17:00", fri))
+    o2 = place_bracket(s, acc.id, bracket(amd), at=utc("11:00", sat))
+    o3 = place_bracket(s, acc.id, bracket(amd), at=utc("10:00", thanksgiving))
+    assert o1.fill_after == o2.fill_after == utc("09:30", MON)
+    assert o3.fill_after == utc("09:30", date(2026, 11, 27))  # US half day, opens 09:30
+    assert o1.status == o2.status == o3.status == "PENDING"
 
 
 def test_before_open_fills_on_first_bar_and_after_close_next_session(s):
@@ -258,8 +266,10 @@ def test_cancel_pending_order(s):
     acc = day_account(s)
     sym = symbol(s, "SHOP")
     order = place_bracket(s, acc.id, bracket(sym), at=utc("10:00"))
-    cancel_day_order(s, acc.id, order.id)
+    cancel_day_order(s, acc.id, order.id, at=utc("10:00"))
     assert order.status == "CANCELLED"
+    assert s.scalars(select(DayEvent).where(DayEvent.account_id == acc.id)).one().ts == utc(
+        "10:00")
     run(s, acc, sym, mb("10:01", 100.0))
     assert order.status == "CANCELLED"
     assert events(s, acc)[-1] == "Cancelled SHOP buy 10"
