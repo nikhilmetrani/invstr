@@ -1,10 +1,14 @@
 import type { SignalRow } from "../api";
 import Icon from "./Icon";
 import { qty } from "../format";
+import { INDICATOR_LABELS } from "../strategyText";
+import type { Indicator } from "../api";
+
+const label = (l: string) => INDICATOR_LABELS[l.toLowerCase() as Indicator] ?? l;
 
 function detail(s: SignalRow): string {
   const parts = [s.side === "BUY" ? "Buy" : "Sell"];
-  if (s.indicator_value != null) parts.push(`${s.indicator_label} ${s.indicator_value.toFixed(1)}`);
+  if (s.indicator_value != null) parts.push(`${label(s.indicator_label)} ${s.indicator_value.toFixed(1)}`);
   if (s.side === "SELL") parts.push(`you hold ${qty(s.shares ?? s.suggested_shares ?? "0")}`);
   else if (!s.fundable && s.unfundable_reason) parts.push(s.unfundable_reason);
   else if (s.suggested_shares != null) parts.push(`${qty(s.suggested_shares)} sh suggested`);

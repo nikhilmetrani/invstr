@@ -171,7 +171,6 @@ function Card({ r, watchlists, onEdit, onTest }: {
           </button>
         )}
       </div>
-      {!r.archived && <p className="strat-meta">Pausing or archiving stops new buy signals. Orders already placed still fill.</p>}
       <p className="strat-rules">{describeStrategy(r.definition)}</p>
       <p className="strat-meta">Stocks: {lists}</p>
       <p className="strat-meta">Accounts: {r.accounts.length ? r.accounts.map((a) => a.name).join(", ") : "none"}</p>
@@ -294,9 +293,10 @@ export default function Strategies() {
       {list.isPending ? <p className="muted">Loading…</p>
         : list.isError ? <p className="error" role="alert">Could not load strategies: {list.error.message}</p>
         : list.data.length === 0 ? <p className="muted">{archived ? "No archived strategies." : "No strategies yet."}</p>
-        : list.data.map((r) => (
+        : [!archived && <p key="note" className="strat-meta">Pausing or archiving stops new buy signals. Orders already placed still fill.</p>,
+          ...list.data.map((r) => (
           <Card key={r.id} r={r} watchlists={watchlists} onEdit={() => setEditing(r)} onTest={() => setTesting(r)} />
-        ))}
+          ))]}
       <Compare />
       {editing && (
         <Drawer title={editing === "new" ? "New strategy" : "Edit strategy"} onClose={() => setEditing(null)}>
