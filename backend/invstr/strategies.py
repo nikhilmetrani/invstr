@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from invstr.day.rules import DayStrategyDef
 from invstr.models import (
     AccountStrategy,
     Order,
@@ -55,24 +56,20 @@ def _clean_name(s: Session, name, exclude_id: int | None = None) -> str:
 
 
 def clean_definition(definition, kind: str = "INVESTING") -> dict:
-    if kind == "DAY":  # Task 3 replaces this with DayStrategyDef validation
-        if not isinstance(definition, dict):
-            raise ValueError("invalid strategy definition: expected an object")
-        return dict(definition)
-    if kind != "INVESTING":
+    if kind not in ("INVESTING", "DAY"):
         raise ValueError("kind must be INVESTING or DAY")
+    model = DayStrategyDef if kind == "DAY" else StrategyDef
     try:
-        return StrategyDef.model_validate(definition).model_dump(mode="json")
+        return model.model_validate(definition).model_dump(mode="json")
     except ValidationError as e:
         raise ValueError(f"invalid strategy definition: {e}") from e
 
 
 def _normalized(definition: dict, kind: str = "INVESTING") -> dict:
     """Stored definition in normalized form; the raw dict if it no longer validates."""
-    if kind == "DAY":
-        return definition
+    model = DayStrategyDef if kind == "DAY" else StrategyDef
     try:
-        return StrategyDef.model_validate(definition).model_dump(mode="json")
+        return model.model_validate(definition).model_dump(mode="json")
     except ValidationError:
         return definition
 

@@ -11,6 +11,7 @@ from invstr.accounts import (
     set_account_strategies,
     update_day_settings,
 )
+from invstr.day.library import DAY_LIBRARY
 from invstr.engine.daily_run import run_day
 from invstr.engine.signals import generate_signals
 from invstr.models import (
@@ -30,13 +31,15 @@ from invstr.strategies import create_strategy
 from tests.engine.test_daily_run import D_LAST, START, _world
 from tests.paper.helpers import FRI, MON, hold, symbol
 
+DAY_DEF = DAY_LIBRARY[0][1]
+
 
 def day_account(s, name="Day"):
     return create_account(s, name, kind="DAY", starting_cash_cad=Decimal(1000), on=FRI)
 
 
 def day_strategy(s, name="Scalp"):
-    return create_strategy(s, name=name, definition={"anything": 1}, watchlist_ids=[],
+    return create_strategy(s, name=name, definition=DAY_DEF, watchlist_ids=[],
                            kind="DAY")
 
 

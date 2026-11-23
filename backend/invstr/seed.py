@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 from invstr.accounts import RSI_STRATEGY_NAME, create_account
 from invstr.app_settings import get_app_settings
 from invstr.calendar import TORONTO, latest_completed_session
+from invstr.day.library import DAY_LIBRARY
+from invstr.day.rules import DayStrategyDef
 from invstr.models import Account, SettingKV, Strategy, Watchlist
 from invstr.strategy.library import LIBRARY
 from invstr.strategy.rules import SEED_RSI_DEF, StrategyDef
@@ -26,6 +28,7 @@ def seed(s: Session, today: date) -> None:
     if s.scalar(select(Strategy).where(Strategy.name == RSI_STRATEGY_NAME)) is None:
         s.add(Strategy(name=RSI_STRATEGY_NAME, definition=SEED_RSI_DEF, active=True))
     add_strategy_library(s)
+    add_day_strategy_library(s)
     if s.scalar(select(Watchlist).where(Watchlist.name == "Main")) is None:
         s.add(Watchlist(name="Main"))
     s.flush()
@@ -53,4 +56,20 @@ def add_strategy_library(s: Session) -> None:
         s.add(SettingKV(key=LIBRARY_KEY, value=LIBRARY_VERSION))
     else:
         done.value = LIBRARY_VERSION
+    s.flush()
+
+
+DAY_LIBRARY_KEY = "day_strategy_library"
+
+
+def add_day_strategy_library(s: Session) -> None:
+    """Add the day-trading strategies once per install, inactive and without a watchlist. A name
+    already in use is left alone; a deleted one is not re-added. Flushes."""
+    if s.get(SettingKV, DAY_LIBRARY_KEY) is not None:
+        return
+    for name, definition in DAY_LIBRARY:
+        if s.scalar(select(Strategy.id).where(Strategy.name == name)) is None:
+            s.add(Strategy(name=name, kind="DAY", active=False,
+                           definition=DayStrategyDef.model_validate(definition).model_dump(mode="json")))
+    s.add(SettingKV(key=DAY_LIBRARY_KEY, value="1"))
     s.flush()

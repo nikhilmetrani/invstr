@@ -84,16 +84,17 @@ def test_seed_adds_strategy_library_once(s):
     from invstr.strategy.library import LIBRARY
     from invstr.strategy.rules import StrategyDef
     seed(s, date(2026, 11, 23))
-    names = [st.name for st in s.scalars(select(Strategy).order_by(Strategy.id))]
+    names = [st.name for st in s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")
+                                         .order_by(Strategy.id))]
     assert names == ["RSI 30/70", *[n for n, _ in LIBRARY]]
-    for st in s.scalars(select(Strategy)):
+    for st in s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")):
         StrategyDef.model_validate(st.definition)
     # a deleted library strategy doesn't come back, and a reseed adds nothing
     s.delete(s.scalar(select(Strategy).where(Strategy.name == "Golden cross 50/200")))
     s.commit()
     seed(s, date(2026, 11, 24))
     assert s.scalar(select(Strategy).where(Strategy.name == "Golden cross 50/200")) is None
-    assert len(s.scalars(select(Strategy)).all()) == len(LIBRARY)
+    assert len(s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")).all()) == len(LIBRARY)
 
 
 def test_strategy_library_skips_taken_names(s):

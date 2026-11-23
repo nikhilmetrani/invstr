@@ -1,0 +1,127 @@
+from datetime import date
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import select
+
+from invstr.day.library import DAY_LIBRARY
+from invstr.day.rules import (
+    DayCondition,
+    DayOperand,
+    DayStrategyDef,
+    buy_signal,
+    condition_mask,
+    level_value,
+    sell_signal,
+    strength,
+)
+from invstr.day.text import describe_day_strategy
+from invstr.models import Strategy
+from invstr.seed import seed
+from tests.day.test_indicators import bars
+
+
+def ind(name, **params):
+    return {"kind": "indicator", "indicator": name, "params": params}
+
+
+def cond(left, op, right=None, **kw):
+    return DayCondition.model_validate({"left": left, "op": op, "right": right, **kw})
+
+
+def num(v):
+    return {"kind": "number", "value": v}
+
+
+def base(**over):
+    d = {"markets": ["US"], "buy_all": [{"left": ind("close"), "op": "above", "right": num(1)}],
+         "stop": {"kind": "PCT", "pct": 1}}
+    d.update(over)
+    return d
+
+
+def test_scale_changes_outcome():
+    df = bars([(10, 10, 10, 10, 100), (10, 10, 10, 10, 100)])
+    right = {**ind("close"), "scale": 0.99}
+    assert condition_mask(cond(ind("close"), "above", right), df).iloc[-1]
+    assert not condition_mask(cond(ind("close"), "above", ind("close")), df).iloc[-1]
+
+
+def test_bars_ago_changes_outcome():
+    df = bars([(5, 5, 5, 5, 1), (8, 8, 8, 8, 1), (10, 10, 10, 10, 1)])
+    assert condition_mask(cond(ind("close"), "above", num(9)), df).iloc[-1]
+    assert not condition_mask(cond({**ind("close"), "bars_ago": 1}, "above", num(9)), df).iloc[-1]
+
+
+def test_rising_over_three_bars():
+    up = bars([(1, 1, 1, c, 1) for c in (1, 2, 3, 4)])
+    flat = bars([(1, 1, 1, c, 1) for c in (1, 2, 2, 4)])
+    c = cond(ind("close"), "rising", bars=3)
+    assert condition_mask(c, up).iloc[-1]
+    assert not condition_mask(c, flat).iloc[-1]
+    assert condition_mask(cond(ind("close"), "falling", bars=3), up).iloc[-1] is False or \
+        not condition_mask(cond(ind("close"), "falling", bars=3), up).iloc[-1]
+
+
+def test_signals_and_strength():
+    df = bars([(10, 10, 10, 10, 1), (11, 11, 11, 11, 1)])
+    d = DayStrategyDef.model_validate(base(
+        buy_all=[{"left": ind("close"), "op": "above", "right": num(10)}],
+        sell_any=[{"left": ind("close"), "op": "below", "right": num(5)}]))
+    assert buy_signal(d, df, None, None)
+    assert not sell_signal(d, df, None, None)
+    assert strength(d, df, None, None) == pytest.approx(0.1)
+    assert level_value("day_low", df) == 10
+
+
+@pytest.mark.parametrize("over", [
+    {"entry_from": "10:00", "entry_until": "09:45"},
+    {"entry_from": "09:00"},
+    {"entry_until": "16:00"},
+    {"buy_all": [{"left": ind("close"), "op": "rising", "right": num(1)}]},
+    {"buy_all": [{"left": ind("close"), "op": "above"}]},
+    {"buy_all": [{"left": ind("close"), "op": "below"}]},
+    {"stop": {"kind": "LEVEL"}},
+    {"buy_all": [{"left": ind("rsi", period=1), "op": "below", "right": num(1)}]},
+    {"buy_all": [{"left": ind("or_high", minutes=61), "op": "below", "right": num(1)}]},
+    {"buy_all": [{"left": ind("rel_volume", days=1), "op": "below", "right": num(1)}]},
+    {"buy_all": [{"left": {**ind("close"), "scale": 0}, "op": "below", "right": num(1)}]},
+    {"markets": []},
+])
+def test_validation_errors(over):
+    with pytest.raises(ValidationError):
+        DayStrategyDef.model_validate(base(**over))
+
+
+def test_library_validates_and_describes():
+    names = [n for n, _ in DAY_LIBRARY]
+    assert names == ["ORB + VWAP", "VWAP pullback", "Gap and go", "VWAP reclaim",
+                     "Stretched below VWAP"]
+    for _, definition in DAY_LIBRARY:
+        d = DayStrategyDef.model_validate(definition)
+        text = describe_day_strategy(d)
+        assert "Stop" in text and ("Target" in text or "No target" in text)
+    orb = describe_day_strategy(DAY_LIBRARY[0][1])
+    assert "opening range low" in orb and "2x the risk" in orb
+
+
+def test_operand_defaults():
+    assert DayOperand.model_validate(ind("close")).scale == 1.0
+
+
+def test_seed_day_library_once_inactive_and_deleted_stays_deleted(s):
+    seed(s, date(2026, 11, 23))
+    rows = s.scalars(select(Strategy).where(Strategy.kind == "DAY")).all()
+    assert sorted(r.name for r in rows) == sorted(n for n, _ in DAY_LIBRARY)
+    assert all(not r.active and r.watchlist_ids == [] for r in rows)
+    s.delete(rows[0])
+    s.commit()
+    seed(s, date(2026, 11, 24))
+    assert len(s.scalars(select(Strategy).where(Strategy.kind == "DAY")).all()) == len(DAY_LIBRARY) - 1
+
+
+def test_day_library_skips_taken_names(s):
+    s.add(Strategy(name="Gap and go", definition={"mine": True}, active=False))
+    s.commit()
+    seed(s, date(2026, 11, 23))
+    assert s.scalars(select(Strategy).where(Strategy.name == "Gap and go")).one().definition == {"mine": True}

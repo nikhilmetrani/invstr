@@ -192,7 +192,8 @@ def test_strategies(client):
     rows = client.get("/api/strategies").json()
     from invstr.strategy.library import LIBRARY
     assert rows[0]["id"] == 1 and rows[0]["name"] == "RSI 30/70"
-    assert [r["name"] for r in rows[1:]] == [n for n, _ in LIBRARY]
+    from invstr.day.library import DAY_LIBRARY
+    assert [r["name"] for r in rows[1:]] == [n for n, _ in LIBRARY] + [n for n, _ in DAY_LIBRARY]
 
 
 def test_dashboard_fresh_db(client):

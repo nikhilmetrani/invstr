@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 
 from invstr.api.schemas import jsonable, open_position_views, pending_order_views, trade_view
 from invstr.data.store import get_frame
+from invstr.day.text import describe_day_strategy
 from invstr.engine.signals import fundable_flags, visible_signals
 from invstr.mcp.common import find_symbol, get_account_row, today, with_session
 from invstr.models import (
@@ -50,6 +51,10 @@ INDICATORS: dict[str, Operand] = {
                     ("volatility", 20), ("avg_volume", 20), ("lowest_low", 20),
                     ("highest_high", 20), ("days_since_low", 20)]
 }
+
+
+def _rules_text(definition: dict) -> str:
+    return describe_strategy(definition) if "stop_pct" in definition else describe_day_strategy(definition)
 
 
 def _clamp(n: int, low: int, high: int) -> int:
@@ -167,7 +172,7 @@ def register_read_tools(server: MCPServer, state) -> None:
             rows = strategy_rows(s, archived=False, today=d)
             if include_archived:
                 rows += strategy_rows(s, archived=True, today=d)
-            return {"strategies": [{**r, "rules": describe_strategy(r["definition"])}
+            return {"strategies": [{**r, "rules": _rules_text(r["definition"])}
                                    for r in rows]}
         return run(go)
 
