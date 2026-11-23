@@ -14,6 +14,9 @@ from invstr.models import (
     AccountStrategy,
     CashEntry,
     DayAccountSettings,
+    DayEvent,
+    DayOrder,
+    DayReplay,
     HoldingPlan,
     Order,
     PlanEvent,
@@ -105,7 +108,7 @@ def day_settings(s: Session, account_id: int) -> DaySettings:
     return DaySettings(*(getattr(row, f) for f in DaySettings.__dataclass_fields__))
 
 
-def _clean_day(values: dict) -> dict:
+def _clean_day(values: dict, current: dict | None = None) -> dict:
     """Validate and normalize day-setting values (only the keys given)."""
     out = dict(values)
     for k in _DAY_DECIMALS:
@@ -122,6 +125,10 @@ def _clean_day(values: dict) -> dict:
         raise ValueError("max_daily_loss_kind must be CAD or PCT")
     if "max_daily_loss_value" in out and out["max_daily_loss_value"] <= _ZERO:
         raise ValueError("max_daily_loss_value must be greater than 0")
+    eff = {**(current or {}), **out}
+    if (eff.get("max_daily_loss_kind") == "PCT" and eff.get("max_daily_loss_value") is not None
+            and eff["max_daily_loss_value"] > _HUNDRED):
+        raise ValueError("max_daily_loss_value can be at most 100 for a percentage")
     if "max_position_pct" in out and not _ZERO < out["max_position_pct"] <= _HUNDRED:
         raise ValueError("max_position_pct must be in (0, 100]")
     if "slippage_pct" in out and not _ZERO <= out["slippage_pct"] < _HUNDRED:
@@ -138,8 +145,7 @@ def _next_session(today: date) -> date:
     return d
 
 
-def update_day_settings(s: Session, account_id: int, *, today: date | None = None,
-                        **changes) -> DaySettings:
+def update_day_settings(s: Session, account_id: int, *, today: date, **changes) -> DaySettings:
     """Change a day account's settings. A change to sell_at_close takes effect at the next
     close: sell_at_close_from becomes the next session date after `today`. Flushes."""
     unknown = set(changes) - set(_DAY_DEFAULTS)
@@ -148,9 +154,9 @@ def update_day_settings(s: Session, account_id: int, *, today: date | None = Non
     row = s.get(DayAccountSettings, account_id)
     if row is None:
         raise LookupError(f"account {account_id} has no day settings")
-    clean = _clean_day(changes)
+    clean = _clean_day(changes, {k: getattr(row, k) for k in _DAY_DEFAULTS})
     if "sell_at_close" in clean and clean["sell_at_close"] != row.sell_at_close:
-        row.sell_at_close_from = _next_session(today or date.today())
+        row.sell_at_close_from = _next_session(today)
     for k, v in clean.items():
         setattr(row, k, v)
     s.flush()
@@ -257,7 +263,7 @@ def create_account(s: Session, name: str, platform: str = "",
     if kind == "INVESTING" and day_settings:
         raise ValueError("day settings are only for day-trading accounts")
     name = _clean_name(s, name)
-    extra = _clean_day(day_settings or {}) if kind != "INVESTING" else {}
+    extra = _clean_day(day_settings or {}, _DAY_DEFAULTS) if kind != "INVESTING" else {}
     if set(extra) - set(_DAY_DEFAULTS):
         raise ValueError(f"unknown day setting: {min(set(extra) - set(_DAY_DEFAULTS))}")
     template = s.get(Account, 1)
@@ -290,6 +296,10 @@ def delete_account(s: Session, account_id: int) -> None:
     get_account(s, account_id)
     if s.scalar(select(Account.id).where(Account.id != account_id).limit(1)) is None:
         raise ValueError("can't delete the only account")
+    # Day-trading rows (orders reference positions and trades, so before those).
+    s.execute(delete(DayOrder).where(DayOrder.account_id == account_id))
+    s.execute(delete(DayEvent).where(DayEvent.account_id == account_id))
+    s.execute(delete(DayReplay).where(DayReplay.account_id == account_id))
     # Plans first: their steps reference orders (and orders reference steps).
     plan_ids = select(HoldingPlan.id).where(HoldingPlan.account_id == account_id)
     step_ids = select(PlanStep.id).where(PlanStep.plan_id.in_(plan_ids))

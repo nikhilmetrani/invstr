@@ -108,8 +108,12 @@ def wealthsimple_import(body: WsBulkBody, request: Request, s: SessionDep):
         owner = s.scalar(select(Account).where(Account.external_ref == item.ref))
         if item.account_id is None and owner is not None:
             raise HTTPException(409, f"{item.ref} was already imported into {owner.name}")
-        if item.account_id is not None and s.get(Account, item.account_id) is None:
+        target = None if item.account_id is None else s.get(Account, item.account_id)
+        if item.account_id is not None and target is None:
             raise HTTPException(422, f"account {item.account_id} not found")
+        if target is not None and target.kind != "INVESTING":
+            raise HTTPException(422, "importing holdings is not available for a "
+                                     "day-trading account")
     needs_ok = [s.get(Account, i.account_id).name for i in body.items
                 if i.account_id is not None and not i.replace and not is_empty(s, i.account_id)]
     if needs_ok:

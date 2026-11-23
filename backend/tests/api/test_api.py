@@ -11,6 +11,7 @@ from invstr.config import Config
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.engine import daily_run
 from invstr.models import (
+    Account,
     CashEntry,
     FxRate,
     PlanStep,
@@ -1463,3 +1464,23 @@ def test_preview_warns_over_plan_cap(client):
     assert "over your plan cap (room C$400.00)" in w
     w = client.post(f"{A}/orders/preview", json={**body, "shares": 8}).json()["warnings"]
     assert not any("plan cap" in x for x in w)
+
+
+def test_wealthsimple_import_into_day_account_refused(client):
+    from invstr.accounts import create_account
+    from invstr.models import CashEntry, Position
+    with db(client) as s:
+        sym = Symbol(ticker="WSD", currency="CAD", exchange="", name="WSD")
+        s.add(sym)
+        day = create_account(s, "Day", kind="DAY")
+        s.commit()
+        day_id, sym_id = day.id, sym.id
+    body = {"items": [{"ref": "wealthsimple:H1", "account_id": day_id, "replace": True,
+                       "rows": [{"symbol_id": sym_id, "shares": "5", "avg_cost": "10"}],
+                       "cash": {"CAD": "100"}}]}
+    r = client.post(f"{A}/import/wealthsimple", json=body)
+    assert r.status_code == 422
+    with db(client) as s:
+        assert s.get(Account, day_id).external_ref is None
+        assert s.scalars(select(Position).where(Position.account_id == day_id)).all() == []
+        assert s.scalars(select(CashEntry).where(CashEntry.account_id == day_id)).all() == []

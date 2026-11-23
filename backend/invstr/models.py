@@ -380,7 +380,8 @@ class DayOrder(Base):
     stop: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     target: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     position_id: Mapped[int | None] = mapped_column(ForeignKey("positions.id"), nullable=True)
-    status: Mapped[str] = mapped_column(String, default="PENDING")  # PENDING|FILLED|CANCELLED|REFUSED
+    status: Mapped[str] = mapped_column(
+        String, default="PENDING")  # PENDING|FILLED|CANCELLED|REFUSED
     placed_at: Mapped[datetime] = mapped_column(DateTime)
     fill_after: Mapped[datetime] = mapped_column(DateTime)  # the bar it may fill on or after
     filled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

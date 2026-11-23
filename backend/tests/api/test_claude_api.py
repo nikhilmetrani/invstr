@@ -157,3 +157,25 @@ def test_summary_marks_a_claude_test_account(client):  # noqa: F811
     rows = {r["account_id"]: r for r in client.get("/api/accounts/summary").json()}
     assert (rows[acc_id]["created_by"], rows[acc_id]["reason"]) == ("claude", "why")
     assert rows[1]["created_by"] is None
+
+
+def test_scorecard_ignores_day_and_replay_accounts(client):  # noqa: F811
+    from invstr.accounts import create_account
+    with db(client) as s:
+        seed(s)
+        base = scorecard(s, MON)
+        sym = symbol(s, "DDD")
+        load_bars(s, sym, [bar(FRI, 12)])
+        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF, watchlist_ids=[],
+                               created_by="claude", reason="why")
+        for kind in ("DAY", "REPLAY"):
+            acc = create_account(s, f"X {kind}", kind=kind)
+            acc.platform, acc.auto_trade = "Paper test", True
+            s.add(AccountStrategy(account_id=acc.id, strategy_id=mine.id))
+            for created_by, strat in (("claude", None), (None, None)):
+                p = hold(s, sym, 10, "10", on=SINCE, account_id=acc.id)
+                p.created_by, p.strategy_id = created_by, strat
+        s.commit()
+        out = scorecard(s, MON)
+    assert out["positions"] == base["positions"]
+    assert out["strategies"] == base["strategies"]

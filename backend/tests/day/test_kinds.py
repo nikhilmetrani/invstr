@@ -19,7 +19,6 @@ from invstr.models import (
     Position,
     Signal,
     Strategy,
-    Symbol,
     Trade,
 )
 from invstr.paper.imports import import_snapshot
@@ -90,15 +89,17 @@ def test_sell_at_close_change_takes_effect_next_session(s):
 def test_run_day_skips_day_account_trading_but_snapshots(s):
     sym, src = _world(s)
     day = day_account(s)
-    sym_prev = s.get(Symbol, sym.id)
     s.commit()
-    # a day position whose stop sits above the day's low would be stopped on an investing account
-    pos = hold(s, sym_prev, 10, "50", on=START, account_id=day.id)
+    # the bars are ~61 on D_LAST; a stop of 1000 is far above the day's low
+    pos = hold(s, sym, 10, "50", on=START, account_id=day.id)
     pos.stop_price = Decimal(1000)
-    s.commit()
+    control = hold(s, sym, 10, "50", on=START, account_id=1)
+    control.stop_price = Decimal(1000)
     rep = create_account(s, "Replay", kind="REPLAY", starting_cash_cad=Decimal(5), on=START)
     s.commit()
     run_day(s, D_LAST, [src], late=False)
+    assert s.scalar(select(Trade).where(Trade.position_id == control.id)).reason == "STOP"
+    assert s.get(Position, control.id).status == "CLOSED"
     assert s.scalar(select(Trade).where(Trade.position_id == pos.id)) is None
     assert s.get(Position, pos.id).status == "OPEN"
     assert s.get(AccountSnapshot, (day.id, D_LAST)) is not None
@@ -161,3 +162,33 @@ def test_compare_rows_exclude_day_and_replay(s):
            compare_rows(s, include_all=True, today=FRI)}
     assert day.id not in ids and rep.id not in ids and 1 in ids
 
+
+
+def test_delete_day_account_removes_day_rows(s):
+    from datetime import datetime
+
+    from invstr.accounts import delete_account
+    from invstr.models import DayAccountSettings, DayEvent, DayOrder, DayReplay
+    seed(s, START)
+    day = day_account(s)
+    ds = day_strategy(s)
+    sym = symbol(s, "AAA")
+    now = datetime(2026, 11, 20, 15)
+    s.add(DayOrder(account_id=day.id, symbol_id=sym.id, side="BUY", shares=Decimal(1),
+                   order_type="MARKET", placed_at=now, fill_after=now))
+    s.add(DayEvent(ts=now, account_id=day.id, kind="INFO", text="x"))
+    s.add(DayReplay(strategy_id=ds.id, account_id=day.id, days=5, start=FRI, end=MON))
+    s.flush()
+    delete_account(s, day.id)
+    s.commit()
+    for model in (DayOrder, DayEvent, DayReplay, DayAccountSettings):
+        assert s.scalars(select(model)).all() == []
+
+
+def test_pct_loss_cap(s):
+    day = day_account(s)
+    with pytest.raises(ValueError, match="at most 100"):
+        update_day_settings(s, day.id, max_daily_loss_value=150, today=FRI)
+    assert update_day_settings(
+        s, day.id, max_daily_loss_kind="CAD", max_daily_loss_value=500, today=FRI
+    ).max_daily_loss_value == Decimal(500)
