@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from invstr.models import Trade
+from invstr.money import cash
 
 TWO = Decimal("0.01")
 
@@ -18,6 +19,10 @@ class TradeStats:
     avg_gain_pct: Decimal | None
     avg_loss_pct: Decimal | None
     realized_cad: Decimal
+
+
+def pct(x: Decimal) -> Decimal:
+    return x.quantize(TWO)
 
 
 def _mean(xs: list[Decimal]) -> Decimal | None:
@@ -43,7 +48,7 @@ def trade_stats(trades: list[Trade]) -> TradeStats:
         win_rate=(Decimal(wins) * 100 / len(sells)).quantize(TWO) if sells else None,
         avg_gain_pct=_mean(gains),
         avg_loss_pct=_mean(losses),
-        realized_cad=sum((t.realized_pnl * t.fx_rate for t in sells), Decimal(0)),
+        realized_cad=cash(sum((t.realized_pnl * t.fx_rate for t in sells), Decimal(0))),
     )
 
 

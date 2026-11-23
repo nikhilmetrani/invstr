@@ -3,7 +3,9 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from invstr.models import Account, AccountSnapshot, Position, Strategy, Trade
+from invstr.accounts import account_strategy_ids
+from invstr.app_settings import get_app_settings
+from invstr.models import Account, AccountSnapshot, CashEntry, Position, Strategy, Trade
 from invstr.strategy.rules import SEED_RSI_DEF
 from tests.api.test_api import client, db  # noqa: F401
 from tests.paper.helpers import FRI, MON, hold, symbol
@@ -53,6 +55,20 @@ def test_locked_and_in_use(client):  # noqa: F811
     assert client.delete("/api/strategies/1").status_code == 409
 
 
+def deposit(s, account_id):
+    return s.scalar(select(CashEntry.amount).where(
+        CashEntry.account_id == account_id, CashEntry.kind == "DEPOSIT"))
+
+
+def test_open_value_null_without_fx_rate(client):  # noqa: F811
+    with db(client) as s:
+        sym = symbol(s, "USDX", "USD")
+        hold(s, sym, 5, "10", strategy_id=1)
+        s.commit()
+    row = client.get("/api/strategies").json()[0]
+    assert row["open_value_cad"] is None
+
+
 def test_test_endpoint(client):  # noqa: F811
     sid = client.post("/api/strategies", json=body("Mine")).json()["id"]
     r = client.post(f"/api/strategies/{sid}/test", json={})
@@ -62,10 +78,14 @@ def test_test_endpoint(client):  # noqa: F811
     with db(client) as s:
         acc = s.get(Account, aid)
         assert acc.auto_trade and acc.platform == "Paper test"
+        assert account_strategy_ids(s, aid) == {sid}
+        assert deposit(s, aid) == get_app_settings(s).starting_cash_cad
     row = next(x for x in client.get("/api/strategies").json() if x["id"] == sid)
     assert next(a["id"] for a in row["accounts"]) == aid
     r = client.post(f"/api/strategies/{sid}/test", json={"name": "X", "starting_cash_cad": "500"})
     assert r.json()["name"] == "X"
+    with db(client) as s:
+        assert deposit(s, r.json()["account_id"]) == Decimal("500.00")
     client.post(f"/api/strategies/{sid}/archive")
     assert client.post(f"/api/strategies/{sid}/test").status_code == 409
     assert client.post("/api/strategies/999/test").status_code == 404
@@ -104,7 +124,7 @@ def test_compare_with_snapshots_and_stats(client):  # noqa: F811
     assert r["stats"]["closed"] == 1 and r["stats"]["win_rate"] == "100.00"
     assert r["invested_pct"] is not None
     st = next(x for x in client.get("/api/strategies").json() if x["id"] == sid)
-    assert st["stats"]["realized_cad"] == "10"
+    assert st["stats"]["realized_cad"] == "10.00"
     assert st["open_value_cad"] == "100.00"  # one OPEN position of 10 shares at avg cost 10
     with db(client) as s:
         assert s.scalar(select(Position.id).where(Position.strategy_id == sid)) is not None

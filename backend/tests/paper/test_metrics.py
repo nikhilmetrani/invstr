@@ -24,7 +24,7 @@ def test_win_and_loss():
 
 def test_usd_converted_and_missing_avg_cost():
     st = trade_stats([sell("10", fx="1.4"), sell("20", avg=None)])
-    assert st.realized_cad == D("14.0") + D(20)
+    assert st.realized_cad == D("34.00")
     assert st.closed == 2 and st.avg_gain_pct == D("1.00")
 
 

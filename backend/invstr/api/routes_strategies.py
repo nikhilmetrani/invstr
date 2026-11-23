@@ -22,7 +22,6 @@ from invstr.api.schemas import (
     jsonable,
 )
 from invstr.app_settings import get_app_settings
-from invstr.data.store import last_close_on_or_before
 from invstr.models import (
     Account,
     AccountSnapshot,
@@ -32,9 +31,8 @@ from invstr.models import (
     Symbol,
     Trade,
 )
-from invstr.money import cash, px
-from invstr.paper.metrics import cumulative_returns, max_drawdown, trade_stats
-from invstr.paper.valuation import account_value, fx_on_or_before
+from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
+from invstr.paper.valuation import account_value, fx_on_or_before, holdings_value_cad
 from invstr.strategies import (
     StrategyInUse,
     StrategyLocked,
@@ -55,17 +53,11 @@ def _not_found(e: LookupError) -> HTTPException:
     return HTTPException(404, str(e))
 
 
-def _open_value_cad(s, positions: list[Position], d: date) -> Decimal:
-    """Market value in CAD of `positions` (last close <= d, else avg cost; latest USD rate)."""
+def _open_value_cad(s, positions: list[Position], d: date) -> Decimal | None:
+    """Market value in CAD of `positions` at the latest USD rate; None if a USD one has no rate."""
     fx = fx_on_or_before(s, d)
-    total = Decimal(0)
-    for pos in positions:
-        ccy = s.get(Symbol, pos.symbol_id).currency
-        b = last_close_on_or_before(s, pos.symbol_id, d)
-        price = px(b.close) if b is not None else pos.avg_cost
-        rate = Decimal(1) if ccy == "CAD" else (fx.rate if fx is not None else Decimal(0))
-        total += pos.shares * price * rate
-    return cash(total)
+    held = [(p, p.shares, s.get(Symbol, p.symbol_id).currency) for p in positions]
+    return holdings_value_cad(s, held, d, None if fx is None else fx.rate)
 
 
 def _trades(s, *where) -> list[Trade]:
@@ -176,10 +168,15 @@ def test_strategy(strategy_id: int, request: Request, s: SessionDep,
     if st.archived:
         raise HTTPException(409, "this strategy is archived; restore it first")
     cash_cad = body.starting_cash_cad or get_app_settings(s).starting_cash_cad
-    acc = create_account(s, unique_account_name(s, body.name or st.name), platform="Paper test",
-                         starting_cash_cad=cash_cad, on=today_of(request))
-    set_account_strategies(s, acc.id, [st.id])
-    update_account(s, acc.id, auto_trade=True)
+    try:
+        acc = create_account(s, unique_account_name(s, body.name or st.name),
+                             platform="Paper test", starting_cash_cad=cash_cad,
+                             on=today_of(request))
+        set_account_strategies(s, acc.id, [st.id])
+        update_account(s, acc.id, auto_trade=True)
+    except ValueError as e:
+        s.rollback()
+        raise HTTPException(422, str(e)) from e
     s.commit()
     return {"account_id": acc.id, "name": acc.name}
 
@@ -198,12 +195,15 @@ def _compare_row(s, acc: Account) -> dict:
         return row
     series = cumulative_returns([(x.date, x.total_cad, x.net_deposits_cad) for x in snaps])
     last = snaps[-1]
-    row["series"] = [{"date": d, "return_pct": cash(r)} for d, r in series]
-    row["return_pct"] = cash(series[-1][1])
+    row["series"] = [{"date": d, "return_pct": pct(r)} for d, r in series]
+    row["return_pct"] = pct(series[-1][1])
     row["max_drawdown_pct"] = max_drawdown(series)
     if last.total_cad > 0:
-        v = account_value(s, last.date, account_id=acc.id)
-        row["invested_pct"] = (v.holdings_cad / last.total_cad * 100).quantize(Decimal("0.01"))
+        try:
+            v = account_value(s, last.date, account_id=acc.id)
+            row["invested_pct"] = pct(v.holdings_cad / last.total_cad * 100)
+        except RuntimeError:  # USD holdings and no stored rate
+            pass
     return row
 
 

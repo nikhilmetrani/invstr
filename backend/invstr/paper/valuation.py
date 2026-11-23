@@ -80,6 +80,21 @@ def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, Decim
     return out
 
 
+def holdings_value_cad(s: Session, held: list[tuple[Position, Decimal, str]], d: date,
+                       rate: Decimal | None) -> Decimal | None:
+    """CAD value of (position, shares, currency) rows at the last close <= d (avg_cost if no bar).
+
+    None when there are USD holdings and no rate."""
+    total = Decimal(0)
+    for pos, shares, ccy in held:
+        if ccy == "USD" and rate is None:
+            return None
+        b = last_close_on_or_before(s, pos.symbol_id, d)
+        price = px(b.close) if b is not None else pos.avg_cost
+        total += shares * price * (rate if ccy == "USD" else 1)
+    return cash(total)
+
+
 def account_value(s: Session, d: date, fx: FxResult | None = None, *, account_id: int,
                   fx_fresh_on: date | None = None) -> Valuation:
     """Cash and holdings as at the end of `d`, in CAD.
@@ -102,12 +117,7 @@ def account_value(s: Session, d: date, fx: FxResult | None = None, *, account_id
         rate, stale = fx.rate, fx.stale
         if fx_fresh_on is not None:
             stale = fx.rate_date < fx_fresh_on
-    holdings = Decimal(0)
-    for pos, shares, ccy in held:
-        b = last_close_on_or_before(s, pos.symbol_id, d)
-        price = px(b.close) if b is not None else pos.avg_cost
-        holdings += shares * price * (rate if ccy == "USD" else 1)
-    holdings_cad = cash(holdings)
+    holdings_cad = holdings_value_cad(s, held, d, rate)
     total = cash(bal["CAD"] + bal["USD"] * rate + holdings_cad)
     return Valuation(bal["CAD"], bal["USD"], holdings_cad, total, rate, stale)
 
