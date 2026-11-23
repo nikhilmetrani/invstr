@@ -47,6 +47,7 @@ from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_op
 from invstr.data.store import ensure_bars
 from invstr.day.data import IntradaySource, MinuteBar, load_minutes, store_minutes
 from invstr.day.engine import run_minute
+from invstr.day.events import log
 from invstr.day.live import DAY_LOCK, close_market, minute_context, rel_volume_days, symbol_history
 from invstr.day.rules import DayStrategyDef
 from invstr.day.scan import (
@@ -94,6 +95,7 @@ BUSY = ("QUEUED", "RUNNING")
 ALREADY_RUNNING = "a replay is already running"
 INTERRUPTED = "interrupted by a restart"
 RUN_BUSY = "daily run busy"
+SCAN_DELAY = timedelta(minutes=5)
 YAHOO_SOME = "Prices from Yahoo for some or all stocks (IBKR didn't have them)"
 YAHOO_ALL = "Prices from Yahoo"
 _COPIED_ACCOUNT_FIELDS = ("risk_pct", "concentration_pct", "stop_pct", "commission_per_trade",
@@ -323,7 +325,7 @@ def _take_run_lock(ctx: _Run) -> None:
 def _daily_bars(s: Session, ctx: _Run, syms: list[Symbol], through: date) -> None:
     """Daily bars through `through`: fetched for stocks with none (`backfill_bars`), brought
     up to date for stale ones nobody holds (the daily run keeps held stocks current), under
-    RUN_LOCK a chunk at a time. Commits."""
+    RUN_LOCK a chunk at a time, committed per stock so no write waits on the network."""
     last = dict(s.execute(select(Bar.symbol_id, func.max(Bar.date))
                           .where(Bar.symbol_id.in_([x.id for x in syms]))
                           .group_by(Bar.symbol_id)).all())
@@ -333,11 +335,13 @@ def _daily_bars(s: Session, ctx: _Run, syms: list[Symbol], through: date) -> Non
         chunk = need[i:i + BACKFILL_CHUNK]
         _take_run_lock(ctx)
         try:
-            backfill_bars(s, [x for x in chunk if x.id not in last], through, ctx.bar_sources)
             for x in chunk:
+                _give_way(ctx)
                 if x.id in last:
                     ensure_bars(s, x, through, ctx.bar_sources)
-            s.commit()
+                else:
+                    backfill_bars(s, [x], through, ctx.bar_sources)
+                s.commit()
         finally:
             RUN_LOCK.release()
 
@@ -411,6 +415,14 @@ def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
         history[sid], prev_close[sid] = symbol_history(s, day, sym, days)
         close_ts[sid] = close
         ctx.used |= set(frames[sid]["source"])
+    for sid, sym in syms.items():
+        if frames[sid].empty:
+            log(s, at=session_open_ts(sym.currency, day), kind="INFO",
+                account_id=ctx.account_id, symbol_id=sid,
+                text=f"No prices for {sym.ticker} on {day.isoformat()} from any source; "
+                     f"it is left out of this day")
+    # The live scan's picks exist from 5 minutes after the open (the scan's due time).
+    scan_from = min(session_open_ts(c, day) for c in open_ccys) + SCAN_DELAY
     scan = {st.id: picks} if ctx.defn.use_scan else {}
     lists = {st.id: watchlist_symbols(s, st)}
     by_minute: dict[datetime, dict[int, MinuteBar]] = defaultdict(dict)
@@ -421,7 +433,8 @@ def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
             by_minute[minute][sid] = MinuteBar(minute, o, h, lo, c, int(v))
     for minute in sorted(by_minute):
         bars = by_minute[minute]
-        context = minute_context(minute, bars, frames, history, prev_close, scan=scan,
+        context = minute_context(minute, bars, frames, history, prev_close,
+                                 scan=scan if minute >= scan_from else {},
                                  watchlists=lists, close_ts=close_ts, symbols=syms)
         run_minute(s, ctx.account_id, minute=minute, bars=bars, watch=watch, context=context)
     for ccy in open_ccys:
@@ -482,10 +495,10 @@ def run_replay(session_factory: Callable[[], Session], replay_id: int,
             return
         rep.status, rep.started_at, rep.message = "RUNNING", _utcnow(), "Starting"
         s.commit()
-        st = s.get(Strategy, rep.strategy_id)
-        ctx = _Run(replay_id, rep.account_id, st, definition(st), list(sources),
-                   list(bar_sources), clock, sleep)
         try:
+            st = s.get(Strategy, rep.strategy_id)
+            ctx = _Run(replay_id, rep.account_id, st, definition(st), list(sources),
+                       list(bar_sources), clock, sleep)
             _run(s, ctx, rep)
         except Exception as e:
             logger.exception("replay %s failed", replay_id)

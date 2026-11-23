@@ -473,13 +473,13 @@ def _sell_rules(s: Session, account_id: int, minute: datetime, bars: dict[int, M
 
 def _buy_candidates(s: Session, account_id: int, minute: datetime, bars: dict[int, MinuteBar],
                     watch: list[int], context: MinuteContext,
-                    buy_symbols: set[int] | None) -> list[_Candidate]:
+                    buy_symbols: set[int] | None, kind: str) -> list[_Candidate]:
     ids = account_strategy_ids(s, account_id)
     if not ids:
         return []
     day, now = local_date(minute), _toronto_hhmm(minute)
     q = select(Strategy).where(Strategy.id.in_(ids), Strategy.kind == "DAY")
-    if get_account(s, account_id).kind != "REPLAY":  # a replay runs the strategy it was given
+    if kind != "REPLAY":  # a replay runs the strategy it was given
         q = q.where(Strategy.active.is_(True), Strategy.archived.is_(False))
     out = []
     for st in s.scalars(q.order_by(Strategy.id)):
@@ -521,12 +521,14 @@ def run_minute(s: Session, account_id: int, *, minute: datetime, bars: dict[int,
                               day_df=context.day_frames.get(sid))
     limit_reached, limit_events = _check_loss_limit(s, account_id, minute, settings)
     events += limit_events
-    if not get_account(s, account_id).auto_trade:
+    account = get_account(s, account_id)
+    if not account.auto_trade:
         return events
     _sell_rules(s, account_id, minute, bars, context)
     if limit_reached:
         return events
-    for cand in _buy_candidates(s, account_id, minute, bars, watch, context, buy_symbols):
+    for cand in _buy_candidates(s, account_id, minute, bars, watch, context, buy_symbols,
+                                account.kind):
         sym = context.symbols.get(cand.symbol_id) or s.get(Symbol, cand.symbol_id)
         req = BracketRequest(symbol_id=cand.symbol_id, shares=None, risk_sized=True,
                              order_type="MARKET", limit_price=None, stop=cand.defn.stop,

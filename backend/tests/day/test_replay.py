@@ -35,6 +35,7 @@ from invstr.models import (
     Bar,
     CashEntry,
     DayEvent,
+    DayOrder,
     DayReplay,
     DayScan,
     FxRate,
@@ -49,6 +50,7 @@ from invstr.strategies import create_strategy
 from invstr.strategy.rules import SEED_RSI_DEF
 from tests.day.test_orders import MON, symbol, utc
 from tests.day.test_scan import FakeIntraday, watchlist
+from tests.fakes import FakeSource, make_bars
 
 TODAY = MON  # 2026-11-23
 DAYS = [date(2026, 11, 18), date(2026, 11, 19), date(2026, 11, 20)]
@@ -86,8 +88,10 @@ def rates(s):
     s.flush()
 
 
-def day_strategy(s, wl, *, use_scan=False, markets=("CA", "US"), top_n=20, name="Above 101"):
+def day_strategy(s, wl, *, use_scan=False, markets=("CA", "US"), top_n=20, name="Above 101",
+                 entry_from="09:35"):
     defn = {"markets": list(markets), "use_scan": use_scan, "top_n": top_n,
+            "entry_from": entry_from,
             "buy_all": [{"left": {"kind": "indicator", "indicator": "close"}, "op": "above",
                          "right": {"kind": "number", "value": 101}}],
             "stop": {"kind": "PCT", "pct": 1}, "target": {"kind": "PCT", "pct": 1.5}}
@@ -344,7 +348,7 @@ def store_daily(s, sym, rows):
     s.flush()
 
 
-def scan_setup(sf, top_n=1):
+def scan_setup(sf, top_n=1, entry_from="09:35"):
     """A use_scan strategy (US, top 1) and candidates from the scanner's history and the
     starter list; GAP gaps up on volume, SLOW gaps less, QUIET doesn't, ON_WL is on the
     strategy's watchlist."""
@@ -363,7 +367,8 @@ def scan_setup(sf, top_n=1):
         wl = watchlist(s, "WL", [on_wl])
         s.add(DayScan(date=date(2026, 11, 2), market="US", symbol_id=syms["GAP"], rank=1,
                       source="ibkr", reason="x"))
-        st = day_strategy(s, wl, use_scan=True, markets=("US",), top_n=top_n, name="Scan")
+        st = day_strategy(s, wl, use_scan=True, markets=("US",), top_n=top_n, name="Scan",
+                          entry_from=entry_from)
         s.commit()
         return st.id, syms
 
@@ -513,3 +518,147 @@ def test_a_paused_strategy_can_be_replayed(sf):
     run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
     with sf() as s:
         assert any(t[1] == "BUY" for t in trades_of(s, acc))
+
+
+# --- review fixes --------------------------------------------------------------------------
+
+
+class CommitCheckingSource(FakeSource):
+    """Daily bars; on each fetch, checks from a fresh session that the bars of every stock
+    fetched before are already committed (no write waits on the network)."""
+
+    def __init__(self, sf, bars):
+        super().__init__("fake", bars=bars)
+        self.sf = sf
+        self.seen_committed: list[tuple[str, bool]] = []
+
+    def fetch_bars(self, ref, start, end):
+        with self.sf() as fresh:
+            for ticker, _, _ in self.calls:
+                sid = fresh.scalar(select(Symbol.id).where(Symbol.ticker == ticker))
+                visible = fresh.scalar(select(Bar.date).where(Bar.symbol_id == sid).limit(1))
+                self.seen_committed.append((ticker, visible is not None))
+        return super().fetch_bars(ref, start, end)
+
+
+def test_daily_bars_commit_after_each_stock(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [("NEWA", "USD", "NYSE"), ("NEWB", "USD", "NYSE"),
+                                                 ("NEWC", "USD", "NYSE")])
+    st_id, _ = scan_setup(sf)
+    closes = [100.0] * 30
+    src = CommitCheckingSource(sf, {t: make_bars(date(2026, 10, 12), closes)
+                                    for t in ("NEWA", "NEWB", "NEWC")})
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=1, today=DAYS[1]).id
+        s.commit()
+    run(sf, rep_id, [FakeIntraday()], bar_sources=[src])
+    assert [c[0] for c in src.calls] == ["NEWA", "NEWB", "NEWC"]
+    assert src.seen_committed == [("NEWA", True), ("NEWA", True), ("NEWB", True)]
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+
+
+def test_daily_bars_give_way_to_the_live_loop(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [("NEWA", "USD", "NYSE")])
+    st_id, _ = scan_setup(sf)
+    order = []
+    src = FakeSource("fake")
+    real = src.fetch_bars
+    src.fetch_bars = lambda ref, a, b: (order.append(("fetch", DAY_LOCK.locked())),
+                                        real(ref, a, b))[1]
+
+    def sleep(secs):
+        order.append(("sleep", secs))
+        DAY_LOCK.release()
+
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=1, today=DAYS[1]).id
+        s.commit()
+    assert DAY_LOCK.acquire()
+    market_hours = datetime(2026, 11, 23, 10, 0, tzinfo=TORONTO)
+    run(sf, rep_id, [FakeIntraday()], bar_sources=[src], clock=lambda: market_hours,
+        sleep=sleep)
+    assert order[:2] == [("sleep", 1), ("fetch", False)]
+
+
+def test_scan_picks_trade_only_from_the_scan_time(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [])
+    st_id, _ = scan_setup(sf, entry_from="09:30")
+    d = DAYS[0]
+    src = FakeIntraday(bars={("GAP", d): bars_of(d, [105] * 10)})
+    with sf() as s:
+        rep = start_replay(s, st_id, days=1, today=DAYS[1], sources=[src])
+        s.commit()
+        rep_id, acc = rep.id, rep.account_id
+    run(sf, rep_id, [src])
+    with sf() as s:
+        placed = [o.placed_at for o in s.scalars(select(DayOrder).where(
+            DayOrder.account_id == acc, DayOrder.side == "BUY"))]
+        assert placed == [utc("09:35", d)]  # the live scan is due at the open + 5 minutes
+        assert s.get(DayReplay, rep_id).status == "DONE"
+
+
+def test_stock_without_prices_is_noted_on_the_replay_account(sf):
+    st_id = setup(sf)
+    bars = {k: v for k, v in fixture_bars().items() if k[0] == "SHOP"}
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY)
+        s.commit()
+        rep_id, acc = rep.id, rep.account_id
+    run(sf, rep_id, [FakeIntraday(bars=bars)])
+    with sf() as s:
+        texts = list(s.scalars(select(DayEvent.text).where(
+            DayEvent.account_id == acc, DayEvent.kind == "INFO",
+            DayEvent.text.like("No prices%")).order_by(DayEvent.id)))
+        assert texts == [f"No prices for AAPL on {d.isoformat()} from any source; "
+                         f"it is left out of this day" for d in DAYS]
+
+
+def test_bad_strategy_marks_the_replay_failed(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.get(replay.Strategy, st_id).definition = {"markets": "nowhere"}
+        s.commit()
+    run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "FAILED" and rep.message
+
+
+def test_missing_rate_fails_the_replay(sf):
+    with sf() as s:
+        shop = symbol(s, "SHOP", "CAD")
+        st = day_strategy(s, watchlist(s, "Day", [shop]))
+        rep = start_replay(s, st.id, days=3, today=TODAY)
+        s.commit()
+        rep_id = rep.id
+    run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.message) == (
+            "FAILED", "no USD/CAD rate on or before 2026-11-17")
+
+
+def test_failure_on_a_later_day_keeps_the_earlier_days(sf):
+    st_id = setup(sf)
+    src = FakeIntraday(bars=fixture_bars())
+
+    def boom_on_day_three():
+        if src.fetches[-1][1] == DAYS[2]:
+            raise RuntimeError("source broke")
+
+    src.on_fetch = boom_on_day_three
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY)
+        s.commit()
+        rep_id, acc = rep.id, rep.account_id
+    run(sf, rep_id, [src])
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.message, rep.progress) == ("FAILED", "source broke", 67)
+        assert [x.date for x in s.scalars(select(AccountSnapshot).where(
+            AccountSnapshot.account_id == acc).order_by(AccountSnapshot.date))] == [
+            DEPOSIT_DAY, DAYS[0], DAYS[1]]
+        assert {t[4] for t in trades_of(s, acc)} <= {DAYS[0], DAYS[1]}
+        assert trades_of(s, acc)
