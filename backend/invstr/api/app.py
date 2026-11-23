@@ -32,6 +32,7 @@ from invstr.data.ibkr import IbkrPortfolio, IbkrSource
 from invstr.data.types import BarSource, SymbolRef
 from invstr.data.yahoo import YahooSource
 from invstr.data.yahoo import search_symbols as yahoo_search_symbols
+from invstr.day.data import intraday_sources, replay_sources
 from invstr.db import init_db, make_engine, make_session_factory
 from invstr.gateway import GatewayMonitor
 from invstr.mcp.server import build_mcp
@@ -73,7 +74,8 @@ def create_app(
         weekday = get_app_settings(s).relogin_weekday
 
     # IB Gateway rejects a second connection on a client id already in use, so the runs'
-    # data source (ib_client_id), the gateway ping (+1), symbol search (+2) and import (+3) differ.
+    # data source (ib_client_id), the gateway ping (+1), symbol search (+2), import (+3),
+    # intraday feed and scan (+4) and replay history (+5) differ.
     # Without "ibkr" in DATA_SOURCES (local development) the app never contacts IB Gateway:
     # no gateway checks, and symbol search goes to Yahoo.
     ibkr_enabled = "ibkr" in config.data_sources
@@ -111,6 +113,8 @@ def create_app(
     app.state.config = config
     app.state.session_factory = session_factory
     app.state.sources = sources
+    app.state.intraday_sources = intraday_sources(config)
+    app.state.replay_sources = replay_sources(config)
     app.state.clock = clock
     app.state.monitor = monitor
     app.state.symbol_search = symbol_search

@@ -52,7 +52,17 @@ The app container runs as root; changing that is fragile with Synology bind-moun
 
 ## IBKR API clients
 
-The app uses four consecutive API client ids starting at `IB_CLIENT_ID` (default 17): 17 for daily runs, 18 for the gateway health check, 19 for symbol search, 20 for portfolio import. IB Gateway must allow client ids 17-20 (multiple API clients), and no other tool may use them. The gateway runs with `READ_ONLY_API=yes`; the app never places orders.
+The app uses six consecutive API client ids starting at `IB_CLIENT_ID` (default 17): 17 for daily runs, 18 for the gateway health check, 19 for symbol search, 20 for portfolio import, 21 for the intraday feed and scan, 22 for replay history. IB Gateway must allow client ids 17-22 (multiple API clients), and no other tool may use them. The gateway runs with `READ_ONLY_API=yes`; the app never places orders.
+
+## Day trading data check
+
+Day trading needs intraday bars and scanner rows from the gateway. Run this once on the NAS to see what your account can fetch (use your app container's name; the image has `python` on its PATH):
+
+```
+docker exec <app container> python -m invstr.day.check
+```
+
+It prints one line per test: 1-minute bars for AAPL and RY (TSX) for today or the last session, marked `delayed` or `live`, and whether the US and Canadian scanner locations return rows. `OK` means that part works. `FAILED (...)` names the problem (gateway unreachable, client id in use). "no bars" or "no rows" usually means a missing market data subscription, or the market is closed for scanners. Where IBKR can't serve, the app uses Yahoo (1-minute bars for about 7 days, 5-minute for about 60; US scan only) and says so. The check is read-only and always exits 0. Intraday data uses two more client ids: `IB_CLIENT_ID`+4 (live feed and morning scan) and +5 (replay), so the gateway must allow 17-22.
 
 ## Backups
 
