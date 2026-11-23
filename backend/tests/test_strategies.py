@@ -160,3 +160,10 @@ def test_unique_account_name(s):
     s.add(Account(name="Paper"))
     s.flush()
     assert unique_account_name(s, "Paper") == "Paper 2"
+
+
+def test_duplicate_long_name(s):
+    st = make(s, "x" * 60)
+    a, b = duplicate_strategy(s, st.id), duplicate_strategy(s, st.id)
+    assert len(a.name) <= 60 and len(b.name) <= 60 and len({st.name, a.name, b.name}) == 3
+    assert a.definition == st.definition and a.definition is not st.definition

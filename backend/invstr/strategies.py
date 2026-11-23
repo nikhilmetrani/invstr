@@ -1,4 +1,6 @@
 """Strategy service: create, edit, lock, duplicate, archive, delete. Flushes, never commits."""
+from copy import deepcopy
+
 from pydantic import ValidationError
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
@@ -93,7 +95,7 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
     new_def = None
     if definition is not None:
         new_def = _clean_definition(definition)
-        if new_def != StrategyDef.model_validate(st.definition).model_dump(mode="json"):
+        if new_def != st.definition:
             if is_locked(s, st.id):
                 raise StrategyLocked("this strategy has traded; duplicate it to change its rules")
         else:
@@ -120,11 +122,14 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
 
 def duplicate_strategy(s: Session, strategy_id: int) -> Strategy:
     src = get_strategy(s, strategy_id)
-    name, n = f"{src.name} (copy)", 1
-    while s.scalar(select(Strategy.id).where(Strategy.name == name)) is not None:
+    n = 1
+    while True:
+        suffix = " (copy)" if n == 1 else f" (copy {n})"
+        name = src.name[:MAX_NAME - len(suffix)].rstrip() + suffix
+        if s.scalar(select(Strategy.id).where(Strategy.name == name)) is None:
+            break
         n += 1
-        name = f"{src.name} (copy {n})"
-    st = Strategy(name=name, definition=dict(src.definition),
+    st = Strategy(name=name, definition=deepcopy(src.definition),
                   watchlist_ids=list(src.watchlist_ids), active=True, archived=False)
     s.add(st)
     s.flush()
