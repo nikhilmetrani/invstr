@@ -1,15 +1,16 @@
 import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getStrategiesFull, getWatchlists,
+  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getScorecard, getStrategiesFull, getWatchlists,
   restoreStrategy, testStrategy, updateStrategy,
-  type CompareRow, type HistoryRange, type StrategyDef, type StrategyRow, type Watchlist,
+  type CompareRow, type HistoryRange, type PositionsRecord, type StrategyDef, type StrategyRow, type Watchlist,
 } from "../api";
+import ByClaude from "../components/ByClaude";
 import CompareChart from "../components/CompareChart";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
-import { gain, money, pctPoints } from "../format";
+import { day, gain, money, pctPoints } from "../format";
 import { Rules, condBody, newBuy, newSell, operandError, toCondForm, type CondForm } from "../components/ConditionRows";
 import { describeStrategy } from "../strategyText";
 
@@ -163,7 +164,8 @@ function Card({ r, watchlists, onEdit, onTest }: {
   return (
     <article className="strat" aria-label={r.name}>
       <div className="strat-head">
-        <h3>{r.name}{!r.active && !r.archived && <span className="tag"> Paused</span>}</h3>
+        <h3>{r.name}{!r.active && !r.archived && <span className="tag"> Paused</span>}
+          {r.created_by === "claude" && <> <ByClaude reason={r.reason} /></>}</h3>
         {!r.archived && (
           <button type="button" role="switch" className="switch" aria-checked={r.active} aria-label={`Pause ${r.name}`}
             onClick={() => act.mutate(() => updateStrategy(r.id, { active: !r.active }))}>
@@ -238,6 +240,49 @@ function CompareTable({ rows }: { rows: CompareRow[] }) {
   );
 }
 
+function RecordRow({ who, r }: { who: string; r: PositionsRecord }) {
+  return (
+    <tr>
+      <th scope="row">{who}</th>
+      <td>{r.closed}</td>
+      <td>{dash(r.win_rate, (v) => `${Math.round(Number(v))}%`)}</td>
+      <td>{dash(r.avg_gain_pct, pctPoints)}</td>
+      <td>{dash(r.avg_loss_pct, pctPoints)}</td>
+      <td>{dash(r.realized_cad, (v) => gain(v))}</td>
+      <td>{gain(r.open_pnl_cad)}</td>
+    </tr>
+  );
+}
+
+/** Claude's own record next to the owner's: manual holdings vs the ones Claude opened, and test strategies. */
+function ScorecardBlock() {
+  const q = useQuery({ queryKey: ["claude-scorecard"], queryFn: getScorecard });
+  return (
+    <section aria-label="Claude scorecard">
+      <h3>Claude scorecard</h3>
+      {q.isPending ? <p className="muted">Loading…</p>
+        : q.isError ? <p className="muted">Could not load the scorecard: {q.error.message}</p>
+        : q.data.since === null ? <p className="muted">No Claude activity yet</p>
+        : (
+          <>
+            <p className="strat-meta">Holdings Claude opened, and your manual ones, since {day(q.data.since)} (CAD).</p>
+            <div className="cmp-table-wrap">
+              <table className="cmp-table" aria-label="Positions">
+                <thead><tr>{["", "Closed", "Win rate", "Avg gain", "Avg loss", "Realized", "Open P&L"].map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+                <tbody>
+                  <RecordRow who="Claude" r={q.data.positions.claude} />
+                  <RecordRow who="You" r={q.data.positions.owner} />
+                </tbody>
+              </table>
+            </div>
+            {q.data.strategies.claude.length > 0 && (<><h4>Strategies Claude created</h4><CompareTable rows={q.data.strategies.claude} /></>)}
+            {q.data.strategies.owner.length > 0 && (<><h4>Your strategies</h4><CompareTable rows={q.data.strategies.owner} /></>)}
+          </>
+        )}
+    </section>
+  );
+}
+
 function Compare() {
   const [includeAll, setIncludeAll] = useState(false);
   const [range, setRange] = useState<HistoryRange>("ALL");
@@ -270,6 +315,7 @@ function Compare() {
             <p className="strat-meta">Table figures are since each account started.</p>
           </>
         )}
+      <ScorecardBlock />
     </section>
   );
 }

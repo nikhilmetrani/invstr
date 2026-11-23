@@ -5,6 +5,7 @@ import {
   tickPlanStep, type HoldingPlan, type PlanBody, type PlanTrigger, type PositionView, type StepStatus,
 } from "../api";
 import { price, qty } from "../format";
+import ByClaude from "./ByClaude";
 import Drawer, { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
 import { Rules, condBody, newBuy, operandError, toCondForm, type CondForm } from "./ConditionRows";
@@ -376,7 +377,9 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
         <div className="drawer-sec">
           <h4>History</h4>
           <ul className="plain small">
-            {plan.events.map((e) => <li key={e.id}>{e.date} · {e.kind}{e.text ? `: ${e.text}` : ""}</li>)}
+            {plan.events.map((e) => e.kind === "CLAUDE"
+              ? <li key={e.id}>{e.date} · <ByClaude reason={e.text} /> changed the plan{e.text ? `: ${e.text}` : ""}</li>
+              : <li key={e.id}>{e.date} · {e.kind}{e.text ? `: ${e.text}` : ""}</li>)}
           </ul>
         </div>
       )}

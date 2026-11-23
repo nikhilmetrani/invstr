@@ -2,11 +2,13 @@
 // (shares have up to 4 decimal places, e.g. "10.5000"; format with `qty`).
 export type Currency = "CAD" | "USD";
 
+/** `created_by` is "claude" when Claude made it (`reason` says why), else null. */
+export interface Attribution { created_by?: string | null; reason?: string | null }
 export interface AccountSummary {
   id: number; name: string; platform: string; total_cad: string; change_pct: string | null;
 }
 /** One row of /api/accounts/summary; the last row is the total (account_id null). */
-export interface SummaryRow {
+export interface SummaryRow extends Attribution {
   account_id: number | null; name: string; platform: string; total_cad: string; change_pct: string | null;
 }
 export interface Gateway {
@@ -44,8 +46,10 @@ export interface Trade {
   id: number; position_id: number; side: "BUY" | "SELL"; shares: string; price: string;
   currency: Currency; fill_date: string; reason: string; commission: string;
   realized_pnl: string | null; fx_rate: string; ticker: string;
+  /** Who opened the position the trade belongs to, and why (`reason` is SIGNAL / MANUAL / STOP). */
+  created_by?: string | null; created_reason?: string | null;
 }
-export interface PositionView {
+export interface PositionView extends Attribution {
   id: number; source: string; strategy_id: number | null; strategy_name: string | null;
   symbol_id: number; ticker: string; currency: Currency; exchange: string; shares: string; avg_cost: string;
   /** Null for imported holdings without a stop. */
@@ -175,6 +179,7 @@ export interface LedgerRow {
   amount_cad?: string; // flow rows: IMPORT / REIMPORT of holdings
   amount?: string; kind?: string; note?: string; trade_id?: number | null;
   side?: "BUY" | "SELL"; shares?: string; price?: string; reason?: string; ticker?: string;
+  created_by?: string | null; created_reason?: string | null;
   commission?: string; realized_pnl?: string | null;
 }
 export interface Balances { CAD: string; USD: string }
@@ -335,7 +340,7 @@ export interface TradeStats {
   closed: number; win_rate: string | null; avg_gain_pct: string | null; avg_loss_pct: string | null;
   realized_cad: string | null;
 }
-export interface StrategyRow {
+export interface StrategyRow extends Attribution {
   id: number; name: string; definition: StrategyDef; watchlist_ids: number[];
   active: boolean; archived: boolean; locked: boolean; accounts: { id: number; name: string }[];
   stats: TradeStats; open_value_cad: string | null;
@@ -381,3 +386,18 @@ export const skipPlanStep = (a: number, id: number, stepId: number) =>
   request<HoldingPlan>(`${plans(a)}/${id}/steps/${stepId}/skip`, { method: "POST" });
 export const closePlanReview = (a: number, id: number, reviewId: number, outcome: string) =>
   request<HoldingPlan>(`${plans(a)}/${id}/reviews/${reviewId}/close`, json("POST", { outcome }));
+
+// --- Claude connection ---
+export interface PositionsRecord extends TradeStats { open_positions: number; open_pnl_cad: string }
+export interface Scorecard {
+  since: string | null;
+  positions: { claude: PositionsRecord; owner: PositionsRecord };
+  strategies: { claude: CompareRow[]; owner: CompareRow[] };
+}
+export const getScorecard = () => request<Scorecard>("/api/claude/scorecard");
+export interface ClaudeAction {
+  id: number; created_at: string; tool: string; summary: string; reason: string;
+  account_id: number | null; strategy_id: number | null; plan_id: number | null;
+}
+export const getClaudeActions = (limit = 20) =>
+  request<{ total: number; actions: ClaudeAction[] }>(`/api/claude/actions?limit=${limit}`);

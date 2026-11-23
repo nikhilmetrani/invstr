@@ -42,13 +42,14 @@ from invstr.paper import plans
 from invstr.paper.orders import MAX_REASON, OrderRequest, cancel_order, place_order
 from invstr.paper.plan_templates import plan_templates
 from invstr.services import watchlists
+from invstr.services.claude_actions import record_action
 from invstr.services.orders import preview_order
 from invstr.services.strategies import start_strategy_test as start_test
 from invstr.services.strategies import strategy_test_plan
 from invstr.strategy.text import describe_conditions, describe_strategy
 
 CLAUDE = "claude"
-BUSY = "a daily run is in progress, try again shortly"
+BUSY = "invstr is busy (a daily run or price fetch is in progress); try again shortly"
 LINKED = "This account is linked to Wealthsimple; the next import replaces its holdings and cash."
 STALE = ("this token is unknown, expired, already used or was issued for other arguments; "
          "preview again")
@@ -98,6 +99,11 @@ def _linked(acc: Account) -> list[str]:
     return [LINKED] if acc.external_ref else []
 
 
+def _lock_text(s, strategy_id: int) -> str:
+    return ("rules locked (it has traded)" if strategies.is_locked(s, strategy_id)
+            else "rules editable (it has not traded)")
+
+
 def _check_reason(reason: str) -> None:
     if not reason or not reason.strip():
         raise ToolError("reason is required: one short line saying why")
@@ -129,7 +135,18 @@ def two_step(state, tool: str, args: dict, token: str | None, summary: str | Non
             raise ToolError(STALE)
         if summary != stored:
             raise ToolError("the summary does not match the preview's; preview again")
-        out = with_session(state, act, commit=lambda o: o.preview.summary == stored)
+
+        def apply(s) -> Outcome:
+            o = act(s)
+            if o.preview.summary == stored:  # the one place every applied write is logged
+                record_action(
+                    s, tool=tool, summary=stored, reason=args["reason"].strip(), now=state.clock(),
+                    account_id=args.get("account_id") or o.result.get("account_id"),
+                    strategy_id=args.get("strategy_id") or o.result.get("strategy_id"),
+                    plan_id=o.result.get("plan_id"))
+            return o
+
+        out = with_session(state, apply, commit=lambda o: o.preview.summary == stored)
     finally:
         RUN_LOCK.release()
     if out.preview.summary != stored:
@@ -328,7 +345,7 @@ def register_write_tools(server: MCPServer, state) -> None:
                                             created_by=CLAUDE, reason=reason)
             rules = describe_strategy(st.definition)
             text = (f'Create strategy "{st.name}": {rules}; '
-                    f"{_watchlists_text(s, st.watchlist_ids)}")
+                    f"{_watchlists_text(s, st.watchlist_ids)} · {_lock_text(s, st.id)}")
             return Outcome(Preview(text, {"rules": rules, "definition": st.definition}),
                            {"strategy_id": st.id})
 
@@ -359,7 +376,8 @@ def register_write_tools(server: MCPServer, state) -> None:
                 changes.append(_watchlists_text(s, st.watchlist_ids))
             if not changes:
                 raise ValueError("nothing would change")
-            text = f'Edit strategy "{old_name}": ' + "; ".join(changes)
+            text = (f'Edit strategy "{old_name}": ' + "; ".join(changes)
+                    + f" · {_lock_text(s, st.id)}")
             locked = strategies.is_locked(s, st.id)
             return Outcome(Preview(text, {"rules": rules, "locked": locked}),
                            {"strategy_id": st.id})
@@ -376,7 +394,8 @@ def register_write_tools(server: MCPServer, state) -> None:
             src = strategies.get_strategy(s, strategy_id)
             st = strategies.duplicate_strategy(s, strategy_id, created_by=CLAUDE, reason=reason)
             rules = describe_strategy(st.definition)
-            text = f'Duplicate strategy "{src.name}" as "{st.name}": {rules}'
+            text = (f'Duplicate strategy "{src.name}" as "{st.name}": {rules} · '
+                    f"{_lock_text(s, src.id)} (the copy is editable)")
             return Outcome(Preview(text, {"rules": rules}), {"strategy_id": st.id})
 
         return jsonable(two_step(state, "duplicate_strategy", args, token, summary, act))
@@ -392,7 +411,8 @@ def register_write_tools(server: MCPServer, state) -> None:
                 raise ValueError(f'strategy "{st.name}" is already '
                                  f"{'active' if active else 'paused'}")
             strategies.update_strategy(s, strategy_id, active=active)
-            text = f'{"Resume" if active else "Pause"} strategy "{st.name}"'
+            text = (f'{"Resume" if active else "Pause"} strategy "{st.name}" · '
+                    f"{_lock_text(s, st.id)}")
             return Outcome(Preview(text), {"strategy_id": st.id})
 
         return jsonable(two_step(state, "set_strategy_active", args, token, summary, act))
@@ -408,7 +428,8 @@ def register_write_tools(server: MCPServer, state) -> None:
             if st.archived:
                 raise ValueError(f'strategy "{st.name}" is already archived')
             strategies.archive_strategy(s, strategy_id)
-            return Outcome(Preview(f'Archive strategy "{st.name}"'), {"strategy_id": st.id})
+            text = f'Archive strategy "{st.name}" · {_lock_text(s, st.id)}'
+            return Outcome(Preview(text), {"strategy_id": st.id})
 
         return jsonable(two_step(state, "archive_strategy", args, token, summary, act))
 
@@ -427,7 +448,8 @@ def register_write_tools(server: MCPServer, state) -> None:
             acc = start_test(s, strategy_id, name=name, starting_cash_cad=starting_cash_cad,
                              today=today(state))
             text = (f'Start a test of strategy "{st.name}": new paper account "{acc.name}" '
-                    f"with {_money(cash_cad)}, auto trading on")
+                    f"with {_money(cash_cad)}, auto trading on · "
+                    f"{_lock_text(s, st.id)}")
             return Outcome(Preview(text), {"account_id": acc.id, "name": acc.name})
 
         return jsonable(two_step(state, "start_strategy_test", args, token, summary, act))

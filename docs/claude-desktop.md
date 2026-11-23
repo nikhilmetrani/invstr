@@ -43,7 +43,7 @@ Replace `<nas-ip>:8080` with the address you use for the invstr web page (compos
 
 ## 3. Check that it works
 
-- In Claude Desktop, the tools icon in the chat box lists "invstr" with its tools. In `read` mode there are ten, such as `list_accounts`, `get_account` and `get_signals`.
+- In Claude Desktop, the tools icon in the chat box lists "invstr" with its tools. In `read` mode there are thirteen, such as `list_accounts`, `get_account` and `get_signals`.
 - Ask: "What is the status of invstr, and how are my accounts doing?" Claude should call `get_status` and `list_accounts`.
 - From a terminal on your network, this should print a reply that mentions `serverInfo` (the web page or a `404` means `MCP` is still `off`):
 
@@ -58,4 +58,4 @@ Set `MCP: off` (or remove the line) and restart the container. `/mcp` then disap
 
 ## What Claude can read
 
-Accounts (value, cash, return, settings), holdings with stops and plan links, pending orders, trades, value history, strategies (rules in plain words, stats, open value), the comparison of test accounts, signals with whether each account acted, skipped or could not fund them, holding plans, stored prices with the indicator values the rules use (60 sessions by default, up to 400), and the run status. History tools return the last 90 days and 100 rows by default and page with `limit` / `offset`.
+Accounts (value, cash, return, settings), holdings with stops and plan links, pending orders, trades, value history, strategies (rules in plain words, stats, open value), the comparison of test accounts, signals with whether each account acted, skipped or could not fund them, holding plans, stored prices with the indicator values the rules use (60 sessions by default, up to 400), the run status, Claude's own scorecard (`claude_scorecard`: the holdings and strategies Claude created next to your manual ones, since Claude's first order) and the log of what Claude changed (`claude_actions`, shown in the app on the Activity page as "Actions by Claude"). History tools return the last 90 days and 100 rows by default and page with `limit` / `offset`.

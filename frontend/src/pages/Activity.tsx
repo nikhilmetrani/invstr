@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
-import { getLedger, type LedgerRow } from "../api";
-import { day, price, qty } from "../format";
+import { getClaudeActions, getLedger, type LedgerRow } from "../api";
+import { dateTime, day, price, qty } from "../format";
+import ByClaude from "../components/ByClaude";
 import PageHeader from "../components/PageHeader";
 
 type Filter = "all" | "trades" | "cash";
@@ -35,6 +36,7 @@ function Row({ r }: { r: LedgerRow }) {
         <div className="hrow-main static">
           <div>
             <span className="t">{r.side === "SELL" ? "Sold" : "Bought"} {r.ticker}</span>
+            {r.created_by === "claude" && <ByClaude reason={r.created_reason} />}
             <span className="s">{day(r.date)} · {qty(r.shares ?? "0")} sh @ {price(r.price ?? "0", r.currency)}{r.reason ? ` · ${r.reason}` : ""}</span>
           </div>
           <div className="right">
@@ -54,6 +56,30 @@ function Row({ r }: { r: LedgerRow }) {
         <div className="right"><span className="t">{price(r.amount ?? "0")} {r.currency}</span></div>
       </div>
     </li>
+  );
+}
+
+/** What Claude changed through the connection (edits, pauses, cancels, watchlist changes); hidden when none. */
+function ClaudeActions() {
+  const q = useQuery({ queryKey: ["claude-actions"], queryFn: () => getClaudeActions() });
+  const actions = q.data?.actions ?? [];
+  if (actions.length === 0) return null;
+  return (
+    <section aria-label="Actions by Claude">
+      <h3>Actions by Claude</h3>
+      <ul className="plain">
+        {actions.map((a) => (
+          <li key={a.id} className="hrow">
+            <div className="hrow-main static">
+              <div>
+                <span className="t">{a.summary}</span>
+                <span className="s">{dateTime(a.created_at)} · {a.reason}</span>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -78,6 +104,7 @@ export default function Activity() {
         : q.isError ? <p className="error" role="alert">Could not load activity: {q.error.message}</p>
         : rows.length === 0 ? <p className="muted">Nothing here yet.</p>
         : <ul className="plain">{rows.map((r) => <Row key={`${r.type}-${r.id}`} r={r} />)}</ul>}
+      <ClaudeActions />
     </div>
   );
 }

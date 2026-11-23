@@ -316,6 +316,19 @@ class PlanEvent(Base):
     text: Mapped[str] = mapped_column(String, default="")
 
 
+class ClaudeAction(Base):
+    """One applied (confirmed) change made through the Claude connection."""
+    __tablename__ = "claude_actions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
+    tool: Mapped[str] = mapped_column(String)
+    summary: Mapped[str] = mapped_column(String)
+    reason: Mapped[str] = mapped_column(String)
+    account_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    strategy_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    plan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class SettingKV(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String, primary_key=True)

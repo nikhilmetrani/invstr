@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -44,4 +44,40 @@ it("activity shows import and re-import markers", async () => {
   expect(screen.getByText("Re-imported holdings")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Cash" }));
   expect(screen.queryByText("Imported holdings")).not.toBeInTheDocument();
+});
+
+const claudeTrade = { type: "trade", id: 5, date: "2026-11-21", currency: "CAD", side: "BUY", shares: 5, price: "10.00",
+  reason: "MANUAL", ticker: "SHOP", realized_pnl: null, created_by: "claude", created_reason: "Dip looks bought" };
+
+function setupActions(actions: object[]) {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.startsWith("/api/accounts/3/ledger")) return new Response(JSON.stringify([claudeTrade, ...ledger]));
+    if (url.startsWith("/api/claude/actions")) return new Response(JSON.stringify({ total: actions.length, actions }));
+    return new Response("{}", { status: 404 });
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/a/3/activity"]}>
+    <Routes><Route path="/a/:accountId/activity" element={<Activity />} /></Routes></MemoryRouter></QueryClientProvider>);
+}
+
+it("activity tags a trade Claude made, with its reason", async () => {
+  setupActions([]);
+  expect(await screen.findByText("by Claude")).toHaveAttribute("title", "Dip looks bought");
+  expect(screen.getAllByText("by Claude")).toHaveLength(1);
+});
+
+it("activity lists Actions by Claude, and hides the section when there are none", async () => {
+  setupActions([{ id: 1, created_at: "2026-11-23T17:00:00Z", tool: "set_strategy_active",
+    summary: 'Pause strategy "RSI" · rules locked (it has traded).', reason: "Too many whipsaws",
+    account_id: null, strategy_id: 1, plan_id: null }]);
+  const sec = within(await screen.findByRole("region", { name: "Actions by Claude" }));
+  expect(sec.getByText(/Pause strategy "RSI"/)).toBeInTheDocument();
+  expect(sec.getByText(/Too many whipsaws/)).toBeInTheDocument();
+});
+
+it("activity hides Actions by Claude when empty", async () => {
+  setupActions([]);
+  await screen.findByText("Sold AMD");
+  expect(screen.queryByRole("region", { name: "Actions by Claude" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Actions by Claude")).not.toBeInTheDocument();
 });

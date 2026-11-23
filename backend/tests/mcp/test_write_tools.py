@@ -10,6 +10,7 @@ from invstr.models import (
     Account,
     AccountStrategy,
     Bar,
+    ClaudeAction,
     HoldingPlan,
     Order,
     PlanEvent,
@@ -23,7 +24,7 @@ from tests.mcp.conftest import call, tool_names
 from tests.paper.helpers import FRI
 
 LINKED = "This account is linked to Wealthsimple; the next import replaces its holdings and cash."
-BUSY = "a daily run is in progress, try again shortly"
+BUSY = "invstr is busy (a daily run or price fetch is in progress); try again shortly"
 WRITE_TOOLS = {"place_paper_order", "cancel_paper_order", "create_strategy", "update_strategy",
                "duplicate_strategy", "set_strategy_active", "archive_strategy",
                "start_strategy_test", "save_plan", "add_to_watchlist", "remove_from_watchlist"}
@@ -237,7 +238,7 @@ def test_create_strategy_attributed(app, wserver):
     args = {"name": "Deep dips", "definition": NEW_DEF, "reason": "buy deeper dips"}
     p = preview(wserver, "create_strategy", **args)
     assert p["summary"] == ('Create strategy "Deep dips": Buy when RSI 14 < 25 · Sell when '
-                            'RSI 14 > 75 · Stop 8%; scans all watchlists.')
+                            'RSI 14 > 75 · Stop 8%; scans all watchlists · rules editable (it has not traded).')
     assert count(app, Strategy, Strategy.name == "Deep dips") == 0
     err, out = confirm_call(wserver, "create_strategy", p, **args)
     assert not err and out["applied"]
@@ -266,11 +267,13 @@ def test_duplicate_pause_archive_strategy(app, wserver):
 
     args = {"strategy_id": new_id, "active": False, "reason": "pause it"}
     p = preview(wserver, "set_strategy_active", **args)
-    assert p["summary"] == f'Pause strategy "{name} (copy)".'
+    assert p["summary"] == (f'Pause strategy "{name} (copy)" · '
+                           "rules editable (it has not traded).")
     confirm_call(wserver, "set_strategy_active", p, **args)
     args = {"strategy_id": new_id, "reason": "not needed"}
     p = preview(wserver, "archive_strategy", **args)
-    assert p["summary"] == f'Archive strategy "{name} (copy)".'
+    assert p["summary"] == (f'Archive strategy "{name} (copy)" · '
+                           "rules editable (it has not traded).")
     confirm_call(wserver, "archive_strategy", p, **args)
     with app.state.session_factory() as s:
         st = s.get(Strategy, new_id)
@@ -284,7 +287,7 @@ def test_start_strategy_test(app, wserver):
     args = {"strategy_id": sid, "starting_cash_cad": "25000", "reason": "measure it"}
     p = preview(wserver, "start_strategy_test", **args)
     assert p["summary"] == (f'Start a test of strategy "{name}": new paper account "{name}" '
-                            "with C$25,000.00, auto trading on.")
+                            "with C$25,000.00, auto trading on · rules locked (it has traded).")
     assert count(app, Account) == 1
     out = confirm_call(wserver, "start_strategy_test", p, **args)[1]
     assert out["applied"]
@@ -367,3 +370,42 @@ def test_add_and_remove_watchlist_stock(app, wserver):
     assert p["summary"] == 'Remove BBB (USD) from watchlist "Main".'
     assert confirm_call(wserver, "remove_from_watchlist", p, **args)[1]["applied"]
     assert count(app, WatchlistItem, WatchlistItem.watchlist_id == wid) == 0
+
+
+# --- the actions log and the lock state -------------------------------------------------------
+
+
+def test_confirmed_write_logs_one_action_and_a_preview_none(app, wserver):
+    p = preview(wserver, "create_strategy", name="Dip", definition=NEW_DEF, reason="because")
+    assert count(app, ClaudeAction) == 0
+    err, out = confirm_call(wserver, "create_strategy", p, name="Dip", definition=NEW_DEF,
+                            reason="because")
+    assert not err and out["applied"] is True
+    with app.state.session_factory() as s:
+        rows = list(s.scalars(select(ClaudeAction)))
+    assert len(rows) == 1
+    a = rows[0]
+    assert (a.tool, a.reason, a.strategy_id) == ("create_strategy", "because", out["strategy_id"])
+    assert a.summary == p["summary"]
+
+
+def test_a_refused_confirm_logs_nothing(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    err, _ = call(wserver, "place_paper_order", token=p["token"], summary="other", **BUY)
+    assert err
+    assert count(app, ClaudeAction) == 0
+
+
+def test_order_action_records_the_account_and_plan_save_the_plan(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    confirm_call(wserver, "place_paper_order", p, **BUY)
+    with app.state.session_factory() as s:
+        a = s.scalar(select(ClaudeAction))
+    assert (a.tool, a.account_id) == ("place_paper_order", 1)
+
+
+def test_strategy_summaries_say_whether_the_rules_are_locked(app, wserver):
+    p = preview(wserver, "set_strategy_active", strategy_id=1, active=False, reason="r")
+    assert "rules locked (it has traded)" in p["summary"]
+    p = preview(wserver, "create_strategy", name="Fresh", definition=NEW_DEF, reason="r")
+    assert "rules editable (it has not traded)" in p["summary"]

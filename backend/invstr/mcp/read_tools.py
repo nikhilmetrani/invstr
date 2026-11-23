@@ -27,7 +27,9 @@ from invstr.models import (
 from invstr.paper.cash import balances
 from invstr.paper.plans import attention
 from invstr.services.accounts import settings_view, summary_rows
+from invstr.services.claude_actions import list_actions
 from invstr.services.plans import plan_row
+from invstr.services.scorecard import scorecard
 from invstr.services.status import status_view
 from invstr.services.strategies import compare_rows, strategy_rows
 from invstr.strategy.rules import Operand, operand_series
@@ -116,8 +118,7 @@ def register_read_tools(server: MCPServer, state) -> None:
                 .order_by(Trade.fill_date.desc(), Trade.id.desc())
                 .limit(_clamp(limit, 1, MAX_ROWS)).offset(max(offset, 0))).all()
             return jsonable({"total": total, "offset": max(offset, 0), "trades": [
-                {**trade_view(t, sym), "strategy_id": pos.strategy_id,
-                 "created_by": pos.created_by} for t, sym, pos in rows]})
+                {**trade_view(t, sym, pos), "strategy_id": pos.strategy_id} for t, sym, pos in rows]})
         return run(go)
 
     @server.tool()
@@ -174,6 +175,21 @@ def register_read_tools(server: MCPServer, state) -> None:
         include_all): return %, largest drop, win rate, average gain / loss, how invested."""
         return run(lambda s: {"accounts": compare_rows(
             s, include_all=include_all, today=today(state))})
+
+    @server.tool()
+    def claude_scorecard() -> dict:
+        """Claude's own record. `positions`: closed trades, win rate, average gain / loss %,
+        realized P&L (CAD) and open P&L (CAD) of the holdings Claude opened, next to the
+        owner's manual holdings (no strategy, not imported) since Claude's first order.
+        `strategies`: test accounts of strategies Claude created next to the owner's, with
+        return, largest drop and win rate. Use it to say honestly how earlier suggestions did."""
+        return run(lambda s: scorecard(s, today(state)))
+
+    @server.tool()
+    def claude_actions(limit: int = 50, offset: int = 0) -> dict:
+        """What Claude changed through this connection, newest first (time, tool, one-line
+        summary, reason). Paged by `limit` (default 50, max 500) and `offset`."""
+        return run(lambda s: list_actions(s, limit=limit, offset=offset))
 
     @server.tool()
     def get_signals(days: int = 5, strategy_id: int | None = None,

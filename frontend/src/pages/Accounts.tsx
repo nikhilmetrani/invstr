@@ -7,6 +7,7 @@ import {
 } from "../api";
 import { money, pct } from "../format";
 import { describeStrategy } from "../strategyText";
+import ByClaude from "../components/ByClaude";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
@@ -251,7 +252,7 @@ export default function Accounts() {
                   ) : (
                     <>
                       <Link className="hrow-main" to={`/a/${id}`} aria-label={`Open ${r.name}`}>
-                        <span><span className="t">{r.name}</span>{r.platform && <span className="s">{r.platform}</span>}</span>
+                        <span><span className="t">{r.name}</span>{r.created_by === "claude" && <ByClaude reason={r.reason} />}{r.platform && <span className="s">{r.platform}</span>}</span>
                         {value}
                       </Link>
                       <span className="row-actions">

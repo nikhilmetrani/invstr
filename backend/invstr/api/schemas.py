@@ -208,15 +208,19 @@ def order_view(o: Order, sym: Symbol | None = None) -> dict:
         "limit_price": o.limit_price, "tif": o.tif, "stop_mode": o.stop_mode,
         "stop_value": o.stop_value, "position_id": o.position_id, "signal_id": o.signal_id,
         "fill_on": o.fill_on, "status": o.status, "note": o.note, "created_at": o.created_at,
+        "created_by": o.created_by, "reason": o.reason,
     }
 
 
-def trade_view(t: Trade, sym: Symbol) -> dict:
+def trade_view(t: Trade, sym: Symbol, pos: Position | None = None) -> dict:
+    """`pos` (the trade's position) adds who opened it and why (`created_reason`: `reason`
+    is already the trade's own SIGNAL / MANUAL / STOP)."""
     return {
         "id": t.id, "position_id": t.position_id, "side": t.side, "shares": t.shares,
         "price": t.price, "currency": t.currency, "fill_date": t.fill_date,
         "reason": t.reason, "commission": t.commission, "realized_pnl": t.realized_pnl,
         "fx_rate": t.fx_rate, "ticker": sym.ticker,
+        "created_by": pos.created_by if pos else None, "created_reason": pos.reason if pos else None,
     }
 
 
@@ -233,6 +237,7 @@ def position_view(s: Session, pos: Position, sym: Symbol, today: date) -> dict:
         "last_price": last,
         "market_value": None if last is None else cash(last * pos.shares),
         "unrealized_pnl": None if last is None else cash((last - pos.avg_cost) * pos.shares),
+        "created_by": pos.created_by, "reason": pos.reason,
     }
 
 
@@ -256,14 +261,14 @@ def pending_order_views(s: Session, *, account_id: int) -> list[dict]:
 def recent_closed_views(s: Session, today: date, *, account_id: int, days: int = 7) -> list[dict]:
     """Sells (stops, signals, manual) of the account in the last `days` days, newest first."""
     rows = s.execute(
-        select(Trade, Symbol)
+        select(Trade, Symbol, Position)
         .join(Position, Position.id == Trade.position_id)
         .join(Symbol, Symbol.id == Position.symbol_id)
         .where(Position.account_id == account_id, Trade.side == "SELL",
                Trade.fill_date >= today - timedelta(days=days))
         .order_by(Trade.fill_date.desc(), Trade.id.desc())
     ).all()
-    return [trade_view(t, sym) for t, sym in rows]
+    return [trade_view(t, sym, pos) for t, sym, pos in rows]
 
 
 def finite(x: float | None) -> float | None:

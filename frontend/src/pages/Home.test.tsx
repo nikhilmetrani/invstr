@@ -113,6 +113,12 @@ describe("Home", () => {
     expect(screen.getByText("Imported")).toBeInTheDocument();
   });
 
+  it("tags a holding Claude opened, with its reason", async () => {
+    setup(dash({ positions: [pos({ created_by: "claude", reason: "Dip" }), pos({ id: 6, ticker: "MSFT" })] }));
+    expect(await screen.findByText("by Claude")).toHaveAttribute("title", "Dip");
+    expect(screen.getAllByText("by Claude")).toHaveLength(1);
+  });
+
   it("edit stop calls setStop", async () => {
     const calls = setup(dash());
     await userEvent.click(await screen.findByRole("button", { name: "Menu for AAPL" }));

@@ -9,9 +9,11 @@ const settings = {
   commission_per_trade: "0", fx_fee_kind: "PCT", fx_fee_value: "1.5", strategy_ids: [1, 3], auto_trade: false,
 };
 
-function setup() {
+function setup(withClaude = false) {
   let summary = [
     { account_id: 1, name: "TFSA", platform: "Wealthsimple", total_cad: "60000", change_pct: "0.02" },
+    ...(withClaude ? [{ account_id: 7, name: "Trial", platform: "Paper test", total_cad: "1", change_pct: "0",
+      created_by: "claude", reason: "Dips bounce" }] : []),
     { account_id: null, name: "Total", platform: "", total_cad: "60000", change_pct: "0.02" },
   ];
   const calls: { url: string; method?: string; body?: any }[] = [];
@@ -132,5 +134,11 @@ describe("Accounts", () => {
   it("phones get a Settings link in the header", async () => {
     setup();
     expect(await screen.findByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+  });
+
+  it("tags an account Claude started, with its reason", async () => {
+    setup(true);
+    expect(await screen.findByText("by Claude")).toHaveAttribute("title", "Dips bounce");
+    expect(screen.getAllByText("by Claude")).toHaveLength(1);
   });
 });

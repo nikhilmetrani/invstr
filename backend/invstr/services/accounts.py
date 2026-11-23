@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
+
 from invstr.accounts import account_strategy_ids, get_account
 from invstr.api.schemas import jsonable
+from invstr.models import Account, AccountStrategy, Strategy
 from invstr.money import cash
 from invstr.paper.valuation import all_accounts_summary
 
@@ -19,7 +22,23 @@ def settings_view(s, account_id: int) -> dict:
     })
 
 
+def _claude_test(s, account_id: int) -> Strategy | None:
+    """The strategy Claude created that a test account (platform "Paper test") runs, if any."""
+    acc = s.get(Account, account_id)
+    if acc is None or acc.platform != "Paper test":
+        return None
+    return s.scalar(select(Strategy).join(AccountStrategy, AccountStrategy.strategy_id == Strategy.id)
+                    .where(AccountStrategy.account_id == account_id, Strategy.created_by == "claude")
+                    .order_by(Strategy.id))
+
+
 def summary_rows(s, today) -> list[dict]:
-    """all_accounts_summary with change_pct rounded to 2 places."""
-    return [{**r, "change_pct": None if r["change_pct"] is None else cash(r["change_pct"])}
-            for r in all_accounts_summary(s, today)]
+    """all_accounts_summary with change_pct rounded to 2 places. A strategy test account of a
+    strategy Claude created carries `created_by` "claude" and that strategy's `reason`."""
+    out = []
+    for r in all_accounts_summary(s, today):
+        st = None if r["account_id"] is None else _claude_test(s, r["account_id"])
+        out.append({**r, "change_pct": None if r["change_pct"] is None else cash(r["change_pct"]),
+                    "created_by": None if st is None else "claude",
+                    "reason": None if st is None else st.reason})
+    return out

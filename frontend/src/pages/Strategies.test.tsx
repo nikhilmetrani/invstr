@@ -29,12 +29,17 @@ const crow = (over: object = {}) => ({
   invested_pct: "35.20", ...over,
 });
 
-function setup(rows: object[] = [seed, locked], compare: unknown[] = []) {
+const noScore = { since: null, positions: {
+  claude: { ...stats, open_positions: 0, open_pnl_cad: "0.00" }, owner: { ...stats, open_positions: 0, open_pnl_cad: "0.00" },
+}, strategies: { claude: [], owner: [] } };
+
+function setup(rows: object[] = [seed, locked], compare: unknown[] = [], score: unknown = noScore) {
   const calls: { url: string; method?: string; body?: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.startsWith("/api/compare")) return ok(compare);
+    if (url === "/api/claude/scorecard") return ok(score);
     if (url === "/api/strategies?archived=false") return ok(rows);
     if (url === "/api/strategies?archived=true") return ok([old]);
     if (url === "/api/watchlists") return ok([{ id: 5, name: "Tech", items: [] }, { id: 6, name: "Banks", items: [] }]);
@@ -220,6 +225,39 @@ describe("Strategies page", () => {
       await userEvent.click(one);
       expect(one).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
+    });
+  });
+
+  it("tags a strategy Claude created, with its reason", async () => {
+    setup([{ ...seed, created_by: "claude", reason: "Dips bounce" }, locked]);
+    const a = await card("RSI swing");
+    expect(a.getByText("by Claude")).toHaveAttribute("title", "Dips bounce");
+    const b = await card("Traded one");
+    expect(b.queryByText("by Claude")).not.toBeInTheDocument();
+  });
+
+  describe("Claude scorecard", () => {
+    const rec = (over: object) => ({ closed: 2, win_rate: "50.00", avg_gain_pct: "10.00", avg_loss_pct: "-5.00",
+      realized_cad: "50.00", open_positions: 1, open_pnl_cad: "20.00", ...over });
+
+    it("says there is no Claude activity yet", async () => {
+      setup();
+      expect(await screen.findByText("No Claude activity yet")).toBeInTheDocument();
+    });
+
+    it("shows Claude's record next to the owner's", async () => {
+      setup([seed], [], { since: "2026-11-10", positions: { claude: rec({}), owner: rec({ closed: 1, win_rate: "100.00",
+        realized_cad: "30.00", open_pnl_cad: "-10.00" }) }, strategies: { claude: [crow({ name: "Claude trial" })], owner: [crow({ name: "My trial" })] } });
+      const sc = within(await screen.findByRole("region", { name: "Claude scorecard" }));
+      expect(await sc.findByText(/since .*10 Nov/)).toBeInTheDocument();
+      const positions = within(sc.getByRole("table", { name: "Positions" }));
+      const row = (n: string) => within(positions.getByRole("row", { name: new RegExp(`^${n}`) }));
+      expect(row("Claude").getByText("50%")).toBeInTheDocument();
+      expect(row("Claude").getByText("+$20")).toBeInTheDocument();
+      expect(row("You").getByText("100%")).toBeInTheDocument();
+      expect(row("You").getByText("-$10")).toBeInTheDocument();
+      expect(sc.getByText("Claude trial")).toBeInTheDocument();
+      expect(sc.getByText("My trial")).toBeInTheDocument();
     });
   });
 });

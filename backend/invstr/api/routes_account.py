@@ -31,12 +31,12 @@ def ledger(account_id: AccountDep, s: SessionDep, limit: int = Query(200, ge=1, 
         "amount": e.amount, "kind": e.kind, "trade_id": e.trade_id, "note": e.note,
     } for e in cash_rows]
     trade_rows = s.execute(
-        select(Trade, Symbol).join(Position, Position.id == Trade.position_id)
+        select(Trade, Symbol, Position).join(Position, Position.id == Trade.position_id)
         .join(Symbol, Symbol.id == Position.symbol_id)
         .where(Position.account_id == account_id)
         .order_by(Trade.fill_date.desc(), Trade.id.desc()).limit(limit)).all()
-    out += [{"type": "trade", "date": t.fill_date, **trade_view(t, sym)}
-            for t, sym in trade_rows]
+    out += [{"type": "trade", "date": t.fill_date, **trade_view(t, sym, pos)}
+            for t, sym, pos in trade_rows]
     flow_rows = s.scalars(
         select(AccountFlow).where(AccountFlow.account_id == account_id)
         .order_by(AccountFlow.date.desc(), AccountFlow.id.desc()).limit(limit))

@@ -208,4 +208,13 @@ describe("PlanEditor", () => {
       trigger: { kind: "EVENT", text: "Risk resolved" } }]);
     expect(put.reviews).toEqual([{ on: "2027-02-19", note: "Re-test the thesis" }]);
   });
+
+  it("tags a plan change Claude made in the history, with its reason", async () => {
+    setup([plan({ events: [
+      { id: 2, date: "2026-11-05", kind: "CLAUDE", text: "Raise the exit" },
+      { id: 1, date: "2026-11-01", kind: "CREATED", text: "" }] })]);
+    const tag = await screen.findByText("by Claude");
+    expect(tag).toHaveAttribute("title", "Raise the exit");
+    expect(screen.getAllByText("by Claude")).toHaveLength(1);
+  });
 });

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from invstr.api.deps import SessionDep, today_of
 from invstr.api.schemas import (
@@ -11,6 +11,8 @@ from invstr.api.schemas import (
     StrategyUpdateBody,
     jsonable,
 )
+from invstr.services.claude_actions import list_actions
+from invstr.services.scorecard import scorecard
 from invstr.services.strategies import (
     StrategyNotRunnable,
     compare_rows,
@@ -136,3 +138,14 @@ def test_strategy(strategy_id: int, request: Request, s: SessionDep,
 @router.get("/compare")
 def compare(request: Request, s: SessionDep, include_all: bool = False):
     return compare_rows(s, include_all=include_all, today=today_of(request))
+
+
+@router.get("/claude/scorecard")
+def claude_scorecard(request: Request, s: SessionDep):
+    return scorecard(s, today_of(request))
+
+
+@router.get("/claude/actions")
+def claude_actions(s: SessionDep, limit: int = Query(50, ge=1, le=500),
+                   offset: int = Query(0, ge=0)):
+    return list_actions(s, limit=limit, offset=offset)

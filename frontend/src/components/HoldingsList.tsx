@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ByClaude from "./ByClaude";
 import Icon from "./Icon";
 import type { Currency, PositionView } from "../api";
 import { price, qty } from "../format";
@@ -40,6 +41,7 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
               <span>
                 <span className="t">{p.ticker}</span>
                 {p.source !== "APP" && <span className="tag">Imported</span>}
+                {p.created_by === "claude" && <ByClaude reason={p.reason} />}
                 {planSymbolIds.includes(p.symbol_id) && <span className="tag">Plan</span>}
                 <span className="s">
                   {qty(p.shares)} sh · avg {money(p.avg_cost, p.currency)} ·{" "}
