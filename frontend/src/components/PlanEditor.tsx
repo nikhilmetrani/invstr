@@ -90,7 +90,7 @@ function Figures({ plan }: { plan: HoldingPlan }) {
   const cad = (v: string | null) => (v == null ? "n/a" : price(v, "CAD"));
   return (
     <div className="card" data-testid="plan-figures">
-      <div className="fld"><span>Holding</span><span>{plan.shares ? `${qty(plan.shares)} sh` : "none"}</span></div>
+      <div className="fld"><span>Holding</span><span>{plan.shares && Number(plan.shares) > 0 ? `${qty(plan.shares)} sh` : "none"}</span></div>
       <div className="fld"><span>Value now</span><span>{cad(plan.value_cad)}</span></div>
       <div className="fld"><span>Room under the cap</span><span>{plan.max_value_cad ? cad(plan.room_cad) : "no cap"}</span></div>
       <div className="fld"><span>Loss so far</span><span>{cad(plan.loss_cad)}</span></div>
@@ -212,6 +212,7 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
       )}
 
       <h4>Add steps</h4>
+      <p className="muted small">Cancelling a plan order sends the step back to Ready; use Skip to drop it.</p>
       {f.steps.map((s, i) => {
         const n = i + 1;
         const lock = stepLocked(s);

@@ -190,3 +190,22 @@ def test_place_order_with_plan_step(s):
     with pytest.raises(ValueError, match="not ready"):
         place_order(s, OrderRequest("BUY", sym.id, D("1"), plan_step_id=st.id),
                     account_id=1, now=now)
+
+
+def test_bad_trigger_json_is_noted_and_does_not_abort(s):
+    _, p = _world(s, auto=False)
+    good = _save(s, p, {"kind": "PRICE", "op": "above", "value": "1"})
+    bad = PlanStep(plan_id=p.id, position=1, amount_kind="SHARES", amount=D("1"),
+                   trigger={"kind": "PRICE", "op": "above"}, status="WAITING")  # no value
+    s.add(bad)
+    s.flush()
+    notes = evaluate_plans(s, FRI, account_id=1)
+    assert notes == ["plan (Paper account): NVDA step 2: trigger can't be checked"]
+    assert bad.status == "WAITING" and good.status == "READY"
+
+
+def test_zero_close_waits_instead_of_dividing(s):
+    _, p = _world(s, price=0)
+    st = _save(s, p, {"kind": "DATE", "on": "2026-01-01"}, kind="CAD", amount="500")
+    notes = evaluate_plans(s, FRI, account_id=1)
+    assert notes and "waits" in notes[0] and st.status == "READY" and _orders(s) == []

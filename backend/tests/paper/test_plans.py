@@ -416,3 +416,42 @@ def test_delete_account_removes_its_plans_only(s):
     assert [p.account_id for p in s.scalars(select(HoldingPlan))] == [1]
     assert s.scalar(select(PlanStep)) is None
     assert s.scalar(select(Position)) is None
+
+
+def test_save_removes_a_step_whose_cancelled_order_reverted_it(s):
+    sym, plan = mk(s)
+    plans.save_plan(s, plan.id, body(steps=[step()]), today=FRI)
+    st = s.scalar(select(PlanStep))
+    order = Order(account_id=1, symbol_id=sym.id, side="BUY", shares=Decimal(1), fill_on=MON,
+                  plan_step_id=st.id, status="CANCELLED")
+    s.add(order)
+    s.flush()
+    st.order_id, st.status = order.id, "ORDERED"
+    s.flush()
+    plans.evaluate_plans(s, FRI, account_id=1)
+    assert st.status == "READY"
+    plans.save_plan(s, plan.id, body(), today=FRI)
+    s.expire_all()
+    assert s.scalar(select(PlanStep)) is None
+    assert s.get(Order, order.id).plan_step_id is None
+
+
+def test_exit_price_must_be_below_last_close(s):
+    sym, plan = mk(s)
+    load_bars(s, sym, [bar(FRI, 50)])
+    for bad in ("50", "51"):
+        with pytest.raises(ValueError, match="below the last close"):
+            plans.save_plan(s, plan.id, body(exit_price=bad), today=FRI)
+    plans.save_plan(s, plan.id, body(exit_price="49.99"), today=FRI)
+    assert plan.exit_price == Decimal("49.99")
+    # unchanged exit price is not re-checked (the stock may have dropped below it since)
+    load_bars(s, sym, [bar(MON, 40)])
+    plans.save_plan(s, plan.id, body(exit_price="49.99"), today=MON)
+
+
+def test_unknown_field_is_rejected():
+    with pytest.raises(ValueError):
+        plans.parse_body({"exit_prize": "5"})
+    with pytest.raises(ValueError):
+        plans.parse_body({"steps": [{"amount_kind": "SHARES", "amount": "1", "trigger": EVENT,
+                                     "bogus": 1}]})

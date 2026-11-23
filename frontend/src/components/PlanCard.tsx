@@ -86,6 +86,9 @@ export default function PlanCard({ accountId, items, usdCad, onBuy, onSell }: {
   return (
     <section aria-label="Plans" className="plan-card">
       <h4>Plans</h4>
+      {items.some((i) => i.kind === "STEP") && (
+        <p className="muted small">Cancelling a plan order sends the step back to Ready; use Skip to drop it.</p>
+      )}
       {items.map((i) => {
         if (i.kind === "EXIT") return (
           <div key={`e${i.exit_id}`} className="hrow plan-row">

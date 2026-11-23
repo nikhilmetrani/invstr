@@ -18,6 +18,7 @@ from invstr.models import (
     PlanStep,
     Symbol,
 )
+from invstr.money import qty_str
 from invstr.paper import plans
 
 router = APIRouter(prefix="/api/accounts/{account_id}/plans")
@@ -64,7 +65,7 @@ def _plan_row(s, plan: HoldingPlan, today: date, items: list[dict]) -> dict:
 
 
 def jsonable_figures(f) -> dict:
-    return {"shares": f.shares, "avg_cost": f.avg_cost, "value_cad": f.value_cad,
+    return {"shares": qty_str(f.shares), "avg_cost": f.avg_cost, "value_cad": f.value_cad,
             "room_cad": f.room_cad, "loss_cad": f.loss_cad, "suggested_exit": f.suggested_exit}
 
 

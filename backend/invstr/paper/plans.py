@@ -6,12 +6,13 @@ unknown id, `PlanLocked` a change to a step that is ORDERED/DONE or to a closed 
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,8 @@ from invstr.models import (
 from invstr.money import cash, is_qty, px, qty
 from invstr.paper.valuation import fx_on_or_before, holdings_value_cad
 from invstr.strategy.rules import Condition, condition_mask
+
+log = logging.getLogger(__name__)
 
 MAX_EXITS = 5
 MAX_STEPS = 5
@@ -81,6 +84,8 @@ _TRIGGER = TypeAdapter(Trigger)
 
 
 class ExitIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     id: int | None = None
     text: str = Field(max_length=MAX_TEXT)
 
@@ -88,6 +93,8 @@ class ExitIn(BaseModel):
 
 
 class StepIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     id: int | None = None
     amount_kind: Literal["SHARES", "CAD"]
     amount: Decimal = Field(gt=0, allow_inf_nan=False)
@@ -107,12 +114,16 @@ class StepIn(BaseModel):
 
 
 class ReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     id: int | None = None
     on: date
     note: str = Field(default="", max_length=MAX_TEXT)
 
 
 class PlanBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     max_value_cad: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     max_loss_cad: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     exit_price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
@@ -201,9 +212,14 @@ def save_plan(s: Session, plan_id: int, body: PlanBody, *, today: date) -> Holdi
             raise PlanLocked("a closed review can't be changed")
 
     old_exit_price = plan.exit_price
+    new_exit_price = None if body.exit_price is None else px(body.exit_price)
+    if new_exit_price is not None and new_exit_price != old_exit_price:
+        bar = last_close_on_or_before(s, plan.symbol_id, today)
+        if bar is not None and new_exit_price >= px(bar.close):
+            raise ValueError("exit price must be below the last close")
     plan.max_value_cad = None if body.max_value_cad is None else cash(body.max_value_cad)
     plan.max_loss_cad = None if body.max_loss_cad is None else cash(body.max_loss_cad)
-    plan.exit_price = None if body.exit_price is None else px(body.exit_price)
+    plan.exit_price = new_exit_price
 
     for i, x in enumerate(body.exits):
         row = exit_by.get(x.id)
@@ -231,9 +247,12 @@ def save_plan(s: Session, plan_id: int, body: PlanBody, *, today: date) -> Holdi
         if changed and row.status == "READY":
             row.status, row.ready_on = "WAITING", None
             _log(s, plan_id, today, "STEP_REVERTED", f"Step {i + 1} edited")
-    for row in steps:
-        if row.id not in kept_steps:
-            s.delete(row)
+    dropped = [row for row in steps if row.id not in kept_steps]
+    if dropped:  # a cancelled/expired order may still point at a step being removed
+        s.execute(update(Order).where(Order.plan_step_id.in_([r.id for r in dropped]))
+                  .values(plan_step_id=None))
+    for row in dropped:
+        s.delete(row)
 
     for x in body.reviews:
         row = review_by.get(x.id)
@@ -503,7 +522,17 @@ def evaluate_plans(s: Session, d: date, *, account_id: int) -> list[str]:
             continue
         _sync_ordered(s, plan, steps, d)
         for st in steps:
-            if st.status == "WAITING" and _trigger_met(s, plan, st.trigger, d):
+            if st.status != "WAITING":
+                continue
+            try:
+                met = _trigger_met(s, plan, st.trigger, d)
+            except Exception:  # a bad step must never abort the daily run
+                log.exception("plan %s step %s: trigger can't be checked", plan.id, st.id)
+                ticker = s.get(Symbol, plan.symbol_id).ticker
+                notes.append(f"plan ({account.name}): {ticker} step {st.position + 1}: "
+                             "trigger can't be checked")
+                continue
+            if met:
                 st.status, st.ready_on = "READY", d
                 _log(s, plan.id, d, "STEP_READY", f"Step {st.position + 1}")
         if not account.auto_trade:
@@ -515,7 +544,7 @@ def evaluate_plans(s: Session, d: date, *, account_id: int) -> list[str]:
             if st.status != "READY":
                 continue
             label = f"plan ({account.name}): {symbol.ticker} step {st.position + 1}"
-            if bar is None or (usd and fx is None):
+            if bar is None or (usd and fx is None) or Decimal(str(bar.close)) <= 0:
                 notes.append(f"{label} waits — no price")
                 continue
             price = Decimal(str(bar.close))

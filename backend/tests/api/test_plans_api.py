@@ -1,6 +1,7 @@
 from invstr.accounts import create_account
+from invstr.models import Symbol
 from tests.api.test_api import client, db  # noqa: F401
-from tests.paper.helpers import symbol
+from tests.paper.helpers import hold, symbol
 
 EVENT = {"kind": "EVENT", "text": "Earnings beat"}
 BASE = "/api/accounts/1/plans"
@@ -126,3 +127,13 @@ def test_dashboard_has_attention_and_symbol_ids(client):  # noqa: F811
     d = client.get("/api/accounts/1/dashboard").json()
     assert d["plan_symbol_ids"] == [sid]
     assert [i["plan_id"] for i in d["plan_attention"]] == [plan["id"]]
+
+
+def test_unknown_field_is_422_and_shares_are_trimmed(client):  # noqa: F811
+    _, plan = mk(client)
+    r = client.put(f"{BASE}/{plan['id']}", json=full_body(bogus=1))
+    assert r.status_code == 422
+    with db(client) as s:
+        hold(s, s.get(Symbol, plan["symbol_id"]), 10, "50")
+        s.commit()
+    assert client.get(f"{BASE}/{plan['id']}").json()["shares"] == "10"

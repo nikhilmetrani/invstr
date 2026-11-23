@@ -82,7 +82,8 @@ export default function Home() {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   const history = useQuery({ queryKey: ["history", accountId, range], queryFn: () => getHistory(accountId, range) });
   const refresh = () => qc.invalidateQueries({ queryKey: ["dashboard", accountId] });
-  const refreshAll = () => Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["history", accountId] })]);
+  const refreshAll = () => Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["history", accountId] }),
+    qc.invalidateQueries({ queryKey: ["plans", accountId] })]);
 
   const skip = useMutation({
     mutationFn: (id: number) => skipSignal(accountId, id),

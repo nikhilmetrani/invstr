@@ -770,3 +770,31 @@ def test_reverse_split_closes_a_position_left_with_nothing(s):
 
     assert (pos.shares, pos.status, pos.closed_on) == (0, "CLOSED", MON)
     assert open_positions(s, account_id=1) == []
+
+
+def test_split_rescales_plans_in_every_account(s):
+    from invstr.accounts import create_account
+    from invstr.models import HoldingPlan, PlanEvent, PlanStep
+    from invstr.paper import plans
+    from invstr.paper.plans import PlanBody
+    sym = symbol(s, "AAA")
+    other = create_account(s, "Second")
+    trig = {"kind": "PRICE", "op": "below", "value": "40"}
+    for acct in (1, other.id):
+        p = plans.create_plan(s, account_id=acct, symbol_id=sym.id, today=FRI)
+        plans.save_plan(s, p.id, PlanBody.model_validate({
+            "exit_price": "20", "steps": [
+                {"amount_kind": "SHARES", "amount": "10", "trigger": trig},
+                {"amount_kind": "CAD", "amount": "500", "trigger": trig}]}), today=FRI)
+    done = s.scalars(select(PlanStep).order_by(PlanStep.id)).first()
+    done.status = "DONE"
+    s.flush()
+    apply_split(s, sym.id, Fraction(4), on=FRI)
+    s.expire_all()
+    for plan in s.scalars(select(HoldingPlan)):
+        assert plan.exit_price == D("5")
+    steps = s.scalars(select(PlanStep).order_by(PlanStep.id)).all()
+    assert [(x.amount, x.trigger["value"]) for x in steps] == [
+        (D("10"), "40"), (D("500"), "10.0000"),
+        (D("40"), "10.0000"), (D("500"), "10.0000")]
+    assert [e.kind for e in s.scalars(select(PlanEvent)) if e.kind == "SPLIT"] == ["SPLIT"] * 2

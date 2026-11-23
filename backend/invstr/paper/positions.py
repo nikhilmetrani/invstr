@@ -10,7 +10,17 @@ from types import EllipsisType
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from invstr.models import CashEntry, Order, Position, Signal, Symbol, Trade
+from invstr.models import (
+    CashEntry,
+    HoldingPlan,
+    Order,
+    PlanEvent,
+    PlanStep,
+    Position,
+    Signal,
+    Symbol,
+    Trade,
+)
 from invstr.money import cash, px, qty, qty_str
 from invstr.paper.cash import spendable
 
@@ -173,5 +183,23 @@ def apply_split(s: Session, symbol_id: int, ratio: Fraction, *, on: date | None 
             o.limit_price = px(o.limit_price * den / num)
         if o.stop_mode == "PRICE" and o.stop_value is not None:
             o.stop_value = px(o.stop_value * den / num)
+    _split_plans(s, symbol_id, num, den, on)
     s.flush()
     return len(rows)
+
+
+def _split_plans(s: Session, symbol_id: int, num: Decimal, den: Decimal,
+                 on: date | None) -> None:
+    """Re-express every account's plan on the symbol: exit price, PRICE triggers, share steps."""
+    for plan in s.scalars(select(HoldingPlan).where(HoldingPlan.symbol_id == symbol_id)):
+        if plan.exit_price is not None:
+            plan.exit_price = px(plan.exit_price * den / num)
+        for st in s.scalars(select(PlanStep).where(
+                PlanStep.plan_id == plan.id, PlanStep.status.in_(("WAITING", "READY")))):
+            if st.amount_kind == "SHARES":
+                st.amount = qty(st.amount * num / den)
+            if st.trigger.get("kind") == "PRICE":
+                value = px(Decimal(str(st.trigger["value"])) * den / num)
+                st.trigger = {**st.trigger, "value": str(value)}
+        s.add(PlanEvent(plan_id=plan.id, date=on or date.today(), kind="SPLIT",
+                        text=f"Split {num}:{den}: exit price, price triggers and share steps rescaled"))
