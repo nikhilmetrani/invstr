@@ -1,0 +1,86 @@
+"""Strategy and comparison rows, shared by the HTTP routes and the MCP tools."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+
+from invstr.api.schemas import jsonable
+from invstr.models import (
+    Account,
+    AccountSnapshot,
+    AccountStrategy,
+    Position,
+    Strategy,
+    Symbol,
+    Trade,
+)
+from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
+from invstr.paper.valuation import account_value, fx_on_or_before, holdings_value_cad
+from invstr.strategies import is_locked
+
+
+def _open_value_cad(s, positions: list[Position], d: date) -> Decimal | None:
+    """Market value in CAD of `positions` at the latest USD rate; None if a USD one has no rate."""
+    fx = fx_on_or_before(s, d)
+    held = [(p, p.shares, s.get(Symbol, p.symbol_id).currency) for p in positions]
+    return holdings_value_cad(s, held, d, None if fx is None else fx.rate)
+
+
+def _trades(s, *where) -> list[Trade]:
+    return list(s.scalars(select(Trade).join(Position, Position.id == Trade.position_id)
+                          .where(*where).order_by(Trade.id)))
+
+
+def strategy_row(s, st: Strategy, today: date) -> dict:
+    accounts = s.execute(
+        select(Account.id, Account.name).join(AccountStrategy, AccountStrategy.account_id == Account.id)
+        .where(AccountStrategy.strategy_id == st.id).order_by(Account.id)).all()
+    open_pos = list(s.scalars(select(Position).where(
+        Position.strategy_id == st.id, Position.status == "OPEN")))
+    return {"id": st.id, "name": st.name, "definition": st.definition,
+            "watchlist_ids": st.watchlist_ids, "active": st.active, "archived": st.archived,
+            "locked": is_locked(s, st.id),
+            "accounts": [{"id": i, "name": n} for i, n in accounts],
+            "stats": trade_stats(_trades(s, Position.strategy_id == st.id)),
+            "open_value_cad": _open_value_cad(s, open_pos, today)}
+
+
+def strategy_rows(s, *, archived: bool, today: date) -> list[dict]:
+    q = select(Strategy).where(Strategy.archived == archived).order_by(Strategy.id)
+    return jsonable([strategy_row(s, st, today) for st in s.scalars(q)])
+
+
+def _compare_row(s, acc: Account) -> dict:
+    snaps = list(s.scalars(select(AccountSnapshot).where(AccountSnapshot.account_id == acc.id)
+                           .order_by(AccountSnapshot.date)))
+    names = list(s.scalars(select(Strategy.name).join(
+        AccountStrategy, AccountStrategy.strategy_id == Strategy.id)
+        .where(AccountStrategy.account_id == acc.id).order_by(Strategy.id)))
+    stats = trade_stats(_trades(s, Position.account_id == acc.id, Position.strategy_id.is_not(None)))
+    row = {"account_id": acc.id, "name": acc.name, "strategies": names,
+           "auto_trade": acc.auto_trade, "series": [], "return_pct": None,
+           "max_drawdown_pct": None, "stats": stats, "invested_pct": None}
+    if not snaps:
+        return row
+    series = cumulative_returns([(x.date, x.total_cad, x.net_deposits_cad) for x in snaps])
+    last = snaps[-1]
+    row["series"] = [{"date": d, "return_pct": pct(r)} for d, r in series]
+    row["return_pct"] = pct(series[-1][1])
+    row["max_drawdown_pct"] = max_drawdown(series)
+    if last.total_cad > 0:
+        try:
+            v = account_value(s, last.date, account_id=acc.id)
+            row["invested_pct"] = pct(v.holdings_cad / last.total_cad * 100)
+        except RuntimeError:  # USD holdings and no stored rate
+            pass
+    return row
+
+
+def compare_rows(s, *, include_all: bool, today: date) -> list[dict]:
+    q = select(Account).order_by(Account.id)
+    if not include_all:
+        q = q.where(Account.auto_trade.is_(True))
+    return jsonable([_compare_row(s, a) for a in s.scalars(q)])
