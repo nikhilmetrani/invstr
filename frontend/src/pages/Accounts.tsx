@@ -6,6 +6,7 @@ import {
   type AccountSettings, type Currency, type FxFeeKind, type StrategyRow,
 } from "../api";
 import { money, pct } from "../format";
+import { describeStrategy } from "../strategyText";
 import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
 
@@ -78,15 +79,22 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
         <label><input type="checkbox" checked={f.auto_trade}
           onChange={(e) => setF({ ...f, auto_trade: e.target.checked })} /> Trade signals automatically</label>
       </div>
-      <div className="fld" role="group" aria-label="Strategies">
-        <span>Strategies</span>
-        <span>
+      <div className="pick" role="group" aria-label="Strategies">
+        <span className="pick-title">Strategies</span>
+        <span className="muted small">Signals from the ticked strategies show on this account&rsquo;s Home.</span>
+        <ul className="pick-list">
           {strategies.map((st) => (
-            <label key={st.id} style={{ marginLeft: 10 }}>
-              <input type="checkbox" checked={f.strategy_ids.includes(st.id)} onChange={() => toggle(st.id)} /> {st.name}
-            </label>
+            <li key={st.id}>
+              <label className="pick-row">
+                <input type="checkbox" checked={f.strategy_ids.includes(st.id)} onChange={() => toggle(st.id)} />
+                <span>
+                  <span className="t">{st.name}</span>
+                  {st.definition && <span className="s">{describeStrategy(st.definition)}</span>}
+                </span>
+              </label>
+            </li>
           ))}
-        </span>
+        </ul>
       </div>
       <div className="actions">
         <button className="primary" type="submit" disabled={save.isPending}>Save</button>
