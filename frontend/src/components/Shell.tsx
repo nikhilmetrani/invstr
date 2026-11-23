@@ -50,6 +50,8 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
   const currentId = id !== null && Number.isInteger(id) ? id : null;
   useEffect(() => { if (currentId !== null) setLastAccount(currentId); }, [currentId]);
 
+  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
+  const hasDay = (accounts.data ?? []).some((a) => a.kind === "DAY");
   const homeTo = currentId !== null ? `/a/${currentId}` : "/";
   const activity = currentId !== null ? `/a/${currentId}/activity` : "/";
   const links = [
@@ -57,6 +59,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
     { to: activity, label: "Activity", short: "Activity", end: true },
     { to: "/watchlists", label: "Watchlists", short: "Lists", end: false },
     { to: "/strategies", label: "Strategies", short: "Strategies", end: false },
+    ...(hasDay ? [{ to: "/day", label: "Day trading", short: "Day", end: false }] : []),
     { to: "/accounts", label: "Accounts", short: "Accounts", end: false },
     // Settings lives in the Accounts page header on phones.
     { to: "/settings", label: "Settings", short: "Settings", end: false, tab: false },

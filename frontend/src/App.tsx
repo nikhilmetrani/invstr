@@ -6,6 +6,7 @@ import { getLastAccount } from "./account";
 import Shell from "./components/Shell";
 import Accounts from "./pages/Accounts";
 import Activity from "./pages/Activity";
+import DayTrading, { DayRoot } from "./pages/DayTrading";
 import Home from "./pages/Home";
 import Import from "./pages/Import";
 import Strategies from "./pages/Strategies";
@@ -31,6 +32,12 @@ function HomeRoute() {
   return <Home key={accountId} />;
 }
 
+/** Keyed by account so switching accounts closes the ticket. */
+function DayTradingRoute() {
+  const { accountId } = useParams();
+  return <DayTrading key={accountId} />;
+}
+
 const page = (el: ReactNode) => <Shell>{el}</Shell>;
 
 export default function App() {
@@ -39,6 +46,8 @@ export default function App() {
       <Route path="/" element={<RootRedirect />} />
       <Route path="/a/:accountId" element={<HomeRoute />} />
       <Route path="/a/:accountId/activity" element={page(<Activity />)} />
+      <Route path="/day" element={page(<DayRoot />)} />
+      <Route path="/day/:accountId" element={page(<DayTradingRoute />)} />
       <Route path="/accounts" element={page(<Accounts />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
       <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />

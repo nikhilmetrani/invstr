@@ -4,8 +4,10 @@ export type Currency = "CAD" | "USD";
 
 /** `created_by` is "claude" when Claude made it (`reason` says why), else null. */
 export interface Attribution { created_by?: string | null; reason?: string | null }
+export type AccountKind = "INVESTING" | "DAY";
 export interface AccountSummary {
   id: number; name: string; platform: string; total_cad: string; change_pct: string | null;
+  kind?: AccountKind;
 }
 /** One row of /api/accounts/summary; the last row is the total (account_id null). */
 export interface SummaryRow extends Attribution {
@@ -403,3 +405,52 @@ export interface ClaudeAction {
 export const getClaudeActions = (limit = 20, accountId?: number) =>
   request<{ total: number; actions: ClaudeAction[] }>(
     `/api/claude/actions?limit=${limit}${accountId ? `&account_id=${accountId}` : ""}`);
+
+// --- day trading ---
+export interface DayLimit { used: string | null; limit: string | null }
+export interface DayPosition {
+  id: number; symbol_id: number; ticker: string; currency: Currency;
+  strategy_id: number | null; strategy: string | null; shares: string; entry: string;
+  last: string | null; stop: string | null; target: string | null; pnl: string | null; opened_at: string | null;
+}
+export interface DayTrade {
+  id: number; time: string | null; symbol_id: number; ticker: string; currency: Currency;
+  shares: string; buy: string | null; sell: string; reason: string; pnl: string | null;
+}
+export interface DayEventRow {
+  id: number; at: string; time: string; kind: string; text: string;
+  symbol_id: number | null; strategy_id: number | null;
+}
+export interface ScanRow {
+  market: string; rank: number; symbol_id: number; ticker: string;
+  gap_pct: string | null; rel_volume: string | null; source: string | null; reason: string;
+}
+export interface DayLive {
+  as_of: string | null; as_of_local: string | null; delayed: boolean; source: string | null;
+  pnl_cad: string | null;
+  limits: { daily_loss: DayLimit; trades: { used: number; limit: number }; open: { used: number; limit: number } };
+  cash: Record<string, string>; sell_at_close: boolean;
+  positions: DayPosition[]; trades: DayTrade[]; scan: ScanRow[]; events: DayEventRow[];
+}
+export type BracketStop =
+  | { kind: "PCT"; pct: number } | { kind: "LEVEL"; level: "or_low" | "vwap" | "day_low" };
+export type BracketTarget =
+  | { kind: "NONE" } | { kind: "PCT"; pct: number } | { kind: "R"; r: number }
+  | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" };
+/** No `shares` means: size from the account's risk per trade. */
+export interface BracketRequest {
+  symbol_id: number; shares?: string; order_type: OrderType; limit_price?: string | null;
+  stop: BracketStop; target: BracketTarget;
+}
+export interface BracketPreview {
+  refused: string | null; shares: string | null; est_cost_cad: string | null;
+  stop: string | null; target: string | null; risk_cad: string | null; warnings: string[];
+}
+const day = (a: number) => `/api/day/accounts/${a}`;
+export const getDayLive = (a: number) => request<DayLive>(`${day(a)}/live`);
+export const previewBracket = (a: number, req: BracketRequest) =>
+  request<BracketPreview>(`${day(a)}/orders/preview`, json("POST", req));
+export const placeBracket = (a: number, req: BracketRequest) =>
+  request<unknown>(`${day(a)}/orders`, json("POST", req));
+export const sellNow = (a: number, positionId: number) =>
+  request<unknown>(`${day(a)}/positions/${positionId}/sell`, { method: "POST" });

@@ -314,3 +314,35 @@ a.ghost.phone-only { display: inline-flex; }
 .pick-row > span { min-width: 0; }
 .pick-row .t { display: block; font-size: 14px; }
 .pick-row .s { display: block; font-size: 11px; color: var(--mute); line-height: 1.4; }
+
+/* ---- day trading ---- */
+.dline { margin: 0 0 8px; }
+.dstrip { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 10px 14px; background: var(--soft); border-radius: 12px; margin-bottom: 14px; }
+.dstat { min-width: 90px; }
+.dstat span { display: block; font-size: 11px; color: var(--mute); }
+.dstat b { display: block; font-size: 15px; }
+.dstat .up, b.up, td.up { color: var(--up); } .dstat .dn, b.dn, td.dn { color: var(--dn); }
+.meter { height: 5px; background: var(--line); border-radius: 3px; margin-top: 4px; width: 100px; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--warn); }
+.stbar { display: flex; flex-direction: column; gap: 3px; }
+.rng { position: relative; height: 6px; width: 110px; border-radius: 3px; background: linear-gradient(90deg, var(--dn), var(--line) 50%, var(--up)); opacity: .9; }
+.rng i { position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
+td.wrap { white-space: normal; min-width: 180px; }
+.daymain section { margin-bottom: 18px; }
+.daygrid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; align-items: start; }
+.daygrid.logclosed { grid-template-columns: minmax(0, 1fr) 44px; }
+.daylog { border-left: 1px solid var(--line); padding-left: 12px; }
+.daylog-hd { margin-bottom: 8px; }
+.daylog-toggle { font-size: 12px; padding: 4px 10px; }
+.daylog.closed .daylog-body { display: none; }
+.daylog.closed { padding-left: 6px; }
+.daylog.closed .daylog-toggle { writing-mode: vertical-rl; padding: 10px 4px; }
+.feed li { padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.feed time { color: var(--mute); margin-right: 6px; font-variant-numeric: tabular-nums; }
+@media (max-width: 899.98px) {
+  .daygrid, .daygrid.logclosed { grid-template-columns: minmax(0, 1fr); }
+  .daylog, .daylog.closed { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 10px; }
+  .daylog.closed .daylog-body { display: block; }
+  .daylog-toggle { display: none; }
+  .daylog-hd::before { content: "What happened"; font-weight: 600; }
+}

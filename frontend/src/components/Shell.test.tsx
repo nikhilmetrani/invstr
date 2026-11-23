@@ -19,10 +19,10 @@ const status = {
 
 function Where() { return <div data-testid="where">{useLocation().pathname}</div>; }
 
-function setup(path = "/a/1") {
+function setup(path = "/a/1", list: object[] = accounts) {
   const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
-    if (url === "/api/accounts") return ok(accounts);
+    if (url === "/api/accounts") return ok(list);
     if (url === "/api/status") return ok(status);
     if (url === "/api/runs" && init?.method === "POST") return ok({ status: "started" });
     return new Response("{}", { status: 404 });
@@ -97,5 +97,12 @@ describe("Shell", () => {
       .toEqual(["Home", "Activity", "Watchlists", "Strategies", "Accounts", "Settings"]);
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent))
       .toEqual(["Home", "Activity", "Lists", "Strategies", "Accounts"]);
+  });
+
+  it("shows Day trading only when a DAY account exists", async () => {
+    setup("/a/1", [...accounts, { id: 3, name: "Day", platform: "", total_cad: "1", change_pct: null, kind: "DAY" }]);
+    const side = screen.getByRole("navigation", { name: "Main" });
+    expect(await within(side).findByRole("link", { name: "Day trading" })).toHaveAttribute("href", "/day");
+    expect(within(screen.getByRole("navigation", { name: "Tabs" })).getByRole("link", { name: "Day" })).toBeInTheDocument();
   });
 });
