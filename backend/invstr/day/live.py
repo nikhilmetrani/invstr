@@ -220,6 +220,54 @@ def _frame(stored: pd.DataFrame, bars: list[MinuteBar], source: str) -> pd.DataF
     return both[~both.index.duplicated(keep="last")].sort_index()
 
 
+def symbol_history(s: Session, day: date, sym: Symbol, days: int
+                   ) -> tuple[pd.DataFrame | None, float | None]:
+    """The stock's stored previous sessions (up to `days`, for relative volume; None when no
+    day is wanted) and the previous session's close (gap %): its last stored intraday bar,
+    else the latest daily close before `day`. Shared by the live loop and replays."""
+    prev = previous_sessions(sym.currency, day, max(days, 1))
+    wanted = prev[:days]
+    start = day_bounds(day)[0]
+    history = load_minutes(s, sym.id, day_bounds(wanted[-1])[0], start) if wanted else None
+    last = s.scalar(select(IntradayBar.close).where(
+        IntradayBar.symbol_id == sym.id, IntradayBar.ts >= day_bounds(prev[0])[0],
+        IntradayBar.ts < day_bounds(prev[0])[1]).order_by(IntradayBar.ts.desc()).limit(1))
+    if last is None:
+        bar = last_close_on_or_before(s, sym.id, day - timedelta(days=1))
+        last = None if bar is None else bar.close
+    return history, last
+
+
+def minute_context(minute: datetime, bars: dict[int, MinuteBar], frames: dict[int, pd.DataFrame],
+                   history: dict[int, pd.DataFrame | None], prev_close: dict[int, float | None],
+                   *, scan: dict[int, list[int]], watchlists: dict[int, set[int]],
+                   close_ts: dict[int, datetime], symbols: dict[int, Symbol]) -> MinuteContext:
+    """The `run_minute` context for `minute`'s bars: each stock's session frame cut at the
+    minute, its history and previous close. Shared by the live loop and replays."""
+    return MinuteContext(
+        day_frames={sid: frames[sid][frames[sid].index <= minute] for sid in bars},
+        history={sid: history.get(sid) for sid in bars},
+        prev_close={sid: prev_close.get(sid) for sid in bars},
+        scan=scan, watchlists=watchlists, close_ts=close_ts, symbols=symbols)
+
+
+def close_market(s: Session, account_id: int, currency: str, close: datetime) -> None:
+    """A market's close for an account: `close_session` for each of its stocks in that market
+    with an OPEN position or a PENDING order due by the close. A stock whose final bar was
+    processed is already settled, so this only reaches the others. Only flushes."""
+    settings = day_settings(s, account_id)
+    held = set(s.scalars(select(Position.symbol_id).join(
+        Symbol, Symbol.id == Position.symbol_id).where(
+        Position.account_id == account_id, Position.status == "OPEN",
+        Symbol.currency == currency)))
+    held |= set(s.scalars(select(DayOrder.symbol_id).join(
+        Symbol, Symbol.id == DayOrder.symbol_id).where(
+        DayOrder.account_id == account_id, DayOrder.status == "PENDING",
+        DayOrder.fill_after <= close, Symbol.currency == currency)))
+    for sid in sorted(held):
+        close_session(s, account_id, sid, close_ts=close, last_bar=None, settings=settings)
+
+
 @dataclass
 class _Fetched:
     bars: dict[int, tuple[list[MinuteBar], str]]  # completed session bars and their source
@@ -286,19 +334,7 @@ class DayLive:
     # --- history (storage only here; the network part is in the background budget) -----
 
     def _load_history(self, s: Session, day: date, sid: int, sym: Symbol, days: int) -> None:
-        """The stored previous sessions (relative volume) and previous close (gap %)."""
-        prev = previous_sessions(sym.currency, day, max(days, 1))
-        wanted = prev[:days]
-        start = day_bounds(day)[0]
-        self._history[sid] = (load_minutes(s, sid, day_bounds(wanted[-1])[0], start)
-                              if wanted else None)
-        last = s.scalar(select(IntradayBar.close).where(
-            IntradayBar.symbol_id == sid, IntradayBar.ts >= day_bounds(prev[0])[0],
-            IntradayBar.ts < day_bounds(prev[0])[1]).order_by(IntradayBar.ts.desc()).limit(1))
-        if last is None:
-            bar = last_close_on_or_before(s, sid, day - timedelta(days=1))
-            last = None if bar is None else bar.close
-        self._prev_close[sid] = last
+        self._history[sid], self._prev_close[sid] = symbol_history(s, day, sym, days)
 
     def _backfill(self, s: Session, day: date, sid: int, sym: Symbol, days: int) -> None:
         """Fetch the previous sessions (up to `days`) the stock lacks, best effort; store
@@ -431,11 +467,8 @@ class DayLive:
             for sid, b in bars_m.items():
                 store_minutes(s, sid, [b], got.bars[sid][1])
             s.commit()
-            ctx = MinuteContext(
-                day_frames={sid: frames[sid][frames[sid].index <= minute] for sid in bars_m},
-                history={sid: self._history.get(sid) for sid in bars_m},
-                prev_close={sid: self._prev_close.get(sid) for sid in bars_m},
-                scan=picks, watchlists=lists, close_ts=close_ts, symbols=syms)
+            ctx = minute_context(minute, bars_m, frames, self._history, self._prev_close,
+                                 scan=picks, watchlists=lists, close_ts=close_ts, symbols=syms)
             buyable = {sid for sid in bars_m if sid in buy_from and minute >= buy_from[sid]}
             for acc in accounts:
                 mine = {sid: b for sid, b in bars_m.items() if sid in watches[acc]}
@@ -493,17 +526,7 @@ class DayLive:
             if now_utc < close + delay + MINUTE:
                 continue
             for acc in accounts:
-                settings = day_settings(s, acc)
-                held = set(s.scalars(select(Position.symbol_id).join(
-                    Symbol, Symbol.id == Position.symbol_id).where(
-                    Position.account_id == acc, Position.status == "OPEN",
-                    Symbol.currency == ccy)))
-                held |= set(s.scalars(select(DayOrder.symbol_id).join(
-                    Symbol, Symbol.id == DayOrder.symbol_id).where(
-                    DayOrder.account_id == acc, DayOrder.status == "PENDING",
-                    DayOrder.fill_after <= close, Symbol.currency == ccy)))
-                for sid in sorted(held):
-                    close_session(s, acc, sid, close_ts=close, last_bar=None, settings=settings)
+                close_market(s, acc, ccy, close)
             p.closed.append(ccy)
             save_progress(s, day, p)
             s.commit()

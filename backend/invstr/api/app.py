@@ -34,6 +34,7 @@ from invstr.data.yahoo import YahooSource
 from invstr.data.yahoo import search_symbols as yahoo_search_symbols
 from invstr.day.data import intraday_sources, replay_sources
 from invstr.day.live import DayLive
+from invstr.day.replay import fail_interrupted
 from invstr.db import init_db, make_engine, make_session_factory
 from invstr.gateway import GatewayMonitor
 from invstr.mcp.server import build_mcp
@@ -72,6 +73,8 @@ def create_app(
     session_factory = make_session_factory(engine)
     with session_factory() as s:
         seed(s, starting_deposit_date(clock(), tz))
+        fail_interrupted(s)  # no replay thread survives a restart
+        s.commit()
         weekday = get_app_settings(s).relogin_weekday
 
     # IB Gateway rejects a second connection on a client id already in use, so the runs'

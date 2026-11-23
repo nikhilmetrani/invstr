@@ -97,11 +97,16 @@ def watch_list(s: Session, account_id: int, day: date) -> list[int]:
     ids: set[int] = set()
     for st in strategies:
         ids |= set(picks.get(st.id, [])) | watchlist_symbols(s, st)
-    ids |= set(s.scalars(select(Position.symbol_id).where(
+    return sorted(ids | held_symbols(s, account_id))
+
+
+def held_symbols(s: Session, account_id: int) -> set[int]:
+    """Symbol ids of the account's OPEN positions and PENDING day orders."""
+    ids = set(s.scalars(select(Position.symbol_id).where(
         Position.account_id == account_id, Position.status == "OPEN")))
     ids |= set(s.scalars(select(DayOrder.symbol_id).where(
         DayOrder.account_id == account_id, DayOrder.status == "PENDING")))
-    return sorted(ids)
+    return ids
 
 
 def symbol_ref(sym: Symbol) -> SymbolRef:

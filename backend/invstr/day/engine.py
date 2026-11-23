@@ -478,10 +478,11 @@ def _buy_candidates(s: Session, account_id: int, minute: datetime, bars: dict[in
     if not ids:
         return []
     day, now = local_date(minute), _toronto_hhmm(minute)
+    q = select(Strategy).where(Strategy.id.in_(ids), Strategy.kind == "DAY")
+    if get_account(s, account_id).kind != "REPLAY":  # a replay runs the strategy it was given
+        q = q.where(Strategy.active.is_(True), Strategy.archived.is_(False))
     out = []
-    for st in s.scalars(select(Strategy).where(
-            Strategy.id.in_(ids), Strategy.kind == "DAY", Strategy.active.is_(True),
-            Strategy.archived.is_(False)).order_by(Strategy.id)):
+    for st in s.scalars(q.order_by(Strategy.id)):
         defn = _strategy_def(st)
         if not defn.entry_from <= now <= defn.entry_until:
             continue

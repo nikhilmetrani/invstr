@@ -289,12 +289,14 @@ def create_account(s: Session, name: str, platform: str = "",
 
 
 def delete_account(s: Session, account_id: int) -> None:
-    """Delete an account and everything in its ledger. Refuses to delete the last account.
+    """Delete an account and everything in its ledger. Refuses to delete the last account
+    (hidden REPLAY accounts don't count, and a REPLAY account can always be deleted).
 
     Sell signals for its positions go too (signals are global, but a sell signal only
     concerns the position it would close)."""
-    get_account(s, account_id)
-    if s.scalar(select(Account.id).where(Account.id != account_id).limit(1)) is None:
+    acc = get_account(s, account_id)
+    if acc.kind != "REPLAY" and s.scalar(select(Account.id).where(
+            Account.id != account_id, Account.kind != "REPLAY").limit(1)) is None:
         raise ValueError("can't delete the only account")
     # Day-trading rows (orders reference positions and trades, so before those).
     s.execute(delete(DayOrder).where(DayOrder.account_id == account_id))

@@ -1,0 +1,515 @@
+"""Replay recent days (spec 3.8): live/replay parity, the source cut, the two-pass universe,
+one replay at a time, failures and deletion."""
+
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+from invstr.accounts import (
+    create_account,
+    delete_account,
+    list_accounts,
+    set_account_strategies,
+    update_account,
+)
+from invstr.calendar import TORONTO
+from invstr.day import replay
+from invstr.day.data import MinuteBar
+from invstr.day.live import DAY_LOCK, DayLive
+from invstr.day.replay import (
+    fail_interrupted,
+    pass_one,
+    replay_day,
+    replay_result,
+    run_replay,
+    start_replay,
+)
+from invstr.day.scan import previous_sessions
+from invstr.db import make_session_factory
+from invstr.engine.daily_run import RUN_LOCK
+from invstr.models import (
+    Account,
+    AccountSnapshot,
+    Bar,
+    CashEntry,
+    DayEvent,
+    DayReplay,
+    DayScan,
+    FxRate,
+    IntradayBar,
+    Position,
+    Symbol,
+    Trade,
+)
+from invstr.paper.cash import deposit
+from invstr.paper.valuation import fx_on_or_before, snapshot
+from invstr.strategies import create_strategy
+from invstr.strategy.rules import SEED_RSI_DEF
+from tests.day.test_orders import MON, symbol, utc
+from tests.day.test_scan import FakeIntraday, watchlist
+
+TODAY = MON  # 2026-11-23
+DAYS = [date(2026, 11, 18), date(2026, 11, 19), date(2026, 11, 20)]
+DEPOSIT_DAY = date(2026, 11, 17)
+OUTSIDE_HOURS = datetime(2026, 11, 23, 20, 0, tzinfo=TORONTO)
+
+
+@pytest.fixture
+def sf(engine):
+    return make_session_factory(engine)
+
+
+def bars_of(day, prices, v=1000):
+    t0 = utc("09:30", day)
+    return [MinuteBar(t0 + timedelta(minutes=i), p, p + 0.1, p - 0.1, p, v)
+            for i, p in enumerate(prices)]
+
+
+UP_THEN_TARGET = [100 + 0.1 * i for i in range(30)] + [102.9 - 0.2 * i for i in range(30)]
+UP_THEN_STOP = [100 + 0.1 * i for i in range(15)] + [101.4 - 0.1 * i for i in range(45)]
+SLOW_HOLD = [100 + 0.03 * i for i in range(60)]
+
+
+def fixture_bars():
+    paths = {("SHOP", DAYS[0]): UP_THEN_TARGET, ("AAPL", DAYS[0]): UP_THEN_STOP,
+             ("SHOP", DAYS[1]): UP_THEN_STOP, ("AAPL", DAYS[1]): SLOW_HOLD,
+             ("SHOP", DAYS[2]): SLOW_HOLD, ("AAPL", DAYS[2]): UP_THEN_TARGET}
+    return {k: bars_of(k[1], p) for k, p in paths.items()}
+
+
+def rates(s):
+    for i in range(7):
+        s.add(FxRate(date=date(2026, 11, 14) + timedelta(days=i), usd_cad=Decimal("1.40"),
+                     source="fake"))
+    s.flush()
+
+
+def day_strategy(s, wl, *, use_scan=False, markets=("CA", "US"), top_n=20, name="Above 101"):
+    defn = {"markets": list(markets), "use_scan": use_scan, "top_n": top_n,
+            "buy_all": [{"left": {"kind": "indicator", "indicator": "close"}, "op": "above",
+                         "right": {"kind": "number", "value": 101}}],
+            "stop": {"kind": "PCT", "pct": 1}, "target": {"kind": "PCT", "pct": 1.5}}
+    return create_strategy(s, name=name, definition=defn,
+                           watchlist_ids=[wl.id] if wl else [], kind="DAY")
+
+
+def setup(sf):
+    with sf() as s:
+        rates(s)
+        shop, aapl = symbol(s, "SHOP", "CAD"), symbol(s, "AAPL", "USD")
+        wl = watchlist(s, "Day", [shop, aapl])
+        st = day_strategy(s, wl)
+        s.commit()
+        return st.id
+
+
+def trades_of(s, account_id):
+    return [(sym.ticker, t.side, t.shares, t.price, t.fill_date, t.filled_at, t.reason)
+            for t, sym in s.execute(
+                select(Trade, Symbol).join(Position, Position.id == Trade.position_id)
+                .join(Symbol, Symbol.id == Position.symbol_id)
+                .where(Position.account_id == account_id).order_by(Trade.filled_at, Trade.id))]
+
+
+def run(sf, rep_id, sources, **kw):
+    kw.setdefault("clock", lambda: OUTSIDE_HOURS)
+    kw.setdefault("sleep", lambda secs: None)
+    run_replay(sf, rep_id, sources, **kw)
+
+
+def test_replay_trades_match_the_live_loop_on_the_same_bars(sf):
+    st_id = setup(sf)
+    bars = fixture_bars()
+    src = FakeIntraday(bars=bars)
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY, sources=[src])
+        s.commit()
+        rep_id, rep_acc = rep.id, rep.account_id
+        assert (rep.start, rep.end, rep.status) == (DAYS[0], DAYS[-1], "QUEUED")
+    run(sf, rep_id, [src])
+    assert {(t, d) for t, d in src.fetches} >= set(bars)
+
+    # The same bars through the live loop on a DAY account with the same cash and settings.
+    with sf() as s:
+        acc = create_account(s, "Live", kind="DAY", starting_cash_cad=Decimal(25000),
+                             on=DEPOSIT_DAY)
+        deposit(s, Decimal(25000), DEPOSIT_DAY, account_id=acc.id, currency="USD")
+        set_account_strategies(s, acc.id, [st_id])
+        update_account(s, acc.id, auto_trade=True)
+        snapshot(s, DEPOSIT_DAY, fx_on_or_before(s, DEPOSIT_DAY), account_id=acc.id)
+        s.commit()
+        live_acc = acc.id
+    now = {"t": OUTSIDE_HOURS}
+    loop = DayLive(sf, [FakeIntraday(bars=bars)], clock=lambda: now["t"])
+    for day in DAYS:
+        for b in bars[("SHOP", day)]:
+            now["t"] = (b.ts + timedelta(minutes=1)).replace(tzinfo=UTC)
+            loop.tick()
+        now["t"] = datetime(day.year, day.month, day.day, 16, 16, tzinfo=TORONTO)
+        loop.tick()
+        with sf() as s:
+            snapshot(s, day, fx_on_or_before(s, day), account_id=live_acc)
+            s.commit()
+
+    with sf() as s:
+        replayed, lived = trades_of(s, rep_acc), trades_of(s, live_acc)
+        assert replayed == lived
+        reasons = {t[6] for t in replayed}
+        assert {"SIGNAL", "STOP", "TARGET", "CLOSE"} <= reasons
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.progress, rep.source_note) == ("DONE", 100, "")
+        assert [x.date for x in s.scalars(select(AccountSnapshot).where(
+            AccountSnapshot.account_id == rep_acc).order_by(AccountSnapshot.date))] == [
+            DEPOSIT_DAY, *DAYS]
+
+        result = replay_result(s, rep_id)
+        buys = sum(1 for t in replayed if t[1] == "BUY")
+        assert result["status"] == "DONE" and result["progress"] == 100
+        assert result["trades_per_day"] == str((Decimal(buys) / 3).quantize(Decimal("0.01")))
+        assert result["win_rate"] is not None and result["return_pct"] is not None
+        assert Decimal(result["largest_drop_pct"]) <= 0
+        assert [d["date"] for d in result["days"]] == [d.isoformat() for d in DAYS]
+        assert sum(d["trades"] for d in result["days"]) == buys
+        first_day = replay_day(s, rep_id, DAYS[0])
+        assert [(t["ticker"], t["side"]) for t in first_day] == [
+            (t[0], t[1]) for t in replayed if t[4] == DAYS[0]]
+
+
+def test_replay_account_settings_cash_and_name(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        acc = create_account(s, "Mine", kind="DAY", starting_cash_cad=Decimal(1000),
+                             on=DEPOSIT_DAY, day_settings={"max_trades_per_day": 3})
+        rep = start_replay(s, st_id, days=3, account_id=acc.id, today=TODAY,
+                           created_by="claude", reason="try it")
+        a = s.get(Account, rep.account_id)
+        assert a.kind == "REPLAY" and a.auto_trade
+        assert a.name == "Replay: Above 101 2026-11-18–2026-11-20"
+        assert replay.day_settings(s, a.id).max_trades_per_day == 3
+        entries = sorted((e.currency, e.amount, e.date) for e in s.scalars(
+            select(CashEntry).where(CashEntry.account_id == a.id)))
+        assert entries == [("CAD", Decimal("25000.00"), DEPOSIT_DAY),
+                           ("USD", Decimal("25000.00"), DEPOSIT_DAY)]
+        assert (rep.created_by, rep.reason) == ("claude", "try it")
+        assert a.id not in [x.id for x in list_accounts(s)]
+        rep.status = "DONE"
+        again = start_replay(s, st_id, days=3, today=TODAY)
+        assert s.get(Account, again.account_id).name == \
+            "Replay: Above 101 2026-11-18–2026-11-20 2"
+
+
+def test_second_replay_refused_while_one_is_queued_or_running(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY)
+        with pytest.raises(ValueError, match="a replay is already running"):
+            start_replay(s, st_id, days=3, today=TODAY)
+        rep.status = "RUNNING"
+        with pytest.raises(ValueError, match="a replay is already running"):
+            start_replay(s, st_id, days=3, today=TODAY)
+
+
+def test_bad_requests_refused(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        invest = create_strategy(s, name="Invest", watchlist_ids=[], definition=SEED_RSI_DEF)
+        with pytest.raises(ValueError, match="day-trading"):
+            start_replay(s, invest.id, today=TODAY)
+        for days in (0, 61):
+            with pytest.raises(ValueError, match="between 1 and 60"):
+                start_replay(s, st_id, days=days, today=TODAY)
+
+
+def test_yahoo_only_cuts_a_one_minute_replay_to_seven_days(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        rep = start_replay(s, st_id, days=20, today=TODAY,
+                           sources=[FakeIntraday(name="yahoo")])
+        assert rep.source_note == "Yahoo keeps 7 days of 1-minute prices; replayed 7 of 20 days"
+        sessions = previous_sessions("CAD", TODAY, 7)
+        assert (rep.days, rep.start, rep.end) == (20, sessions[-1], sessions[0])
+        assert replay.replay_days(s.get(replay.Strategy, st_id), TODAY,
+                                  [FakeIntraday(name="yahoo")], days=20) == sessions[::-1]
+
+
+def test_note_says_when_prices_came_from_yahoo(sf):
+    st_id = setup(sf)
+    ibkr = FakeIntraday(name="ibkr")
+    ibkr.max_history_days = lambda bar_minutes: 60
+    yahoo = FakeIntraday(name="yahoo", bars=fixture_bars())
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY, sources=[ibkr, yahoo])
+        s.commit()
+        rep_id = rep.id
+        assert rep.source_note == ""
+    run(sf, rep_id, [ibkr, yahoo])
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "DONE"
+        assert rep.source_note == "Prices from Yahoo for some or all stocks (IBKR didn't have them)"
+
+
+def test_failed_replay_carries_the_error(sf):
+    st_id = setup(sf)
+    src = FakeIntraday()
+
+    def boom():
+        raise RuntimeError("boom")
+
+    src.on_fetch = boom
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    run(sf, rep_id, [src])
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.message) == ("FAILED", "boom")
+        assert rep.finished_at is not None
+
+
+def test_delete_removes_the_replay_ledger_even_when_it_is_the_only_account(sf):
+    st_id = setup(sf)
+    src = FakeIntraday(bars=fixture_bars())
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY)
+        s.commit()
+        rep_id, acc = rep.id, rep.account_id
+    run(sf, rep_id, [src])
+    with sf() as s:
+        assert s.scalar(select(Trade.id).join(Position).where(Position.account_id == acc))
+        replay.delete_replay(s, rep_id)
+        s.commit()
+        assert s.get(DayReplay, rep_id) is None and s.get(Account, acc) is None
+        for model in (Position, CashEntry, AccountSnapshot, DayEvent):
+            assert s.scalar(select(model).where(model.account_id == acc)) is None
+        assert s.scalar(select(Trade.id)) is None
+
+
+def test_running_replay_cant_be_deleted_and_the_only_real_account_stays(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        real = create_account(s, "Real", starting_cash_cad=Decimal(1), on=DEPOSIT_DAY)
+        rep = start_replay(s, st_id, days=3, today=TODAY)
+        rep.status = "RUNNING"
+        with pytest.raises(ValueError, match="running"):
+            replay.delete_replay(s, rep.id)
+        with pytest.raises(ValueError, match="only account"):
+            delete_account(s, real.id)
+
+
+def test_restart_marks_interrupted_replays_failed(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY)
+        rep.status = "RUNNING"
+        s.commit()
+        assert fail_interrupted(s) == 1
+        s.commit()
+        assert (rep.status, rep.message) == ("FAILED", "interrupted by a restart")
+
+
+# --- the two-pass universe ---------------------------------------------------------------
+
+
+def daily(rows):
+    """(date, open, close, volume) rows, oldest first."""
+    return sorted(rows)
+
+
+def history(day, n=20, close=100.0, volume=1000):
+    return [(day - timedelta(days=i + 1), close, close, volume) for i in range(n)]
+
+
+def test_pass_one_keeps_gappers_and_drops_quiet_stocks():
+    d = DAYS[0]
+    rows = {
+        1: daily(history(d) + [(d, 105.0, 106.0, 3000)]),  # gap 5% x volume 3 = 15
+        2: daily(history(d) + [(d, 102.0, 102.0, 2000)]),  # 2% x 2 = 4
+        3: daily(history(d) + [(d, 100.0, 100.0, 9000)]),  # no gap: quiet
+        4: daily(history(d) + [(d, 95.0, 95.0, 9000)]),  # gap down
+        5: daily(history(d) + [(d, 101.0, 101.0, 4000)]),  # 1% x 4 = 4, ties 2 by id
+        6: daily(history(d)),  # no bar that day
+        7: daily([(d, 110.0, 110.0, 5000)]),  # no previous close
+    }
+    assert pass_one(rows, d, keep=3) == [1, 2, 5]
+    assert pass_one(rows, d, keep=1) == [1]
+
+
+def store_daily(s, sym, rows):
+    for d, o, c, v in rows:
+        s.add(Bar(symbol_id=sym.id, date=d, open=o, high=max(o, c), low=min(o, c), close=c,
+                  adj_close=c, volume=v, source="fake"))
+    s.flush()
+
+
+def scan_setup(sf, top_n=1):
+    """A use_scan strategy (US, top 1) and candidates from the scanner's history and the
+    starter list; GAP gaps up on volume, SLOW gaps less, QUIET doesn't, ON_WL is on the
+    strategy's watchlist."""
+    d = DAYS[0]
+    with sf() as s:
+        rates(s)
+        syms = {}
+        for t, today_row in (("GAP", (d, 105.0, 105.0, 3000)), ("SLOW", (d, 101.0, 101.0, 1500)),
+                             ("QUIET", (d, 100.0, 100.0, 1000))):
+            sym = Symbol(ticker=t, currency="USD", exchange="NYSE", name="")
+            s.add(sym)
+            s.flush()
+            store_daily(s, sym, history(d) + [today_row])
+            syms[t] = sym.id
+        on_wl = symbol(s, "ON_WL", "USD")
+        wl = watchlist(s, "WL", [on_wl])
+        s.add(DayScan(date=date(2026, 11, 2), market="US", symbol_id=syms["GAP"], rank=1,
+                      source="ibkr", reason="x"))
+        st = day_strategy(s, wl, use_scan=True, markets=("US",), top_n=top_n, name="Scan")
+        s.commit()
+        return st.id, syms
+
+
+def test_universe_fetches_minutes_only_for_pass_one_survivors(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [("SLOW", "USD", "NYSE"), ("QUIET", "USD", "NYSE"),
+                                                 ("NEWCO", "USD", "NASDAQ")])
+    st_id, _ = scan_setup(sf)
+    d = DAYS[0]
+    bars = {("GAP", d): bars_of(d, [105] * 10), ("SLOW", d): bars_of(d, [101] * 10, v=50),
+            ("QUIET", d): bars_of(d, [100] * 10), ("ON_WL", d): bars_of(d, [100] * 10)}
+    src = FakeIntraday(bars=bars)
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=1, today=DAYS[1], sources=[src]).id
+        s.commit()
+    run(sf, rep_id, [src])
+    fetched_today = {t for t, day in src.fetches if day == d}
+    assert fetched_today == {"GAP", "SLOW", "ON_WL"}  # QUIET and NEWCO (no prices) dropped
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+        # the starter ticker without a symbol was created when the replay needed it
+        assert s.scalar(select(Symbol).where(Symbol.ticker == "NEWCO")) is not None
+
+
+def test_daily_backfill_waits_for_the_daily_run_then_gives_up(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ")])
+    st_id, _ = scan_setup(sf)
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=1, today=DAYS[1]).id
+        s.commit()
+    slept = []
+    assert RUN_LOCK.acquire()
+    try:
+        run(sf, rep_id, [FakeIntraday()], sleep=slept.append)
+    finally:
+        RUN_LOCK.release()
+    assert sum(slept) == 600
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.message) == ("FAILED", "daily run busy")
+
+
+def test_daily_backfill_proceeds_once_the_daily_run_is_done(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ")])
+    st_id, _ = scan_setup(sf)
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=1, today=DAYS[1]).id
+        s.commit()
+    slept = []
+
+    def sleep(secs):
+        slept.append(secs)
+        if len(slept) == 3:
+            RUN_LOCK.release()
+
+    assert RUN_LOCK.acquire()
+    run(sf, rep_id, [FakeIntraday()], sleep=sleep)
+    assert not RUN_LOCK.locked() and len(slept) == 3
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+
+
+def test_gives_way_to_the_live_loop_during_market_hours(sf):
+    st_id = setup(sf)
+    order = []
+    src = FakeIntraday(bars=fixture_bars())
+    src.on_fetch = lambda: order.append(("fetch", DAY_LOCK.locked()))
+
+    def sleep(secs):
+        order.append(("sleep", secs))
+        DAY_LOCK.release()
+
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    assert DAY_LOCK.acquire()
+    market_hours = datetime(2026, 11, 23, 10, 0, tzinfo=TORONTO)
+    run(sf, rep_id, [src], clock=lambda: market_hours, sleep=sleep)
+    assert order[0] == ("sleep", 1)
+    assert all(not locked for kind, locked in order[1:] if kind == "fetch")
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+
+
+def test_progress_and_message_per_day(sf, monkeypatch):
+    st_id = setup(sf)
+    seen = []
+    real = replay._trade_day
+
+    def spy(s, ctx, day, *args, **kw):
+        rep = s.get(DayReplay, ctx.replay_id)
+        seen.append((rep.progress, rep.message))
+        return real(s, ctx, day, *args, **kw)
+
+    monkeypatch.setattr(replay, "_trade_day", spy)
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
+    assert seen == [(0, "Day 1 of 3 · trading"), (33, "Day 2 of 3 · trading"),
+                    (67, "Day 3 of 3 · trading")]
+
+
+def test_bars_stored_for_reuse(sf):
+    st_id = setup(sf)
+    src = FakeIntraday(bars=fixture_bars())
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    run(sf, rep_id, [src])
+    with sf() as s:
+        assert s.scalar(select(IntradayBar.ts).limit(1)) is not None
+        s.get(DayReplay, rep_id).status = "DONE"
+        rep2 = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    again = FakeIntraday(bars=fixture_bars())
+    run(sf, rep2, [again])
+    assert again.fetches == []
+
+
+def test_app_start_fails_a_replay_left_running(tmp_path):
+    from invstr.api.app import create_app
+    from invstr.config import Config
+
+    config = Config(db_path=str(tmp_path / "r.db"), data_sources=["yahoo"])
+    app = create_app(config, sources=[], start_jobs=False, clock=lambda: OUTSIDE_HOURS)
+    sf = app.state.session_factory
+    with sf() as s:
+        st = day_strategy(s, None, name="Any")
+        rep = start_replay(s, st.id, days=3, today=TODAY)
+        rep.status = "RUNNING"
+        s.commit()
+        rep_id = rep.id
+    app = create_app(config, sources=[], start_jobs=False, clock=lambda: OUTSIDE_HOURS)
+    with app.state.session_factory() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.message) == ("FAILED", "interrupted by a restart")
+
+
+def test_a_paused_strategy_can_be_replayed(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        s.get(replay.Strategy, st_id).active = False  # library day strategies start paused
+        rep = start_replay(s, st_id, days=3, today=TODAY)
+        s.commit()
+        rep_id, acc = rep.id, rep.account_id
+    run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
+    with sf() as s:
+        assert any(t[1] == "BUY" for t in trades_of(s, acc))
