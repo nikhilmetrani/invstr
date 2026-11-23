@@ -98,9 +98,12 @@ def start_scheduler(
     *,
     clock: Callable[[], datetime] | None = None,
     catch_up_fn: Callable[..., list[Run]] = catch_up,
+    day_live: Callable[[], None] | None = None,
 ) -> BackgroundScheduler:
     """Build and start the scheduler. `clock` (default: real time) is the `now` given to
-    catch-up and used for the retry deadline; job firing times always use real time."""
+    catch-up and used for the retry deadline; job firing times always use real time.
+    `day_live` (the live loop's tick) runs every minute 09:00-16:59 on weekdays; the tick
+    itself keeps to 09:30-16:30, market days and existing DAY accounts."""
     tz = ZoneInfo(config.tz)
 
     def wall() -> datetime:
@@ -122,6 +125,9 @@ def start_scheduler(
     sched.add_job(job, "date", run_date=wall() + STARTUP_DELAY, id="catch-up-startup")
     sched.add_job(job, "cron", day_of_week="mon-fri", hour=17, minute=0, timezone=tz,
                   id="catch-up-daily")
+    if day_live is not None:
+        sched.add_job(day_live, "cron", day_of_week="mon-fri", hour="9-16", minute="*",
+                      timezone=tz, id="day-live")
     if monitor is not None:
         sched.add_job(check_gateway, "interval", minutes=GATEWAY_CHECK_MINUTES,
                       next_run_time=wall(), id="gateway-check")

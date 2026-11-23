@@ -127,3 +127,27 @@ def test_partial_retry_respects_deadline():
     job, sched = _job([Run(status="PARTIAL", missing_symbols=["AAA"])], now=late)
     job()
     assert sched.added == []
+
+
+def test_day_live_job_every_minute_on_weekdays(monkeypatch):
+    import invstr.scheduler as scheduler_mod
+    from invstr.config import Config
+
+    class Recorder(FakeScheduler):
+        def __init__(self, **kw):
+            super().__init__()
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(scheduler_mod, "BackgroundScheduler", Recorder)
+
+    def tick():
+        pass
+
+    sched = scheduler_mod.start_scheduler(Config(), None, [], None, day_live=tick)
+    [(func, trigger, kw)] = [j for j in sched.added if j[2]["id"] == "day-live"]
+    assert func is tick and trigger == "cron"
+    assert (kw["day_of_week"], kw["hour"], kw["minute"]) == ("mon-fri", "9-16", "*")
+    without = scheduler_mod.start_scheduler(Config(), None, [], None)
+    assert all(j[2]["id"] != "day-live" for j in without.added)

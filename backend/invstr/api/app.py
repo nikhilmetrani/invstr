@@ -33,6 +33,7 @@ from invstr.data.types import BarSource, SymbolRef
 from invstr.data.yahoo import YahooSource
 from invstr.data.yahoo import search_symbols as yahoo_search_symbols
 from invstr.day.data import intraday_sources, replay_sources
+from invstr.day.live import DayLive
 from invstr.db import init_db, make_engine, make_session_factory
 from invstr.gateway import GatewayMonitor
 from invstr.mcp.server import build_mcp
@@ -97,7 +98,8 @@ def create_app(
     async def lifespan(app: FastAPI):
         scheduler = None
         if start_jobs:
-            scheduler = start_scheduler(config, session_factory, sources, monitor, clock=clock)
+            scheduler = start_scheduler(config, session_factory, sources, monitor, clock=clock,
+                                        day_live=app.state.day_live.tick)
         try:
             async with AsyncExitStack() as stack:
                 if config.mcp != "off":
@@ -115,6 +117,7 @@ def create_app(
     app.state.sources = sources
     app.state.intraday_sources = intraday_sources(config)
     app.state.replay_sources = replay_sources(config)
+    app.state.day_live = DayLive(session_factory, app.state.intraday_sources, clock=clock)
     app.state.clock = clock
     app.state.monitor = monitor
     app.state.symbol_search = symbol_search
