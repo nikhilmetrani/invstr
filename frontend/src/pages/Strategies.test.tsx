@@ -132,7 +132,7 @@ describe("Strategies page", () => {
   it("editing drops watchlists that no longer exist and the page explains pausing", async () => {
     const calls = setup([{ ...seed, watchlist_ids: [5, 99] }]);
     const a = await card("RSI swing");
-    expect(a.getByText(/Orders already placed still fill/)).toBeInTheDocument();
+    expect(screen.getByText(/Orders already placed still fill/)).toBeInTheDocument();
     await userEvent.click(a.getByRole("button", { name: "Edit" }));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save" }));
     await screen.findAllByRole("article");
