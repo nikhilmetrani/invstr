@@ -39,7 +39,8 @@ Non-goals
 - Real orders. **The app never places real orders**; IBKR stays read-only.
 - Claude placing day trades ("no day trades for now, maybe later").
 - Options (the next project).
-- Short selling (Claude's call: the owner described buys only; long only keeps it simple).
+- Short selling for now (the owner may explore it later, so positions, brackets and limits should
+  not assume a buy is the only way in, where that costs little).
 - Pre-market and after-hours trading; level 2 / order book data.
 
 Anti-goals
