@@ -6,7 +6,7 @@ import Accounts from "./Accounts";
 
 const settings = {
   name: "TFSA", platform: "Wealthsimple", risk_pct: "1", concentration_pct: "20", stop_pct: "10",
-  commission_per_trade: "0", fx_fee_kind: "PCT", fx_fee_value: "1.5", strategy_ids: [1],
+  commission_per_trade: "0", fx_fee_kind: "PCT", fx_fee_value: "1.5", strategy_ids: [1, 3], auto_trade: false,
 };
 
 function setup() {
@@ -19,7 +19,8 @@ function setup() {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url === "/api/accounts/summary") return ok(summary);
-    if (url === "/api/strategies") return ok([{ id: 1, name: "RSI" }, { id: 2, name: "SMA" }]);
+    if (url === "/api/strategies?archived=false") return ok([{ id: 1, name: "RSI" }, { id: 2, name: "SMA" }]);
+    if (url === "/api/strategies?archived=true") return ok([{ id: 3, name: "Old" }]);
     if (url === "/api/accounts/1" && init?.method === "DELETE") {
       summary = [summary[1]];
       return new Response(null, { status: 204 });
@@ -62,7 +63,7 @@ describe("Accounts", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
     const put = calls.find((c) => c.method === "PUT")!;
-    expect(put.body).toMatchObject({ fx_fee_kind: "FIXED", fx_fee_value: "4.95", strategy_ids: [1] });
+    expect(put.body).toMatchObject({ fx_fee_kind: "FIXED", fx_fee_value: "4.95", strategy_ids: [1, 3] });
   });
 
   it("percent fee validates 0-100", async () => {
@@ -115,5 +116,21 @@ describe("Accounts", () => {
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/accounts/1"]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open TFSA" })).not.toBeInTheDocument();
+  });
+
+  it("auto trade checkbox is sent, and an assigned archived strategy is kept but not listed", async () => {
+    const calls = setup();
+    const form = await openPanel();
+    expect(within(form).queryByRole("checkbox", { name: "Old" })).not.toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("checkbox", { name: "Trade signals automatically" }));
+    await userEvent.click(within(form).getByRole("checkbox", { name: "SMA" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(calls.find((c) => c.method === "PUT")!.body).toMatchObject({ auto_trade: true, strategy_ids: [1, 3, 2] });
+  });
+
+  it("phones get a Settings link in the header", async () => {
+    setup();
+    expect(await screen.findByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   });
 });

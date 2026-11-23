@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
-  convert, createAccount, deleteAccount, deposit, getAccountSettings, getStrategies, getSummary, putAccountSettings,
-  type AccountSettings, type Currency, type FxFeeKind, type Strategy,
+  convert, createAccount, deleteAccount, deposit, getAccountSettings, getStrategiesFull, getSummary, putAccountSettings,
+  type AccountSettings, type Currency, type FxFeeKind, type StrategyRow,
 } from "../api";
 import { money, pct } from "../format";
 import Drawer from "../components/Drawer";
@@ -30,7 +30,8 @@ function Num({ label, k, f, set }: { label: string; k: keyof Form; f: Form; set:
   );
 }
 
-function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; strategies: Strategy[] }) {
+/** `strategies` are the non-archived ones; assigned archived ids stay in `strategy_ids` untouched. */
+function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; strategies: StrategyRow[] }) {
   const qc = useQueryClient();
   const [f, setF] = useState<Form>(s);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -71,6 +72,11 @@ function SettingsPanel({ id, s, strategies }: { id: number; s: AccountSettings; 
             onChange={(e) => setF({ ...f, fx_fee_value: e.target.value })} />
           <span className="muted" data-testid="fx-suffix">{f.fx_fee_kind === "PCT" ? "%" : "CAD"}</span>
         </span>
+      </div>
+      <div className="fld">
+        <span>Automatic trading</span>
+        <label><input type="checkbox" checked={f.auto_trade}
+          onChange={(e) => setF({ ...f, auto_trade: e.target.checked })} /> Trade signals automatically</label>
       </div>
       <div className="fld" role="group" aria-label="Strategies">
         <span>Strategies</span>
@@ -154,7 +160,7 @@ function DeleteAccount({ id, name, onDone }: { id: number; name: string; onDone:
 function Panel({ id, name, onDeleted }: { id: number; name: string; onDeleted: () => void }) {
   const [cash, setCash] = useState(false);
   const settings = useQuery({ queryKey: ["account-settings", id], queryFn: () => getAccountSettings(id) });
-  const strategies = useQuery({ queryKey: ["strategies"], queryFn: getStrategies });
+  const strategies = useQuery({ queryKey: ["strategies", "active"], queryFn: () => getStrategiesFull(false) });
   return (
     <div>
       {settings.isPending || strategies.isPending ? <p className="muted">Loading…</p>
@@ -207,6 +213,7 @@ export default function Accounts() {
   return (
     <div>
       <PageHeader title="Accounts" sub="Each account has its own cash, holdings, settings and strategies.">
+        <Link className="ghost phone-only" to="/settings">Settings</Link>
         <Link className="ghost" to="/import/wealthsimple">Import Wealthsimple</Link>
         <button type="button" className="primary" onClick={() => setCreating(true)}>New account</button>
       </PageHeader>

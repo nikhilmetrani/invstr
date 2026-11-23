@@ -146,10 +146,10 @@ export type FxFeeKind = "PCT" | "FIXED";
 export interface AccountSettings {
   name: string; platform: string; risk_pct: string; concentration_pct: string; stop_pct: string;
   commission_per_trade: string; fx_fee_kind: FxFeeKind; fx_fee_value: string; strategy_ids: number[];
+  auto_trade: boolean;
 }
 export type AccountSettingsBody = Partial<Omit<AccountSettings, "strategy_ids">> & { strategy_ids?: number[] };
 export interface NewAccountBody { name: string; platform?: string; starting_cash_cad?: string }
-export interface Strategy { id: number; name: string }
 
 export const getAccounts = () => request<AccountSummary[]>("/api/accounts");
 export const getSummary = () => request<SummaryRow[]>("/api/accounts/summary");
@@ -159,7 +159,6 @@ export const deleteAccount = (a: number) => request<void>(acct(a), { method: "DE
 export const getAccountSettings = (a: number) => request<AccountSettings>(`${acct(a)}/settings`);
 export const putAccountSettings = (a: number, body: AccountSettingsBody) =>
   request<AccountSettings>(`${acct(a)}/settings`, json("PUT", body));
-export const getStrategies = () => request<Strategy[]>("/api/strategies");
 
 export const getDashboard = (a: number) => request<Dashboard>(`${acct(a)}/dashboard`);
 export const getHistory = (a: number, range: HistoryRange = "ALL") =>
@@ -284,3 +283,43 @@ export const upsertSymbol = (ref: SymbolRef) =>
     body: JSON.stringify({ ticker: ref.ticker, currency: ref.currency, exchange: ref.exchange,
       ...(ref.con_id != null ? { con_id: ref.con_id } : {}) }),
   });
+
+// --- strategies ---
+export type Indicator = "rsi" | "sma" | "ema" | "close" | "open" | "high" | "low" | "volume" | "avg_volume";
+export type CondOp = "above" | "below" | "crosses_above" | "crosses_below";
+export interface Operand {
+  kind: "indicator" | "number"; indicator?: Indicator; params: { period?: number }; value?: number;
+}
+export interface Condition { left: Operand; op: CondOp; right: Operand }
+export interface StrategyDef { buy_all: Condition[]; sell_any: Condition[]; stop_pct: number }
+/** Decimal strings, null when there is nothing to average. */
+export interface TradeStats {
+  closed: number; win_rate: string | null; avg_gain_pct: string | null; avg_loss_pct: string | null;
+  realized_cad: string | null;
+}
+export interface StrategyRow {
+  id: number; name: string; definition: StrategyDef; watchlist_ids: number[];
+  active: boolean; archived: boolean; locked: boolean; accounts: { id: number; name: string }[];
+  stats: TradeStats; open_value_cad: string | null;
+}
+export interface StrategyBody { name: string; definition: StrategyDef; watchlist_ids: number[] }
+export interface CompareRow {
+  account_id: number; name: string; strategies: string[]; auto_trade: boolean;
+  series: { date: string; return_pct: string }[]; return_pct: string | null;
+  max_drawdown_pct: string | null; stats: TradeStats; invested_pct: string | null;
+}
+const strat = (id: number) => `/api/strategies/${id}`;
+export const getStrategiesFull = (archived = false) =>
+  request<StrategyRow[]>(`/api/strategies?archived=${archived}`);
+export const createStrategy = (body: StrategyBody) =>
+  request<StrategyRow>("/api/strategies", json("POST", body));
+export const updateStrategy = (id: number, body: Partial<StrategyBody> & { active?: boolean }) =>
+  request<StrategyRow>(strat(id), json("PUT", body));
+export const duplicateStrategy = (id: number) => request<StrategyRow>(`${strat(id)}/duplicate`, { method: "POST" });
+export const archiveStrategy = (id: number) => request<StrategyRow>(`${strat(id)}/archive`, { method: "POST" });
+export const restoreStrategy = (id: number) => request<StrategyRow>(`${strat(id)}/restore`, { method: "POST" });
+export const deleteStrategy = (id: number) => request<void>(strat(id), { method: "DELETE" });
+export const testStrategy = (id: number, body: { name?: string; starting_cash_cad?: string }) =>
+  request<{ account_id: number; name: string }>(`${strat(id)}/test`, json("POST", body));
+export const getCompare = (includeAll = false) =>
+  request<CompareRow[]>(`/api/compare?include_all=${includeAll}`);

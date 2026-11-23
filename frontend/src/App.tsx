@@ -8,6 +8,7 @@ import Accounts from "./pages/Accounts";
 import Activity from "./pages/Activity";
 import Home from "./pages/Home";
 import Import from "./pages/Import";
+import Strategies from "./pages/Strategies";
 import Settings from "./pages/Settings";
 import Watchlists from "./pages/Watchlists";
 import WealthsimpleImport from "./pages/WealthsimpleImport";
@@ -42,6 +43,7 @@ export default function App() {
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
       <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />
       <Route path="/watchlists" element={page(<Watchlists />)} />
+      <Route path="/strategies" element={page(<Strategies />)} />
       <Route path="/settings" element={page(<Settings />)} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

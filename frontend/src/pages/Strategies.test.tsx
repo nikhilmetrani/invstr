@@ -1,0 +1,161 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import Strategies from "./Strategies";
+
+const rsi = (op: string, n: number, p = 14) => ({
+  left: { kind: "indicator", indicator: "rsi", params: { period: p } }, op,
+  right: { kind: "number", params: {}, value: n },
+});
+const DEF = { buy_all: [rsi("below", 30)], sell_any: [rsi("above", 70)], stop_pct: 10 };
+const stats = { closed: 0, win_rate: null, avg_gain_pct: null, avg_loss_pct: null, realized_cad: null };
+
+const seed = {
+  id: 1, name: "RSI swing", definition: DEF, watchlist_ids: [], active: true, archived: false,
+  locked: false, accounts: [{ id: 1, name: "TFSA" }], stats, open_value_cad: null,
+};
+const locked = {
+  ...seed, id: 2, name: "Traded one", locked: true, watchlist_ids: [5], accounts: [],
+  stats: { closed: 3, win_rate: "66.67", avg_gain_pct: "4.20", avg_loss_pct: "-2.10", realized_cad: "310.50" },
+};
+const old = { ...seed, id: 3, name: "Old one", archived: true, active: false, locked: true, accounts: [] };
+
+function setup(rows = [seed, locked]) {
+  const calls: { url: string; method?: string; body?: any }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url === "/api/strategies?archived=false") return ok(rows);
+    if (url === "/api/strategies?archived=true") return ok([old]);
+    if (url === "/api/watchlists") return ok([{ id: 5, name: "Tech", items: [] }, { id: 6, name: "Banks", items: [] }]);
+    if (url === "/api/strategies" && init?.method === "POST") return ok({ ...seed, id: 9 }, 201);
+    if (/\/api\/strategies\/\d+$/.test(url) && init?.method === "DELETE") return new Response(null, { status: 204 });
+    if (/\/api\/strategies\/\d+$/.test(url) && init?.method === "PUT") return ok(seed);
+    if (url.endsWith("/test")) return ok({ account_id: 4, name: "Trial" }, 201);
+    if (url.endsWith("/restore")) return ok(old);
+    return ok({}, 404);
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><MemoryRouter><Strategies /></MemoryRouter></QueryClientProvider>);
+  return calls;
+}
+
+const card = async (name: string) => within(await screen.findByRole("article", { name }));
+
+describe("Strategies page", () => {
+  it("lists strategies with rules, lists, accounts and results", async () => {
+    setup();
+    const a = await card("RSI swing");
+    expect(a.getByText("Buy when RSI 14 < 30 · Sell when RSI 14 > 70 · Stop 10%")).toBeInTheDocument();
+    expect(a.getByText(/All watchlists/)).toBeInTheDocument();
+    expect(a.getByText(/TFSA/)).toBeInTheDocument();
+    expect(a.getByText(/No closed trades yet/)).toBeInTheDocument();
+    const b = await card("Traded one");
+    expect(b.getByText(/Tech/)).toBeInTheDocument();
+    expect(b.getByText(/3 closed/)).toBeInTheDocument();
+    expect(b.getByText(/67% won/)).toBeInTheDocument();
+  });
+
+  it("creates a strategy from the builder", async () => {
+    const calls = setup();
+    await userEvent.click(await screen.findByRole("button", { name: "New strategy" }));
+    const dlg = screen.getByRole("dialog", { name: "New strategy" });
+    await userEvent.type(within(dlg).getByLabelText("Name"), "Dip buyer");
+    await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 operator"), "crosses_above");
+    await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 right type"), "sma");
+    await userEvent.clear(within(dlg).getByLabelText("Buy 1 right period"));
+    await userEvent.type(within(dlg).getByLabelText("Buy 1 right period"), "50");
+    await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 indicator"), "close");
+    await userEvent.click(within(dlg).getByRole("checkbox", { name: "All watchlists" }));
+    await userEvent.click(within(dlg).getByRole("checkbox", { name: "Banks" }));
+    expect(within(dlg).getByText(/ranked by how far past the first buy rule/)).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+    await screen.findByRole("article", { name: "RSI swing" });
+    const post = calls.find((c) => c.method === "POST")!;
+    expect(post.url).toBe("/api/strategies");
+    expect(post.body).toEqual({
+      name: "Dip buyer", watchlist_ids: [6],
+      definition: {
+        buy_all: [{ left: { kind: "indicator", indicator: "close", params: {} }, op: "crosses_above",
+          right: { kind: "indicator", indicator: "sma", params: { period: 50 } } }],
+        sell_any: [rsi("above", 70)], stop_pct: 10,
+      },
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("blocks Save with no sell rules", async () => {
+    const calls = setup();
+    await userEvent.click(await screen.findByRole("button", { name: "New strategy" }));
+    const dlg = screen.getByRole("dialog", { name: "New strategy" });
+    await userEvent.type(within(dlg).getByLabelText("Name"), "X");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Remove sell rule 1" }));
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+    expect(await within(dlg).findByText(/at least one sell rule/i)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("a locked strategy's edit hides rule editing and sends only name and lists", async () => {
+    const calls = setup();
+    await userEvent.click(within(await screen.findByRole("article", { name: "Traded one" }))
+      .getByRole("button", { name: "Edit" }));
+    const dlg = screen.getByRole("dialog", { name: "Edit strategy" });
+    expect(within(dlg).getByText(/Rules locked/)).toBeInTheDocument();
+    expect(within(dlg).queryByLabelText("Buy 1 operator")).not.toBeInTheDocument();
+    expect(within(dlg).queryByLabelText("Stop %")).not.toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole("checkbox", { name: "Banks" }));
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+    await screen.findAllByRole("article");
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ name: "Traded one", watchlist_ids: [5, 6] });
+  });
+
+  it("asks before deleting", async () => {
+    const calls = setup();
+    const a = await card("RSI swing");
+    await userEvent.click(a.getByRole("button", { name: "Delete" }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    await userEvent.click(a.getByRole("button", { name: "Delete RSI swing" }));
+    await screen.findAllByRole("article");
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/strategies/1"]);
+  });
+
+  it("locked strategies offer Archive, not Delete", async () => {
+    setup();
+    const b = await card("Traded one");
+    expect(b.getByRole("button", { name: "Archive" })).toBeInTheDocument();
+    expect(b.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  });
+
+  it("Test this strategy posts name and starting cash", async () => {
+    const calls = setup();
+    const a = await card("RSI swing");
+    await userEvent.click(a.getByRole("button", { name: "Test this strategy" }));
+    const dlg = screen.getByRole("dialog", { name: "Test this strategy" });
+    const name = within(dlg).getByLabelText("Account name");
+    expect(name).toHaveValue("RSI swing");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Trial");
+    await userEvent.type(within(dlg).getByLabelText("Starting cash"), "5000");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Start test" }));
+    await screen.findAllByRole("article");
+    expect(calls.find((c) => c.url === "/api/strategies/1/test")!.body)
+      .toEqual({ name: "Trial", starting_cash_cad: "5000" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("pause switch sends active", async () => {
+    const calls = setup();
+    const a = await card("RSI swing");
+    await userEvent.click(a.getByRole("switch", { name: "Pause RSI swing" }));
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ active: false });
+  });
+
+  it("shows archived strategies with Restore", async () => {
+    const calls = setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Archived" }));
+    const o = await card("Old one");
+    await userEvent.click(o.getByRole("button", { name: "Restore" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/3/restore"))).toBe(true));
+  });
+});

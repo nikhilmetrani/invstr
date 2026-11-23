@@ -56,8 +56,10 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
     { to: homeTo, label: "Home", short: "Home", end: true },
     { to: activity, label: "Activity", short: "Activity", end: true },
     { to: "/watchlists", label: "Watchlists", short: "Lists", end: false },
+    { to: "/strategies", label: "Strategies", short: "Strategies", end: false },
     { to: "/accounts", label: "Accounts", short: "Accounts", end: false },
-    { to: "/settings", label: "Settings", short: "Settings", end: false },
+    // Settings lives in the Accounts page header on phones.
+    { to: "/settings", label: "Settings", short: "Settings", end: false, tab: false },
   ];
   return (
     <div className={aside ? "shell" : "shell no-aside"}>
@@ -74,7 +76,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
       <main className="main">{children}</main>
       {aside && <aside className="ticket-col" aria-label="Order ticket">{aside}</aside>}
       <nav className="tabbar" aria-label="Tabs">
-        {links.map((l) => <NavLink key={l.label} to={l.to} end={l.end}>{l.short}</NavLink>)}
+        {links.filter((l) => l.tab !== false).map((l) => <NavLink key={l.label} to={l.to} end={l.end}>{l.short}</NavLink>)}
       </nav>
     </div>
   );

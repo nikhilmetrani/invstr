@@ -87,4 +87,15 @@ describe("Shell", () => {
     setup("/accounts/2/import");
     expect(await screen.findByText("RSI swing ▾")).toBeInTheDocument();
   });
+
+  it("lists Strategies in both navs and no Settings in the tab bar", async () => {
+    setup();
+    await screen.findByText(/Paper account/);
+    const side = screen.getByRole("navigation", { name: "Main" });
+    const tabs = screen.getByRole("navigation", { name: "Tabs" });
+    expect(within(side).getAllByRole("link").map((a) => a.textContent))
+      .toEqual(["Home", "Activity", "Watchlists", "Strategies", "Accounts", "Settings"]);
+    expect(within(tabs).getAllByRole("link").map((a) => a.textContent))
+      .toEqual(["Home", "Activity", "Lists", "Strategies", "Accounts"]);
+  });
 });
