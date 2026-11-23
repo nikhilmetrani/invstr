@@ -117,3 +117,14 @@ def test_operand_validation():
         Operand(kind="number")
     with pytest.raises(ValidationError):
         Operand(kind="indicator")
+
+
+def test_new_indicators_use_adjusted_prices_and_validate():
+    df = make_df([10.0, 8.0, 9.0, 12.0], adj=[5.0, 4.0, 4.5, 6.0])
+    assert operand_series(ind("lowest_low", period=3), df).iloc[-1] == pytest.approx(4.0)
+    assert operand_series(ind("highest_high", period=2), df).iloc[-1] == pytest.approx(4.5)
+    assert operand_series(ind("days_since_low", period=4), df).iloc[-1] == 2
+    assert not np.isnan(operand_series(ind("volatility", period=2), df).iloc[-1])
+    for name in ("lowest_low", "highest_high", "days_since_low", "volatility"):
+        with pytest.raises(ValueError):
+            Operand(kind="indicator", indicator=name)

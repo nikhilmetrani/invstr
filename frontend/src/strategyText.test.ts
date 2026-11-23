@@ -34,4 +34,21 @@ describe("describeStrategy", () => {
       "Buy when Close crosses above SMA 50 and Volume > Avg volume 20 · "
       + "Sell when Close crosses below EMA 20 or RSI 2 > 90 · Stop 7.5%");
   });
+
+  it("describes the stabilization indicators", () => {
+    const def: StrategyDef = {
+      buy_all: [
+        { left: { kind: "indicator", indicator: "days_since_low", params: { period: 120 } }, op: "above",
+          right: { kind: "number", params: {}, value: 20 } },
+        { left: { kind: "indicator", indicator: "volatility", params: { period: 20 } }, op: "below",
+          right: { kind: "indicator", indicator: "volatility", params: { period: 60 } } },
+      ],
+      sell_any: [{ left: { kind: "indicator", indicator: "low", params: {} }, op: "below",
+        right: { kind: "indicator", indicator: "lowest_low", params: { period: 20 } } }],
+      stop_pct: 15,
+    };
+    expect(describeStrategy(def)).toBe(
+      "Buy when Days since low 120 > 20 and Volatility % 20 < Volatility % 60 · "
+      + "Sell when Low < Lowest low 20 · Stop 15%");
+  });
 });

@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from invstr.indicators import ema, rsi, sma
 
@@ -56,3 +57,35 @@ def test_sma_ema_basic():
     )
     e = ema(pd.Series([1.0, 2, 3, 4, 5]), 3)
     assert e[:2].isna().all() and not e[2:].isna().any()
+
+
+def test_lowest_low_and_highest_high_exclude_today():
+    from invstr.indicators import highest_high, lowest_low
+    low = pd.Series([5.0, 3.0, 4.0, 6.0, 2.0])
+    lo = lowest_low(low, 3)
+    assert np.isnan(lo.iloc[2])  # needs 3 earlier days
+    assert list(lo.iloc[3:]) == [3.0, 3.0]  # day 4 looks at days 1-3, day 5 at days 2-4
+    high = pd.Series([1.0, 4.0, 2.0, 3.0, 9.0])
+    assert list(highest_high(high, 2).iloc[2:]) == [4.0, 4.0, 3.0]
+
+
+def test_days_since_low():
+    from invstr.indicators import days_since_low
+    low = pd.Series([5.0, 3.0, 4.0, 6.0, 7.0, 1.0, 2.0])
+    d = days_since_low(low, 4)
+    assert np.isnan(d.iloc[2])
+    # windows of 4 ending at each day: [5,3,4,6] low at idx1 -> 2 days ago; [3,4,6,7] -> 3;
+    # [4,6,7,1] -> 0 (today); [6,7,1,2] -> 1
+    assert list(d.iloc[3:]) == [2.0, 3.0, 0.0, 1.0]
+    # a tie keeps the most recent low
+    assert days_since_low(pd.Series([2.0, 1.0, 1.0]), 3).iloc[-1] == 0
+
+
+def test_volatility_is_annualized_percent():
+    from invstr.indicators import volatility
+    flat = volatility(pd.Series([100.0] * 25), 20)
+    assert np.isnan(flat.iloc[19]) and flat.iloc[20] == 0  # 20 returns need 21 prices
+    alt = pd.Series([100.0, 110.0] * 15)
+    r = np.log(110 / 100)
+    expected = np.std([r, -r] * 10, ddof=1) * np.sqrt(252) * 100
+    assert volatility(alt, 20).iloc[-1] == pytest.approx(expected)

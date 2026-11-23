@@ -31,3 +31,25 @@ def sma(s: pd.Series, n: int) -> pd.Series:
 
 def ema(s: pd.Series, n: int) -> pd.Series:
     return s.ewm(span=n, adjust=False).mean().where(pd.Series(np.arange(len(s)) >= n - 1, index=s.index))
+
+
+def lowest_low(low: pd.Series, n: int) -> pd.Series:
+    """Lowest low of the previous n days (today excluded), so `low < lowest_low` is a new low."""
+    return low.rolling(n).min().shift(1)
+
+
+def highest_high(high: pd.Series, n: int) -> pd.Series:
+    """Highest high of the previous n days (today excluded)."""
+    return high.rolling(n).max().shift(1)
+
+
+def days_since_low(low: pd.Series, n: int) -> pd.Series:
+    """Days since the lowest low of the last n days (today included; 0 = today is the low).
+    On a tie the most recent day counts."""
+    return low.rolling(n).apply(lambda w: float(np.argmin(w[::-1])), raw=True)
+
+
+def volatility(close: pd.Series, n: int) -> pd.Series:
+    """Historical volatility: annualized standard deviation of n daily log returns, in %."""
+    returns = np.log(close.astype(float)).diff()
+    return returns.rolling(n).std(ddof=1) * np.sqrt(252) * 100

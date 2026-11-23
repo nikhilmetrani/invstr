@@ -156,6 +156,9 @@ function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchli
         <>
           <Rules title="Buy when all of" prefix="Buy" rows={f.buy} set={(buy) => setF({ ...f, buy })} fresh={newBuy} />
           <p className="muted small">Signals are ranked by how far past the first buy rule the stock is.</p>
+          <p className="muted small">Lowest low and Highest high look at the days before today, so “Low &lt; Lowest low 20” is a
+            new 20-day low. Days since low counts days since the lowest low within the period (0 = today).
+            Volatility % is the yearly price swing implied by daily moves over the period.</p>
           <Rules title="Sell when any of" prefix="Sell" rows={f.sell} set={(sell) => setF({ ...f, sell })} fresh={newSell} />
           <label className="fld">Stop %
             <input type="number" step="any" min="0" max="100" value={f.stop}

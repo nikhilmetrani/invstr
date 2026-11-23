@@ -3,7 +3,7 @@ from typing import Literal
 import pandas as pd
 from pydantic import BaseModel, Field, model_validator
 
-from invstr.indicators import ema, rsi, sma
+from invstr.indicators import days_since_low, ema, highest_high, lowest_low, rsi, sma, volatility
 
 SEED_RSI_DEF = {
     "buy_all": [{
@@ -19,9 +19,11 @@ SEED_RSI_DEF = {
     "stop_pct": 10,
 }
 
-PERIOD_INDICATORS = {"rsi", "sma", "ema", "avg_volume"}
+PERIOD_INDICATORS = {"rsi", "sma", "ema", "avg_volume", "lowest_low", "highest_high",
+                     "days_since_low", "volatility"}
 
-IndicatorName = Literal["rsi", "sma", "ema", "close", "open", "high", "low", "volume", "avg_volume"]
+IndicatorName = Literal["rsi", "sma", "ema", "close", "open", "high", "low", "volume", "avg_volume",
+                        "lowest_low", "highest_high", "days_since_low", "volatility"]
 
 
 class Operand(BaseModel):
@@ -71,6 +73,16 @@ def operand_series(op: Operand, df: pd.DataFrame) -> pd.Series:
         return df["volume"].astype(float)
     if name == "avg_volume":
         return sma(df["volume"].astype(float), op.params.get("period", 20))
+    if name in ("lowest_low", "highest_high", "days_since_low"):
+        n = op.params.get("period", 20)
+        side = df["high" if name == "highest_high" else "low"] * (adj / df["close"])
+        if name == "lowest_low":
+            return lowest_low(side, n)
+        if name == "highest_high":
+            return highest_high(side, n)
+        return days_since_low(side, n)
+    if name == "volatility":
+        return volatility(adj, op.params.get("period", 20))
     if name == "rsi":
         return rsi(adj, op.params.get("period", 14))
     if name == "sma":

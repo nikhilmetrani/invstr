@@ -285,7 +285,8 @@ export const upsertSymbol = (ref: SymbolRef) =>
   });
 
 // --- strategies ---
-export type Indicator = "rsi" | "sma" | "ema" | "close" | "open" | "high" | "low" | "volume" | "avg_volume";
+export type Indicator = "rsi" | "sma" | "ema" | "close" | "open" | "high" | "low" | "volume" | "avg_volume"
+  | "lowest_low" | "highest_high" | "days_since_low" | "volatility";
 export type CondOp = "above" | "below" | "crosses_above" | "crosses_below";
 export interface Operand {
   kind: "indicator" | "number"; indicator?: Indicator; params: { period?: number }; value?: number;
