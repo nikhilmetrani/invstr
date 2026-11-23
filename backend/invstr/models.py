@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -70,7 +70,8 @@ class Strategy(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     watchlist_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now(), nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=True)
 
 
 class Bar(Base):

@@ -3,7 +3,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from alembic import command
-from invstr.db import _BACKEND_DIR, make_engine, upgrade_to
+from invstr.db import _BACKEND_DIR, init_db, make_engine, upgrade_to
 from invstr.models import Account, Strategy
 
 
@@ -46,3 +46,12 @@ def test_downgrade_drops_columns(tmp_path):
         acols = {r[1] for r in c.execute(text("PRAGMA table_info(accounts)"))}
     assert not scols & {"watchlist_ids", "archived", "created_at"}
     assert "auto_trade" not in acols
+
+
+def test_new_strategy_via_orm_gets_created_at(tmp_path):
+    eng = make_engine(str(tmp_path / "m.db"))
+    init_db(eng)
+    with Session(eng) as s:
+        s.add(Strategy(name="N", definition={}))
+        s.commit()
+        assert s.scalar(select(Strategy)).created_at is not None
