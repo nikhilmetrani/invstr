@@ -5,23 +5,36 @@ DAY_LOCK (never the daily run's RUN_LOCK, so imports, watchlist backfills and Cl
 keep working). Each tick:
 
 1. fetches the session's bars of every stock any DAY account watches (`watch_list`) and keeps
-   those completed and newer than the stock's last processed minute;
-2. processes each new minute in time order, one transaction per minute: the minute's bars are
-   stored, then `run_minute` runs for every DAY account (id order) on the bars it watches.
-   Buys are evaluated only on the tick's newest minute: older ones (after a price outage, a
-   restart or a late tick) settle fills, stops, targets, sell rules and the close, with no new
-   buys, since nobody could have bought on them in time;
-3. runs the morning scan once a day, once the first 5 minutes of bars can be stored;
+   those completed and newer than the stock's last processed minute. Each stock keeps to one
+   source a day: the first that returned bars for it, falling back to another only when that
+   one fails (one DATA event the first time). A stock no source serves while others are
+   served gets one DATA event a day; when no stock is served, prices are out (see below);
+2. processes each new minute in time order, one transaction per minute and account: the
+   minute's bars are stored, then `run_minute` runs for every DAY account (id order) on the
+   bars it watches. A stock's minute is buy-eligible when it is within 3 minutes of that
+   stock's newest bar this tick, except while catching up after a price outage or clearing a
+   restart's backlog (the first tick after a start, for a stock more than 3 minutes behind):
+   then its minutes only settle fills, stops, targets, sell rules and the close, since nobody
+   could have bought on them in time. An account whose minute fails is rolled back for that
+   minute only (one DATA event a day per account) and the loop moves on;
+3. then, within a 20-second budget continued on later ticks: the morning scan (once its
+   markets' first 5 minutes of bars can be stored; again for a market a strategy assigned
+   later needs) and backfilling previous sessions for relative volume (up to 14);
 4. after a market's close (plus the data delay), sweeps every account's positions and pending
    orders in that market's stocks through `close_session`, so a stock with no final bar is
    still sold at the close.
 
+If no source serves any watched stock: one DATA event ("Prices unavailable since 10:42; new
+buys paused"); when prices return, the missed minutes are processed in order with exits only
+and a DATA event says so.
+
 Progress is kept in the settings row `day_live_progress:<date>` (JSON): per stock the last
-processed minute ("through", naive-UTC ISO), whether the scan ran, when prices stopped
-("down_since"), which markets were swept ("closed") and the latest bars' source. A restart
-continues from it. A stock seen for the first time mid-day has its earlier bars stored, not
-processed. Network calls happen with nothing written and uncommitted, so the loop never holds
-SQLite's write lock while waiting on a source.
+processed minute ("through", naive-UTC ISO) and its pinned source, the markets scanned, when
+prices stopped ("down_since"), which markets were swept ("closed"), the latest bars' source,
+and which stocks' source switch or missing prices were noted. A restart continues from it. A
+stock seen for the first time mid-day has its earlier bars stored, not processed. Network
+calls happen with nothing written and uncommitted, so the loop never holds SQLite's write
+lock while waiting on a source.
 
 Bars arrive late when prices are delayed (15 minutes without a data package). The delay is
 taken as 15 minutes unless the latest bar is less than 10 minutes old.
@@ -30,6 +43,8 @@ taken as 15 minutes unless the latest bar is less than 10 minutes old.
 from __future__ import annotations
 
 import json
+import logging
+import time as time_mod
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -40,7 +55,7 @@ import pandas as pd
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from invstr.accounts import day_settings
+from invstr.accounts import day_settings, get_account
 from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
 from invstr.data.store import last_close_on_or_before
 from invstr.data.types import SourceUnavailable
@@ -50,6 +65,7 @@ from invstr.day.data import (
     MinuteBar,
     fetch_with_fallback,
     load_minutes,
+    local_date,
     store_minutes,
 )
 from invstr.day.engine import MinuteContext, close_session, run_minute, sell_at_close_applies
@@ -66,6 +82,7 @@ from invstr.day.scan import (
     day_strategies,
     definition,
     fetch_days,
+    needed_markets,
     previous_sessions,
     run_scan,
     scan_picks,
@@ -90,15 +107,20 @@ from invstr.models import (
 from invstr.money import cash, qty_str
 from invstr.paper.cash import balances
 
+logger = logging.getLogger(__name__)
+
 DAY_LOCK = RunLock()
 START, END = time(9, 30), time(16, 30)
 MINUTE = timedelta(minutes=1)
+BUY_WINDOW = timedelta(minutes=3)
 ASSUMED_DELAY = timedelta(minutes=15)
 DELAYED_AFTER = timedelta(minutes=10)
 MAX_HISTORY_DAYS = 14
+BACKGROUND_BUDGET = 20.0  # seconds a tick may spend on the scan and history backfill
 PROGRESS_PREFIX = "day_live_progress:"
 CURRENCIES = ("USD", "CAD")
 EVENTS_SHOWN = 200
+FAILED = "Couldn't process"
 
 
 def _utc(now: datetime) -> datetime:
@@ -125,10 +147,13 @@ def _delay(latest: datetime | None, now_utc: datetime) -> timedelta:
 @dataclass
 class Progress:
     through: dict[int, datetime] = field(default_factory=dict)
-    scanned: bool = False
+    sources: dict[int, str] = field(default_factory=dict)  # pinned source per stock
+    scanned: list[str] = field(default_factory=list)  # markets scanned (or tried) today
     down_since: datetime | None = None
     closed: list[str] = field(default_factory=list)
     source: str | None = None
+    switched: list[int] = field(default_factory=list)  # stocks whose source switch was noted
+    missing: list[int] = field(default_factory=list)  # stocks whose missing prices were noted
 
     @property
     def latest(self) -> datetime | None:
@@ -147,16 +172,21 @@ def load_progress(s: Session, day: date) -> Progress:
     down = raw.get("down_since")
     return Progress(through={int(k): datetime.fromisoformat(v)
                              for k, v in raw.get("through", {}).items()},
-                    scanned=raw.get("scanned", False),
+                    sources={int(k): v for k, v in raw.get("sources", {}).items()},
+                    scanned=[m for m in raw.get("scanned") or [] if m in ("US", "CA")],
                     down_since=None if down is None else datetime.fromisoformat(down),
-                    closed=list(raw.get("closed", [])), source=raw.get("source"))
+                    closed=list(raw.get("closed", [])), source=raw.get("source"),
+                    switched=list(raw.get("switched", [])),
+                    missing=list(raw.get("missing", [])))
 
 
 def save_progress(s: Session, day: date, p: Progress) -> None:
     """Upsert the day's row and drop other days' rows. Flushes."""
     value = json.dumps({"through": {str(k): v.isoformat() for k, v in p.through.items()},
+                        "sources": {str(k): v for k, v in p.sources.items()},
                         "scanned": p.scanned, "down_since": _iso(p.down_since),
-                        "closed": p.closed, "source": p.source})
+                        "closed": p.closed, "source": p.source, "switched": p.switched,
+                        "missing": p.missing})
     key = _key(day)
     s.execute(delete(SettingKV).where(SettingKV.key.like(f"{PROGRESS_PREFIX}%"),
                                       SettingKV.key != key))
@@ -190,18 +220,28 @@ def _frame(stored: pd.DataFrame, bars: list[MinuteBar], source: str) -> pd.DataF
     return both[~both.index.duplicated(keep="last")].sort_index()
 
 
+@dataclass
+class _Fetched:
+    bars: dict[int, tuple[list[MinuteBar], str]]  # completed session bars and their source
+    failed: dict[int, str]  # stocks no source served -> why
+
+
 class DayLive:
     """The live loop. `clock` returns an aware datetime; `sources` are intraday sources in
-    order of preference (IBKR, then Yahoo)."""
+    order of preference (IBKR, then Yahoo); `monotonic` times the background budget."""
 
     def __init__(self, session_factory: Callable[[], Session], sources: list[IntradaySource],
-                 *, clock: Callable[[], datetime]):
+                 *, clock: Callable[[], datetime],
+                 monotonic: Callable[[], float] = time_mod.monotonic):
         self.session_factory = session_factory
         self.sources = sources
         self.clock = clock
+        self.monotonic = monotonic
+        self._started = False  # a tick has processed minutes since this loop was made
         self._day: date | None = None
         self._history: dict[int, pd.DataFrame | None] = {}
         self._prev_close: dict[int, float | None] = {}
+        self._backfilled: set[int] = set()
 
     def tick(self) -> None:
         """One minute of the loop; returns at once if a tick is still running."""
@@ -222,6 +262,7 @@ class DayLive:
             return
         if self._day != day:
             self._day, self._history, self._prev_close = day, {}, {}
+            self._backfilled = set()
         now_utc = _utc(now)
         with self.session_factory() as s:
             accounts = list(s.scalars(select(Account.id).where(Account.kind == "DAY")
@@ -232,87 +273,132 @@ class DayLive:
             pending = [c for c in open_ccys if c not in p.closed]
             if not pending:
                 return
-            self._minutes(s, day, now_utc, accounts, p, pending)
-            if not p.scanned and now_utc >= self._scan_due(day, open_ccys, p, now_utc):
-                s.commit()  # nothing pending while the scan waits on the network
-                run_scan(s, self.sources, day=day, at=now_utc)
-                p.scanned = True
-                save_progress(s, day, p)
-                s.commit()
+            strategies = day_strategies(s)
+            watches = {a: set(watch_list(s, a, day)) for a in accounts}
+            syms = {sid: s.get(Symbol, sid) for sid in sorted(set().union(*watches.values()))}
+            syms = {sid: sym for sid, sym in syms.items() if sym.currency in pending}
+            if syms:
+                self._minutes(s, day, now_utc, accounts, p, pending, strategies, watches, syms)
+            self._started = True
+            self._background(s, day, now_utc, p, open_ccys, strategies, syms)
             self._sweep(s, day, now_utc, accounts, p, pending)
 
-    def _scan_due(self, day: date, open_ccys: list[str], p: Progress,
-                  now_utc: datetime) -> datetime:
+    # --- history (storage only here; the network part is in the background budget) -----
+
+    def _load_history(self, s: Session, day: date, sid: int, sym: Symbol, days: int) -> None:
+        """The stored previous sessions (relative volume) and previous close (gap %)."""
+        prev = previous_sessions(sym.currency, day, max(days, 1))
+        wanted = prev[:days]
+        start = day_bounds(day)[0]
+        self._history[sid] = (load_minutes(s, sid, day_bounds(wanted[-1])[0], start)
+                              if wanted else None)
+        last = s.scalar(select(IntradayBar.close).where(
+            IntradayBar.symbol_id == sid, IntradayBar.ts >= day_bounds(prev[0])[0],
+            IntradayBar.ts < day_bounds(prev[0])[1]).order_by(IntradayBar.ts.desc()).limit(1))
+        if last is None:
+            bar = last_close_on_or_before(s, sid, day - timedelta(days=1))
+            last = None if bar is None else bar.close
+        self._prev_close[sid] = last
+
+    def _backfill(self, s: Session, day: date, sid: int, sym: Symbol, days: int) -> None:
+        """Fetch the previous sessions (up to `days`) the stock lacks, best effort; store
+        them, commit and reload its history."""
+        wanted = previous_sessions(sym.currency, day, days) if days else []
+        have = stored_days(s, sid, wanted)
+        got = fetch_days(self.sources, symbol_ref(sym), [d for d in wanted if d not in have])
+        for bars, src in got:
+            store_minutes(s, sid, bars, src)
+        s.commit()
+        self._backfilled.add(sid)
+        if got:
+            self._load_history(s, day, sid, sym, days)
+
+    def _background(self, s: Session, day: date, now_utc: datetime, p: Progress,
+                    open_ccys: list[str], strategies: list[Strategy],
+                    syms: dict[int, Symbol]) -> None:
+        """The scan, then history backfill, until the budget is spent (at least one step
+        once due); what's left continues on the next tick."""
+        deadline = self.monotonic() + BACKGROUND_BUDGET
         first_open = min(session_open_ts(c, day) for c in open_ccys)
-        return first_open + 5 * MINUTE + _delay(p.latest, now_utc)
-
-    def _ensure_history(self, s: Session, day: date, syms: dict[int, Symbol], days: int) -> None:
-        """Once a day per stock: backfill up to `days` previous sessions it lacks (best effort)
-        and load them (relative volume) and the previous close (gap %)."""
-        for sid, sym in syms.items():
-            if sid in self._prev_close:
-                continue
-            prev = previous_sessions(sym.currency, day, max(days, 1))
-            wanted = prev[:days]
-            have = stored_days(s, sid, wanted)
-            got = fetch_days(self.sources, symbol_ref(sym), [d for d in wanted if d not in have])
-            for bars, src in got:
-                store_minutes(s, sid, bars, src)
+        due = first_open + 5 * MINUTE + _delay(p.latest, now_utc)
+        markets = [m for m in needed_markets(s, day, strategies) if m not in p.scanned]
+        if markets and now_utc >= due:
+            s.commit()  # nothing pending while the scan waits on the network
+            run_scan(s, self.sources, day=day, at=now_utc, markets=markets)
+            p.scanned += markets
+            save_progress(s, day, p)
             s.commit()
-            start = day_bounds(day)[0]
-            self._history[sid] = (load_minutes(s, sid, day_bounds(wanted[-1])[0], start)
-                                  if wanted else None)
-            last = s.scalar(select(IntradayBar.close).where(
-                IntradayBar.symbol_id == sid, IntradayBar.ts >= day_bounds(prev[0])[0],
-                IntradayBar.ts < day_bounds(prev[0])[1]).order_by(IntradayBar.ts.desc()).limit(1))
-            if last is None:
-                bar = last_close_on_or_before(s, sid, day - timedelta(days=1))
-                last = None if bar is None else bar.close
-            self._prev_close[sid] = last
-
-    def _fetch(self, syms: dict[int, Symbol], day: date, now_utc: datetime
-               ) -> tuple[dict[int, tuple[list[MinuteBar], str]], int]:
-        """Completed session bars per stock, and how many stocks no source could serve."""
-        out, failed = {}, 0
+            if self.monotonic() >= deadline:
+                return
+        days = rel_volume_days(strategies)
         for sid, sym in syms.items():
-            try:
-                bars, src = fetch_with_fallback(self.sources, symbol_ref(sym), day)
-            except SourceUnavailable:
-                failed += 1
+            if sid in self._backfilled:
                 continue
+            self._backfill(s, day, sid, sym, days)
+            if self.monotonic() >= deadline:
+                return
+
+    # --- bars ---------------------------------------------------------------------------
+
+    def _fetch(self, s: Session, day: date, now_utc: datetime, p: Progress,
+               syms: dict[int, Symbol]) -> _Fetched:
+        """Completed session bars per stock from its pinned source first."""
+        out = _Fetched({}, {})
+        for sid, sym in syms.items():
+            pinned = p.sources.get(sid)
+            order = sorted(self.sources, key=lambda src: src.name != pinned)
+            try:
+                bars, src = fetch_with_fallback(order, symbol_ref(sym), day)
+            except SourceUnavailable as e:
+                out.failed[sid] = str(e)
+                continue
+            if pinned is None:
+                p.sources[sid] = src
+            elif src != pinned and sid not in p.switched:
+                p.switched.append(sid)
+                log(s, at=now_utc.replace(second=0, microsecond=0), kind="DATA",
+                    symbol_id=sid, text=f"{sym.ticker}: no prices from {pinned}; "
+                                        f"using {src} until it is back")
             open_, close = session_open_ts(sym.currency, day), session_close_ts(sym.currency, day)
-            out[sid] = ([b for b in bars if open_ <= b.ts < close and b.ts + MINUTE <= now_utc],
-                        src)
-        return out, failed
+            out.bars[sid] = ([b for b in bars if open_ <= b.ts < close
+                              and b.ts + MINUTE <= now_utc], src)
+        return out
 
     def _minutes(self, s: Session, day: date, now_utc: datetime, accounts: list[int],
-                 p: Progress, pending: list[str]) -> None:
-        strategies = day_strategies(s)
-        watches = {a: set(watch_list(s, a, day)) for a in accounts}
-        syms = {sid: s.get(Symbol, sid) for sid in sorted(set().union(*watches.values()))}
-        syms = {sid: sym for sid, sym in syms.items() if sym.currency in pending}
-        if not syms:
-            return
-        self._ensure_history(s, day, syms, rel_volume_days(strategies))
-        fetched, failed = self._fetch(syms, day, now_utc)
-        if not fetched:
-            first_open = min(session_open_ts(c, day) for c in pending)
-            expected = p.latest is not None or now_utc >= first_open + ASSUMED_DELAY + 3 * MINUTE
-            if failed and expected and p.down_since is None:
+                 p: Progress, pending: list[str], strategies: list[Strategy],
+                 watches: dict[int, set[int]], syms: dict[int, Symbol]) -> None:
+        days = rel_volume_days(strategies)
+        for sid, sym in syms.items():
+            if sid not in self._prev_close:
+                self._load_history(s, day, sid, sym, days)
+        got = self._fetch(s, day, now_utc, p, syms)
+        first_open = min(session_open_ts(c, day) for c in pending)
+        expected = p.latest is not None or now_utc >= first_open + ASSUMED_DELAY + 3 * MINUTE
+        if not got.bars:
+            if got.failed and expected and p.down_since is None:
                 p.down_since = (p.latest + MINUTE) if p.latest else now_utc.replace(
                     second=0, microsecond=0)
                 log(s, at=p.down_since, kind="DATA",
                     text=f"Prices unavailable since {_hhmm(p.down_since)}; new buys paused")
-                save_progress(s, day, p)
-                s.commit()
+            save_progress(s, day, p)
+            s.commit()
             return
+        if expected:
+            for sid, why in got.failed.items():
+                if sid not in p.missing:
+                    p.missing.append(sid)
+                    log(s, at=now_utc.replace(second=0, microsecond=0), kind="DATA",
+                        symbol_id=sid, text=f"No prices for {syms[sid].ticker} ({why}); "
+                                            f"it is skipped until they return")
 
-        # New bars per minute. A stock without a marker (first seen mid-day): bars up to the
+        # New bars per stock. A stock without a marker (first seen mid-day): bars up to the
         # latest processed minute are stored only.
+        catching_up = p.down_since is not None
         latest = p.latest
         new: dict[datetime, dict[int, MinuteBar]] = defaultdict(dict)
         fresh: dict[int, list[MinuteBar]] = {}
-        for sid, (bars, src) in fetched.items():
+        buy_from: dict[int, datetime] = {}  # stock -> its first buy-eligible minute
+        for sid, (bars, src) in got.bars.items():
             mark = p.through.get(sid)
             if mark is None and latest is not None:
                 old = [b for b in bars if b.ts <= latest]
@@ -321,8 +407,14 @@ class DayLive:
                     p.through[sid] = max(b.ts for b in old)
                 mark = latest
             fresh[sid] = [b for b in bars if mark is None or b.ts > mark]
+            if not fresh[sid]:
+                continue
             for b in fresh[sid]:
                 new[b.ts][sid] = b
+            newest = fresh[sid][-1].ts
+            behind = newest - (mark if mark is not None else fresh[sid][0].ts - MINUTE)
+            if not catching_up and (self._started or behind <= BUY_WINDOW):
+                buy_from[sid] = newest - BUY_WINDOW
         save_progress(s, day, p)
         s.commit()
         if not new:
@@ -330,44 +422,65 @@ class DayLive:
 
         start = day_bounds(day)[0]
         frames = {sid: _frame(load_minutes(s, sid, start, now_utc), fresh[sid], src)
-                  for sid, (_, src) in fetched.items()}
+                  for sid, (_, src) in got.bars.items()}
         picks = scan_picks(s, day, strategies)
         lists = {st.id: watchlist_symbols(s, st) for st in strategies}
         close_ts = {sid: session_close_ts(sym.currency, day) for sid, sym in syms.items()}
-        newest = max(new)
-        missed = sorted(new)[:-1] if p.down_since is not None else []
         for minute in sorted(new):
             bars_m = new[minute]
             for sid, b in bars_m.items():
-                store_minutes(s, sid, [b], fetched[sid][1])
-            buys = minute == newest
+                store_minutes(s, sid, [b], got.bars[sid][1])
+            s.commit()
             ctx = MinuteContext(
                 day_frames={sid: frames[sid][frames[sid].index <= minute] for sid in bars_m},
                 history={sid: self._history.get(sid) for sid in bars_m},
                 prev_close={sid: self._prev_close.get(sid) for sid in bars_m},
-                scan=picks if buys else {}, watchlists=lists if buys else {},
-                close_ts=close_ts, symbols=syms)
+                scan=picks, watchlists=lists, close_ts=close_ts, symbols=syms)
+            buyable = {sid for sid in bars_m if sid in buy_from and minute >= buy_from[sid]}
             for acc in accounts:
                 mine = {sid: b for sid, b in bars_m.items() if sid in watches[acc]}
                 if mine:
-                    run_minute(s, acc, minute=minute, bars=mine, watch=sorted(watches[acc]),
-                               context=ctx)
+                    self._run_account(s, acc, minute, mine, sorted(watches[acc]), ctx,
+                                      buyable, syms)
             for sid in bars_m:
                 p.through[sid] = minute
             save_progress(s, day, p)
             s.commit()
 
-        used = {fetched[sid][1] for m in new.values() for sid in m}
+        used = {got.bars[sid][1] for m in new.values() for sid in m}
         p.source = "ibkr" if used == {"ibkr"} else "yahoo"
-        if p.down_since is not None:
-            text = "Prices back"
-            if missed:
-                text += (f"; {len(missed)} missed minutes ({_hhmm(missed[0])}–"
-                         f"{_hhmm(missed[-1])}) processed in order, no new buys on them")
-            log(s, at=newest, kind="DATA", text=text)
+        if catching_up:
+            minutes = sorted(new)
+            log(s, at=minutes[-1], kind="DATA",
+                text=f"Prices back; {len(minutes)} missed minutes ({_hhmm(minutes[0])}–"
+                     f"{_hhmm(minutes[-1])}) processed in order, no new buys on them")
             p.down_since = None
         save_progress(s, day, p)
         s.commit()
+
+    def _run_account(self, s: Session, account_id: int, minute: datetime,
+                     bars: dict[int, MinuteBar], watch: list[int], ctx: MinuteContext,
+                     buyable: set[int], syms: dict[int, Symbol]) -> None:
+        """`run_minute` for one account, committed; on an error its work for this minute is
+        rolled back, the error logged (one DATA event a day per account) and the loop goes on."""
+        try:
+            run_minute(s, account_id, minute=minute, bars=bars, watch=watch, context=ctx,
+                       buy_symbols=buyable & set(bars))
+            s.commit()
+        except Exception as e:
+            s.rollback()
+            tickers = ", ".join(syms[sid].ticker for sid in sorted(bars))
+            logger.exception("day live: %s at %s for account %s failed", tickers,
+                             _hhmm(minute), account_id)
+            start, end = day_bounds(local_date(minute))
+            if s.scalar(select(DayEvent.id).where(
+                    DayEvent.account_id == account_id, DayEvent.kind == "DATA",
+                    DayEvent.text.like(f"{FAILED}%"), DayEvent.ts >= start,
+                    DayEvent.ts < end).limit(1)) is None:
+                name = get_account(s, account_id).name
+                log(s, at=minute, kind="DATA", account_id=account_id,
+                    text=f"{FAILED} {tickers} at {_hhmm(minute)} for {name}: {e}")
+            s.commit()
 
     def _sweep(self, s: Session, day: date, now_utc: datetime, accounts: list[int],
                p: Progress, pending: list[str]) -> None:

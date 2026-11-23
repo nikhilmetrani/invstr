@@ -6,10 +6,10 @@ from sqlalchemy import select
 
 from invstr.accounts import set_account_strategies
 from invstr.data.types import SourceUnavailable
-from invstr.day.data import MinuteBar, ScanHit
+from invstr.day.data import MinuteBar, ScanHit, store_minutes
 from invstr.day.orders import place_bracket
 from invstr.day.scan import run_scan, scan_picks, watch_list
-from invstr.models import DayEvent, DayScan, IntradayBar, Symbol, Watchlist, WatchlistItem
+from invstr.models import DayEvent, DayScan, Symbol, Watchlist, WatchlistItem
 from invstr.strategies import create_strategy
 from tests.day.test_orders import MON, bought, bracket, day_account, symbol, utc
 
@@ -86,39 +86,48 @@ def watchlist(s, name, syms):
 AT = utc("09:50")
 
 
-def test_scan_creates_symbols_and_ranks_by_opening_range_relative_volume(s):
+def test_scan_creates_symbols_and_ranks_by_relative_volume(s):
     acc = day_account(s)
-    st = scan_strategy(s, top_n=2)
+    st = scan_strategy(s, top_n=3)
     set_account_strategies(s, acc.id, [st.id])
-    # AAA already known; BBB and CCC are new. Opening-range volume vs Friday's:
-    # AAA 1x, BBB 2x, CCC 4x -> CCC, BBB, AAA (the scanner said AAA, BBB, CCC).
-    aaa = symbol(s, "AAA", "USD")
-    bars = {}
+    # Known stocks with stored bars: opening-range volume vs Friday's: AAA 1x, BBB 2x, CCC 4x.
+    # DDD is new: the scanner's 1.5 stands in; EEE has neither and comes last.
+    known = {}
     for t, today_vol in (("AAA", 1000), ("BBB", 2000), ("CCC", 4000)):
-        bars[(t, MON)] = minutes(MON, "09:30", 6, volume=today_vol)
-        bars[(t, FRI)] = minutes(FRI, "09:30", 390, volume=1000)
-    src = FakeIntraday(bars=bars, hits={"US": [hit("AAA"), hit("BBB", gap=None, rel=None),
-                                               hit("CCC", exchange="NYSE", rel=1.5)]})
+        known[t] = symbol(s, t, "USD")
+        store_minutes(s, known[t].id, minutes(MON, "09:30", 6, volume=today_vol), "ibkr")
+        store_minutes(s, known[t].id, minutes(FRI, "09:30", 390, volume=1000), "ibkr")
+    src = FakeIntraday(hits={"US": [hit("EEE", rel=None), hit("AAA", rel=9.0),
+                                    hit("BBB", gap=None, rel=None), hit("CCC"),
+                                    hit("DDD", exchange="NYSE", rel=1.5)]})
     rows = run_scan(s, [src], day=MON, at=AT)
 
     assert src.scans == ["US"]  # CA isn't needed by any strategy
-    ccc = s.scalar(select(Symbol).where(Symbol.ticker == "CCC"))
-    assert (ccc.currency, ccc.exchange) == ("USD", "NYSE")
+    assert src.fetches == []  # the scan fetches no bars
+    ddd = s.scalar(select(Symbol).where(Symbol.ticker == "DDD"))
+    assert (ddd.currency, ddd.exchange) == ("USD", "NYSE")
     by_ticker = {s.get(Symbol, r.symbol_id).ticker: r for r in rows}
     assert [s.get(Symbol, r.symbol_id).ticker for r in sorted(rows, key=lambda r: r.rank)] == \
-        ["CCC", "BBB", "AAA"]
+        ["CCC", "BBB", "DDD", "AAA", "EEE"]
     assert by_ticker["CCC"].rel_volume == 4.0 and by_ticker["AAA"].rel_volume == 1.0
-    assert by_ticker["AAA"].symbol_id == aaa.id
+    assert by_ticker["DDD"].rel_volume == 1.5 and by_ticker["EEE"].rel_volume is None
+    assert by_ticker["AAA"].symbol_id == known["AAA"].id
     assert by_ticker["AAA"].gap_pct == 3.0 and by_ticker["BBB"].gap_pct is None
     assert {r.source for r in rows} == {"ibkr"} and {r.market for r in rows} == {"US"}
     assert by_ticker["AAA"].reason == "IBKR top % gainer"
-    assert len(s.scalars(select(DayScan)).all()) == 3
+    assert len(s.scalars(select(DayScan)).all()) == 5
     events = s.scalars(select(DayEvent).where(DayEvent.kind == "SCAN")).all()
-    assert [e.text for e in events] == ["Morning scan: 2 stocks in play (US 2), from IBKR"]
-    assert scan_picks(s, MON) == {st.id: [ccc.id, by_ticker["BBB"].symbol_id]}
-    # only completed bars of the scan stocks are stored; none after `at`
-    assert s.scalar(select(IntradayBar.ts).where(IntradayBar.symbol_id == ccc.id)
-                    .order_by(IntradayBar.ts.desc()).limit(1)) == utc("09:35")
+    assert [e.text for e in events] == ["Morning scan: 3 stocks in play (US 3), from IBKR"]
+    assert scan_picks(s, MON) == {st.id: [known["CCC"].id, known["BBB"].id, ddd.id]}
+
+
+def test_scan_only_the_markets_asked(s):
+    acc = day_account(s)
+    st = scan_strategy(s, markets=("US", "CA"))
+    set_account_strategies(s, acc.id, [st.id])
+    src = FakeIntraday(hits={"US": [hit("AAA")], "CA": [hit("RY", "CAD", "TSE")]})
+    rows = run_scan(s, [src], day=MON, at=AT, markets=["CA"])
+    assert src.scans == ["CA"] and [r.market for r in rows] == ["CA"]
 
 
 def test_scan_without_history_keeps_scanner_order(s):

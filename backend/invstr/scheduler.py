@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy.orm import Session
 
-from invstr.calendar import latest_completed_session
+from invstr.calendar import TORONTO, latest_completed_session
 from invstr.config import Config
 from invstr.data.types import BarSource
 from invstr.engine.daily_run import RunInProgress, catch_up, worth_retrying
@@ -127,7 +127,7 @@ def start_scheduler(
                   id="catch-up-daily")
     if day_live is not None:
         sched.add_job(day_live, "cron", day_of_week="mon-fri", hour="9-16", minute="*",
-                      timezone=tz, id="day-live")
+                      timezone=TORONTO, id="day-live")  # market hours, whatever TZ is
     if monitor is not None:
         sched.add_job(check_gateway, "interval", minutes=GATEWAY_CHECK_MINUTES,
                       next_run_time=wall(), id="gateway-check")

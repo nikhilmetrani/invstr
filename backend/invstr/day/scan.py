@@ -1,11 +1,12 @@
 """The morning scan and what each day account watches (spec 3.3).
 
 The scan asks the first intraday source that can (IBKR, then Yahoo) for each needed market's
-stocks in play, then ranks them by opening-range relative volume: the volume of the first 5
-minutes against the same window of up to SCAN_HISTORY_DAYS previous sessions (stored, or
-fetched best effort and stored). A stock whose ratio can't be computed keeps its scanner
-place after the ranked ones. A strategy with both markets takes its top N by rank, US first
-on equal ranks.
+stocks in play, then ranks them by relative volume: opening-range relative volume (the
+volume of the first 5 minutes against the same window of up to SCAN_HISTORY_DAYS previous
+sessions) where those bars are already stored, else the scanner's own relative volume; a
+stock with neither keeps its scanner place after the others. The scan fetches no bars: the
+live loop fetches today's bars and history only for the stocks strategies keep. A strategy
+with both markets takes its top N by rank, US first on equal ranks.
 """
 
 from __future__ import annotations
@@ -15,15 +16,13 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from invstr.calendar import exchange_open, session_close_ts, session_open_ts
+from invstr.calendar import exchange_open, session_open_ts
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.day.data import (
     IntradaySource,
     MinuteBar,
     ScanHit,
     fetch_with_fallback,
-    local_date,
-    store_minutes,
 )
 from invstr.day.events import log
 from invstr.day.limits import day_bounds
@@ -194,16 +193,35 @@ def _relative_volume(today: list[MinuteBar], history: dict[date, list[MinuteBar]
     return round(now / (sum(past) / len(past)), 2)
 
 
-def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: datetime
-             ) -> list[DayScan]:
-    """Scan each market open on `day` that an active assigned DAY strategy with use_scan
-    needs; save the ranked rows (replacing that day's rows for the market) and log one SCAN
-    event, or a DATA event per market no source can scan. `at` is naive UTC; only bars
-    completed by then are used. Network first, then the writes; only flushes."""
-    strategies = [st for st in day_strategies(s) if definition(st).use_scan]
-    markets = [m for m in ("US", "CA")
-               if any(m in definition(st).markets for st in strategies)
-               and exchange_open(MARKET_CURRENCY[m], day)]
+def needed_markets(s: Session, day: date, strategies: list[Strategy] | None = None) -> list[str]:
+    """Markets open on `day` that an active assigned DAY strategy with use_scan needs."""
+    defs = [definition(st) for st in (day_strategies(s) if strategies is None else strategies)]
+    return [m for m in ("US", "CA")
+            if any(d.use_scan and m in d.markets for d in defs)
+            and exchange_open(MARKET_CURRENCY[m], day)]
+
+
+def _stored_relative_volume(s: Session, symbol_id: int | None, currency: str, day: date,
+                            at: datetime) -> float | None:
+    if symbol_id is None:
+        return None
+    today = [b for b in _stored_bars(s, symbol_id, day) if b.ts + MINUTE <= at]
+    if not today:
+        return None
+    prev = previous_sessions(currency, day, SCAN_HISTORY_DAYS)
+    history = {d: _stored_bars(s, symbol_id, d) for d in stored_days(s, symbol_id, prev)}
+    return _relative_volume(today, history, currency, day)
+
+
+def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: datetime,
+             markets: list[str] | None = None) -> list[DayScan]:
+    """Scan each needed market (`needed_markets`, or those of `markets` among them); save
+    the ranked rows (replacing that day's rows for the market) and log one SCAN event, or a
+    DATA event per market no source can scan. `at` is naive UTC. The scanner calls happen
+    before any write; only flushes."""
+    strategies = day_strategies(s)
+    needed = needed_markets(s, day, strategies)
+    markets = needed if markets is None else [m for m in needed if m in markets]
     scanned: dict[str, tuple[list[ScanHit], str]] = {}
     failed: dict[str, str] = {}
     for m in markets:
@@ -213,47 +231,21 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
         else:
             scanned[m] = got
 
-    # Bars for ranking: today's opening range and previous sessions (stored or fetched).
-    fetched: dict[tuple[str, str], tuple[list[MinuteBar], str, dict[date, list[MinuteBar]],
-                                         list[tuple[list[MinuteBar], str]]]] = {}
-    for m, (hits, _) in scanned.items():
-        for h in hits:
-            ref = SymbolRef(h.ticker, h.currency, h.exchange)
-            known = s.scalar(select(Symbol.id).where(Symbol.ticker == h.ticker,
-                                                     Symbol.currency == h.currency))
-            close = session_close_ts(h.currency, day)
-            try:
-                bars, src = fetch_with_fallback(sources, ref, day)
-                bars = [b for b in bars if b.ts + MINUTE <= at and b.ts < close]
-            except SourceUnavailable:
-                bars, src = [], ""
-            prev = previous_sessions(h.currency, day, SCAN_HISTORY_DAYS)
-            have = stored_days(s, known, prev)
-            history = {d: _stored_bars(s, known, d) for d in have}
-            new_days = fetch_days(sources, ref, [d for d in prev if d not in have])
-            for got, _ in new_days:
-                if got:
-                    history[local_date(got[0].ts)] = got
-            fetched[(h.ticker, h.currency)] = (bars, src, history, new_days)
-
     rows: list[DayScan] = []
     for m, (hits, source) in scanned.items():
         s.execute(delete(DayScan).where(DayScan.date == day, DayScan.market == m))
         ranked = []
         for order, h in enumerate(hits):
-            sym = _symbol_for(s, h)
-            bars, src, history, new_days = fetched[(h.ticker, h.currency)]
-            if bars:
-                store_minutes(s, sym.id, bars, src)
-            for got, got_src in new_days:
-                store_minutes(s, sym.id, got, got_src)
-            rel = _relative_volume(bars, history, h.currency, day)
-            ranked.append((rel is None, -(rel or 0.0), order, sym, h, rel))
+            known = s.scalar(select(Symbol.id).where(Symbol.ticker == h.ticker,
+                                                     Symbol.currency == h.currency))
+            rel = _stored_relative_volume(s, known, h.currency, day, at)
+            if rel is None:
+                rel = h.rel_volume
+            ranked.append((rel is None, -(rel or 0.0), order, _symbol_for(s, h), h, rel))
         ranked.sort(key=lambda r: r[:3])
         for rank, (_, _, _, sym, h, rel) in enumerate(ranked, start=1):
             row = DayScan(date=day, market=m, symbol_id=sym.id, rank=rank, gap_pct=h.gap_pct,
-                          rel_volume=rel if rel is not None else h.rel_volume, source=source,
-                          reason=h.reason)
+                          rel_volume=rel, source=source, reason=h.reason)
             s.add(row)
             rows.append(row)
     s.flush()

@@ -472,7 +472,8 @@ def _sell_rules(s: Session, account_id: int, minute: datetime, bars: dict[int, M
 
 
 def _buy_candidates(s: Session, account_id: int, minute: datetime, bars: dict[int, MinuteBar],
-                    watch: list[int], context: MinuteContext) -> list[_Candidate]:
+                    watch: list[int], context: MinuteContext,
+                    buy_symbols: set[int] | None) -> list[_Candidate]:
     ids = account_strategy_ids(s, account_id)
     if not ids:
         return []
@@ -488,6 +489,7 @@ def _buy_candidates(s: Session, account_id: int, minute: datetime, bars: dict[in
         for sid in watch:
             close = context.close_ts.get(sid)
             if (sid not in listed or sid not in bars or close is None
+                    or (buy_symbols is not None and sid not in buy_symbols)
                     or minute >= close - timedelta(minutes=1)
                     or _bought_today(s, account_id, st.id, sid, day)):
                 continue
@@ -501,12 +503,15 @@ def _buy_candidates(s: Session, account_id: int, minute: datetime, bars: dict[in
 
 
 def run_minute(s: Session, account_id: int, *, minute: datetime, bars: dict[int, MinuteBar],
-               watch: list[int], context: MinuteContext) -> list[DayEvent]:
+               watch: list[int], context: MinuteContext,
+               buy_symbols: set[int] | None = None) -> list[DayEvent]:
     """One minute for a day account (spec 3.6): settle each stock with a bar (`process_bar`),
     check the daily loss limit, then with auto trading on: strategies' sell rules, and buy
     signals strongest first (ties by strategy id, then symbol id), each placed as a
-    risk-sized bracket or logged as a SKIP with the limit it would break. Bars must already
-    be stored (prices for sizing and limits are read from the ledger). Only flushes."""
+    risk-sized bracket or logged as a SKIP with the limit it would break. `buy_symbols`
+    limits the stocks buys are evaluated on (None: all; the live loop leaves out stocks whose
+    minute is backlog). Bars must already be stored (prices for sizing and limits are read
+    from the ledger). Only flushes."""
     settings = day_settings(s, account_id)
     events: list[DayEvent] = []
     for sid in sorted(bars):
@@ -520,7 +525,7 @@ def run_minute(s: Session, account_id: int, *, minute: datetime, bars: dict[int,
     _sell_rules(s, account_id, minute, bars, context)
     if limit_reached:
         return events
-    for cand in _buy_candidates(s, account_id, minute, bars, watch, context):
+    for cand in _buy_candidates(s, account_id, minute, bars, watch, context, buy_symbols):
         sym = context.symbols.get(cand.symbol_id) or s.get(Symbol, cand.symbol_id)
         req = BracketRequest(symbol_id=cand.symbol_id, shares=None, risk_sized=True,
                              order_type="MARKET", limit_price=None, stop=cand.defn.stop,

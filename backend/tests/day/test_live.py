@@ -16,7 +16,7 @@ from invstr.day.orders import place_bracket
 from invstr.db import make_session_factory
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.mcp.write_tools import Outcome, Preview, two_step
-from invstr.models import DayEvent, DayOrder, DayScan, IntradayBar, Position, Trade
+from invstr.models import DayEvent, DayOrder, DayScan, FxRate, IntradayBar, Position, Trade
 from invstr.strategies import create_strategy
 from tests.day.test_orders import MON, bracket, day_account, symbol, utc
 from tests.day.test_scan import FakeIntraday, hit, minutes, scan_strategy, watchlist
@@ -50,7 +50,7 @@ def _bar(ts, o, h=None, lo=None, c=None, v=1000):
 
 def series(day, start, prices, v=1000):
     """Bars from Toronto `start`, one per price (a price or an (o, h, l, c) tuple)."""
-    t0 = utc(start, day) if day == MON else _edt(start, day)
+    t0 = _edt(start, day) if day == THANKSGIVING_CA else utc(start, day)
     out = []
     for i, p in enumerate(prices):
         ts = t0 + timedelta(minutes=i)
@@ -75,9 +75,10 @@ def recorder(monkeypatch):
     calls = []
     real = live.run_minute
 
-    def rec(s, account_id, *, minute, bars, watch, context):
+    def rec(s, account_id, *, minute, bars, watch, context, buy_symbols=None):
         calls.append((account_id, minute, tuple(sorted(bars))))
-        return real(s, account_id, minute=minute, bars=bars, watch=watch, context=context)
+        return real(s, account_id, minute=minute, bars=bars, watch=watch, context=context,
+                    buy_symbols=buy_symbols)
 
     monkeypatch.setattr(live, "run_minute", rec)
     return calls
@@ -204,7 +205,7 @@ def test_outage_pauses_buys_then_missed_minutes_settle_in_order(sf):
         data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA")
                                           .order_by(DayEvent.id))]
         assert data == ["Prices unavailable since 10:01; new buys paused",
-                        ("Prices back; 3 missed minutes (10:01–10:03) processed in order, "
+                        ("Prices back; 4 missed minutes (10:01–10:04) processed in order, "
                         "no new buys on them")]
         pos = s.get(Position, s.get(DayOrder, order_id).position_id)
         assert pos.status == "CLOSED"
@@ -390,3 +391,204 @@ def test_live_state_shape(sf):
     assert set(ev[0]) == {"id", "at", "time", "kind", "text", "symbol_id", "strategy_id"}
     assert [e["id"] for e in ev] == sorted((e["id"] for e in ev), reverse=True)
 
+
+
+def auto_setup(sf, specs, *, strategy=None, usd=0):
+    """One auto-trading DAY account watching `specs` [(ticker, currency, daily close)] through
+    one strategy (default: buys when the close is above 50) in their markets."""
+    with sf() as s:
+        syms = [symbol(s, t, c, close=close) for t, c, close in specs]
+        if usd:
+            s.add(FxRate(date=date(2026, 11, 20), usd_cad=Decimal("1.40"), source="fake"))
+        wl = watchlist(s, "Day", syms)
+        markets = sorted({"US" if c == "USD" else "CA" for _, c, _ in specs}, reverse=True)
+        if strategy is None:
+            st = close_above(s, "Above 50", 50.0, wl, markets=tuple(markets))
+        else:
+            st = create_strategy(s, name="Custom", definition={"markets": markets, **strategy},
+                                 watchlist_ids=[wl.id], kind="DAY")
+        acc = day_account(s, usd=usd)
+        set_account_strategies(s, acc.id, [st.id])
+        update_account(s, acc.id, auto_trade=True)
+        s.commit()
+        return acc.id, [sym.id for sym in syms]
+
+
+def buy_orders(sf, acc_id):
+    with sf() as s:
+        return [(o.symbol_id, o.placed_at) for o in s.scalars(
+            select(DayOrder).where(DayOrder.account_id == acc_id, DayOrder.side == "BUY")
+            .order_by(DayOrder.id))]
+
+
+def test_buy_checks_per_stock_when_markets_arrive_at_different_delays(sf):
+    acc_id, (aapl, ry) = auto_setup(sf, [("AAPL", "USD", 40.0), ("RY", "CAD", 40.0)],
+                                    usd=25000)
+    us = FakeIntraday(name="ibkr", bars={("AAPL", MON): series(MON, "09:50", [40] * 10 + [60])})
+    ca = FakeIntraday(name="yahoo", bars={("RY", MON): series(MON, "09:35", [40] * 10 + [60])})
+    clock = Clock("10:00")
+    loop = DayLive(sf, [us, ca], clock=clock)
+    for t in ("10:00", "10:01"):
+        clock.set(t)
+        us.until, ca.until = utc(t), utc(t) - timedelta(minutes=15)  # live / 15 min late
+        loop.tick()
+    # AAPL's newest bar is 10:00, RY's 09:45: each is checked for buys on its own newest
+    assert sorted(buy_orders(sf, acc_id)) == sorted([(aapl, utc("10:00")), (ry, utc("09:45"))])
+
+
+def test_older_of_two_new_minutes_can_still_buy(sf):
+    cross = {"use_scan": False,
+             "buy_all": [{"left": {"kind": "indicator", "indicator": "close"},
+                          "op": "crosses_above", "right": {"kind": "number", "value": 50}}],
+             "stop": {"kind": "PCT", "pct": 1}}
+    acc_id, (ry,) = auto_setup(sf, [("RY", "CAD", 40.0)], strategy=cross)
+    src = FakeIntraday(bars={("RY", MON): series(MON, "10:00", [40, 60, 61, 61])})
+    clock = Clock("10:01")
+    loop = DayLive(sf, [src], clock=clock)
+    loop.tick()  # 10:00
+    clock.set("10:03")
+    loop.tick()  # 10:01 (the cross) and 10:02 in one tick
+    assert buy_orders(sf, acc_id) == [(ry, utc("10:01"))]
+    with sf() as s:
+        order = s.scalar(select(DayOrder).where(DayOrder.account_id == acc_id))
+        assert (order.status, order.filled_at) == ("FILLED", utc("10:02"))
+
+
+def test_restart_backlog_is_exits_only(sf):
+    acc_id, _ = auto_setup(sf, [("RY", "CAD", 40.0)])
+    src = FakeIntraday(bars={("RY", MON): series(MON, "10:00", [40] + [60] * 9)})
+    clock = Clock("10:01")
+    DayLive(sf, [src], clock=clock).tick()  # 10:00 processed, then the app stops
+    clock.set("10:10")
+    DayLive(sf, [src], clock=clock).tick()  # restarted: 10:01-10:09 at once
+    assert buy_orders(sf, acc_id) == []
+    with sf() as s:  # the markers moved on: the next tick buys on its new minute
+        assert live.load_progress(s, MON).latest == utc("10:09")
+
+
+def test_one_accounts_failing_minute_is_rolled_back_and_the_loop_moves_on(sf, monkeypatch):
+    (shop,), (a1, a2), _ = setup_watch(sf, ("SHOP",), accounts=2)
+    with sf() as s:
+        o1 = place_bracket(s, a1, bracket(s.get(live.Symbol, shop)), at=utc("09:59"))
+        o2 = place_bracket(s, a2, bracket(s.get(live.Symbol, shop)), at=utc("09:59"))
+        s.commit()
+        o1, o2 = o1.id, o2.id
+    real, calls = live.run_minute, []
+
+    def flaky(s, account_id, **kw):
+        calls.append((account_id, kw["minute"]))
+        real(s, account_id, **kw)  # does the work, then fails
+        if account_id == a1:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(live, "run_minute", flaky)
+    src = FakeIntraday(bars={("SHOP", MON): series(MON, "10:00", [100] * 4)})
+    clock = Clock("10:02")
+    loop = DayLive(sf, [src], clock=clock)
+    loop.tick()  # 10:00, 10:01
+    clock.set("10:03")
+    loop.tick()  # 10:02 only: the failed minutes aren't retried
+    assert calls == [(a, utc(t)) for t in ("10:00", "10:01", "10:02") for a in (a1, a2)]
+    with sf() as s:
+        assert s.get(DayOrder, o1).status == "PENDING"  # a1's fills rolled back
+        assert s.get(DayOrder, o2).status == "FILLED"
+        data = [(e.account_id, e.text) for e in s.scalars(
+            select(DayEvent).where(DayEvent.kind == "DATA"))]
+        assert data == [(a1, "Couldn't process SHOP at 10:00 for Day 0: boom")]
+        assert live.load_progress(s, MON).through[shop] == utc("10:02")
+
+
+def test_each_stock_keeps_its_first_source_for_the_day(sf):
+    (shop, ry), _, _ = setup_watch(sf, ("SHOP", "RY"))
+    shop_bars = series(MON, "10:00", [100] * 5)
+    ibkr = FakeIntraday(name="ibkr", bars={("SHOP", MON): shop_bars})
+    yahoo = FakeIntraday(name="yahoo", bars={("SHOP", MON): shop_bars,
+                                             ("RY", MON): series(MON, "10:00", [50] * 5)})
+    clock = Clock("10:01")
+    loop = DayLive(sf, [ibkr, yahoo], clock=clock)
+    loop.tick()  # SHOP pinned to ibkr; RY (ibkr has none) to yahoo
+    ibkr.bars[("RY", MON)] = series(MON, "10:00", [50] * 5)  # ibkr can serve RY now
+    ibkr.fetches.clear()
+    clock.set("10:02")
+    loop.tick()
+    assert ibkr.fetches == [("SHOP", MON)]  # RY stays on yahoo
+    ibkr.fail = True
+    for t in ("10:03", "10:04"):
+        clock.set(t)
+        loop.tick()
+    ibkr.fail = False
+    ibkr.fetches.clear()
+    clock.set("10:05")
+    loop.tick()
+    assert ibkr.fetches == [("SHOP", MON)]  # back to its pinned source first
+    with sf() as s:
+        data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA"))]
+        assert data == ["SHOP: no prices from ibkr; using yahoo until it is back"]
+        p = live.load_progress(s, MON)
+        assert p.sources == {shop: "ibkr", ry: "yahoo"} and p.through[shop] == utc("10:04")
+
+
+def test_a_stock_without_prices_is_noted_once(sf):
+    setup_watch(sf, ("SHOP", "RY"))
+    src = FakeIntraday(bars={("SHOP", MON): series(MON, "10:00", [100] * 5)})
+    clock = Clock("10:01")
+    loop = DayLive(sf, [src], clock=clock)
+    for t in ("10:01", "10:02", "10:03"):
+        clock.set(t)
+        loop.tick()
+    with sf() as s:
+        data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA"))]
+    assert data == ["No prices for RY (ibkr: no bars); it is skipped until they return"]
+
+
+def test_history_backfill_runs_after_the_minutes_within_a_budget(sf):
+    rel = {"use_scan": False,
+           "buy_all": [{"left": {"kind": "indicator", "indicator": "rel_volume",
+                                 "params": {"days": 3}},
+                        "op": "above", "right": {"kind": "number", "value": 100}}],
+           "stop": {"kind": "PCT", "pct": 1}}
+    auto_setup(sf, [("SHOP", "CAD", 100.0), ("RY", "CAD", 50.0)], strategy=rel)
+    fri = date(2026, 11, 20)
+    src = FakeIntraday(bars={("SHOP", MON): series(MON, "10:00", [100] * 5),
+                             ("RY", MON): series(MON, "10:00", [50] * 5),
+                             ("SHOP", fri): series(fri, "09:30", [99] * 3),
+                             ("RY", fri): series(fri, "09:30", [49] * 3)})
+    ticks = iter(range(0, 10_000, 25))  # every reading is 25 s later: one step per tick
+    clock = Clock("10:01")
+    loop = DayLive(sf, [src], clock=clock, monotonic=lambda: next(ticks))
+    loop.tick()
+    days = [date(2026, 11, 20), date(2026, 11, 19), date(2026, 11, 18)]
+    assert src.fetches == [("SHOP", MON), ("RY", MON)] + [("SHOP", d) for d in days]
+    src.fetches.clear()
+    clock.set("10:02")
+    loop.tick()
+    assert src.fetches == [("SHOP", MON), ("RY", MON)] + [("RY", d) for d in days]
+    with sf() as s:
+        assert s.scalar(select(IntradayBar.close).where(IntradayBar.ts == utc("09:30", fri))
+                        .order_by(IntradayBar.symbol_id).limit(1)) == 99
+
+
+def test_scan_again_for_a_market_needed_later(sf):
+    with sf() as s:
+        acc = day_account(s)
+        us = scan_strategy(s, name="US")
+        set_account_strategies(s, acc.id, [us.id])
+        s.commit()
+        acc_id, us_id = acc.id, us.id
+    src = FakeIntraday(hits={"US": [hit("AAA")]},  # no CA scanner
+                       bars={("AAA", MON): minutes(MON, "09:30", 30)})
+    clock = Clock("09:50")
+    loop = DayLive(sf, [src], clock=clock)
+    loop.tick()
+    with sf() as s:
+        ca = scan_strategy(s, name="CA", markets=("CA",))
+        set_account_strategies(s, acc_id, [us_id, ca.id])
+        s.commit()
+    for t in ("09:51", "09:52"):
+        clock.set(t)
+        loop.tick()
+    assert src.scans == ["US", "CA"]  # CA tried once; its failure isn't retried every tick
+    with sf() as s:
+        data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA"))]
+    assert data == [("Morning scan for TSX stocks unavailable (ibkr: no scanner for CA); "
+                    "strategies use their watchlists only")]
