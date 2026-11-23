@@ -75,6 +75,8 @@ def test_list_strategies_has_plain_words_rules(server):
     assert st["rules"] == describe_strategy(st["definition"])
     assert st["rules"].startswith("Buy when ")
     assert "locked" in st and "stats" in st
+    day = [r for r in out["strategies"] if r["kind"] == "DAY"]
+    assert day and all("Stop" in r["rules"] for r in day)
 
 
 def test_compare_strategies(server):

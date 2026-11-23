@@ -482,3 +482,10 @@ def test_add_to_watchlist_refuses_unresolvable_tickers(app, wserver):
     err, msg = call(wserver, "add_to_watchlist", **args)
     assert err and "unavailable" in msg
     assert count(app, Symbol, Symbol.ticker == "ZZZ") == 0
+
+
+def test_duplicate_day_strategy_preview_describes_it(wserver, app):
+    with app.state.session_factory() as s:
+        sid = s.scalar(select(Strategy.id).where(Strategy.name == "ORB + VWAP"))
+    p = preview(wserver, "duplicate_strategy", strategy_id=sid, reason="try a variant")
+    assert "ORB + VWAP" in p["summary"] and "Stop at the opening range low" in p["summary"]

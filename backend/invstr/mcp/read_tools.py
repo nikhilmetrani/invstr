@@ -11,7 +11,6 @@ from sqlalchemy import func, select
 
 from invstr.api.schemas import jsonable, open_position_views, pending_order_views, trade_view
 from invstr.data.store import get_frame
-from invstr.day.text import describe_day_strategy
 from invstr.engine.signals import fundable_flags, visible_signals
 from invstr.mcp.common import find_symbol, get_account_row, today, with_session
 from invstr.models import (
@@ -33,9 +32,8 @@ from invstr.services.claude_actions import list_actions
 from invstr.services.plans import plan_row
 from invstr.services.scorecard import scorecard
 from invstr.services.status import status_view
-from invstr.services.strategies import compare_rows, strategy_rows
+from invstr.services.strategies import compare_rows, describe_rules, strategy_rows
 from invstr.strategy.rules import Operand, operand_series
-from invstr.strategy.text import describe_strategy
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
 MAX_DAYS = 3650
@@ -51,10 +49,6 @@ INDICATORS: dict[str, Operand] = {
                     ("volatility", 20), ("avg_volume", 20), ("lowest_low", 20),
                     ("highest_high", 20), ("days_since_low", 20)]
 }
-
-
-def _rules_text(definition: dict) -> str:
-    return describe_strategy(definition) if "stop_pct" in definition else describe_day_strategy(definition)
 
 
 def _clamp(n: int, low: int, high: int) -> int:
@@ -169,10 +163,10 @@ def register_read_tools(server: MCPServer, state) -> None:
         value."""
         def go(s):
             d = today(state)
-            rows = strategy_rows(s, archived=False, today=d)
+            rows = strategy_rows(s, archived=False, today=d, kind=None)
             if include_archived:
-                rows += strategy_rows(s, archived=True, today=d)
-            return {"strategies": [{**r, "rules": _rules_text(r["definition"])}
+                rows += strategy_rows(s, archived=True, today=d, kind=None)
+            return {"strategies": [{**r, "rules": describe_rules(r["kind"], r["definition"])}
                                    for r in rows]}
         return run(go)
 

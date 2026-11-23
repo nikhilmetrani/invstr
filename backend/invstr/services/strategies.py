@@ -15,6 +15,7 @@ from invstr.accounts import (
 )
 from invstr.api.schemas import jsonable
 from invstr.app_settings import get_app_settings
+from invstr.day.text import describe_day_strategy
 from invstr.models import (
     Account,
     AccountSnapshot,
@@ -27,6 +28,7 @@ from invstr.models import (
 from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
 from invstr.paper.valuation import account_value, fx_on_or_before, holdings_value_cad
 from invstr.strategies import get_strategy, is_locked
+from invstr.strategy.text import describe_strategy
 
 
 def _open_value_cad(s, positions: list[Position], d: date) -> Decimal | None:
@@ -47,7 +49,7 @@ def strategy_row(s, st: Strategy, today: date) -> dict:
         .where(AccountStrategy.strategy_id == st.id).order_by(Account.id)).all()
     open_pos = list(s.scalars(select(Position).where(
         Position.strategy_id == st.id, Position.status == "OPEN")))
-    return {"id": st.id, "name": st.name, "definition": st.definition,
+    return {"id": st.id, "name": st.name, "kind": st.kind, "definition": st.definition,
             "watchlist_ids": st.watchlist_ids, "active": st.active, "archived": st.archived,
             "locked": is_locked(s, st.id), "created_by": st.created_by, "reason": st.reason,
             "accounts": [{"id": i, "name": n} for i, n in accounts],
@@ -55,8 +57,16 @@ def strategy_row(s, st: Strategy, today: date) -> dict:
             "open_value_cad": _open_value_cad(s, open_pos, today)}
 
 
-def strategy_rows(s, *, archived: bool, today: date) -> list[dict]:
+def describe_rules(kind: str, definition: dict) -> str:
+    """Plain-words rules of a strategy of either kind."""
+    return describe_day_strategy(definition) if kind == "DAY" else describe_strategy(definition)
+
+
+def strategy_rows(s, *, archived: bool, today: date, kind: str | None = "INVESTING") -> list[dict]:
+    """Strategy rows; `kind` None means every kind."""
     q = select(Strategy).where(Strategy.archived == archived).order_by(Strategy.id)
+    if kind is not None:
+        q = q.where(Strategy.kind == kind)
     return jsonable([strategy_row(s, st, today) for st in s.scalars(q)])
 
 

@@ -192,8 +192,7 @@ def test_strategies(client):
     rows = client.get("/api/strategies").json()
     from invstr.strategy.library import LIBRARY
     assert rows[0]["id"] == 1 and rows[0]["name"] == "RSI 30/70"
-    from invstr.day.library import DAY_LIBRARY
-    assert [r["name"] for r in rows[1:]] == [n for n, _ in LIBRARY] + [n for n, _ in DAY_LIBRARY]
+    assert [r["name"] for r in rows[1:]] == [n for n, _ in LIBRARY]
 
 
 def test_dashboard_fresh_db(client):
@@ -1485,3 +1484,9 @@ def test_wealthsimple_import_into_day_account_refused(client):
         assert s.get(Account, day_id).external_ref is None
         assert s.scalars(select(Position).where(Position.account_id == day_id)).all() == []
         assert s.scalars(select(CashEntry).where(CashEntry.account_id == day_id)).all() == []
+
+
+def test_strategies_list_excludes_day_strategies_and_rows_carry_kind(client):
+    rows = client.get("/api/strategies").json()
+    assert rows and all(r["kind"] == "INVESTING" for r in rows)
+    assert "ORB + VWAP" not in [r["name"] for r in rows]

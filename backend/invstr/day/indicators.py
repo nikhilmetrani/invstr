@@ -28,11 +28,11 @@ def vwap(df: pd.DataFrame) -> pd.Series:
 
 def _opening_range(df: pd.DataFrame, minutes: int, column: str, agg: str) -> pd.Series:
     since = minutes_since_open(df)
-    in_range = since < minutes
+    in_range = (since >= 0) & (since < minutes)
     if df.empty or not in_range.any():
         return pd.Series(np.nan, index=df.index)
     value = getattr(df.loc[in_range, column], agg)()
-    return pd.Series(np.where(in_range, np.nan, value), index=df.index)
+    return pd.Series(np.where(since < minutes, np.nan, value), index=df.index)
 
 
 def opening_range_high(df: pd.DataFrame, minutes: int) -> pd.Series:

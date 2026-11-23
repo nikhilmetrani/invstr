@@ -125,3 +125,27 @@ def test_day_library_skips_taken_names(s):
     s.commit()
     seed(s, date(2026, 11, 23))
     assert s.scalars(select(Strategy).where(Strategy.name == "Gap and go")).one().definition == {"mine": True}
+
+
+def test_orb_cross_fires_on_first_bar_after_range():
+    rows = [(10, 10, 9, 10, 100)] * 5 + [(10, 11, 10, 11, 100)]
+    df = bars(rows)
+    d = DayStrategyDef.model_validate(DAY_LIBRARY[0][1])
+    assert condition_mask(d.buy_all[0], df).iloc[-1]
+    assert buy_signal(d, df, None, None)
+
+
+def test_markets_reject_duplicates():
+    with pytest.raises(ValidationError):
+        DayStrategyDef.model_validate(base(markets=["US", "US"]))
+
+
+def test_opening_range_ignores_bars_before_open():
+    from datetime import datetime
+    pre = bars([(99, 99, 1, 50, 1)], start=datetime(2026, 11, 23, 14, 0))
+    rest = bars([(10, 10, 9, 10, 100)] * 6)
+    import pandas as pd
+
+    from invstr.day.indicators import opening_range_low
+    lo = opening_range_low(pd.concat([pre, rest]), 5)
+    assert lo.iloc[-1] == 9

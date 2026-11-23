@@ -46,9 +46,9 @@ from invstr.paper.plan_templates import plan_templates
 from invstr.services import watchlists
 from invstr.services.claude_actions import record_action
 from invstr.services.orders import preview_order
+from invstr.services.strategies import describe_rules, strategy_test_plan
 from invstr.services.strategies import start_strategy_test as start_test
-from invstr.services.strategies import strategy_test_plan
-from invstr.strategy.text import describe_conditions, describe_strategy
+from invstr.strategy.text import describe_conditions
 
 CLAUDE = "claude"
 WRITES = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
@@ -379,7 +379,7 @@ def register_write_tools(server: MCPServer, state) -> None:
             st = strategies.create_strategy(s, name=name, definition=definition,
                                             watchlist_ids=watchlist_ids or [],
                                             created_by=CLAUDE, reason=args["reason"])
-            rules = describe_strategy(st.definition)
+            rules = describe_rules(st.kind, st.definition)
             text = (f'Create strategy "{st.name}": {rules}; '
                     f"{_watchlists_text(s, st.watchlist_ids)} · {_lock_text(s, st.id)}")
             return Outcome(Preview(text, {"rules": rules, "definition": st.definition}),
@@ -398,14 +398,14 @@ def register_write_tools(server: MCPServer, state) -> None:
 
         def act(s) -> Outcome:
             st = strategies.get_strategy(s, strategy_id)
-            old_name, old_rules = st.name, describe_strategy(st.definition)
+            old_name, old_rules = st.name, describe_rules(st.kind, st.definition)
             old_lists = list(st.watchlist_ids or [])
             strategies.update_strategy(s, strategy_id, name=name, definition=definition,
                                        watchlist_ids=watchlist_ids)
             changes = []
             if st.name != old_name:
                 changes.append(f'rename to "{st.name}"')
-            rules = describe_strategy(st.definition)
+            rules = describe_rules(st.kind, st.definition)
             if rules != old_rules:
                 changes.append(f"rules {old_rules} → {rules}")
             if list(st.watchlist_ids or []) != old_lists:
@@ -429,7 +429,7 @@ def register_write_tools(server: MCPServer, state) -> None:
         def act(s) -> Outcome:
             src = strategies.get_strategy(s, strategy_id)
             st = strategies.duplicate_strategy(s, strategy_id, created_by=CLAUDE, reason=args["reason"])
-            rules = describe_strategy(st.definition)
+            rules = describe_rules(st.kind, st.definition)
             text = (f'Duplicate strategy "{src.name}" as "{st.name}": {rules} · '
                     f"{_lock_text(s, src.id)} (the copy is editable)")
             return Outcome(Preview(text, {"rules": rules}), {"strategy_id": st.id})

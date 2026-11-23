@@ -110,6 +110,8 @@ class DayStrategyDef(BaseModel):
 
     @model_validator(mode="after")
     def _check(self):
+        if len(set(self.markets)) != len(self.markets):
+            raise ValueError("markets must not repeat")
         for t in (self.entry_from, self.entry_until):
             if not _HHMM.match(t):
                 raise ValueError("times must be HH:MM")
@@ -177,14 +179,18 @@ def condition_mask(c: DayCondition, df, history=None, prev_close=None) -> pd.Ser
         m = step.rolling(c.bars - 1).min() == 1
         return m.fillna(False).astype(bool)
     right = operand_series(c.right, df, history, prev_close)
+    # Where the right side has no previous value (the opening range is not complete until its
+    # first bar after the range) the current value stands in, so a cross can fire on that first
+    # bar. A missing previous left value never fires: there is nothing to cross from.
+    prev_right = right.shift(1).fillna(right)
     if c.op == "above":
         m = left > right
     elif c.op == "below":
         m = left < right
     elif c.op == "crosses_above":
-        m = (left > right) & (left.shift(1) <= right.shift(1))
+        m = (left > right) & (left.shift(1) <= prev_right)
     else:
-        m = (left < right) & (left.shift(1) >= right.shift(1))
+        m = (left < right) & (left.shift(1) >= prev_right)
     return m.fillna(False).astype(bool)
 
 
