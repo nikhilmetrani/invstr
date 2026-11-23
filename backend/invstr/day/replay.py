@@ -16,7 +16,9 @@ bars are fetched for those only and ranked by opening-range relative volume -> t
 Fetched bars are stored, so a later replay over the same days is quick. Network calls happen
 with nothing uncommitted; before each one during market hours the replay waits while the live
 loop's DAY_LOCK is held. Daily bars come through `backfill_bars`/`ensure_bars` under RUN_LOCK
-(waited for, up to 10 minutes). Each day's trading, snapshot and progress commit together.
+(waited for, up to 10 minutes). Each replayed minute commits on its own (so the database's
+write lock is never held for a whole day); the day's closes, snapshot and progress commit
+together. A failure leaves the minutes already committed and marks the replay FAILED.
 """
 
 from __future__ import annotations
@@ -401,7 +403,9 @@ def _snapshot(s: Session, account_id: int, day: date) -> None:
 def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
                picks: list[int]) -> None:
     """The day minute by minute through `run_minute`, the markets' closes, then the day's
-    snapshot. Only flushes."""
+    snapshot. Commits after every minute (and after the day's notes), so the live loop,
+    owner orders, imports and Claude's writes get in between; the closes and the snapshot
+    are only flushed (they commit with the day's progress)."""
     st = ctx.strategy
     open_ccys = [c for c in _currencies(ctx.defn) if exchange_open(c, day)]
     watch = sorted(universe | held_symbols(s, ctx.account_id))
@@ -421,6 +425,7 @@ def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
                 account_id=ctx.account_id, symbol_id=sid,
                 text=f"No prices for {sym.ticker} on {day.isoformat()} from any source; "
                      f"it is left out of this day")
+    s.commit()
     # The live scan's picks exist from 5 minutes after the open (the scan's due time).
     scan_from = min(session_open_ts(c, day) for c in open_ccys) + SCAN_DELAY
     scan = {st.id: picks} if ctx.defn.use_scan else {}
@@ -437,6 +442,7 @@ def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
                                  scan=scan if minute >= scan_from else {},
                                  watchlists=lists, close_ts=close_ts, symbols=syms)
         run_minute(s, ctx.account_id, minute=minute, bars=bars, watch=watch, context=context)
+        s.commit()
     for ccy in open_ccys:
         close_market(s, ctx.account_id, ccy, session_close_ts(ccy, day))
     _snapshot(s, ctx.account_id, day)

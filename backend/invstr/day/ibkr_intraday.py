@@ -70,25 +70,47 @@ class IbkrIntraday(IbkrSource):
     def max_history_days(self, bar_minutes: int) -> int:
         return 60
 
+    async def _minutes(self, ib, ref: SymbolRef, day: date, size: str) -> list[MinuteBar]:
+        contract = self._contract(ref)
+        end = datetime.combine(day, CLOSE, tzinfo=TORONTO)
+        for mdt in (DELAYED, LIVE):  # delayed first, then live where the account has it
+            ib.reqMarketDataType(mdt)
+            raw = await ib.reqHistoricalDataAsync(
+                contract, endDateTime=end, durationStr="1 D", barSizeSetting=size,
+                whatToShow="TRADES", useRTH=True, formatDate=2,
+            )
+            bars = parse_bars(raw, day)
+            if bars:
+                self.last_market_data_type = mdt
+                return bars
+        return []
+
     def fetch_minutes(self, ref: SymbolRef, day: date, bar_minutes: int = 1) -> list[MinuteBar]:
         size = _BAR_SIZES.get(bar_minutes)
         if size is None:
             raise SourceUnavailable(f"ibkr: unsupported bar size {bar_minutes}")
-        end = datetime.combine(day, CLOSE, tzinfo=TORONTO)
+        return self._run(lambda ib: self._minutes(ib, ref, day, size))
 
-        async def work(ib) -> list[MinuteBar]:
-            contract = self._contract(ref)
-            for mdt in (DELAYED, LIVE):  # delayed first, then live where the account has it
-                ib.reqMarketDataType(mdt)
-                raw = await ib.reqHistoricalDataAsync(
-                    contract, endDateTime=end, durationStr="1 D", barSizeSetting=size,
-                    whatToShow="TRADES", useRTH=True, formatDate=2,
-                )
-                bars = parse_bars(raw, day)
-                if bars:
-                    self.last_market_data_type = mdt
-                    return bars
-            return []
+    def fetch_minutes_many(self, refs: list[SymbolRef], day: date, bar_minutes: int = 1
+                           ) -> dict[SymbolRef, list[MinuteBar] | SourceUnavailable]:
+        """`fetch_minutes` for several stocks over ONE gateway connection. A stock whose
+        request fails gets its SourceUnavailable in the result; a failed connection raises
+        SourceUnavailable for the whole batch."""
+        size = _BAR_SIZES.get(bar_minutes)
+        if size is None:
+            err = SourceUnavailable(f"ibkr: unsupported bar size {bar_minutes}")
+            return dict.fromkeys(refs, err)
+        if not refs:
+            return {}
+
+        async def work(ib) -> dict[SymbolRef, list[MinuteBar] | SourceUnavailable]:
+            out: dict[SymbolRef, list[MinuteBar] | SourceUnavailable] = {}
+            for ref in refs:
+                try:
+                    out[ref] = await self._minutes(ib, ref, day, size)
+                except Exception as e:  # noqa: BLE001 -- API error for this stock, reported in the result
+                    out[ref] = SourceUnavailable(f"ibkr: {type(e).__name__}: {e}")
+            return out
 
         return self._run(work)
 

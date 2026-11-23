@@ -662,3 +662,130 @@ def test_failure_on_a_later_day_keeps_the_earlier_days(sf):
             DEPOSIT_DAY, DAYS[0], DAYS[1]]
         assert {t[4] for t in trades_of(s, acc)} <= {DAYS[0], DAYS[1]}
         assert trades_of(s, acc)
+
+
+# --- final review fixes --------------------------------------------------------------------
+
+
+def test_other_writers_get_in_between_replayed_minutes(sf, engine, monkeypatch):
+    """Each replayed minute commits, so another session (busy timeout 0.1 s) can write while
+    a replayed day is in progress."""
+    import sqlite3
+
+    st_id = setup(sf)
+    src = FakeIntraday(bars=fixture_bars())
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY, sources=[src])
+        s.commit()
+        rep_id = rep.id
+    db = engine.url.database
+    real = replay.run_minute
+    writes = []
+
+    def write_then_run_minute(*a, **kw):
+        con = sqlite3.connect(db, timeout=0.1)
+        try:
+            con.execute("INSERT INTO settings (key, value) VALUES (?, ?)",
+                        (f"probe-{len(writes)}", "x"))
+            con.commit()
+            writes.append(True)
+        except sqlite3.OperationalError:
+            writes.append(False)
+        finally:
+            con.close()
+        return real(*a, **kw)
+
+    monkeypatch.setattr(replay, "run_minute", write_then_run_minute)
+    run(sf, rep_id, [src])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+    assert writes and all(writes)
+
+
+def test_a_replay_does_not_lock_the_rules_and_the_strategy_can_be_replayed_again(sf):
+    from invstr.strategies import is_locked, update_strategy
+
+    st_id = setup(sf)
+    src = FakeIntraday(bars=fixture_bars())
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY, sources=[src]).id
+        s.commit()
+    run(sf, rep_id, [src])
+    with sf() as s:
+        acc = s.get(DayReplay, rep_id).account_id
+        assert trades_of(s, acc)  # the replay traded
+        assert not is_locked(s, st_id)
+        defn = dict(s.get(replay.Strategy, st_id).definition)
+        defn["top_n"] = 5
+        update_strategy(s, st_id, definition=defn)  # tweak...
+        rep2 = start_replay(s, st_id, days=3, today=TODAY, sources=[src])  # ...and replay
+        s.commit()
+        rep2_id = rep2.id
+    run(sf, rep2_id, [src])
+    with sf() as s:
+        assert s.get(DayReplay, rep2_id).status == "DONE"
+
+
+def test_deleting_a_replayed_day_strategy_removes_its_replays(sf):
+    from invstr.seed import add_day_strategy_library
+    from invstr.strategies import delete_strategy
+
+    st_id = setup(sf)
+    src = FakeIntraday(bars=fixture_bars())
+    with sf() as s:
+        rep = start_replay(s, st_id, days=3, today=TODAY, sources=[src])
+        s.commit()
+        rep_id, rep_acc = rep.id, rep.account_id
+    run(sf, rep_id, [src])
+    with sf() as s:
+        add_day_strategy_library(s)
+        lib = s.scalar(select(replay.Strategy).where(replay.Strategy.name == "ORB + VWAP"))
+        lib_rep = start_replay(s, lib.id, days=1, today=TODAY)  # a finished library replay
+        lib_rep.status = "DONE"
+        lib_rep_acc = lib_rep.account_id
+        day_acc = create_account(s, "Day", kind="DAY")
+        for sid in (st_id, lib.id):
+            s.add(DayEvent(ts=utc("09:40", DAYS[0]), account_id=day_acc.id, strategy_id=sid,
+                           kind="SKIP", text="Skipped"))
+        s.commit()
+        lib_id, day_acc_id = lib.id, day_acc.id
+    with sf() as s:
+        delete_strategy(s, st_id)
+        delete_strategy(s, lib_id)
+        s.commit()
+    with sf() as s:
+        assert s.get(replay.Strategy, st_id) is None and s.get(replay.Strategy, lib_id) is None
+        assert s.get(DayReplay, rep_id) is None and s.get(Account, rep_acc) is None
+        assert s.get(Account, lib_rep_acc) is None
+        assert s.scalars(select(DayReplay)).all() == []
+        assert s.scalars(select(Position).where(Position.account_id == rep_acc)).all() == []
+        assert list(s.scalars(select(DayEvent.strategy_id).where(
+            DayEvent.account_id == day_acc_id))) == [None, None]
+
+
+def test_a_day_strategy_with_a_filled_day_order_cant_be_deleted(sf):
+    from invstr.strategies import StrategyInUse, delete_strategy, is_locked
+
+    st_id = setup(sf)
+    with sf() as s:
+        acc = create_account(s, "Day", kind="DAY")
+        shop = s.scalar(select(Symbol).where(Symbol.ticker == "SHOP"))
+        s.add(DayOrder(account_id=acc.id, strategy_id=st_id, symbol_id=shop.id, side="BUY",
+                       shares=Decimal(1), order_type="MARKET", status="FILLED",
+                       placed_at=utc("09:40", DAYS[0]), fill_after=utc("09:41", DAYS[0]),
+                       filled_at=utc("09:41", DAYS[0])))
+        s.commit()
+        assert is_locked(s, st_id)
+        with pytest.raises(StrategyInUse, match="this strategy has traded; archive it instead"):
+            delete_strategy(s, st_id)
+
+
+def test_a_strategy_with_a_running_replay_cant_be_deleted(sf):
+    from invstr.strategies import StrategyInUse, delete_strategy
+
+    st_id = setup(sf)
+    with sf() as s:
+        start_replay(s, st_id, days=3, today=TODAY)
+        s.commit()
+        with pytest.raises(StrategyInUse, match="replay"):
+            delete_strategy(s, st_id)

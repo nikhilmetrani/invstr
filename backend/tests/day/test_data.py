@@ -131,3 +131,18 @@ def test_intraday_sources_client_ids():
     assert [(x.name, getattr(x, "client_id", None)) for x in intraday_sources(cfg)] == [("ibkr", 21), ("yahoo", None)]
     assert replay_sources(cfg)[0].client_id == 22
     assert [x.name for x in intraday_sources(Config(data_sources=["yahoo"]))] == ["yahoo"]
+
+
+def test_store_minutes_keeps_the_last_of_duplicate_minutes_in_one_batch(s):
+    from sqlalchemy import select
+
+    from invstr.models import IntradayBar
+
+    sym = Symbol(ticker="DUP", currency="USD", exchange="", name="")
+    s.add(sym)
+    s.flush()
+    ts = datetime(2026, 11, 23, 15, 0)
+    store_minutes(s, sym.id, [MinuteBar(ts, 1, 1, 1, 1, 10), MinuteBar(ts, 2, 2, 2, 2, 20)],
+                  "yahoo")
+    rows = s.scalars(select(IntradayBar).where(IntradayBar.symbol_id == sym.id)).all()
+    assert [(r.close, r.volume) for r in rows] == [(2, 20)]

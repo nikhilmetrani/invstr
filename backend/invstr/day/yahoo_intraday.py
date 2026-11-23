@@ -37,6 +37,15 @@ def parse_history(df, day: date) -> list[MinuteBar]:
     return out
 
 
+def _gap(q: dict) -> float | None:
+    """The opening gap %: the day's open against the previous close; None when either is
+    missing (the change so far is not a gap)."""
+    open_, prev = _finite(q.get("regularMarketOpen")), _finite(q.get("regularMarketPreviousClose"))
+    if open_ is None or not prev:
+        return None
+    return round((open_ - prev) / prev * 100, 2)
+
+
 def quotes_to_hits(screens: list[tuple[str, list[dict]]], limit: int) -> list[ScanHit]:
     """Screener quotes -> deduped hits in screen order, price >= $5. `screens` is (reason, quotes)."""
     seen: set[str] = set()
@@ -54,7 +63,7 @@ def quotes_to_hits(screens: list[tuple[str, list[dict]]], limit: int) -> list[Sc
                 ticker=sym.replace("-", " "),
                 currency="USD",
                 exchange=exchange,
-                gap_pct=_finite(q.get("regularMarketChangePercent")),
+                gap_pct=_gap(q),
                 rel_volume=round(vol / avg, 2) if vol is not None and avg else None,
                 reason=reason,
             ))

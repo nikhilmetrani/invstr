@@ -44,3 +44,66 @@ def test_max_history_and_unknown_market():
     assert s.max_history_days(1) == 60 and s.max_history_days(5) == 60
     with pytest.raises(SourceUnavailable):
         s.scan("XX", 5)
+
+
+class FakeIB:
+    """Stands in for ib_async.IB: counts connections; bars per ticker, `boom` tickers raise."""
+
+    connections = 0
+    refuse = False
+
+    def __init__(self):
+        self.bars, self.boom = FakeIB.bars, FakeIB.boom
+
+    async def connectAsync(self, host, port, clientId, timeout, readonly):
+        FakeIB.connections += 1
+        if FakeIB.refuse:
+            raise ConnectionRefusedError("refused")
+
+    def reqMarketDataType(self, mdt):
+        pass
+
+    async def reqHistoricalDataAsync(self, contract, **kw):
+        if contract.symbol in self.boom:
+            raise RuntimeError("no security definition")
+        return self.bars.get(contract.symbol, [])
+
+    def disconnect(self):
+        pass
+
+
+@pytest.fixture
+def fake_ib(monkeypatch):
+    import ib_async
+
+    def bar(m):
+        return SimpleNamespace(date=datetime(2026, 11, 16, 14, 30 + m, tzinfo=UTC), open=10.0,
+                               high=11.0, low=9.0, close=10.5, volume=5)
+
+    FakeIB.connections, FakeIB.refuse = 0, False
+    FakeIB.bars = {"AAA": [bar(0), bar(1)], "BBB": [bar(0)]}
+    FakeIB.boom = {"BAD"}
+    monkeypatch.setattr(ib_async, "IB", FakeIB)
+    return FakeIB
+
+
+def test_fetch_minutes_many_uses_one_connection(fake_ib):
+    from invstr.data.types import SymbolRef
+
+    refs = [SymbolRef("AAA", "USD"), SymbolRef("BBB", "USD"), SymbolRef("BAD", "USD"),
+            SymbolRef("NONE", "USD")]
+    got = IbkrIntraday("h", 1, 21).fetch_minutes_many(refs, date(2026, 11, 16))
+    assert fake_ib.connections == 1
+    assert [len(got[r]) for r in refs[:2]] == [2, 1] and got[refs[3]] == []
+    assert isinstance(got[refs[2]], SourceUnavailable)
+    assert "no security definition" in str(got[refs[2]])
+
+
+def test_fetch_minutes_many_raises_when_the_gateway_is_down(fake_ib):
+    from invstr.data.types import SymbolRef
+
+    fake_ib.refuse = True
+    with pytest.raises(SourceUnavailable):
+        IbkrIntraday("h", 1, 21).fetch_minutes_many([SymbolRef("AAA", "USD")],
+                                                    date(2026, 11, 16))
+    assert fake_ib.connections == 1

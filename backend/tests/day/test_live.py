@@ -592,3 +592,117 @@ def test_scan_again_for_a_market_needed_later(sf):
         data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA"))]
     assert data == [("Morning scan for TSX stocks unavailable (ibkr: no scanner for CA); "
                     "strategies use their watchlists only")]
+
+
+# --- final review fixes --------------------------------------------------------------------
+
+
+class FakeIbkrBatch(FakeIntraday):
+    """An IBKR-like source fetching a tick's stocks in one batch (one connection)."""
+
+    def __init__(self, bars=None):
+        super().__init__(name="ibkr", bars=bars)
+        self.batches: list[list[str]] = []
+        self.down = False
+
+    def fetch_minutes_many(self, refs, day, bar_minutes=1):
+        self.batches.append([r.ticker for r in refs])
+        if self.down:
+            raise live.SourceUnavailable("ibkr: ConnectionRefusedError: refused")
+        return {r: list(self.bars.get((r.ticker, day), [])) for r in refs}
+
+
+def test_ibkr_stocks_of_a_tick_share_one_connection(sf):
+    setup_watch(sf, ("SHOP", "RY", "TD"))
+    bars = {(t, MON): series(MON, "10:00", [100] * 5) for t in ("SHOP", "RY", "TD")}
+    ibkr = FakeIbkrBatch(bars=bars)
+    yahoo = FakeIntraday(name="yahoo", bars=bars)
+    clock = Clock("10:03")
+    DayLive(sf, [ibkr, yahoo], clock=clock).tick()
+    assert ibkr.batches == [["SHOP", "RY", "TD"]]
+    assert ibkr.fetches == [] and yahoo.fetches == []
+
+
+def test_ibkr_down_falls_back_per_stock_with_one_event(sf):
+    (_, ry), _, _ = setup_watch(sf, ("SHOP", "RY"))
+    bars = {(t, MON): series(MON, "10:00", [100] * 8) for t in ("SHOP", "RY")}
+    ibkr = FakeIbkrBatch(bars=bars)
+    yahoo = FakeIntraday(name="yahoo", bars=bars)
+    clock = Clock("10:01")
+    loop = DayLive(sf, [ibkr, yahoo], clock=clock)
+    loop.tick()  # both pinned to ibkr
+    ibkr.down = True
+    for t in ("10:02", "10:03"):
+        clock.set(t)
+        loop.tick()
+    assert ibkr.batches == [["SHOP", "RY"]] * 3  # one connection attempt per tick
+    assert ibkr.fetches == []  # never one per stock
+    assert yahoo.fetches == [("SHOP", MON), ("RY", MON)] * 2
+    with sf() as s:
+        data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA")
+                                          .order_by(DayEvent.id))]
+        assert data == [
+            ("No prices from ibkr (ibkr: ConnectionRefusedError: refused); "
+             "other sources are used until it is back"),
+            "SHOP: no prices from ibkr; using yahoo until it is back",
+            "RY: no prices from ibkr; using yahoo until it is back"]
+        assert live.load_progress(s, MON).through[ry] == utc("10:02")
+    ibkr.down = False
+    clock.set("10:04")
+    loop.tick()
+    ibkr.down = True
+    clock.set("10:05")
+    loop.tick()
+    with sf() as s:
+        assert sum(e.text.startswith("No prices from ibkr (") for e in s.scalars(
+            select(DayEvent).where(DayEvent.kind == "DATA"))) == 2  # a new outage, a new event
+
+
+def test_no_write_is_pending_while_sources_are_fetched(sf, engine):
+    import sqlite3
+
+    setup_watch(sf, ("SHOP", "RY"))
+    shop = series(MON, "10:00", [100] * 5)
+    ibkr = FakeIntraday(name="ibkr", bars={("SHOP", MON): shop})
+    yahoo = FakeIntraday(name="yahoo", bars={("SHOP", MON): shop,
+                                             ("RY", MON): series(MON, "10:00", [50] * 5)})
+    clock = Clock("10:01")
+    loop = DayLive(sf, [ibkr, yahoo], clock=clock)
+    loop.tick()  # SHOP pinned to ibkr, RY to yahoo
+    writable = []
+
+    def probe():
+        con = sqlite3.connect(engine.url.database, timeout=0.1)
+        try:
+            con.execute("INSERT INTO settings (key, value) VALUES (?, ?)",
+                        (f"probe-{len(writable)}", "x"))
+            con.commit()
+            writable.append(True)
+        except sqlite3.OperationalError:
+            writable.append(False)
+        finally:
+            con.close()
+
+    ibkr.on_fetch = yahoo.on_fetch = probe
+    ibkr.fail = True  # SHOP switches to yahoo: a DATA event, logged after the fetching
+    clock.set("10:02")
+    loop.tick()
+    assert len(writable) == 3 and all(writable)
+    with sf() as s:
+        assert [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA"))] == [
+            "SHOP: no prices from ibkr; using yahoo until it is back"]
+
+
+def test_gap_strategy_backfills_the_previous_session_for_its_close(sf):
+    gap = {"use_scan": False,
+           "buy_all": [{"left": {"kind": "indicator", "indicator": "gap_pct"},
+                        "op": "above", "right": {"kind": "number", "value": 100}}],
+           "stop": {"kind": "PCT", "pct": 1}}
+    _, (shop,) = auto_setup(sf, [("SHOP", "CAD", 100.0)], strategy=gap)
+    fri = date(2026, 11, 20)
+    src = FakeIntraday(bars={("SHOP", MON): series(MON, "10:00", [100] * 5),
+                             ("SHOP", fri): series(fri, "15:58", [97, 98])})
+    loop = DayLive(sf, [src], clock=Clock("10:01"))
+    loop.tick()
+    assert src.fetches == [("SHOP", MON), ("SHOP", fri)]
+    assert loop._prev_close[shop] == 98

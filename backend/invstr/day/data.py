@@ -84,9 +84,11 @@ def fetch_with_fallback(
 
 
 def store_minutes(s: Session, symbol_id: int, bars: list[MinuteBar], source: str) -> None:
-    """Upsert by (symbol_id, ts). A yahoo bar never overwrites an ibkr one. Caller commits."""
+    """Upsert by (symbol_id, ts); of duplicate minutes in `bars` the last wins. A yahoo bar
+    never overwrites an ibkr one. Caller commits."""
     if not bars:
         return
+    bars = list({b.ts: b for b in bars}.values())
     lo, hi = min(b.ts for b in bars), max(b.ts for b in bars)
     existing = {
         r.ts: r

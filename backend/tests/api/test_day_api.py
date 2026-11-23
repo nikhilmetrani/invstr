@@ -443,3 +443,17 @@ def test_replay_thread_failure_marks_the_replay_failed(client, monkeypatch):
             break
         time.sleep(0.05)
     assert got["status"] == "FAILED" and got["message"] == "no luck"
+
+
+def test_deleting_a_day_account_waits_for_the_live_loop(client):
+    from invstr.day.live import DAY_LOCK
+
+    acc = day_acct(client)
+    assert DAY_LOCK.acquire()
+    try:
+        r = client.delete(f"/api/accounts/{acc}")
+    finally:
+        DAY_LOCK.release()
+    assert (r.status_code, r.json()["detail"]) == (
+        409, "the day-trading loop is processing a minute, try again shortly")
+    assert client.delete(f"/api/accounts/{acc}").status_code == 204

@@ -5,9 +5,14 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from invstr.accounts import delete_account
 from invstr.day.rules import DayStrategyDef
 from invstr.models import (
+    Account,
     AccountStrategy,
+    DayEvent,
+    DayOrder,
+    DayReplay,
     Order,
     Position,
     Signal,
@@ -38,11 +43,18 @@ def get_strategy(s: Session, strategy_id: int) -> Strategy:
 
 
 def is_locked(s: Session, strategy_id: int) -> bool:
-    """Traded: it owns any position (any status) or any FILLED order."""
-    if s.scalar(select(Position.id).where(Position.strategy_id == strategy_id).limit(1)):
-        return True
-    return s.scalar(select(Order.id).where(
-        Order.strategy_id == strategy_id, Order.status == "FILLED").limit(1)) is not None
+    """Traded: it owns any position (any status), any FILLED order or any FILLED day order.
+    Replays don't count (their hidden REPLAY accounts are ignored), so a strategy can be
+    replayed, tweaked and replayed again."""
+    real = select(Account.id).where(Account.kind != "REPLAY")
+    for model in (Position, Order, DayOrder):
+        q = select(model.id).where(model.strategy_id == strategy_id,
+                                   model.account_id.in_(real))
+        if model is not Position:
+            q = q.where(model.status == "FILLED")
+        if s.scalar(q.limit(1)) is not None:
+            return True
+    return False
 
 
 def _clean_name(s: Session, name, exclude_id: int | None = None) -> str:
@@ -178,15 +190,23 @@ def restore_strategy(s: Session, strategy_id: int) -> Strategy:
 
 
 def delete_strategy(s: Session, strategy_id: int) -> None:
+    """Delete a strategy that hasn't traded, with its signals, its replays (and their REPLAY
+    accounts); orders and day events keep their rows without it. Flushes."""
     st = get_strategy(s, strategy_id)
     if is_locked(s, st.id):
         raise StrategyInUse("this strategy has traded; archive it instead")
+    replays = list(s.scalars(select(DayReplay).where(DayReplay.strategy_id == st.id)))
+    if any(r.status in ("QUEUED", "RUNNING") for r in replays):
+        raise StrategyInUse("a replay of this strategy is running; delete it when it's done")
+    for account_id in {r.account_id for r in replays}:
+        delete_account(s, account_id)
     sig_ids = list(s.scalars(select(Signal.id).where(Signal.strategy_id == st.id)))
     if sig_ids:
         s.execute(delete(SignalAction).where(SignalAction.signal_id.in_(sig_ids)))
         s.execute(update(Order).where(Order.signal_id.in_(sig_ids)).values(signal_id=None))
         s.execute(delete(Signal).where(Signal.id.in_(sig_ids)))
-    s.execute(update(Order).where(Order.strategy_id == st.id).values(strategy_id=None))
+    for model in (Order, DayOrder, DayEvent):
+        s.execute(update(model).where(model.strategy_id == st.id).values(strategy_id=None))
     s.execute(delete(AccountStrategy).where(AccountStrategy.strategy_id == st.id))
     s.delete(st)
     s.flush()

@@ -8,7 +8,11 @@ keep working). Each tick:
    those completed and newer than the stock's last processed minute. Each stock keeps to one
    source a day: the first that returned bars for it, falling back to another only when that
    one fails (one DATA event the first time). A stock no source serves while others are
-   served gets one DATA event a day; when no stock is served, prices are out (see below);
+   served gets one DATA event a day; when no stock is served, prices are out (see below).
+   A source that can batch (IBKR's `fetch_minutes_many`) gets all its stocks of the tick over
+   one connection; when that connection fails, the source is skipped for the rest of the tick
+   (its stocks fall back one by one) and one DATA event notes the outage. Events found while
+   fetching are logged after it, so nothing is written while a source is waited on;
 2. processes each new minute in time order, one transaction per minute and account: the
    minute's bars are stored, then `run_minute` runs for every DAY account (id order) on the
    bars it watches. A stock's minute is buy-eligible when it is within 3 minutes of that
@@ -19,7 +23,8 @@ keep working). Each tick:
    minute only (one DATA event a day per account) and the loop moves on;
 3. then, within a 20-second budget continued on later ticks: the morning scan (once its
    markets' first 5 minutes of bars can be stored; again for a market a strategy assigned
-   later needs) and backfilling previous sessions for relative volume (up to 14);
+   later needs) and backfilling previous sessions for relative volume (up to 14; at least
+   one when a strategy uses gap_pct, for the previous close);
 4. after a market's close (plus the data delay), sweeps every account's positions and pending
    orders in that market's stocks through `close_session`, so a stock with no final bar is
    still sold at the close.
@@ -58,12 +63,11 @@ from sqlalchemy.orm import Session
 from invstr.accounts import day_settings, get_account
 from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
 from invstr.data.store import last_close_on_or_before
-from invstr.data.types import SourceUnavailable
+from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.day.data import (
     COLUMNS,
     IntradaySource,
     MinuteBar,
-    fetch_with_fallback,
     load_minutes,
     local_date,
     store_minutes,
@@ -154,6 +158,7 @@ class Progress:
     source: str | None = None
     switched: list[int] = field(default_factory=list)  # stocks whose source switch was noted
     missing: list[int] = field(default_factory=list)  # stocks whose missing prices were noted
+    down: list[str] = field(default_factory=list)  # batch sources whose outage was noted
 
     @property
     def latest(self) -> datetime | None:
@@ -177,7 +182,8 @@ def load_progress(s: Session, day: date) -> Progress:
                     down_since=None if down is None else datetime.fromisoformat(down),
                     closed=list(raw.get("closed", [])), source=raw.get("source"),
                     switched=list(raw.get("switched", [])),
-                    missing=list(raw.get("missing", [])))
+                    missing=list(raw.get("missing", [])),
+                    down=list(raw.get("down", [])))
 
 
 def save_progress(s: Session, day: date, p: Progress) -> None:
@@ -186,7 +192,7 @@ def save_progress(s: Session, day: date, p: Progress) -> None:
                         "sources": {str(k): v for k, v in p.sources.items()},
                         "scanned": p.scanned, "down_since": _iso(p.down_since),
                         "closed": p.closed, "source": p.source, "switched": p.switched,
-                        "missing": p.missing})
+                        "missing": p.missing, "down": p.down})
     key = _key(day)
     s.execute(delete(SettingKV).where(SettingKV.key.like(f"{PROGRESS_PREFIX}%"),
                                       SettingKV.key != key))
@@ -208,6 +214,16 @@ def rel_volume_days(strategies: list[Strategy]) -> int:
                 if op is not None and op.indicator == "rel_volume":
                     days = max(days, op.params["days"])
     return min(days, MAX_HISTORY_DAYS)
+
+
+def uses_gap(strategies: list[Strategy]) -> bool:
+    """Whether any strategy's rules use gap_pct (it needs the previous session's close)."""
+    for st in strategies:
+        d = definition(st)
+        for c in [*d.buy_all, *d.sell_any]:
+            if any(op is not None and op.indicator == "gap_pct" for op in (c.left, c.right)):
+                return True
+    return False
 
 
 def _frame(stored: pd.DataFrame, bars: list[MinuteBar], source: str) -> pd.DataFrame:
@@ -272,6 +288,31 @@ def close_market(s: Session, account_id: int, currency: str, close: datetime) ->
 class _Fetched:
     bars: dict[int, tuple[list[MinuteBar], str]]  # completed session bars and their source
     failed: dict[int, str]  # stocks no source served -> why
+    notes: list[tuple[int | None, str]] = field(default_factory=list)  # DATA events to log
+
+
+def _fetch_from(src: IntradaySource, refs: dict[int, SymbolRef], day: date,
+                broken: dict[str, str]) -> dict[int, list[MinuteBar] | SourceUnavailable]:
+    """Bars of the stocks from one source: one batch (one connection) when the source can
+    (`fetch_minutes_many`), else one call per stock. A failed batch breaks the source for
+    the rest of the tick (`broken`: name -> why)."""
+    if src.name in broken:
+        return dict.fromkeys(refs, SourceUnavailable(broken[src.name]))
+    many = getattr(src, "fetch_minutes_many", None)
+    if many is not None:
+        try:
+            got = many(list(refs.values()), day)
+        except SourceUnavailable as e:
+            broken[src.name] = str(e)
+            return dict.fromkeys(refs, e)
+        return {sid: got.get(ref, []) for sid, ref in refs.items()}
+    out: dict[int, list[MinuteBar] | SourceUnavailable] = {}
+    for sid, ref in refs.items():
+        try:
+            out[sid] = src.fetch_minutes(ref, day)
+        except SourceUnavailable as e:
+            out[sid] = e
+    return out
 
 
 class DayLive:
@@ -336,10 +377,12 @@ class DayLive:
     def _load_history(self, s: Session, day: date, sid: int, sym: Symbol, days: int) -> None:
         self._history[sid], self._prev_close[sid] = symbol_history(s, day, sym, days)
 
-    def _backfill(self, s: Session, day: date, sid: int, sym: Symbol, days: int) -> None:
-        """Fetch the previous sessions (up to `days`) the stock lacks, best effort; store
-        them, commit and reload its history."""
-        wanted = previous_sessions(sym.currency, day, days) if days else []
+    def _backfill(self, s: Session, day: date, sid: int, sym: Symbol, days: int,
+                  fetch: int) -> None:
+        """Fetch the previous sessions (up to `fetch`: the `days` of history, or at least one
+        for a gap strategy's previous close) the stock lacks, best effort; store them, commit
+        and reload its history."""
+        wanted = previous_sessions(sym.currency, day, fetch) if fetch else []
         have = stored_days(s, sid, wanted)
         got = fetch_days(self.sources, symbol_ref(sym), [d for d in wanted if d not in have])
         for bars, src in got:
@@ -367,34 +410,67 @@ class DayLive:
             if self.monotonic() >= deadline:
                 return
         days = rel_volume_days(strategies)
+        fetch = max(days, 1) if uses_gap(strategies) else days
         for sid, sym in syms.items():
             if sid in self._backfilled:
                 continue
-            self._backfill(s, day, sid, sym, days)
+            self._backfill(s, day, sid, sym, days, fetch)
             if self.monotonic() >= deadline:
                 return
 
     # --- bars ---------------------------------------------------------------------------
 
-    def _fetch(self, s: Session, day: date, now_utc: datetime, p: Progress,
+    def _fetch(self, day: date, now_utc: datetime, p: Progress,
                syms: dict[int, Symbol]) -> _Fetched:
-        """Completed session bars per stock from its pinned source first."""
+        """Completed session bars per stock from its pinned source first, then the others in
+        order. Stocks are fetched a source at a time, in batches where the source can (IBKR:
+        one connection per tick). Writes nothing: the DATA events to log come back in
+        `notes`, for after the fetching."""
         out = _Fetched({}, {})
+        orders = {sid: sorted(self.sources, key=lambda src: src.name != p.sources.get(sid))
+                  for sid in syms}
+        errors: dict[int, list[str]] = defaultdict(list)
+        broken: dict[str, str] = {}
+        tried: set[str] = set()
+        served: dict[int, tuple[list[MinuteBar], str]] = {}
+        step = 0
+        while orders:
+            by_src: dict[str, tuple[IntradaySource, dict[int, SymbolRef]]] = {}
+            for sid, order in orders.items():
+                src = order[step] if step < len(order) else None
+                if src is not None:
+                    by_src.setdefault(src.name, (src, {}))[1][sid] = symbol_ref(syms[sid])
+            if not by_src:
+                break
+            tried |= set(by_src)
+            for src, refs in by_src.values():
+                for sid, got in _fetch_from(src, refs, day, broken).items():
+                    if isinstance(got, SourceUnavailable):
+                        errors[sid].append(str(got))
+                    elif got:
+                        served[sid] = (got, src.name)
+                    else:
+                        errors[sid].append(f"{src.name}: no bars")
+            orders = {sid: o for sid, o in orders.items() if sid not in served}
+            step += 1
+        for name, why in broken.items():
+            if name not in p.down:
+                p.down.append(name)
+                out.notes.append((None, (f"No prices from {name} ({why}); "
+                                         f"other sources are used until it is back")))
+        p.down = [n for n in p.down if n in broken or n not in tried]  # back once it answers
         for sid, sym in syms.items():
-            pinned = p.sources.get(sid)
-            order = sorted(self.sources, key=lambda src: src.name != pinned)
-            try:
-                bars, src = fetch_with_fallback(order, symbol_ref(sym), day)
-            except SourceUnavailable as e:
-                out.failed[sid] = str(e)
+            if sid not in served:
+                out.failed[sid] = "; ".join(errors[sid]) or "no intraday sources"
                 continue
+            bars, src = served[sid]
+            pinned = p.sources.get(sid)
             if pinned is None:
                 p.sources[sid] = src
             elif src != pinned and sid not in p.switched:
                 p.switched.append(sid)
-                log(s, at=now_utc.replace(second=0, microsecond=0), kind="DATA",
-                    symbol_id=sid, text=f"{sym.ticker}: no prices from {pinned}; "
-                                        f"using {src} until it is back")
+                out.notes.append((sid, (f"{sym.ticker}: no prices from {pinned}; "
+                                        f"using {src} until it is back")))
             open_, close = session_open_ts(sym.currency, day), session_close_ts(sym.currency, day)
             out.bars[sid] = ([b for b in bars if open_ <= b.ts < close
                               and b.ts + MINUTE <= now_utc], src)
@@ -407,7 +483,10 @@ class DayLive:
         for sid, sym in syms.items():
             if sid not in self._prev_close:
                 self._load_history(s, day, sid, sym, days)
-        got = self._fetch(s, day, now_utc, p, syms)
+        got = self._fetch(day, now_utc, p, syms)
+        for sid, text in got.notes:
+            log(s, at=now_utc.replace(second=0, microsecond=0), kind="DATA", symbol_id=sid,
+                text=text)
         first_open = min(session_open_ts(c, day) for c in pending)
         expected = p.latest is not None or now_utc >= first_open + ASSUMED_DELAY + 3 * MINUTE
         if not got.bars:

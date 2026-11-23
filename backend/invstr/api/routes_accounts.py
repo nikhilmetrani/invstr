@@ -10,6 +10,7 @@ from invstr.accounts import (
     create_account,
     day_settings,
     delete_account,
+    get_account,
     set_account_strategies,
     update_account,
     update_day_settings,
@@ -28,6 +29,7 @@ from invstr.api.schemas import (
 )
 from invstr.data.ibkr import UnknownIbkrAccount
 from invstr.data.types import SourceUnavailable
+from invstr.day.live import DAY_LOCK
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.models import Strategy, Symbol
 from invstr.paper.cash import deposit
@@ -82,14 +84,22 @@ def new_account(body: AccountBody, request: Request, s: SessionDep):
 @router.delete("/{account_id}", status_code=204)
 def remove_account(account_id: AccountDep, s: SessionDep):
     """Delete an account with its cash, holdings, orders, trades and history."""
+    day = get_account(s, account_id).kind == "DAY"
     if not RUN_LOCK.acquire():
         raise HTTPException(409, "a daily run is in progress, try again shortly")
     try:
-        delete_account(s, account_id)
-        s.commit()
-    except ValueError as e:  # the only account
-        s.rollback()
-        raise HTTPException(409, str(e)) from e
+        if day and not DAY_LOCK.acquire():  # the live loop works on DAY accounts
+            raise HTTPException(409, "the day-trading loop is processing a minute, "
+                                     "try again shortly")
+        try:
+            delete_account(s, account_id)
+            s.commit()
+        except ValueError as e:  # the only account
+            s.rollback()
+            raise HTTPException(409, str(e)) from e
+        finally:
+            if day:
+                DAY_LOCK.release()
     finally:
         RUN_LOCK.release()
 

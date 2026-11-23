@@ -64,6 +64,7 @@ def test_old_day_is_unavailable():
 def test_quotes_to_hits_dedupes_and_filters_price():
     gainers = [
         {"symbol": "AAA", "regularMarketPrice": 12.0, "regularMarketChangePercent": 8.0,
+         "regularMarketOpen": 11.0, "regularMarketPreviousClose": 10.0,
          "regularMarketVolume": 3_000_000, "averageDailyVolume3Month": 1_000_000, "exchange": "NMS"},
         {"symbol": "PENNY", "regularMarketPrice": 2.0, "regularMarketChangePercent": 50.0, "exchange": "NMS"},
     ]
@@ -73,6 +74,8 @@ def test_quotes_to_hits_dedupes_and_filters_price():
     ]
     hits = quotes_to_hits([("day_gainers", gainers), ("most_actives", active)], 10)
     assert [h.ticker for h in hits] == ["AAA", "BRK B"]
-    assert hits[0].gap_pct == 8.0 and hits[0].rel_volume == 3.0 and hits[0].exchange == "NASDAQ"
+    # the opening gap (open against the previous close), not the change so far
+    assert hits[0].gap_pct == 10.0 and hits[1].gap_pct is None
+    assert hits[0].rel_volume == 3.0 and hits[0].exchange == "NASDAQ"
     assert hits[0].currency == "USD" and "gainer" in hits[0].reason
     assert len(quotes_to_hits([("x", gainers + active)], 1)) == 1
