@@ -175,3 +175,12 @@ def delete_account(s: Session, account_id: int) -> None:
         s.execute(delete(model).where(model.account_id == account_id))
     s.execute(delete(Account).where(Account.id == account_id))
     s.flush()
+
+
+def unique_account_name(s: Session, base: str) -> str:
+    """`base`, else "base 2", "base 3"... whichever is free."""
+    name, n = base, 1
+    while s.scalar(select(Account.id).where(Account.name == name)) is not None:
+        n += 1
+        name = f"{base} {n}"
+    return name

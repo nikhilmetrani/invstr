@@ -1,0 +1,160 @@
+"""Strategy service: create, edit, lock, duplicate, archive, delete. Flushes, never commits."""
+from pydantic import ValidationError
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+from invstr.models import (
+    AccountStrategy,
+    Order,
+    Position,
+    Signal,
+    SignalAction,
+    Strategy,
+    Watchlist,
+    WatchlistItem,
+)
+from invstr.strategy.rules import StrategyDef
+
+MAX_NAME = 60
+
+
+class StrategyLocked(ValueError):
+    """Rules of a strategy that has traded cannot be edited."""
+
+
+class StrategyInUse(ValueError):
+    """A strategy that has traded cannot be deleted."""
+
+
+def get_strategy(s: Session, strategy_id: int) -> Strategy:
+    st = s.get(Strategy, strategy_id)
+    if st is None:
+        raise LookupError(f"strategy {strategy_id} not found")
+    return st
+
+
+def is_locked(s: Session, strategy_id: int) -> bool:
+    """Traded: it owns any position (any status) or any FILLED order."""
+    if s.scalar(select(Position.id).where(Position.strategy_id == strategy_id).limit(1)):
+        return True
+    return s.scalar(select(Order.id).where(
+        Order.strategy_id == strategy_id, Order.status == "FILLED").limit(1)) is not None
+
+
+def _clean_name(s: Session, name, exclude_id: int | None = None) -> str:
+    name = str(name).strip()
+    if not 1 <= len(name) <= MAX_NAME:
+        raise ValueError(f"name must be 1-{MAX_NAME} characters")
+    other = s.scalar(select(Strategy).where(Strategy.name == name))
+    if other is not None and other.id != exclude_id:
+        raise ValueError(f"a strategy named {name!r} already exists")
+    return name
+
+
+def _clean_definition(definition) -> dict:
+    try:
+        return StrategyDef.model_validate(definition).model_dump(mode="json")
+    except ValidationError as e:
+        raise ValueError(f"invalid strategy definition: {e}") from e
+
+
+def _clean_watchlists(s: Session, ids) -> list[int]:
+    ids = list(dict.fromkeys(int(i) for i in ids))
+    if ids:
+        known = set(s.scalars(select(Watchlist.id).where(Watchlist.id.in_(ids))))
+        missing = [i for i in ids if i not in known]
+        if missing:
+            raise ValueError(f"unknown watchlist ids: {missing}")
+    return ids
+
+
+def scanned_symbol_ids(s: Session, st: Strategy) -> set[int]:
+    """Symbols of the strategy's watchlists, or of all watchlists when it has none picked."""
+    q = select(WatchlistItem.symbol_id)
+    if st.watchlist_ids:
+        q = q.where(WatchlistItem.watchlist_id.in_(st.watchlist_ids))
+    return set(s.scalars(q))
+
+
+def create_strategy(s: Session, *, name: str, definition: dict,
+                    watchlist_ids: list[int]) -> Strategy:
+    st = Strategy(name=_clean_name(s, name), definition=_clean_definition(definition),
+                  watchlist_ids=_clean_watchlists(s, watchlist_ids), active=True, archived=False)
+    s.add(st)
+    s.flush()
+    return st
+
+
+def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
+                    definition: dict | None = None, watchlist_ids: list[int] | None = None,
+                    active: bool | None = None) -> Strategy:
+    st = get_strategy(s, strategy_id)
+    new_name = _clean_name(s, name, exclude_id=st.id) if name is not None else None
+    new_def = None
+    if definition is not None:
+        new_def = _clean_definition(definition)
+        if new_def != StrategyDef.model_validate(st.definition).model_dump(mode="json"):
+            if is_locked(s, st.id):
+                raise StrategyLocked("this strategy has traded; duplicate it to change its rules")
+        else:
+            new_def = None
+    new_lists = _clean_watchlists(s, watchlist_ids) if watchlist_ids is not None else None
+    if new_name is not None:
+        st.name = new_name
+    if new_def is not None:
+        st.definition = new_def
+    if active is not None:
+        st.active = active
+    if new_lists is not None:
+        st.watchlist_ids = new_lists
+        s.flush()
+        scanned = scanned_symbol_ids(s, st)
+        stale = select(Signal).where(Signal.strategy_id == st.id, Signal.side == "BUY",
+                                     Signal.status == "NEW")
+        for sig in s.scalars(stale):
+            if sig.symbol_id not in scanned:
+                sig.status = "SUPERSEDED"
+    s.flush()
+    return st
+
+
+def duplicate_strategy(s: Session, strategy_id: int) -> Strategy:
+    src = get_strategy(s, strategy_id)
+    name, n = f"{src.name} (copy)", 1
+    while s.scalar(select(Strategy.id).where(Strategy.name == name)) is not None:
+        n += 1
+        name = f"{src.name} (copy {n})"
+    st = Strategy(name=name, definition=dict(src.definition),
+                  watchlist_ids=list(src.watchlist_ids), active=True, archived=False)
+    s.add(st)
+    s.flush()
+    return st
+
+
+def archive_strategy(s: Session, strategy_id: int) -> Strategy:
+    st = get_strategy(s, strategy_id)
+    st.archived, st.active = True, False
+    s.flush()
+    return st
+
+
+def restore_strategy(s: Session, strategy_id: int) -> Strategy:
+    st = get_strategy(s, strategy_id)
+    st.archived, st.active = False, True
+    s.flush()
+    return st
+
+
+def delete_strategy(s: Session, strategy_id: int) -> None:
+    st = get_strategy(s, strategy_id)
+    if is_locked(s, st.id):
+        raise StrategyInUse("this strategy has traded; archive it instead")
+    sig_ids = list(s.scalars(select(Signal.id).where(Signal.strategy_id == st.id)))
+    if sig_ids:
+        s.execute(delete(SignalAction).where(SignalAction.signal_id.in_(sig_ids)))
+        s.execute(update(Order).where(Order.signal_id.in_(sig_ids)).values(signal_id=None))
+        s.execute(delete(Signal).where(Signal.id.in_(sig_ids)))
+    s.execute(update(Order).where(Order.strategy_id == st.id).values(strategy_id=None))
+    s.execute(delete(AccountStrategy).where(AccountStrategy.strategy_id == st.id))
+    s.delete(st)
+    s.flush()
