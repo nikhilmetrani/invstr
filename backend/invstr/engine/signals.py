@@ -89,7 +89,8 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
     buys of an unassigned strategy), and only active ones sell imported holdings; paused and
     archived strategies still sell the positions they own."""
     out: list[Signal] = []
-    strategies = list(s.scalars(select(Strategy).order_by(Strategy.id)))
+    strategies = list(s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")
+                                .order_by(Strategy.id)))
     symbols = {sym.id: sym for sym in universe(s)}
     pending_sell_pos = set(s.scalars(select(Order.position_id).where(
         Order.status == "PENDING", Order.side == "SELL", Order.position_id.is_not(None))))

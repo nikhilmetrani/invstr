@@ -179,7 +179,8 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
         open_ids = set(s.scalars(select(Position.symbol_id).where(Position.status == "OPEN")))
         changed = [sym for sym in changed if sym.id in open_ids]
 
-        accounts = [a.id for a in list_accounts(s)]
+        listed = list_accounts(s)  # REPLAY accounts are hidden
+        accounts = [a.id for a in listed if a.kind == "INVESTING"]  # DAY accounts trade intraday
         skip = {sym.id for sym in changed}
         for account_id in accounts:
             fill_orders_for(s, d, fx, account_id=account_id)
@@ -190,8 +191,8 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
                 notes += auto_trade(s, d, account_id=account_id)  # no-op unless auto_trade is on
             for account_id in accounts:
                 notes += evaluate_plans(s, d, account_id=account_id)
-        for account_id in accounts:
-            snapshot(s, d, fx, account_id=account_id)
+        for account in listed:
+            snapshot(s, d, fx, account_id=account.id)
 
         problems = []
         if missing:

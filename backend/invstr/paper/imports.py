@@ -12,6 +12,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr.accounts import require_investing
 from invstr.data.store import last_close_on_or_before
 from invstr.models import AccountFlow, Order, Position, Symbol
 from invstr.money import cash as to_cash
@@ -146,6 +147,7 @@ def is_empty(s: Session, account_id: int) -> bool:
 
 def import_snapshot(s: Session, *, account_id: int, rows: list[PreviewRow],
                     cash: dict[str, Decimal], on: date, replace: bool) -> None:
+    require_investing(s, account_id, "importing holdings")
     if not is_empty(s, account_id) and not replace:
         raise ValueError("account is not empty; confirm re-import")
     new = [r for r in rows if r.status in ("OK", "FLOORED")]

@@ -159,8 +159,11 @@ def log_claude(s: Session, plan: HoldingPlan, reason: str, *, today: date) -> No
 
 
 def create_plan(s: Session, *, account_id: int, symbol_id: int, today: date) -> HoldingPlan:
-    if s.get(Account, account_id) is None:
+    acc = s.get(Account, account_id)
+    if acc is None:
         raise LookupError(f"account {account_id} not found")
+    if acc.kind != "INVESTING":
+        raise ValueError("holding plans are not available for a day-trading account")
     if s.get(Symbol, symbol_id) is None:
         raise LookupError(f"symbol {symbol_id} not found")
     if s.scalar(select(HoldingPlan.id).where(HoldingPlan.account_id == account_id,
@@ -191,6 +194,8 @@ def save_plan(s: Session, plan_id: int, body: PlanBody, *, today: date) -> Holdi
     the stop of every OPEN position of that stock in the account.
     """
     plan = _get_plan(s, plan_id)
+    if s.get(Account, plan.account_id).kind != "INVESTING":
+        raise ValueError("holding plans are not available for a day-trading account")
     exits = list(s.scalars(select(PlanExit).where(PlanExit.plan_id == plan_id)))
     steps = list(s.scalars(select(PlanStep).where(PlanStep.plan_id == plan_id)))
     reviews = list(s.scalars(select(PlanReview).where(PlanReview.plan_id == plan_id)))

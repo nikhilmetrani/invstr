@@ -15,6 +15,7 @@ from sqlalchemy import (
     false,
     func,
     text,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -74,6 +75,8 @@ class Strategy(Base):
         DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=True)
     created_by: Mapped[str | None] = mapped_column(String, nullable=True)  # NULL = owner, "claude"
     reason: Mapped[str | None] = mapped_column(String, nullable=True)
+    kind: Mapped[str] = mapped_column(String, default="INVESTING",
+                                      server_default="INVESTING")  # INVESTING|DAY
 
 
 class Bar(Base):
@@ -111,6 +114,8 @@ class Account(Base):
     # The real account this one was imported from, e.g. "wealthsimple:H22766705"; NULL otherwise.
     external_ref: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
     auto_trade: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    kind: Mapped[str] = mapped_column(String, default="INVESTING",
+                                      server_default="INVESTING")  # INVESTING|DAY|REPLAY
 
 
 class AccountStrategy(Base):
@@ -159,6 +164,8 @@ class Position(Base):
     source: Mapped[str] = mapped_column(String, default="APP")  # APP|IMPORT
     created_by: Mapped[str | None] = mapped_column(String, nullable=True)  # NULL = owner, "claude"
     reason: Mapped[str | None] = mapped_column(String, nullable=True)
+    target_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # naive UTC
 
 
 class Trade(Base):
@@ -177,6 +184,8 @@ class Trade(Base):
     buy_commission_alloc: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(0))
     # SELL only: the position's avg_cost at the sell (NULL on buys and Plan 1 sells)
     avg_cost: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    # Day trades only: the fill time, naive UTC (NULL for daily trades)
+    filled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Signal(Base):
@@ -327,6 +336,99 @@ class ClaudeAction(Base):
     account_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     strategy_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     plan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class DayAccountSettings(Base):
+    __tablename__ = "day_account_settings"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    max_daily_loss_kind: Mapped[str] = mapped_column(String, default="PCT")  # CAD|PCT
+    max_daily_loss_value: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(2))
+    also_sell_on_loss_limit: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false())
+    max_trades_per_day: Mapped[int] = mapped_column(Integer, default=10)
+    max_open_positions: Mapped[int] = mapped_column(Integer, default=5)
+    max_position_pct: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(25))
+    no_buys_after: Mapped[str] = mapped_column(String, default="15:30")  # HH:MM Toronto
+    slippage_pct: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal("0.05"))
+    sell_at_close: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # When a sell_at_close change takes effect: the next close (a session date).
+    sell_at_close_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class IntradayBar(Base):
+    __tablename__ = "intraday_bars"
+    symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, primary_key=True)  # naive UTC, minute start
+    open: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    low: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String)
+
+
+class DayOrder(Base):
+    __tablename__ = "day_orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
+    symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
+    side: Mapped[str] = mapped_column(String)  # BUY|SELL
+    shares: Mapped[Decimal] = mapped_column(DecimalText)
+    order_type: Mapped[str] = mapped_column(String)  # MARKET|LIMIT
+    limit_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    stop: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    target: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    position_id: Mapped[int | None] = mapped_column(ForeignKey("positions.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String, default="PENDING")  # PENDING|FILLED|CANCELLED|REFUSED
+    placed_at: Mapped[datetime] = mapped_column(DateTime)
+    fill_after: Mapped[datetime] = mapped_column(DateTime)  # the bar it may fill on or after
+    filled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    trade_id: Mapped[int | None] = mapped_column(ForeignKey("trades.id"), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    note: Mapped[str] = mapped_column(String, default="")
+
+
+class DayEvent(Base):
+    __tablename__ = "day_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime)
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"), nullable=True)
+    strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
+    symbol_id: Mapped[int | None] = mapped_column(ForeignKey("symbols.id"), nullable=True)
+    kind: Mapped[str] = mapped_column(String)  # BUY|SELL|SKIP|LIMIT|SCAN|DATA|INFO
+    text: Mapped[str] = mapped_column(String)
+
+
+class DayScan(Base):
+    __tablename__ = "day_scans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[date] = mapped_column(Date)
+    market: Mapped[str] = mapped_column(String)  # US|CA
+    symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
+    rank: Mapped[int] = mapped_column(Integer)
+    gap_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rel_volume: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String)
+    reason: Mapped[str] = mapped_column(String, default="")
+
+
+class DayReplay(Base):
+    __tablename__ = "day_replays"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    strategy_id: Mapped[int] = mapped_column(ForeignKey("strategies.id"))
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))  # a REPLAY account
+    days: Mapped[int] = mapped_column(Integer)
+    start: Mapped[date] = mapped_column(Date)
+    end: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String, default="QUEUED")  # QUEUED|RUNNING|DONE|FAILED
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str] = mapped_column(String, default="")
+    source_note: Mapped[str] = mapped_column(String, default="")
+    created_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    reason: Mapped[str | None] = mapped_column(String, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class SettingKV(Base):

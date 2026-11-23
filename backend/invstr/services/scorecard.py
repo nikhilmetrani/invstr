@@ -31,6 +31,8 @@ OWNER_MANUAL = (Position.strategy_id.is_(None), Position.source != "IMPORT",
 
 def _block(s, where: tuple, *, today: date, trade_since: date | None,
            open_since: date | None) -> dict:
+    where = (*where, Position.account_id.in_(
+        select(Account.id).where(Account.kind == "INVESTING")))  # not day or replay accounts
     q = select(Trade).join(Position, Position.id == Trade.position_id).where(*where)
     if trade_since is not None:
         q = q.where(Trade.fill_date >= trade_since)
@@ -58,7 +60,8 @@ def _strategy_rows(s) -> dict[str, list[dict]]:
     all the owner (`owner`) or both (`mixed`)."""
     out: dict[str, list[dict]] = {"claude": [], "owner": [], "mixed": []}
     for acc in s.scalars(select(Account).where(Account.auto_trade.is_(True),
-                                               Account.platform == "Paper test")
+                                               Account.platform == "Paper test",
+                                               Account.kind == "INVESTING")
                          .order_by(Account.id)):
         made_by = {c == CLAUDE for c in s.scalars(select(Strategy.created_by).join(
             AccountStrategy, AccountStrategy.strategy_id == Strategy.id)

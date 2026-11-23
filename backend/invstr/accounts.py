@@ -1,16 +1,19 @@
+import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from invstr.calendar import is_run_day
 from invstr.models import (
     Account,
     AccountFlow,
     AccountSnapshot,
     AccountStrategy,
     CashEntry,
+    DayAccountSettings,
     HoldingPlan,
     Order,
     PlanEvent,
@@ -43,6 +46,32 @@ class AccountSettings:
     fx_fee_value: Decimal
 
 
+@dataclass(frozen=True)
+class DaySettings:
+    max_daily_loss_kind: str
+    max_daily_loss_value: Decimal
+    also_sell_on_loss_limit: bool
+    max_trades_per_day: int
+    max_open_positions: int
+    max_position_pct: Decimal
+    no_buys_after: str
+    slippage_pct: Decimal
+    sell_at_close: bool
+    sell_at_close_from: date | None
+
+
+_DAY_DEFAULTS = {
+    "max_daily_loss_kind": "PCT", "max_daily_loss_value": Decimal(2),
+    "also_sell_on_loss_limit": False, "max_trades_per_day": 10, "max_open_positions": 5,
+    "max_position_pct": Decimal(25), "no_buys_after": "15:30",
+    "slippage_pct": Decimal("0.05"), "sell_at_close": True,
+}
+_DAY_DECIMALS = ("max_daily_loss_value", "max_position_pct", "slippage_pct")
+_DAY_INTS = ("max_trades_per_day", "max_open_positions")
+_DAY_BOOLS = ("also_sell_on_loss_limit", "sell_at_close")
+_HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
 def get_account(s: Session, account_id: int) -> Account:
     acc = s.get(Account, account_id)
     if acc is None:
@@ -57,7 +86,75 @@ def account_settings(s: Session, account_id: int) -> AccountSettings:
 
 
 def list_accounts(s: Session) -> list[Account]:
-    return list(s.scalars(select(Account).order_by(Account.id)))
+    """Every account but the hidden REPLAY ones."""
+    return list(s.scalars(select(Account).where(Account.kind != "REPLAY").order_by(Account.id)))
+
+
+def require_investing(s: Session, account_id: int, what: str) -> Account:
+    """The account, or ValueError when it is a day-trading or replay account."""
+    acc = get_account(s, account_id)
+    if acc.kind != "INVESTING":
+        raise ValueError(f"{what} is not available for a day-trading account")
+    return acc
+
+
+def day_settings(s: Session, account_id: int) -> DaySettings:
+    row = s.get(DayAccountSettings, account_id)
+    if row is None:
+        raise LookupError(f"account {account_id} has no day settings")
+    return DaySettings(*(getattr(row, f) for f in DaySettings.__dataclass_fields__))
+
+
+def _clean_day(values: dict) -> dict:
+    """Validate and normalize day-setting values (only the keys given)."""
+    out = dict(values)
+    for k in _DAY_DECIMALS:
+        if k in out:
+            out[k] = _parse_decimal(k, out[k])
+    for k in _DAY_INTS:
+        if k in out and (isinstance(out[k], bool) or not isinstance(out[k], int)
+                         or out[k] < 1):
+            raise ValueError(f"{k} must be a whole number of at least 1")
+    for k in _DAY_BOOLS:
+        if k in out and not isinstance(out[k], bool):
+            raise ValueError(f"{k} must be true or false")
+    if "max_daily_loss_kind" in out and out["max_daily_loss_kind"] not in ("CAD", "PCT"):
+        raise ValueError("max_daily_loss_kind must be CAD or PCT")
+    if "max_daily_loss_value" in out and out["max_daily_loss_value"] <= _ZERO:
+        raise ValueError("max_daily_loss_value must be greater than 0")
+    if "max_position_pct" in out and not _ZERO < out["max_position_pct"] <= _HUNDRED:
+        raise ValueError("max_position_pct must be in (0, 100]")
+    if "slippage_pct" in out and not _ZERO <= out["slippage_pct"] < _HUNDRED:
+        raise ValueError("slippage_pct must be in [0, 100)")
+    if "no_buys_after" in out and not _HHMM.fullmatch(str(out["no_buys_after"])):
+        raise ValueError("no_buys_after must be a time like 15:30")
+    return out
+
+
+def _next_session(today: date) -> date:
+    d = today + timedelta(days=1)
+    while not is_run_day(d):
+        d += timedelta(days=1)
+    return d
+
+
+def update_day_settings(s: Session, account_id: int, *, today: date | None = None,
+                        **changes) -> DaySettings:
+    """Change a day account's settings. A change to sell_at_close takes effect at the next
+    close: sell_at_close_from becomes the next session date after `today`. Flushes."""
+    unknown = set(changes) - set(_DAY_DEFAULTS)
+    if unknown:
+        raise ValueError(f"unknown day setting: {min(unknown)}")
+    row = s.get(DayAccountSettings, account_id)
+    if row is None:
+        raise LookupError(f"account {account_id} has no day settings")
+    clean = _clean_day(changes)
+    if "sell_at_close" in clean and clean["sell_at_close"] != row.sell_at_close:
+        row.sell_at_close_from = _next_session(today or date.today())
+    for k, v in clean.items():
+        setattr(row, k, v)
+    s.flush()
+    return day_settings(s, account_id)
 
 
 def _clean_name(s: Session, name, exclude_id: int | None = None) -> str:
@@ -126,7 +223,15 @@ def update_account(s: Session, account_id: int, **changes) -> Account:
 
 
 def set_account_strategies(s: Session, account_id: int, strategy_ids: list[int]) -> None:
-    get_account(s, account_id)
+    acc = get_account(s, account_id)
+    want = "DAY" if acc.kind in ("DAY", "REPLAY") else "INVESTING"
+    for sid in set(strategy_ids):
+        st = s.get(Strategy, sid)
+        if st is None or st.kind == want:
+            continue
+        if want == "DAY":
+            raise ValueError(f"{st.name} is an investment strategy")
+        raise ValueError(f"{st.name} is a day-trading strategy")
     s.execute(delete(AccountStrategy).where(AccountStrategy.account_id == account_id))
     for sid in set(strategy_ids):
         s.add(AccountStrategy(account_id=account_id, strategy_id=sid))
@@ -141,18 +246,33 @@ def account_strategy_ids(s: Session, account_id: int) -> set[int]:
 
 def create_account(s: Session, name: str, platform: str = "",
                    starting_cash_cad: Decimal | None = None,
-                   on: date | None = None) -> Account:
-    """New account with account 1's settings and the RSI strategy; optional starting deposit."""
+                   on: date | None = None, kind: str = "INVESTING",
+                   day_settings: dict | None = None) -> Account:
+    """New account with account 1's settings and the RSI strategy; optional starting deposit.
+
+    A DAY or REPLAY account gets day settings (defaults, then `day_settings`) and no RSI
+    strategy; a DAY account's risk per trade starts at 0.5%."""
+    if kind not in ("INVESTING", "DAY", "REPLAY"):
+        raise ValueError("kind must be INVESTING, DAY or REPLAY")
+    if kind == "INVESTING" and day_settings:
+        raise ValueError("day settings are only for day-trading accounts")
     name = _clean_name(s, name)
+    extra = _clean_day(day_settings or {}) if kind != "INVESTING" else {}
+    if set(extra) - set(_DAY_DEFAULTS):
+        raise ValueError(f"unknown day setting: {min(set(extra) - set(_DAY_DEFAULTS))}")
     template = s.get(Account, 1)
     copied = {} if template is None else {
         k: getattr(template, k) for k in (*_DECIMAL_FIELDS, "fx_fee_kind")
     }
-    acc = Account(name=name, platform=platform, **copied)
+    if kind != "INVESTING":
+        copied["risk_pct"] = Decimal("0.5")
+    acc = Account(name=name, platform=platform, kind=kind, **copied)
     s.add(acc)
     s.flush()
+    if kind != "INVESTING":
+        s.add(DayAccountSettings(account_id=acc.id, **{**_DAY_DEFAULTS, **extra}))
     rsi = s.scalar(select(Strategy).where(Strategy.name == RSI_STRATEGY_NAME))
-    if rsi is not None:
+    if rsi is not None and kind == "INVESTING":
         s.add(AccountStrategy(account_id=acc.id, strategy_id=rsi.id))
     if starting_cash_cad is not None:
         s.add(CashEntry(account_id=acc.id, date=on or date.today(), currency="CAD",
@@ -187,7 +307,7 @@ def delete_account(s: Session, account_id: int) -> None:
     s.execute(delete(CashEntry).where(CashEntry.account_id == account_id))
     s.execute(delete(Trade).where(Trade.position_id.in_(pos_ids)))
     s.execute(delete(Position).where(Position.account_id == account_id))
-    for model in (AccountSnapshot, AccountFlow, AccountStrategy):
+    for model in (AccountSnapshot, AccountFlow, AccountStrategy, DayAccountSettings):
         s.execute(delete(model).where(model.account_id == account_id))
     s.execute(delete(Account).where(Account.id == account_id))
     s.flush()

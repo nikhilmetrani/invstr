@@ -54,15 +54,23 @@ def _clean_name(s: Session, name, exclude_id: int | None = None) -> str:
     return name
 
 
-def clean_definition(definition) -> dict:
+def clean_definition(definition, kind: str = "INVESTING") -> dict:
+    if kind == "DAY":  # Task 3 replaces this with DayStrategyDef validation
+        if not isinstance(definition, dict):
+            raise ValueError("invalid strategy definition: expected an object")
+        return dict(definition)
+    if kind != "INVESTING":
+        raise ValueError("kind must be INVESTING or DAY")
     try:
         return StrategyDef.model_validate(definition).model_dump(mode="json")
     except ValidationError as e:
         raise ValueError(f"invalid strategy definition: {e}") from e
 
 
-def _normalized(definition: dict) -> dict:
+def _normalized(definition: dict, kind: str = "INVESTING") -> dict:
     """Stored definition in normalized form; the raw dict if it no longer validates."""
+    if kind == "DAY":
+        return definition
     try:
         return StrategyDef.model_validate(definition).model_dump(mode="json")
     except ValidationError:
@@ -95,8 +103,9 @@ def _clean_reason(reason: str | None) -> str | None:
 
 def create_strategy(s: Session, *, name: str, definition: dict,
                     watchlist_ids: list[int], created_by: str | None = None,
-                    reason: str | None = None) -> Strategy:
-    st = Strategy(name=_clean_name(s, name), definition=clean_definition(definition),
+                    reason: str | None = None, kind: str = "INVESTING") -> Strategy:
+    st = Strategy(name=_clean_name(s, name), definition=clean_definition(definition, kind),
+                  kind=kind,
                   watchlist_ids=_clean_watchlists(s, watchlist_ids), active=True, archived=False,
                   created_by=created_by, reason=_clean_reason(reason))
     s.add(st)
@@ -113,8 +122,8 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
     new_name = _clean_name(s, name, exclude_id=st.id) if name is not None else None
     new_def = None
     if definition is not None:
-        new_def = clean_definition(definition)
-        if new_def != _normalized(st.definition):
+        new_def = clean_definition(definition, st.kind)
+        if new_def != _normalized(st.definition, st.kind):
             if is_locked(s, st.id):
                 raise StrategyLocked("this strategy has traded; duplicate it to change its rules")
         else:
@@ -151,7 +160,7 @@ def duplicate_strategy(s: Session, strategy_id: int, *, created_by: str | None =
         n += 1
     st = Strategy(name=name, definition=deepcopy(src.definition),
                   watchlist_ids=list(src.watchlist_ids), active=True, archived=False,
-                  created_by=created_by, reason=_clean_reason(reason))
+                  created_by=created_by, reason=_clean_reason(reason), kind=src.kind)
     s.add(st)
     s.flush()
     return st

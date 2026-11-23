@@ -87,7 +87,7 @@ def _compare_row(s, acc: Account) -> dict:
 
 
 def compare_rows(s, *, include_all: bool, today: date) -> list[dict]:
-    q = select(Account).order_by(Account.id)
+    q = select(Account).where(Account.kind == "INVESTING").order_by(Account.id)
     if not include_all:
         q = q.where(Account.auto_trade.is_(True))
     return jsonable([_compare_row(s, a) for a in s.scalars(q)])

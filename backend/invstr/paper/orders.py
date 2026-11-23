@@ -16,7 +16,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invstr.accounts import account_settings, account_strategy_ids
+from invstr.accounts import account_settings, account_strategy_ids, get_account
 from invstr.calendar import next_fill_date
 from invstr.data.store import FxResult, bar_on
 from invstr.data.types import Bar
@@ -163,6 +163,8 @@ def _default_stop_pct(s: Session, sig: Signal | None, account_stop_pct: Decimal)
 
 def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime) -> Order:
     """Record a PENDING order to fill from the next session's bar. Only flushes."""
+    if get_account(s, account_id).kind != "INVESTING":
+        raise ValueError("day-trading accounts use bracket orders")
     settings = account_settings(s, account_id)
     sym = s.get(Symbol, req.symbol_id)
     if sym is None:
