@@ -23,6 +23,7 @@ from invstr.models import (
     Account,
     AccountSnapshot,
     CashEntry,
+    HoldingPlan,
     Position,
     Run,
     Signal,
@@ -31,6 +32,7 @@ from invstr.models import (
 )
 from invstr.money import cash, px
 from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
+from invstr.paper.plans import attention
 from invstr.paper.valuation import account_value, since_start_pct
 from invstr.strategy.rules import StrategyDef
 
@@ -206,4 +208,7 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
         "positions": open_position_views(s, today, account_id=account_id),
         "pending_orders": pending_order_views(s, account_id=account_id),
         "recent_closed": recent_closed_views(s, today, account_id=account_id),
+        "plan_attention": attention(s, account_id, today),
+        "plan_symbol_ids": list(s.scalars(select(HoldingPlan.symbol_id).where(
+            HoldingPlan.account_id == account_id).order_by(HoldingPlan.symbol_id))),
     })
