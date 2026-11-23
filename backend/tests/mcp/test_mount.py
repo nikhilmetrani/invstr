@@ -44,3 +44,16 @@ def test_read_mode_hides_write_tools_and_off_builds_nothing(tmp_path):
     assert "get_account" in tool_names(build_mcp(app.state, "read"))
     assert not any(n.startswith(("place_", "create_", "confirm_"))
                    for n in tool_names(build_mcp(app.state, "read")))
+
+
+def test_requests_with_an_origin_header_are_refused(tmp_path):
+    """Browsers send Origin; mcp-remote does not. A web page must not drive the tools."""
+    app = make_app(tmp_path, mcp="write", static_dir=_spa(tmp_path))
+    with TestClient(app, base_url="http://192.168.1.50:8000") as c:
+        r = c.post("/mcp", json=INIT, headers={**HEADERS, "Origin": "http://192.168.1.50:8000"})
+        assert r.status_code == 403
+        r = c.post("/mcp/", json=INIT, headers={**HEADERS, "Origin": "http://evil.example"})
+        assert r.status_code == 403
+        assert c.post("/mcp", json=INIT, headers=HEADERS).status_code == 200
+        # the web app itself is unaffected
+        assert c.get("/api/accounts", headers={"Origin": "http://192.168.1.50:8000"}).status_code == 200

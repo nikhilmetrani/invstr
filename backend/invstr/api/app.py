@@ -11,7 +11,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from mcp.server.transport_security import TransportSecuritySettings
 
 from invstr.api import (
@@ -144,6 +144,25 @@ def _mount_mcp(app: FastAPI, server) -> None:
         stateless_http=True, transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=False))
     app.router.routes.extend(mcp_app.routes)
+    app.add_middleware(_RefuseBrowserOrigin)
+
+
+class _RefuseBrowserOrigin:
+    """403 for any /mcp request carrying an Origin header. Browsers send Origin (on every
+    POST); the stdio bridge Claude Desktop uses does not. So a web page open on the home
+    network cannot drive the tools, write tools included. Pure ASGI: it leaves the MCP
+    server's streamed responses alone."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if (scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp"
+                and any(k == b"origin" for k, _ in scope["headers"])):
+            await PlainTextResponse("requests from a browser are not accepted",
+                                    status_code=403)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 def _mount_spa(app: FastAPI, root: Path) -> None:

@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import csv
 import io
-import logging
-import threading
 from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
@@ -13,12 +11,16 @@ from sqlalchemy.orm import Session
 
 from invstr.api.deps import SessionDep
 from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
-from invstr.calendar import latest_completed_session
 from invstr.data.types import SourceUnavailable
-from invstr.engine.daily_run import RUN_LOCK, backfill_bars, refresh_latest_signals
 from invstr.models import Strategy, Symbol, Watchlist, WatchlistItem
+from invstr.services.watchlists import (
+    add_to_watchlist,
+    find_or_create_symbol,
+    get_watchlist,
+    remove_from_watchlist,
+    start_backfill,
+)
 
-log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 CURRENCIES = {"CAD", "USD"}
 
@@ -36,34 +38,10 @@ def _watchlist_view(s: Session, wl: Watchlist) -> dict:
 
 
 def _get(s: Session, watchlist_id: int) -> Watchlist:
-    wl = s.get(Watchlist, watchlist_id)
-    if wl is None:
-        raise HTTPException(404, "watchlist not found")
-    return wl
-
-
-def _find_or_create_symbol(s: Session, ticker: str, currency: str, exchange: str = "",
-                           con_id: int | None = None) -> Symbol:
-    sym = s.scalar(select(Symbol).where(Symbol.ticker == ticker, Symbol.currency == currency))
-    if sym is None:
-        sym = Symbol(ticker=ticker, currency=currency, exchange=exchange, con_id=con_id,
-                     name=ticker)
-        s.add(sym)
-        s.flush()
-    else:
-        if not sym.exchange and exchange:
-            sym.exchange = exchange
-        if sym.con_id is None and con_id is not None:
-            sym.con_id = con_id
-    return sym
-
-
-def _add_item(s: Session, wl: Watchlist, sym: Symbol) -> bool:
-    if s.get(WatchlistItem, (wl.id, sym.id)) is not None:
-        return False
-    s.add(WatchlistItem(watchlist_id=wl.id, symbol_id=sym.id))
-    s.flush()
-    return True
+    try:
+        return get_watchlist(s, watchlist_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @router.get("/watchlists")
@@ -104,20 +82,20 @@ def delete_watchlist(watchlist_id: int, s: SessionDep):
 @router.post("/watchlists/{watchlist_id}/items", status_code=201)
 def add_item(watchlist_id: int, body: SymbolBody, request: Request, s: SessionDep):
     wl = _get(s, watchlist_id)
-    sym = _find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
-    if _add_item(s, wl, sym):
+    sym = find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
+    if add_to_watchlist(s, wl, sym):
         s.commit()
-        start_backfill(request, [sym.id])
+        start_backfill(request.app.state, [sym.id])
     return jsonable(_watchlist_view(s, wl))
 
 
 @router.delete("/watchlists/{watchlist_id}/items/{symbol_id}")
 def remove_item(watchlist_id: int, symbol_id: int, s: SessionDep):
     wl = _get(s, watchlist_id)
-    item = s.get(WatchlistItem, (wl.id, symbol_id))
-    if item is None:
-        raise HTTPException(404, "symbol is not on this watchlist")
-    s.delete(item)
+    try:
+        remove_from_watchlist(s, wl, symbol_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
     s.commit()
     return jsonable(_watchlist_view(s, wl))
 
@@ -149,15 +127,15 @@ def import_csv(watchlist_id: int, body: Annotated[bytes, Body(media_type="text/c
         elif ccy not in CURRENCIES:
             skipped.append({"row": n, "reason": f"unsupported currency {ccy or '(blank)'!r}"})
         else:
-            sym = _find_or_create_symbol(s, ticker, ccy, r.get("exchange", ""))
-            if _add_item(s, wl, sym):
+            sym = find_or_create_symbol(s, ticker, ccy, r.get("exchange", ""))
+            if add_to_watchlist(s, wl, sym):
                 added += 1
                 new_ids.append(sym.id)
             else:
                 skipped.append({"row": n, "reason": "already on this watchlist"})
     s.commit()
     if new_ids:
-        start_backfill(request, new_ids)
+        start_backfill(request.app.state, new_ids)
     return {"added": added, "skipped": skipped}
 
 
@@ -173,40 +151,6 @@ def search_symbols(request: Request, q: str = Query(min_length=1)):
              "con_id": r.con_id} for r in refs]
 
 
-def start_backfill(request: Request, symbol_ids: list[int]) -> None:
-    """In a background thread, fetch history for these symbols if they have none, then
-    evaluate signals on the latest run day's close, so a stock just added to a watchlist
-    shows its signal now and the ticket has a price.
-
-    Skipped if a run holds RUN_LOCK (the fetch uses the runs' sources and client id); the
-    run's own catch-up backfills symbols without bars and refreshes signals when it ends."""
-    state = request.app.state
-    now = state.clock()
-
-    def work() -> None:
-        if not RUN_LOCK.acquire():
-            log.info("bar backfill skipped: a run is in progress")
-            return
-        try:
-            through = latest_completed_session(now)
-            if through is None:
-                return
-            with state.session_factory() as s:
-                syms = [sym for i in symbol_ids if (sym := s.get(Symbol, i)) is not None]
-                backfill_bars(s, syms, through, state.sources)
-                s.commit()
-                refresh_latest_signals(s)
-                s.commit()
-        except Exception:
-            log.exception("bar backfill crashed")
-        finally:
-            RUN_LOCK.release()
-
-    thread = threading.Thread(target=work, name="bar-backfill", daemon=True)
-    state.backfill_thread = thread
-    thread.start()
-
-
 @router.post("/symbols")
 def upsert_symbol(body: SymbolBody, request: Request, response: Response, s: SessionDep):
     """Resolve a search result to a Symbol row without touching any watchlist.
@@ -214,9 +158,9 @@ def upsert_symbol(body: SymbolBody, request: Request, response: Response, s: Ses
     A new symbol's price history is fetched in the background."""
     existed = s.scalar(select(Symbol.id).where(
         Symbol.ticker == body.ticker, Symbol.currency == body.currency)) is not None
-    sym = _find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
+    sym = find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
     s.commit()
     if not existed:
-        start_backfill(request, [sym.id])
+        start_backfill(request.app.state, [sym.id])
     response.status_code = 200 if existed else 201
     return jsonable(_symbol_view(sym))

@@ -7,7 +7,14 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
+from invstr.accounts import (
+    create_account,
+    set_account_strategies,
+    unique_account_name,
+    update_account,
+)
 from invstr.api.schemas import jsonable
+from invstr.app_settings import get_app_settings
 from invstr.models import (
     Account,
     AccountSnapshot,
@@ -19,7 +26,7 @@ from invstr.models import (
 )
 from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
 from invstr.paper.valuation import account_value, fx_on_or_before, holdings_value_cad
-from invstr.strategies import is_locked
+from invstr.strategies import get_strategy, is_locked
 
 
 def _open_value_cad(s, positions: list[Position], d: date) -> Decimal | None:
@@ -84,3 +91,31 @@ def compare_rows(s, *, include_all: bool, today: date) -> list[dict]:
     if not include_all:
         q = q.where(Account.auto_trade.is_(True))
     return jsonable([_compare_row(s, a) for a in s.scalars(q)])
+
+
+class StrategyNotRunnable(ValueError):
+    """An archived or paused strategy cannot be tested."""
+
+
+def strategy_test_plan(s, strategy_id: int, *, name: str | None = None,
+                       starting_cash_cad: Decimal | None = None) -> tuple[Strategy, str, Decimal]:
+    """(strategy, account name, starting cash) a test would use. Raises LookupError for an
+    unknown strategy and StrategyNotRunnable for an archived or paused one."""
+    st = get_strategy(s, strategy_id)
+    if st.archived:
+        raise StrategyNotRunnable("this strategy is archived; restore it first")
+    if not st.active:
+        raise StrategyNotRunnable("this strategy is paused; resume it first")
+    cash_cad = starting_cash_cad or get_app_settings(s).starting_cash_cad
+    return st, unique_account_name(s, name or st.name), cash_cad
+
+
+def start_strategy_test(s, strategy_id: int, *, name: str | None = None,
+                        starting_cash_cad: Decimal | None = None, today: date) -> Account:
+    """A new paper test account running only this strategy, auto trading on. Flushes."""
+    st, acc_name, cash_cad = strategy_test_plan(s, strategy_id, name=name,
+                                                starting_cash_cad=starting_cash_cad)
+    acc = create_account(s, acc_name, platform="Paper test", starting_cash_cad=cash_cad, on=today)
+    set_account_strategies(s, acc.id, [st.id])
+    update_account(s, acc.id, auto_trade=True)
+    return acc

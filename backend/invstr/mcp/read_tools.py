@@ -8,14 +8,14 @@ from datetime import timedelta
 from mcp.server.mcpserver import MCPServer
 from sqlalchemy import func, select
 
-from invstr.accounts import get_account
 from invstr.api.schemas import jsonable, open_position_views, pending_order_views, trade_view
 from invstr.data.store import get_frame
 from invstr.engine.signals import fundable_flags, visible_signals
-from invstr.mcp.common import today, with_session
+from invstr.mcp.common import find_symbol, get_account_row, today, with_session
 from invstr.models import (
     Account,
     AccountSnapshot,
+    CashEntry,
     HoldingPlan,
     Position,
     Signal,
@@ -37,7 +37,6 @@ MAX_DAYS = 3650
 MAX_ROWS = 500
 MAX_SESSIONS = 400
 WARMUP = 200  # sessions before the first returned one, so the longest average is filled in
-SIGNAL_LIMIT = 200
 
 # What the strategy rules can be built from, at the periods people reach for.
 INDICATORS: dict[str, Operand] = {
@@ -122,6 +121,26 @@ def register_read_tools(server: MCPServer, state) -> None:
         return run(go)
 
     @server.tool()
+    def get_cash_ledger(account_id: int, days: int = 90, limit: int = 100,
+                        offset: int = 0) -> dict:
+        """Cash entries of an account (deposits, buys, sells, FX conversions and charges,
+        commissions), newest first, from the last `days` days (default 90). Amounts are signed
+        in the entry's currency. Paged by `limit` (default 100, max 500) and `offset`; `total`
+        counts all in the window."""
+        def go(s):
+            get_account_row(s, account_id)
+            since = today(state) - timedelta(days=_clamp(days, 1, MAX_DAYS))
+            where = (CashEntry.account_id == account_id, CashEntry.date >= since)
+            total = s.scalar(select(func.count()).select_from(CashEntry).where(*where))
+            rows = s.scalars(select(CashEntry).where(*where)
+                             .order_by(CashEntry.date.desc(), CashEntry.id.desc())
+                             .limit(_clamp(limit, 1, MAX_ROWS)).offset(max(offset, 0)))
+            return jsonable({"total": total, "offset": max(offset, 0), "entries": [
+                {"id": e.id, "date": e.date, "currency": e.currency, "amount": e.amount,
+                 "kind": e.kind, "trade_id": e.trade_id, "note": e.note} for e in rows]})
+        return run(go)
+
+    @server.tool()
     def get_value_history(account_id: int, days: int = 90) -> dict:
         """Daily value of an account (CAD) with net deposits, oldest first, last `days` days
         (default 90, max 3650)."""
@@ -158,18 +177,23 @@ def register_read_tools(server: MCPServer, state) -> None:
 
     @server.tool()
     def get_signals(days: int = 5, strategy_id: int | None = None,
-                    account_id: int | None = None) -> dict:
-        """Signals of the last `days` days (default 5), strongest first, optionally for one
-        strategy. For each account (or just `account_id`): ACTED (bought or sold), SKIPPED,
-        AVAILABLE (can still be acted on), UNFUNDED (with the reason: NO_CASH, NO_ROOM, or
-        none when it cannot be sized) or NOT_AVAILABLE (strategy not assigned, already held, ...)."""
+                    account_id: int | None = None, limit: int = 100, offset: int = 0) -> dict:
+        """Signals of the last `days` days (default 5), newest and strongest first, optionally
+        for one strategy. Paged by `limit` (default 100, max 500) and `offset`; `total` counts
+        all in the window. For each account (or just `account_id`): ACTED (bought or sold),
+        SKIPPED, AVAILABLE (can still be acted on), UNFUNDED (with the reason: NO_CASH,
+        NO_ROOM, or none when it cannot be sized) or NOT_AVAILABLE (strategy not assigned,
+        already held, ...)."""
         def go(s):
             d = today(state)
-            q = select(Signal).where(Signal.run_date >= d - timedelta(days=_clamp(days, 0, 400)))
+            where = [Signal.run_date >= d - timedelta(days=_clamp(days, 0, 400))]
             if strategy_id is not None:
-                q = q.where(Signal.strategy_id == strategy_id)
-            sigs = list(s.scalars(q.order_by(Signal.run_date.desc(), Signal.rank_score.desc(),
-                                             Signal.id).limit(SIGNAL_LIMIT)))
+                where.append(Signal.strategy_id == strategy_id)
+            total = s.scalar(select(func.count()).select_from(Signal).where(*where))
+            sigs = list(s.scalars(
+                select(Signal).where(*where)
+                .order_by(Signal.run_date.desc(), Signal.rank_score.desc(), Signal.id)
+                .limit(_clamp(limit, 1, MAX_ROWS)).offset(max(offset, 0))))
             if account_id is not None:
                 get_account_row(s, account_id)
             accounts = list(s.scalars(select(Account).where(
@@ -206,7 +230,7 @@ def register_read_tools(server: MCPServer, state) -> None:
                     "currency": sym.currency, "side": sig.side, "close": sig.close,
                     "indicator_value": sig.indicator_value, "rank_score": sig.rank_score,
                     "status": sig.status, "late": sig.late, "accounts": states})
-            return jsonable({"signals": out})
+            return jsonable({"total": total, "offset": max(offset, 0), "signals": out})
         return run(go)
 
     @server.tool()
@@ -229,7 +253,7 @@ def register_read_tools(server: MCPServer, state) -> None:
         since low over 20 sessions; adjusted prices). Last `sessions` sessions (default 60,
         max 400), oldest first."""
         def go(s):
-            sym = _find_symbol(s, ticker_or_symbol_id)
+            sym = find_symbol(s, ticker_or_symbol_id)
             n = _clamp(sessions, 1, MAX_SESSIONS)
             df = get_frame(s, sym.id, today(state), lookback=n + WARMUP)
             series = {name: operand_series(op, df) for name, op in INDICATORS.items()}
@@ -250,26 +274,3 @@ def register_read_tools(server: MCPServer, state) -> None:
         """The data gateway, the latest daily run (and whether one is running now) and any
         run problems."""
         return run(lambda s: status_view(state, s))
-
-
-def get_account_row(s, account_id: int) -> None:
-    """Raise LookupError("account N not found") for an unknown account."""
-    get_account(s, account_id)
-
-
-def _find_symbol(s, ref: int | str) -> Symbol:
-    if isinstance(ref, str):
-        found = list(s.scalars(select(Symbol).where(
-            func.upper(Symbol.ticker) == ref.strip().upper()).order_by(Symbol.id)))
-        if len(found) > 1:
-            options = ", ".join(f"{x.id}: {x.ticker} {x.exchange} {x.currency}" for x in found)
-            raise ValueError(f"several stocks match {ref!r}; pass the symbol id ({options})")
-        if found:
-            return found[0]
-        if not ref.strip().isdigit():
-            raise ValueError(f"no stock {ref!r} is stored")
-        ref = int(ref)
-    sym = s.get(Symbol, ref)
-    if sym is None:
-        raise ValueError(f"no stock {ref!r} is stored")
-    return sym

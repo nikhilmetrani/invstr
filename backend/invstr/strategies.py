@@ -54,7 +54,7 @@ def _clean_name(s: Session, name, exclude_id: int | None = None) -> str:
     return name
 
 
-def _clean_definition(definition) -> dict:
+def clean_definition(definition) -> dict:
     try:
         return StrategyDef.model_validate(definition).model_dump(mode="json")
     except ValidationError as e:
@@ -96,7 +96,7 @@ def _clean_reason(reason: str | None) -> str | None:
 def create_strategy(s: Session, *, name: str, definition: dict,
                     watchlist_ids: list[int], created_by: str | None = None,
                     reason: str | None = None) -> Strategy:
-    st = Strategy(name=_clean_name(s, name), definition=_clean_definition(definition),
+    st = Strategy(name=_clean_name(s, name), definition=clean_definition(definition),
                   watchlist_ids=_clean_watchlists(s, watchlist_ids), active=True, archived=False,
                   created_by=created_by, reason=_clean_reason(reason))
     s.add(st)
@@ -113,7 +113,7 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
     new_name = _clean_name(s, name, exclude_id=st.id) if name is not None else None
     new_def = None
     if definition is not None:
-        new_def = _clean_definition(definition)
+        new_def = clean_definition(definition)
         if new_def != _normalized(st.definition):
             if is_locked(s, st.id):
                 raise StrategyLocked("this strategy has traded; duplicate it to change its rules")

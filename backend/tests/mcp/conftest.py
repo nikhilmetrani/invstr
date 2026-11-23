@@ -32,7 +32,7 @@ def make_app(tmp_path, **cfg):
     return create_app(config, sources=[], start_jobs=False, clock=lambda: NOW)
 
 
-def call(server, name, **args):
+def call(server, name, /, **args):
     """Call a tool through the SDK's in-memory client; returns (is_error, parsed JSON or text)."""
     from mcp.client import Client
 

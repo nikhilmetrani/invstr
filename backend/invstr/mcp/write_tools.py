@@ -1,0 +1,518 @@
+"""Write tools: what Claude can change, each in two steps.
+
+Called without `token`, a tool runs the change in a session it rolls back and returns a
+preview: a one-line `summary` with the numbers, `details`, `warnings` and a `token`. Called
+again with the same arguments plus that `token` and `summary`, it runs the change again and
+commits it only if the summary comes out the same; otherwise it returns a fresh preview.
+Running the real change for the preview means the preview refuses exactly what the change
+would. Everything Claude creates is marked `created_by="claude"` with its reason (orders,
+strategies), and a plan change is logged as a CLAUDE plan event.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from sqlalchemy import select
+
+from invstr import strategies
+from invstr.accounts import get_account
+from invstr.api.schemas import SymbolBody, jsonable
+from invstr.engine.daily_run import RUN_LOCK
+from invstr.mcp import confirm
+from invstr.mcp.common import find_symbol, today, with_session
+from invstr.models import (
+    Account,
+    Bar,
+    HoldingPlan,
+    Order,
+    PlanExit,
+    PlanReview,
+    PlanStep,
+    Position,
+    Symbol,
+    Watchlist,
+)
+from invstr.money import D, cash, px, qty_str
+from invstr.paper import plans
+from invstr.paper.orders import MAX_REASON, OrderRequest, cancel_order, place_order
+from invstr.paper.plan_templates import plan_templates
+from invstr.services import watchlists
+from invstr.services.orders import preview_order
+from invstr.services.strategies import start_strategy_test as start_test
+from invstr.services.strategies import strategy_test_plan
+from invstr.strategy.text import describe_conditions, describe_strategy
+
+CLAUDE = "claude"
+BUSY = "a daily run is in progress, try again shortly"
+LINKED = "This account is linked to Wealthsimple; the next import replaces its holdings and cash."
+STALE = ("this token is unknown, expired, already used or was issued for other arguments; "
+         "preview again")
+TWO_STEP = (
+    "\n\nTwo steps: call without `token` to get a preview (nothing is saved): a `summary`, "
+    "`details`, `warnings` and a `token` valid 10 minutes. Show the owner the summary. To apply, "
+    "call again with exactly the same arguments plus `token` and `summary` (the preview's "
+    "summary, unchanged). If the result has `changed: true`, something moved since the "
+    "preview: show the new summary and confirm with the new token. `reason` (required, at most "
+    "200 characters) says why; it is shown next to the change in the app.")
+
+
+@dataclass
+class Preview:
+    text: str
+    details: dict = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def summary(self) -> str:
+        out = self.text + "."
+        if self.warnings:
+            out += " Warnings: " + "; ".join(w.rstrip(".") for w in self.warnings) + "."
+        return out
+
+
+@dataclass
+class Outcome:
+    preview: Preview
+    result: dict = field(default_factory=dict)
+    after_commit: Callable[[], None] | None = None
+
+
+def _money(v, currency: str = "CAD") -> str:
+    """C$1,275.40 / US$12.3456 (4 places only when cents would hide them)."""
+    v = D(v)
+    sign, v = ("-" if v < 0 else ""), abs(v)
+    body = f"{v:,.2f}" if v == v.quantize(Decimal("0.01")) else f"{v:,.4f}"
+    return f"{sign}{'US$' if currency == 'USD' else 'C$'}{body}"
+
+
+def _opt_money(v, currency: str = "CAD") -> str:
+    return "none" if v is None else _money(v, currency)
+
+
+def _linked(acc: Account) -> list[str]:
+    return [LINKED] if acc.external_ref else []
+
+
+def _check_reason(reason: str) -> None:
+    if not reason or not reason.strip():
+        raise ToolError("reason is required: one short line saying why")
+    if len(reason) > MAX_REASON:
+        raise ToolError(f"reason can be at most {MAX_REASON} characters")
+
+
+def _preview_out(tool: str, args: dict, p: Preview) -> dict:
+    return {"preview": True, "summary": p.summary, "details": jsonable(p.details),
+            "warnings": p.warnings, "token": confirm.issue(tool, args, p.summary)}
+
+
+def two_step(state, tool: str, args: dict, token: str | None, summary: str | None,
+             act: Callable) -> dict:
+    """Preview (`token` None) or confirm a write. `act(s) -> Outcome` makes the change
+    (flushing only) and describes it; it runs for the preview too, in a rolled-back session."""
+    _check_reason(args["reason"])
+    if token is None:
+        if RUN_LOCK.locked():
+            raise ToolError(BUSY)
+        return _preview_out(tool, args, with_session(state, act, commit=False).preview)
+    if summary is None:
+        raise ToolError("confirming needs the preview's summary as well as its token")
+    if not RUN_LOCK.acquire():
+        raise ToolError(BUSY)
+    try:
+        stored = confirm.take(token, tool, args)
+        if stored is None:
+            raise ToolError(STALE)
+        if summary != stored:
+            raise ToolError("the summary does not match the preview's; preview again")
+        out = with_session(state, act, commit=lambda o: o.preview.summary == stored)
+    finally:
+        RUN_LOCK.release()
+    if out.preview.summary != stored:
+        return {"applied": False, "changed": True, **_preview_out(tool, args, out.preview)}
+    if out.after_commit is not None:
+        out.after_commit()
+    return {"applied": True, "summary": stored, **out.result}
+
+
+# --- descriptions -------------------------------------------------------------------------
+
+
+def _watchlists_text(s, ids: list[int] | None) -> str:
+    if not ids:
+        return "scans all watchlists"
+    names = [f'"{wl.name}"' for i in ids if (wl := s.get(Watchlist, i)) is not None]
+    return "scans watchlists " + ", ".join(names)
+
+
+def _trigger_text(t: dict, currency: str) -> str:
+    kind = t["kind"]
+    if kind == "PRICE":
+        return f"price {t['op']} {_money(t['value'], currency)}"
+    if kind == "RULES":
+        return describe_conditions(t["conditions"])
+    if kind == "DATE":
+        return f"on {t['on']}"
+    return f'after "{t["text"]}"'
+
+
+def _step_text(kind: str, amount, trigger: dict, currency: str) -> str:
+    size = f"{qty_str(amount)} shares" if kind == "SHARES" else _money(amount)
+    return f"{size} when {_trigger_text(trigger, currency)}"
+
+
+def _review_text(on, note: str) -> str:
+    return f'{on} "{note}"' if note else str(on)
+
+
+def _items_changes(what: str, old_rows: list, new_items: list, text_of_row,
+                   text_of_item) -> list[str]:
+    """`what` added / changed / removed, matching the editor's items to the rows by id."""
+    by_id = {r.id: r for r in old_rows}
+    out = []
+    for x in new_items:
+        new = text_of_item(x)
+        if x.id is None or x.id not in by_id:
+            out.append(f"{what} added: {new}")
+        elif (old := text_of_row(by_id[x.id])) != new:
+            out.append(f"{what} changed: {old} → {new}")
+    kept = {x.id for x in new_items}
+    out += [f"{what} removed: {text_of_row(r)}" for r in old_rows if r.id not in kept]
+    return out
+
+
+def _plan_changes(s, plan: HoldingPlan | None, body: plans.PlanBody, sym: Symbol,
+                  account_id: int) -> list[str]:
+    cur = sym.currency
+    out = []
+    old_cap = plan.max_value_cad if plan else None
+    new_cap = None if body.max_value_cad is None else cash(body.max_value_cad)
+    if old_cap != new_cap:
+        out.append(f"cap {_opt_money(old_cap)} → {_opt_money(new_cap)}")
+    old_loss = plan.max_loss_cad if plan else None
+    new_loss = None if body.max_loss_cad is None else cash(body.max_loss_cad)
+    if old_loss != new_loss:
+        out.append(f"loss limit {_opt_money(old_loss)} → {_opt_money(new_loss)}")
+    old_exit = plan.exit_price if plan else None
+    new_exit = None if body.exit_price is None else px(body.exit_price)
+    if old_exit != new_exit:
+        text = f"exit price {_opt_money(old_exit, cur)} → {_opt_money(new_exit, cur)}"
+        held = list(s.scalars(select(Position).where(
+            Position.account_id == account_id, Position.symbol_id == sym.id,
+            Position.status == "OPEN")))
+        if new_exit is not None and held:
+            n = len(held)
+            shares = sum((p.shares for p in held), Decimal(0))
+            text += (f" (moves the stop of {n} holding{'' if n == 1 else 's'}, "
+                     f"{qty_str(shares)} shares, to {_money(new_exit, cur)})")
+        out.append(text)
+
+    def rows(model, *order):
+        return [] if plan is None else list(s.scalars(
+            select(model).where(model.plan_id == plan.id).order_by(*order)))
+
+    out += _items_changes("exit", rows(PlanExit, PlanExit.position), body.exits,
+                          lambda r: f'"{r.text}"', lambda x: f'"{x.text}"')
+    out += _items_changes(
+        "step", rows(PlanStep, PlanStep.position), body.steps,
+        lambda r: _step_text(r.amount_kind, r.amount, r.trigger, cur),
+        lambda x: _step_text(x.amount_kind, x.amount, x.trigger.model_dump(mode="json"), cur))
+    out += _items_changes(
+        "review", rows(PlanReview, PlanReview.on, PlanReview.id), body.reviews,
+        lambda r: _review_text(r.on, r.note), lambda x: _review_text(x.on, x.note))
+    return out or ["no changes"]
+
+
+def _order_text(order: Order, sym: Symbol) -> str:
+    price = ("at market" if order.order_type == "MARKET"
+             else f"at limit {_money(order.limit_price, sym.currency)}")
+    return f"{order.side.title()} {qty_str(order.shares)} {sym.ticker} {price}"
+
+
+# --- the tools ------------------------------------------------------------------------------
+
+
+def register_write_tools(server: MCPServer, state) -> None:
+    def tool(description: str):
+        return server.tool(description=description + TWO_STEP)
+
+    @tool("Place a PAPER order (never a real one) in an account: BUY or SELL `shares` (up to 4 "
+          "decimal places) of a stored stock, MARKET (fills at the next open) or LIMIT with "
+          "`limit_price`, DAY or GTC. A BUY gets a stop `stop_pct` % below the fill (default: "
+          "the account's stop %) and opens its own holding. A SELL needs the `position_id` of "
+          "the holding (see get_account). The preview shows the estimated cost in CAD "
+          "(commission and FX included) and the app's warnings (risk limit, concentration, plan "
+          "cap, cash).")
+    def place_paper_order(account_id: int, ticker_or_symbol_id: int | str, side: str,
+                          shares: Decimal, reason: str, order_type: str = "MARKET",
+                          limit_price: Decimal | None = None, tif: str = "DAY",
+                          stop_pct: Decimal | None = None, position_id: int | None = None,
+                          token: str | None = None, summary: str | None = None) -> dict:
+        args = {"account_id": account_id, "ticker_or_symbol_id": ticker_or_symbol_id, "side": side,
+                "shares": shares, "order_type": order_type, "limit_price": limit_price, "tif": tif,
+                "stop_pct": stop_pct, "position_id": position_id, "reason": reason}
+
+        def act(s) -> Outcome:
+            acc = get_account(s, account_id)
+            sym = find_symbol(s, ticker_or_symbol_id)
+            buy = side.upper() == "BUY"
+            if stop_pct is not None and not buy:
+                raise ValueError("stop_pct is only for BUY orders")
+            req = OrderRequest(side=side.upper(), symbol_id=sym.id, shares=shares,
+                               order_type=order_type.upper(), limit_price=limit_price,
+                               tif=tif.upper(), stop_mode="PCT", stop_value=stop_pct,
+                               position_id=position_id, created_by=CLAUDE, reason=reason)
+            pv = preview_order(s, account_id, req, today=today(state))
+            cur = sym.currency
+            held = ""
+            if not buy and (pos := s.get(Position, position_id or 0)) is not None \
+                    and pos.account_id == account_id and pos.status == "OPEN":
+                held = f" (of {qty_str(pos.shares)} held)"
+            order = place_order(s, req, account_id=account_id, now=state.clock())
+            if req.order_type == "MARKET":
+                when = f"at market, next open ({order.fill_on})"
+            else:
+                tif_text = "good till cancelled" if req.tif == "GTC" else "for the day"
+                when = (f"at limit {_money(px(req.limit_price), cur)}, {tif_text}, "
+                        f"from {order.fill_on}")
+            text = (f"{req.side.title()} {qty_str(req.shares)} {sym.ticker}{held} in {acc.name} "
+                    f"{when}; ")
+            if buy:
+                text += f"est. {_money(pv['total_cad'])}"
+                pct = qty_str(stop_pct if stop_pct is not None else pv["default_stop_pct"])
+                text += f"; stop {pct}%"
+                if pv["stop_price"] is not None:
+                    text += f" ({_money(pv['stop_price'], cur)})"
+            else:
+                text += f"est. proceeds {_money(-D(pv['total_cad']))}"
+            return Outcome(Preview(text, pv, pv["warnings"] + _linked(acc)),
+                           {"order_id": order.id, "fill_on": order.fill_on})
+
+        return jsonable(two_step(state, "place_paper_order", args, token, summary, act))
+
+    @tool("Cancel a PENDING paper order of an account (see get_account's pending_orders).")
+    def cancel_paper_order(account_id: int, order_id: int, reason: str,
+                           token: str | None = None, summary: str | None = None) -> dict:
+        args = {"account_id": account_id, "order_id": order_id, "reason": reason}
+
+        def act(s) -> Outcome:
+            acc = get_account(s, account_id)
+            order = s.get(Order, order_id)
+            if order is None or order.account_id != account_id or order.status != "PENDING":
+                raise ValueError(f"order {order_id} is not pending in this account")
+            text = (f"Cancel order {order.id} in {acc.name}: "
+                    f"{_order_text(order, s.get(Symbol, order.symbol_id))}, "
+                    f"fills from {order.fill_on}")
+            cancel_order(s, order_id, account_id=account_id)
+            return Outcome(Preview(text, warnings=_linked(acc)), {"order_id": order_id})
+
+        return jsonable(two_step(state, "cancel_paper_order", args, token, summary, act))
+
+    @tool("Create a strategy (active at once). `definition` is like list_strategies' "
+          "definition: buy_all (all must hold), sell_any (any one sells), stop_pct. "
+          "`watchlist_ids` picks the stock lists it scans (empty: all watchlists). It trades "
+          "only in accounts it is assigned to; start_strategy_test gives it its own account.")
+    def create_strategy(name: str, definition: dict, reason: str,
+                        watchlist_ids: list[int] | None = None,
+                        token: str | None = None, summary: str | None = None) -> dict:
+        args = {"name": name, "definition": definition, "watchlist_ids": watchlist_ids,
+                "reason": reason}
+
+        def act(s) -> Outcome:
+            st = strategies.create_strategy(s, name=name, definition=definition,
+                                            watchlist_ids=watchlist_ids or [],
+                                            created_by=CLAUDE, reason=reason)
+            rules = describe_strategy(st.definition)
+            text = (f'Create strategy "{st.name}": {rules}; '
+                    f"{_watchlists_text(s, st.watchlist_ids)}")
+            return Outcome(Preview(text, {"rules": rules, "definition": st.definition}),
+                           {"strategy_id": st.id})
+
+        return jsonable(two_step(state, "create_strategy", args, token, summary, act))
+
+    @tool("Edit a strategy: its name, rules (`definition`) and/or `watchlist_ids`; leave out "
+          "what stays. Rules of a strategy that has traded (locked) cannot change: duplicate it "
+          "instead.")
+    def update_strategy(strategy_id: int, reason: str, name: str | None = None,
+                        definition: dict | None = None, watchlist_ids: list[int] | None = None,
+                        token: str | None = None, summary: str | None = None) -> dict:
+        args = {"strategy_id": strategy_id, "name": name, "definition": definition,
+                "watchlist_ids": watchlist_ids, "reason": reason}
+
+        def act(s) -> Outcome:
+            st = strategies.get_strategy(s, strategy_id)
+            old_name, old_rules = st.name, describe_strategy(st.definition)
+            old_lists = list(st.watchlist_ids or [])
+            strategies.update_strategy(s, strategy_id, name=name, definition=definition,
+                                       watchlist_ids=watchlist_ids)
+            changes = []
+            if st.name != old_name:
+                changes.append(f'rename to "{st.name}"')
+            rules = describe_strategy(st.definition)
+            if rules != old_rules:
+                changes.append(f"rules {old_rules} → {rules}")
+            if list(st.watchlist_ids or []) != old_lists:
+                changes.append(_watchlists_text(s, st.watchlist_ids))
+            if not changes:
+                raise ValueError("nothing would change")
+            text = f'Edit strategy "{old_name}": ' + "; ".join(changes)
+            locked = strategies.is_locked(s, st.id)
+            return Outcome(Preview(text, {"rules": rules, "locked": locked}),
+                           {"strategy_id": st.id})
+
+        return jsonable(two_step(state, "update_strategy", args, token, summary, act))
+
+    @tool("Duplicate a strategy (same rules and watchlists, named \"... (copy)\"), e.g. to "
+          "change the rules of one that has traded.")
+    def duplicate_strategy(strategy_id: int, reason: str, token: str | None = None,
+                           summary: str | None = None) -> dict:
+        args = {"strategy_id": strategy_id, "reason": reason}
+
+        def act(s) -> Outcome:
+            src = strategies.get_strategy(s, strategy_id)
+            st = strategies.duplicate_strategy(s, strategy_id, created_by=CLAUDE, reason=reason)
+            rules = describe_strategy(st.definition)
+            text = f'Duplicate strategy "{src.name}" as "{st.name}": {rules}'
+            return Outcome(Preview(text, {"rules": rules}), {"strategy_id": st.id})
+
+        return jsonable(two_step(state, "duplicate_strategy", args, token, summary, act))
+
+    @tool("Pause (`active` false: no new signals or buys) or resume (`active` true) a strategy.")
+    def set_strategy_active(strategy_id: int, active: bool, reason: str,
+                            token: str | None = None, summary: str | None = None) -> dict:
+        args = {"strategy_id": strategy_id, "active": active, "reason": reason}
+
+        def act(s) -> Outcome:
+            st = strategies.get_strategy(s, strategy_id)
+            if st.active == active:
+                raise ValueError(f'strategy "{st.name}" is already '
+                                 f"{'active' if active else 'paused'}")
+            strategies.update_strategy(s, strategy_id, active=active)
+            text = f'{"Resume" if active else "Pause"} strategy "{st.name}"'
+            return Outcome(Preview(text), {"strategy_id": st.id})
+
+        return jsonable(two_step(state, "set_strategy_active", args, token, summary, act))
+
+    @tool("Archive a strategy: it stops and leaves the strategy list (the owner can restore "
+          "it). Its holdings and history stay.")
+    def archive_strategy(strategy_id: int, reason: str, token: str | None = None,
+                         summary: str | None = None) -> dict:
+        args = {"strategy_id": strategy_id, "reason": reason}
+
+        def act(s) -> Outcome:
+            st = strategies.get_strategy(s, strategy_id)
+            if st.archived:
+                raise ValueError(f'strategy "{st.name}" is already archived')
+            strategies.archive_strategy(s, strategy_id)
+            return Outcome(Preview(f'Archive strategy "{st.name}"'), {"strategy_id": st.id})
+
+        return jsonable(two_step(state, "archive_strategy", args, token, summary, act))
+
+    @tool("Start a strategy test: a new paper account running only this strategy with auto "
+          "trading on, named `name` (default: the strategy's) with `starting_cash_cad` "
+          "(default: the app's starting cash). Compare tests with compare_strategies.")
+    def start_strategy_test(strategy_id: int, reason: str, name: str | None = None,
+                            starting_cash_cad: Decimal | None = None, token: str | None = None,
+                            summary: str | None = None) -> dict:
+        args = {"strategy_id": strategy_id, "name": name, "starting_cash_cad": starting_cash_cad,
+                "reason": reason}
+
+        def act(s) -> Outcome:
+            st, _, cash_cad = strategy_test_plan(s, strategy_id, name=name,
+                                                 starting_cash_cad=starting_cash_cad)
+            acc = start_test(s, strategy_id, name=name, starting_cash_cad=starting_cash_cad,
+                             today=today(state))
+            text = (f'Start a test of strategy "{st.name}": new paper account "{acc.name}" '
+                    f"with {_money(cash_cad)}, auto trading on")
+            return Outcome(Preview(text), {"account_id": acc.id, "name": acc.name})
+
+        return jsonable(two_step(state, "start_strategy_test", args, token, summary, act))
+
+    @tool("Create or replace the holding plan for a stock in an account, from `body` (shaped "
+          "like list_plans' plan: max_value_cad, max_loss_cad, exit_price, exits [{id?, text}], "
+          "steps [{id?, amount_kind SHARES|CAD, amount, trigger}], reviews [{id?, on, note}]; "
+          "keep an item's id to keep it, items left out are removed) or from a ready-made "
+          "`template_key` (hold, confirmation, schedule, events, mixed; built from the current "
+          "holding). Give one of the two. A new exit price moves the stop of every holding of "
+          "the stock in the account.")
+    def save_plan(account_id: int, ticker_or_symbol_id: int | str, reason: str,
+                  body: dict | None = None, template_key: str | None = None,
+                  token: str | None = None, summary: str | None = None) -> dict:
+        args = {"account_id": account_id, "ticker_or_symbol_id": ticker_or_symbol_id, "body": body,
+                "template_key": template_key, "reason": reason}
+
+        def act(s) -> Outcome:
+            acc = get_account(s, account_id)
+            sym = find_symbol(s, ticker_or_symbol_id)
+            d = today(state)
+            if (body is None) == (template_key is None):
+                raise ValueError("give either body or template_key")
+            data = body
+            if template_key is not None:
+                found = plan_templates(s, account_id=account_id, symbol_id=sym.id, today=d)
+                if not found:
+                    raise ValueError(f"no templates: the account holds no {sym.ticker} or it "
+                                     "has no price yet")
+                by_key = {t["key"]: t["body"] for t in found}
+                if template_key not in by_key:
+                    raise ValueError(f"unknown template_key {template_key!r}; "
+                                     f"choose from {', '.join(by_key)}")
+                data = by_key[template_key]
+            parsed = plans.parse_body(data)
+            plan = s.scalar(select(HoldingPlan).where(HoldingPlan.account_id == account_id,
+                                                      HoldingPlan.symbol_id == sym.id))
+            changes = _plan_changes(s, plan, parsed, sym, account_id)
+            head = (f"Create a plan for {sym.ticker} in {acc.name}" if plan is None
+                    else f"Edit the {sym.ticker} plan in {acc.name}")
+            if plan is None:
+                plan = plans.create_plan(s, account_id=account_id, symbol_id=sym.id, today=d)
+            plans.save_plan(s, plan.id, parsed, today=d)
+            plans.log_claude(s, plan, reason, today=d)
+            s.flush()
+            return Outcome(Preview(f"{head}: " + "; ".join(changes),
+                                   {"body": parsed.model_dump(mode="json")}, _linked(acc)),
+                           {"plan_id": plan.id})
+
+        return jsonable(two_step(state, "save_plan", args, token, summary, act))
+
+    @tool("Add a stock to a watchlist by `ticker` and `currency` (CAD or USD); a stock new to "
+          "invstr has its price history fetched in the background.")
+    def add_to_watchlist(watchlist_id: int, ticker: str, currency: str, reason: str,
+                         token: str | None = None, summary: str | None = None) -> dict:
+        args = {"watchlist_id": watchlist_id, "ticker": ticker, "currency": currency,
+                "reason": reason}
+
+        def act(s) -> Outcome:
+            wl = watchlists.get_watchlist(s, watchlist_id)
+            ref = SymbolBody(ticker=ticker, currency=currency.upper())
+            sym = watchlists.find_or_create_symbol(s, ref.ticker, ref.currency)
+            if not watchlists.add_to_watchlist(s, wl, sym):
+                raise ValueError(f"{ref.ticker} is already on this watchlist")
+            stored = s.scalar(select(Bar.date).where(Bar.symbol_id == sym.id).limit(1)) is not None
+            text = (f'Add {sym.ticker} ({sym.currency}) to watchlist "{wl.name}"; '
+                    + ("its prices are already stored" if stored else "its prices will be fetched"))
+            sym_id = sym.id
+            return Outcome(Preview(text), {"watchlist_id": wl.id, "symbol_id": sym_id},
+                           after_commit=lambda: watchlists.start_backfill(state, [sym_id]))
+
+        return jsonable(two_step(state, "add_to_watchlist", args, token, summary, act))
+
+    @tool("Take a stock off a watchlist.")
+    def remove_from_watchlist(watchlist_id: int, ticker_or_symbol_id: int | str, reason: str,
+                              token: str | None = None, summary: str | None = None) -> dict:
+        args = {"watchlist_id": watchlist_id, "ticker_or_symbol_id": ticker_or_symbol_id,
+                "reason": reason}
+
+        def act(s) -> Outcome:
+            wl = watchlists.get_watchlist(s, watchlist_id)
+            sym = find_symbol(s, ticker_or_symbol_id)
+            watchlists.remove_from_watchlist(s, wl, sym.id)
+            text = f'Remove {sym.ticker} ({sym.currency}) from watchlist "{wl.name}"'
+            return Outcome(Preview(text), {"watchlist_id": wl.id, "symbol_id": sym.id})
+
+        return jsonable(two_step(state, "remove_from_watchlist", args, token, summary, act))
+

@@ -1,0 +1,369 @@
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import func, select
+
+from invstr.engine.daily_run import RUN_LOCK
+from invstr.mcp import confirm
+from invstr.mcp.server import build_mcp
+from invstr.models import (
+    Account,
+    AccountStrategy,
+    Bar,
+    HoldingPlan,
+    Order,
+    PlanEvent,
+    Position,
+    Strategy,
+    Symbol,
+    Watchlist,
+    WatchlistItem,
+)
+from tests.mcp.conftest import call, tool_names
+from tests.paper.helpers import FRI
+
+LINKED = "This account is linked to Wealthsimple; the next import replaces its holdings and cash."
+BUSY = "a daily run is in progress, try again shortly"
+WRITE_TOOLS = {"place_paper_order", "cancel_paper_order", "create_strategy", "update_strategy",
+               "duplicate_strategy", "set_strategy_active", "archive_strategy",
+               "start_strategy_test", "save_plan", "add_to_watchlist", "remove_from_watchlist"}
+BUY = {"account_id": 1, "ticker_or_symbol_id": "AAA", "side": "BUY", "shares": "5",
+       "reason": "RSI is low and the trend is up"}
+NEW_DEF = {"buy_all": [{"left": {"kind": "indicator", "indicator": "rsi", "params": {"period": 14}},
+           "op": "below", "right": {"kind": "number", "value": 25}}],
+           "sell_any": [{"left": {"kind": "indicator", "indicator": "rsi",
+           "params": {"period": 14}},
+           "op": "above", "right": {"kind": "number", "value": 75}}],
+           "stop_pct": 8}
+
+
+@pytest.fixture
+def wserver(app):
+    return build_mcp(app.state, "write")
+
+
+def count(app, model, *where) -> int:
+    with app.state.session_factory() as s:
+        return s.scalar(select(func.count()).select_from(model).where(*where))
+
+
+def preview(server, tool, **args):
+    err, out = call(server, tool, **args)
+    assert not err, out
+    assert out["preview"] is True and out["token"]
+    return out
+
+
+def confirm_call(server, tool, p, **args):
+    return call(server, tool, token=p["token"], summary=p["summary"], **args)
+
+
+# --- registration -----------------------------------------------------------------------------
+
+
+def test_write_mode_lists_the_write_tools_and_read_mode_does_not(app, wserver):
+    names = tool_names(wserver)
+    assert WRITE_TOOLS <= names
+    assert "get_account" in names
+    read = build_mcp(app.state, "read")
+    assert not WRITE_TOOLS & tool_names(read)
+    err, _ = call(read, "place_paper_order", **BUY)
+    assert err
+
+
+def test_no_delete_tools(wserver):
+    assert not any(w in n for n in tool_names(wserver) for w in ("delete", "remove_plan",
+                                                                "remove_strategy", "remove_account"))
+
+
+# --- the preview / confirm contract (through place_paper_order) -------------------------------
+
+
+def test_order_preview_writes_nothing_and_returns_a_token(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    assert p["summary"] == ("Buy 5 AAA in Paper account at market, next open (2026-11-24); "
+                            "est. C$249.50; stop 10% (C$44.91).")
+    assert p["details"]["total_cad"] == "249.50"
+    assert p["warnings"] == []
+    assert count(app, Order) == 1  # the fixture's pending order only
+
+
+def test_confirm_applies_with_attribution(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    err, out = confirm_call(wserver, "place_paper_order", p, **BUY)
+    assert not err, out
+    assert out["applied"] is True and out["summary"] == p["summary"]
+    with app.state.session_factory() as s:
+        o = s.get(Order, out["order_id"])
+        assert (o.created_by, o.reason, o.status) == ("claude", BUY["reason"], "PENDING")
+        assert str(o.shares) == "5"
+
+
+def test_token_reuse_is_refused(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    assert not confirm_call(wserver, "place_paper_order", p, **BUY)[0]
+    err, msg = confirm_call(wserver, "place_paper_order", p, **BUY)
+    assert err and "preview again" in msg
+    assert count(app, Order) == 2
+
+
+def test_different_arguments_with_a_token_are_refused(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    err, msg = confirm_call(wserver, "place_paper_order", p, **{**BUY, "shares": "6"})
+    assert err and "preview again" in msg
+    err, msg = confirm_call(wserver, "cancel_paper_order", p, account_id=1, order_id=1,
+                            reason="x")
+    assert err
+    assert count(app, Order) == 1
+
+
+def test_summary_must_match_the_preview(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    err, msg = call(wserver, "place_paper_order", token=p["token"], summary="Buy 1 AAA", **BUY)
+    assert err and "summary" in msg
+    err, msg = call(wserver, "place_paper_order", token=p["token"], **BUY)
+    assert err
+    assert count(app, Order) == 1
+
+
+def test_price_moved_gives_a_fresh_preview_and_writes_nothing(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    with app.state.session_factory() as s:
+        sym = s.scalar(select(Symbol).where(Symbol.ticker == "AAA"))
+        b = s.scalar(select(Bar).where(Bar.symbol_id == sym.id, Bar.date == FRI))
+        b.close = b.adj_close = b.close + 10
+        s.commit()
+    err, out = confirm_call(wserver, "place_paper_order", p, **BUY)
+    assert not err, out
+    assert out["applied"] is False and out["changed"] is True
+    assert out["summary"] != p["summary"] and "est. C$299.50" in out["summary"]
+    assert out["token"] != p["token"]
+    assert count(app, Order) == 1
+    err, out = confirm_call(wserver, "place_paper_order", out, **BUY)
+    assert not err and out["applied"] is True
+    assert count(app, Order) == 2
+
+
+def test_busy_while_a_run_holds_the_lock(app, wserver):
+    p = preview(wserver, "place_paper_order", **BUY)
+    assert RUN_LOCK.acquire()
+    try:
+        err, msg = call(wserver, "place_paper_order", **BUY)
+        assert err and BUSY in msg
+        err, msg = confirm_call(wserver, "place_paper_order", p, **BUY)
+        assert err and BUSY in msg
+    finally:
+        RUN_LOCK.release()
+    assert count(app, Order) == 1
+    # the token was not used up by the refused confirm
+    assert confirm_call(wserver, "place_paper_order", p, **BUY)[1]["applied"] is True
+
+
+def test_linked_account_warning(app, wserver):
+    with app.state.session_factory() as s:
+        s.get(Account, 1).external_ref = "wealthsimple:abc"
+        s.commit()
+    p = preview(wserver, "place_paper_order", **BUY)
+    assert LINKED in p["warnings"]
+    assert LINKED in p["summary"]
+
+
+def test_reason_is_required_and_short(wserver):
+    err, msg = call(wserver, "place_paper_order", **{**BUY, "reason": "x" * 201})
+    assert err and "200" in msg
+    err, msg = call(wserver, "place_paper_order", **{**BUY, "reason": "  "})
+    assert err and "reason" in msg
+    args = {k: v for k, v in BUY.items() if k != "reason"}
+    assert call(wserver, "place_paper_order", **args)[0]
+
+
+def test_order_errors_show_in_the_preview(app, wserver):
+    err, msg = call(wserver, "place_paper_order", **{**BUY, "side": "SELL"})
+    assert err and "position_id" in msg
+    err, msg = call(wserver, "place_paper_order", **{**BUY, "account_id": 99})
+    assert err and "not found" in msg
+
+
+def test_sell_and_limit_summary(app, wserver):
+    with app.state.session_factory() as s:
+        pos = s.scalar(select(Position))
+    p = preview(wserver, "place_paper_order", account_id=1, ticker_or_symbol_id="AAA",
+                side="SELL", shares="4", order_type="LIMIT", limit_price="55", tif="GTC",
+                position_id=pos.id, reason="take profit")
+    assert p["summary"] == ("Sell 4 AAA (of 10 held) in Paper account at limit C$55.00, good "
+                            "till cancelled, from 2026-11-24; est. proceeds C$220.00.")
+
+
+def test_confirm_token_expires(monkeypatch):
+    t = confirm.issue("tool", {"a": 1}, "S")
+    assert confirm.take(t, "tool", {"a": 1}) == "S"
+    assert confirm.take(t, "tool", {"a": 1}) is None
+    t = confirm.issue("tool", {"a": 1}, "S")
+    real = confirm._now
+    monkeypatch.setattr(confirm, "_now", lambda: real() + timedelta(minutes=11).total_seconds())
+    assert confirm.take(t, "tool", {"a": 1}) is None
+
+
+# --- orders: cancel -------------------------------------------------------------------------
+
+
+def test_cancel_paper_order(app, wserver):
+    args = {"account_id": 1, "order_id": 1, "reason": "no longer wanted"}
+    p = preview(wserver, "cancel_paper_order", **args)
+    assert p["summary"] == "Cancel order 1 in Paper account: Buy 2 AAA at market, fills from 2026-11-23."
+    with app.state.session_factory() as s:
+        assert s.get(Order, 1).status == "PENDING"
+    err, out = confirm_call(wserver, "cancel_paper_order", p, **args)
+    assert not err and out["applied"] is True
+    with app.state.session_factory() as s:
+        assert s.get(Order, 1).status == "CANCELLED"
+
+
+# --- strategies -------------------------------------------------------------------------------
+
+
+def test_locked_strategy_rule_edit_refused_in_preview(app, wserver):
+    with app.state.session_factory() as s:
+        sid = s.scalar(select(Strategy.id).order_by(Strategy.id))
+    err, msg = call(wserver, "update_strategy", strategy_id=sid, definition=NEW_DEF,
+                    reason="tighter entry")
+    assert err and "duplicate it" in msg
+    # a rename is still allowed on a locked strategy
+    p = preview(wserver, "update_strategy", strategy_id=sid, name="Renamed", reason="clearer")
+    assert "rename to \"Renamed\"" in p["summary"]
+
+
+def test_create_strategy_attributed(app, wserver):
+    args = {"name": "Deep dips", "definition": NEW_DEF, "reason": "buy deeper dips"}
+    p = preview(wserver, "create_strategy", **args)
+    assert p["summary"] == ('Create strategy "Deep dips": Buy when RSI 14 < 25 · Sell when '
+                            'RSI 14 > 75 · Stop 8%; scans all watchlists.')
+    assert count(app, Strategy, Strategy.name == "Deep dips") == 0
+    err, out = confirm_call(wserver, "create_strategy", p, **args)
+    assert not err and out["applied"]
+    with app.state.session_factory() as s:
+        st = s.get(Strategy, out["strategy_id"])
+        assert (st.created_by, st.reason, st.active) == ("claude", "buy deeper dips", True)
+
+
+def test_create_strategy_bad_definition_refused(wserver):
+    err, msg = call(wserver, "create_strategy", name="Bad", definition={"buy_all": []},
+                    reason="x")
+    assert err and "invalid strategy definition" in msg
+
+
+def test_duplicate_pause_archive_strategy(app, wserver):
+    with app.state.session_factory() as s:
+        src = s.scalar(select(Strategy).order_by(Strategy.id))
+        sid, name = src.id, src.name
+    args = {"strategy_id": sid, "reason": "try a variant"}
+    p = preview(wserver, "duplicate_strategy", **args)
+    assert p["summary"].startswith(f'Duplicate strategy "{name}" as "{name} (copy)": Buy when ')
+    out = confirm_call(wserver, "duplicate_strategy", p, **args)[1]
+    new_id = out["strategy_id"]
+    with app.state.session_factory() as s:
+        assert s.get(Strategy, new_id).created_by == "claude"
+
+    args = {"strategy_id": new_id, "active": False, "reason": "pause it"}
+    p = preview(wserver, "set_strategy_active", **args)
+    assert p["summary"] == f'Pause strategy "{name} (copy)".'
+    confirm_call(wserver, "set_strategy_active", p, **args)
+    args = {"strategy_id": new_id, "reason": "not needed"}
+    p = preview(wserver, "archive_strategy", **args)
+    assert p["summary"] == f'Archive strategy "{name} (copy)".'
+    confirm_call(wserver, "archive_strategy", p, **args)
+    with app.state.session_factory() as s:
+        st = s.get(Strategy, new_id)
+        assert (st.active, st.archived) == (False, True)
+
+
+def test_start_strategy_test(app, wserver):
+    with app.state.session_factory() as s:
+        st = s.scalar(select(Strategy).order_by(Strategy.id))
+        sid, name = st.id, st.name
+    args = {"strategy_id": sid, "starting_cash_cad": "25000", "reason": "measure it"}
+    p = preview(wserver, "start_strategy_test", **args)
+    assert p["summary"] == (f'Start a test of strategy "{name}": new paper account "{name}" '
+                            "with C$25,000.00, auto trading on.")
+    assert count(app, Account) == 1
+    out = confirm_call(wserver, "start_strategy_test", p, **args)[1]
+    assert out["applied"]
+    with app.state.session_factory() as s:
+        acc = s.get(Account, out["account_id"])
+        assert acc.auto_trade and acc.platform == "Paper test"
+        assert s.scalar(select(AccountStrategy.strategy_id).where(
+            AccountStrategy.account_id == acc.id)) == sid
+
+
+# --- plans -------------------------------------------------------------------------------------
+
+
+def test_save_plan_lists_changes_and_moves_stops(app, wserver):
+    body = {"max_value_cad": "1500", "exit_price": "40",
+            "exits": [{"text": "Guidance cut"}],
+            "steps": [{"amount_kind": "SHARES", "amount": "2",
+            "trigger": {"kind": "PRICE", "op": "below", "value": "45"}}],
+            "reviews": [{"on": "2027-01-15", "note": "After results"}]}
+    args = {"account_id": 1, "ticker_or_symbol_id": "AAA", "body": body, "reason": "protect the gain"}
+    p = preview(wserver, "save_plan", **args)
+    assert p["summary"] == (
+        "Edit the AAA plan in Paper account: cap C$1,000.00 → C$1,500.00; exit price none → "
+        "C$40.00 (moves the stop of 1 holding, 10 shares, to C$40.00); exit added: "
+        "\"Guidance cut\"; step added: 2 shares when price below C$45.00; review added: "
+        "2027-01-15 \"After results\".")
+    with app.state.session_factory() as s:
+        assert str(s.scalar(select(Position)).stop_price) == "36.0000"
+    err, out = confirm_call(wserver, "save_plan", p, **args)
+    assert not err and out["applied"], out
+    with app.state.session_factory() as s:
+        assert str(s.scalar(select(Position)).stop_price) == "40.0000"
+        ev = s.scalars(select(PlanEvent).where(PlanEvent.kind == "CLAUDE")).all()
+        assert [e.text for e in ev] == ["protect the gain"]
+
+
+def test_save_plan_from_template_creates_a_plan(app, wserver):
+    with app.state.session_factory() as s:
+        s.query(HoldingPlan).delete()
+        s.commit()
+    args = {"account_id": 1, "ticker_or_symbol_id": "AAA", "template_key": "hold", "reason": "plan it"}
+    p = preview(wserver, "save_plan", **args)
+    assert p["summary"].startswith("Create a plan for AAA in Paper account: cap none → C$")
+    assert count(app, HoldingPlan) == 0
+    out = confirm_call(wserver, "save_plan", p, **args)[1]
+    assert out["applied"] and out["plan_id"]
+    assert count(app, PlanEvent, PlanEvent.kind == "CLAUDE") == 1
+
+
+def test_save_plan_needs_body_or_template(wserver):
+    err, msg = call(wserver, "save_plan", account_id=1, ticker_or_symbol_id="AAA", reason="x")
+    assert err and "template_key" in msg
+    err, msg = call(wserver, "save_plan", account_id=1, ticker_or_symbol_id="AAA",
+                    template_key="nope", reason="x")
+    assert err and "hold" in msg
+
+
+# --- watchlists --------------------------------------------------------------------------------
+
+
+def test_add_and_remove_watchlist_stock(app, wserver):
+    with app.state.session_factory() as s:
+        wl = s.scalar(select(Watchlist).where(Watchlist.name == "Main"))
+        wid = wl.id
+    args = {"watchlist_id": wid, "ticker": "bbb", "currency": "USD", "reason": "worth watching"}
+    p = preview(wserver, "add_to_watchlist", **args)
+    assert p["summary"] == 'Add BBB (USD) to watchlist "Main"; its prices will be fetched.'
+    assert count(app, Symbol, Symbol.ticker == "BBB") == 0
+    out = confirm_call(wserver, "add_to_watchlist", p, **args)[1]
+    assert out["applied"]
+    app.state.backfill_thread.join(5)
+    assert count(app, WatchlistItem, WatchlistItem.watchlist_id == wid) == 1
+
+    args = {"watchlist_id": wid, "ticker": "AAA", "currency": "CAD", "reason": "x"}
+    p = preview(wserver, "add_to_watchlist", **args)
+    assert p["summary"] == 'Add AAA (CAD) to watchlist "Main"; its prices are already stored.'
+
+    args = {"watchlist_id": wid, "ticker_or_symbol_id": "BBB", "reason": "lost interest"}
+    p = preview(wserver, "remove_from_watchlist", **args)
+    assert p["summary"] == 'Remove BBB (USD) from watchlist "Main".'
+    assert confirm_call(wserver, "remove_from_watchlist", p, **args)[1]["applied"]
+    assert count(app, WatchlistItem, WatchlistItem.watchlist_id == wid) == 0

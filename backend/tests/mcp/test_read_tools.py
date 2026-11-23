@@ -4,7 +4,8 @@ from invstr.strategy.text import describe_strategy
 from tests.mcp.conftest import call, tool_names
 
 READ_TOOLS = {"list_accounts", "get_account", "get_trades", "get_value_history", "list_strategies",
-              "compare_strategies", "get_signals", "list_plans", "get_stock", "get_status"}
+              "compare_strategies", "get_signals", "list_plans", "get_stock", "get_status",
+              "get_cash_ledger"}
 
 
 def test_read_mode_lists_exactly_the_read_tools(server):
@@ -93,7 +94,27 @@ def test_get_signals_shows_per_account_state(server):
     err, out = call(server, "get_signals", days=60, account_id=1)
     assert len(out["signals"]) == 2
     err, out = call(server, "get_signals", strategy_id=9999)
-    assert out["signals"] == []
+    assert out["signals"] == [] and out["total"] == 0
+
+
+def test_get_signals_pages(server):
+    err, out = call(server, "get_signals", days=60, limit=1)
+    assert not err and out["total"] == 2 and len(out["signals"]) == 1
+    first = out["signals"][0]["id"]
+    err, out = call(server, "get_signals", days=60, limit=1, offset=1)
+    assert out["total"] == 2 and out["offset"] == 1 and out["signals"][0]["id"] != first
+
+
+def test_get_cash_ledger_pages_and_windows(server):
+    err, out = call(server, "get_cash_ledger", account_id=1)
+    assert not err
+    assert out["total"] == len(out["entries"]) >= 1
+    e = out["entries"][0]
+    assert {"id", "date", "currency", "amount", "kind", "trade_id", "note"} <= set(e)
+    err, out2 = call(server, "get_cash_ledger", account_id=1, limit=1, offset=out["total"])
+    assert out2["entries"] == [] and out2["total"] == out["total"]
+    err, msg = call(server, "get_cash_ledger", account_id=99)
+    assert err and "not found" in msg
 
 
 def test_list_plans(server):

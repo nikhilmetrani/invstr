@@ -4,12 +4,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 
-from invstr.accounts import (
-    create_account,
-    set_account_strategies,
-    unique_account_name,
-    update_account,
-)
 from invstr.api.deps import SessionDep, today_of
 from invstr.api.schemas import (
     StrategyCreateBody,
@@ -17,8 +11,13 @@ from invstr.api.schemas import (
     StrategyUpdateBody,
     jsonable,
 )
-from invstr.app_settings import get_app_settings
-from invstr.services.strategies import compare_rows, strategy_row, strategy_rows
+from invstr.services.strategies import (
+    StrategyNotRunnable,
+    compare_rows,
+    start_strategy_test,
+    strategy_row,
+    strategy_rows,
+)
 from invstr.strategies import (
     StrategyInUse,
     StrategyLocked,
@@ -119,20 +118,14 @@ def test_strategy(strategy_id: int, request: Request, s: SessionDep,
                   body: StrategyTestBody | None = None):
     body = body or StrategyTestBody()
     try:
-        st = get_strategy(s, strategy_id)
+        acc = start_strategy_test(s, strategy_id, name=body.name,
+                                  starting_cash_cad=body.starting_cash_cad, today=today_of(request))
     except LookupError as e:
+        s.rollback()
         raise _not_found(e) from e
-    if st.archived:
-        raise HTTPException(409, "this strategy is archived; restore it first")
-    if not st.active:
-        raise HTTPException(409, "this strategy is paused; resume it first")
-    cash_cad = body.starting_cash_cad or get_app_settings(s).starting_cash_cad
-    try:
-        acc = create_account(s, unique_account_name(s, body.name or st.name),
-                             platform="Paper test", starting_cash_cad=cash_cad,
-                             on=today_of(request))
-        set_account_strategies(s, acc.id, [st.id])
-        update_account(s, acc.id, auto_trade=True)
+    except StrategyNotRunnable as e:
+        s.rollback()
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         s.rollback()
         raise HTTPException(422, str(e)) from e

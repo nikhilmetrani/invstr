@@ -39,3 +39,8 @@ def describe_strategy(definition: dict) -> str:
         "Sell when " + " or ".join(_condition(c) for c in definition["sell_any"]),
         f"Stop {_number(definition['stop_pct'])}%",
     ])
+
+
+def describe_conditions(conditions: list[dict]) -> str:
+    """"RSI 14 < 30 and Close crosses above SMA 50" """
+    return " and ".join(_condition(c) for c in conditions)
