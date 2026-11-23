@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PlanEditor from "./PlanEditor";
-import type { HoldingPlan } from "../api";
+import type { HoldingPlan, PositionView } from "../api";
 
 const plan = (over: Partial<HoldingPlan> = {}): HoldingPlan => ({
   id: 3, account_id: 1, symbol_id: 9, ticker: "AAPL", name: "Apple", currency: "USD",
@@ -138,5 +138,39 @@ describe("PlanEditor", () => {
     const post = calls.find((c) => c.method === "POST")!;
     expect(post.body).toEqual({ symbol_id: 9 });
     expect(calls.find((c) => c.method === "PUT")!.url).toBe("/api/accounts/1/plans/3");
+  });
+
+  it("retries a failed first save with a PUT to the created plan, not a second POST", async () => {
+    const created = plan();
+    const calls: { url: string; method?: string }[] = [];
+    let puts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method });
+      const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+      if (url.endsWith("/plans") && !init?.method) return ok([]);
+      if (init?.method === "PUT") return ++puts === 1 ? ok({ detail: "bad plan" }, 422) : ok(created);
+      return ok(created);
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><PlanEditor accountId={1} symbolId={9} ticker="AAPL" onClose={() => {}} /></QueryClientProvider>);
+    await userEvent.type(await screen.findByLabelText("Hard exit price"), "80");
+    await userEvent.click(screen.getByRole("button", { name: "Save plan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("bad plan");
+    await userEvent.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(puts).toBe(2));
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+
+  it("shows the holding stops and an Exit now button when a thesis exit is ticked", async () => {
+    const p = plan({ exits: [{ id: 5, text: "Fraud", hit_on: "2026-11-20" }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify([p]), { status: 200 })));
+    const onExit = vi.fn();
+    const pos = { id: 5, symbol_id: 9, currency: "USD", stop_price: "171.00" } as PositionView;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><PlanEditor accountId={1} symbolId={9} ticker="AAPL" onClose={() => {}}
+      positions={[pos]} onExit={onExit} /></QueryClientProvider>);
+    expect(await screen.findByTestId("plan-stops")).toHaveTextContent("171.00");
+    await userEvent.click(screen.getByRole("button", { name: "Exit now" }));
+    expect(onExit).toHaveBeenCalled();
   });
 });

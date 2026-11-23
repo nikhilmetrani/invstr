@@ -4,6 +4,7 @@ import {
   closePlanReview, createPlan, deletePlan, getPlans, hitPlanExit, savePlan, skipPlanStep, tickPlanStep,
   type HoldingPlan, type PlanBody, type PlanTrigger, type StepStatus,
 } from "../api";
+import type { PositionView } from "../api";
 import { price, qty } from "../format";
 import Drawer from "./Drawer";
 import { Rules, condBody, newBuy, operandError, toCondForm, type CondForm } from "./ConditionRows";
@@ -99,9 +100,16 @@ function Figures({ plan }: { plan: HoldingPlan }) {
   );
 }
 
-function Body({ accountId, symbolId, ticker, initial, onClose }: {
+interface Extra {
+  /** Open holdings of this stock (their stops are shown). */
+  positions: PositionView[];
+  /** Opens a sell for the whole holding, as the Home card's Exit now does. */
+  onExit: () => void;
+}
+
+function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit }: {
   accountId: number; symbolId: number; ticker: string; initial: HoldingPlan | undefined; onClose: () => void;
-}) {
+} & Extra) {
   const qc = useQueryClient();
   const [plan, setPlan] = useState(initial);
   const [f, setF] = useState(() => fromPlan(initial));
@@ -130,7 +138,14 @@ function Body({ accountId, symbolId, ticker, initial, onClose }: {
 
   const save = useMutation({
     mutationFn: async () => {
-      const id = plan?.id ?? (await createPlan(accountId, symbolId)).id;
+      let id = plan?.id;
+      if (id == null) {
+        // Keep the created plan so a failed save can be retried without a second POST.
+        const created = await createPlan(accountId, symbolId);
+        id = created.id;
+        setPlan(created);
+        void refresh();
+      }
       return savePlan(accountId, id, bodyOf(f));
     },
     onSuccess: (p) => apply(p, true), onError: fail,
@@ -157,6 +172,15 @@ function Body({ accountId, symbolId, ticker, initial, onClose }: {
   return (
     <form className="builder plan-editor" onSubmit={submit}>
       {plan && <Figures plan={plan} />}
+      {positions.length > 0 && (
+        <p className="small" data-testid="plan-stops">
+          {positions.map((p) => p.stop_price ? `Stop ${price(p.stop_price, p.currency)}` : "No stop").join(" · ")}
+          {" "}<span className="muted">(per open {ticker} holding)</span>
+        </p>
+      )}
+      {positions.length > 0 && f.exits.some((x) => x.hit_on) && (
+        <button type="button" className="link" onClick={onExit}>Exit now</button>
+      )}
 
       <label className="fld">Max value (CAD)
         <input type="number" min="0" step="0.01" value={f.maxValue} onChange={(e) => setF({ ...f, maxValue: e.target.value })} /></label>
@@ -318,16 +342,16 @@ function Body({ accountId, symbolId, ticker, initial, onClose }: {
 }
 
 /** The holding plan for one stock, in a drawer. Saving creates the plan if there is none yet. */
-export default function PlanEditor({ accountId, symbolId, ticker, onClose }: {
+export default function PlanEditor({ accountId, symbolId, ticker, onClose, positions = [], onExit = () => {} }: {
   accountId: number; symbolId: number; ticker: string; onClose: () => void;
-}) {
+} & Partial<Extra>) {
   const plans = useQuery({ queryKey: ["plans", accountId], queryFn: () => getPlans(accountId) });
   return (
     <Drawer title={`Plan: ${ticker}`} onClose={onClose}>
       {plans.isPending && <p className="muted">Loading…</p>}
       {plans.isError && <p className="error" role="alert">Could not load the plan: {plans.error.message}</p>}
       {plans.data && (
-        <Body accountId={accountId} symbolId={symbolId} ticker={ticker} onClose={onClose}
+        <Body accountId={accountId} symbolId={symbolId} ticker={ticker} onClose={onClose} positions={positions} onExit={onExit}
           initial={plans.data.find((p) => p.symbol_id === symbolId)} />
       )}
     </Drawer>

@@ -75,6 +75,7 @@ export default function Home() {
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
   const [q, setQ] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   const [planFor, setPlanFor] = useState<{ symbolId: number; ticker: string } | null>(null);
 
   const dash = useQuery({ queryKey: ["dashboard", accountId], queryFn: () => getDashboard(accountId) });
@@ -127,7 +128,8 @@ export default function Home() {
   });
   const sellPlanStock = (symbolId: number) => {
     const held = d.positions.filter((p) => p.symbol_id === symbolId);
-    if (held.length === 0) return;
+    if (held.length === 0) { setNotice("You no longer hold that stock, so there is nothing to sell."); return; }
+    setNotice(null);
     const p = held[0];
     setTicket({
       symbol: { id: p.symbol_id, ticker: p.ticker, currency: p.currency, exchange: p.exchange, last_close: p.last_price },
@@ -194,6 +196,7 @@ export default function Home() {
         <div className="tile">FX fees paid<b>{price(a.fx_fees_cad)}</b></div>
       </div>
 
+      {notice && <p className="muted small" role="status">{notice}</p>}
       {actionError && <p className="error small" role="status">{actionError.message}</p>}
 
       <div className="cols">
@@ -229,7 +232,9 @@ export default function Home() {
         </div>
       </div>
       {planFor && <PlanEditor accountId={accountId} symbolId={planFor.symbolId} ticker={planFor.ticker}
-        onClose={() => setPlanFor(null)} />}
+        onClose={() => setPlanFor(null)}
+        positions={d.positions.filter((p) => p.symbol_id === planFor.symbolId)}
+        onExit={() => { const id = planFor.symbolId; setPlanFor(null); sellPlanStock(id); }} />}
     </Shell>
   );
 }
