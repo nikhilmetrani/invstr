@@ -15,7 +15,7 @@ from invstr.api.deps import SessionDep
 from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
 from invstr.calendar import latest_completed_session
 from invstr.data.types import SourceUnavailable
-from invstr.engine.daily_run import RUN_LOCK, backfill_bars
+from invstr.engine.daily_run import RUN_LOCK, backfill_bars, refresh_latest_signals
 from invstr.models import Symbol, Watchlist, WatchlistItem
 
 log = logging.getLogger(__name__)
@@ -94,11 +94,12 @@ def delete_watchlist(watchlist_id: int, s: SessionDep):
 
 
 @router.post("/watchlists/{watchlist_id}/items", status_code=201)
-def add_item(watchlist_id: int, body: SymbolBody, s: SessionDep):
+def add_item(watchlist_id: int, body: SymbolBody, request: Request, s: SessionDep):
     wl = _get(s, watchlist_id)
     sym = _find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
-    _add_item(s, wl, sym)
-    s.commit()
+    if _add_item(s, wl, sym):
+        s.commit()
+        start_backfill(request, [sym.id])
     return jsonable(_watchlist_view(s, wl))
 
 
@@ -115,7 +116,7 @@ def remove_item(watchlist_id: int, symbol_id: int, s: SessionDep):
 
 @router.post("/watchlists/{watchlist_id}/import")
 def import_csv(watchlist_id: int, body: Annotated[bytes, Body(media_type="text/csv")],
-               s: SessionDep):
+               request: Request, s: SessionDep):
     """CSV body with header `ticker,currency[,exchange]`. `row` is the file line number
     (the header is row 1), so it matches what a spreadsheet shows."""
     wl = _get(s, watchlist_id)
@@ -127,7 +128,7 @@ def import_csv(watchlist_id: int, body: Annotated[bytes, Body(media_type="text/c
     fields = {(f or "").strip().lower() for f in reader.fieldnames or []}
     if not {"ticker", "currency"} <= fields:
         raise HTTPException(422, "CSV header must include ticker,currency")
-    added, skipped = 0, []
+    added, skipped, new_ids = 0, [], []
     for row in reader:
         n = reader.line_num
         r = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()
@@ -143,9 +144,12 @@ def import_csv(watchlist_id: int, body: Annotated[bytes, Body(media_type="text/c
             sym = _find_or_create_symbol(s, ticker, ccy, r.get("exchange", ""))
             if _add_item(s, wl, sym):
                 added += 1
+                new_ids.append(sym.id)
             else:
                 skipped.append({"row": n, "reason": "already on this watchlist"})
     s.commit()
+    if new_ids:
+        start_backfill(request, new_ids)
     return {"added": added, "skipped": skipped}
 
 
@@ -161,11 +165,13 @@ def search_symbols(request: Request, q: str = Query(min_length=1)):
              "con_id": r.con_id} for r in refs]
 
 
-def start_backfill(request: Request, symbol_id: int) -> None:
-    """Fetch a new symbol's history in a background thread so the ticket has a price now.
+def start_backfill(request: Request, symbol_ids: list[int]) -> None:
+    """In a background thread, fetch history for these symbols if they have none, then
+    evaluate signals on the latest run day's close, so a stock just added to a watchlist
+    shows its signal now and the ticket has a price.
 
     Skipped if a run holds RUN_LOCK (the fetch uses the runs' sources and client id); the
-    run's own catch-up backfills symbols without bars when it finishes."""
+    run's own catch-up backfills symbols without bars and refreshes signals when it ends."""
     state = request.app.state
     now = state.clock()
 
@@ -178,7 +184,10 @@ def start_backfill(request: Request, symbol_id: int) -> None:
             if through is None:
                 return
             with state.session_factory() as s:
-                backfill_bars(s, [s.get(Symbol, symbol_id)], through, state.sources)
+                syms = [sym for i in symbol_ids if (sym := s.get(Symbol, i)) is not None]
+                backfill_bars(s, syms, through, state.sources)
+                s.commit()
+                refresh_latest_signals(s)
                 s.commit()
         except Exception:
             log.exception("bar backfill crashed")
@@ -200,6 +209,6 @@ def upsert_symbol(body: SymbolBody, request: Request, response: Response, s: Ses
     sym = _find_or_create_symbol(s, body.ticker, body.currency, body.exchange, body.con_id)
     s.commit()
     if not existed:
-        start_backfill(request, sym.id)
+        start_backfill(request, [sym.id])
     response.status_code = 200 if existed else 201
     return jsonable(_symbol_view(sym))

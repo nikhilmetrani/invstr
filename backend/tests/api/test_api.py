@@ -1353,3 +1353,24 @@ def test_delete_last_account_is_refused(client):
     assert r.status_code == 409
     assert "only account" in r.json()["detail"]
     assert client.delete("/api/accounts/99").status_code == 404
+
+
+def test_adding_a_stock_signals_on_the_latest_close(tmp_path):
+    bars = make_bars(date(2026, 10, 1), [100.0 - i for i in range(37)])  # RSI far below 30
+    assert bars[-1].date == FRI
+    src = FakeSource("fake", bars={"DROP": bars})
+    with make_client(tmp_path, sources=[src]) as c:
+        with db(c) as s:  # Friday's run happened before the stock was on a watchlist
+            s.add(Run(market_date=FRI, started_at=datetime(2026, 11, 20, 22),
+                      finished_at=datetime(2026, 11, 20, 22), status="OK"))
+            s.commit()
+        assert c.get(f"{A}/dashboard").json()["buy_signals"] == []
+        wl = c.get("/api/watchlists").json()[0]["id"]
+        r = c.post(f"/api/watchlists/{wl}/items", json={"ticker": "DROP", "currency": "CAD"})
+        assert r.status_code == 201, r.text
+        c.app.state.backfill_thread.join(5)
+        [sig] = c.get(f"{A}/dashboard").json()["buy_signals"]
+        assert (sig["ticker"], sig["run_date"]) == ("DROP", "2026-11-20")
+        # Adding it again does nothing new.
+        c.post(f"/api/watchlists/{wl}/items", json={"ticker": "DROP", "currency": "CAD"})
+        assert len(c.get(f"{A}/dashboard").json()["buy_signals"]) == 1

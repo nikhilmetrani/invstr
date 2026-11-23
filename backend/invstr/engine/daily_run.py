@@ -274,10 +274,21 @@ def _backfill_new_symbols(session_factory: Callable[[], Session],
         symbols |= {sym.id: sym for sym in s.scalars(no_bars)}
         try:
             backfill_bars(s, sorted(symbols.values(), key=lambda x: x.id), through, sources)
+            refresh_latest_signals(s)
             s.commit()
         except Exception:  # the days themselves already committed
             s.rollback()
             log.exception("bar backfill after catch-up failed")
+
+
+def refresh_latest_signals(s: Session) -> None:
+    """Evaluate signals again on the latest OK run day's close, so a stock added to a
+    watchlist since that run gets its signal now, not after the next run. Idempotent (signals
+    are upserted; who acted on them is kept). The caller holds RUN_LOCK and commits."""
+    run = s.scalar(select(Run).where(Run.status == "OK")
+                   .order_by(Run.market_date.desc(), Run.id.desc()).limit(1))
+    if run is not None:
+        generate_signals(s, run.market_date, late=run.late)
 
 
 def catch_up(session_factory: Callable[[], Session], now: datetime,
