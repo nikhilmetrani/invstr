@@ -10,10 +10,21 @@ from sqlalchemy import select
 from invstr.accounts import set_account_strategies, update_account
 from invstr.day.data import MinuteBar, store_minutes
 from invstr.day.engine import MinuteContext, run_minute
-from invstr.day.orders import sell_now
-from invstr.models import DayEvent, DayOrder, Position, Trade
+from invstr.day.orders import place_bracket, sell_now
+from invstr.models import CashEntry, DayEvent, DayOrder, Position, Trade
 from invstr.strategies import create_strategy, update_strategy
-from tests.day.test_orders import CLOSE, bought, day_account, events, mb, run, symbol, utc
+from tests.day.test_orders import (
+    CLOSE,
+    MON,
+    bought,
+    bracket,
+    day_account,
+    events,
+    mb,
+    run,
+    symbol,
+    utc,
+)
 
 
 def _num(v):
@@ -294,3 +305,42 @@ def test_sell_now_reason_is_validated(s):
     assert order.reason == "MANUAL"
     run(s, acc, sym, mb("10:11", 100.0))
     assert s.get(Trade, order.trade_id).reason == "MANUAL"
+
+
+def test_no_rate_blocks_buys_with_one_data_event_and_exits_still_run(s):
+    st = day_strategy(s, "Above 50")
+    acc = auto_account(s, [st])
+    sym = symbol(s, "SHOP")
+    manual = bought(s, acc, sym, shares="1")  # a CAD stock, stop ~99.05
+    s.add(CashEntry(account_id=acc.id, date=MON, currency="USD", amount=Decimal(25000),
+                    kind="DEPOSIT"))  # USD held, no USD/CAD rate stored
+    s.flush()
+    feed = Feed(s, acc, [sym], {st.id: {sym.id}})
+    feed.until("10:00", "10:03", {sym: 100.0})
+    data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA"))]
+    assert data == ["No USD/CAD rate yet: the daily loss can't be checked, no new buys"]
+    assert buys(s, acc, strategy_id=st.id) == []
+    feed.minute("10:04", {sym: 98.0})  # the stop still works
+    assert manual.status == "CLOSED"
+
+
+def test_loss_limit_cancels_pending_buys(s):
+    acc = auto_account(s, [], max_position_pct=Decimal(100))
+    shop, ry = symbol(s, "SHOP"), symbol(s, "RY")
+    pos = bought(s, acc, shop, shares="200")
+    pos.stop_price = Decimal(50)
+    pending = place_bracket(s, acc.id, bracket(ry, shares="1"), at=utc("10:29"))
+    assert pending.fill_after == utc("10:30")
+    Feed(s, acc, [shop], {}).minute("10:30", {shop: 97.0})  # RY has no bar this minute
+    assert (pending.status, pending.note) == ("CANCELLED", "daily loss limit reached")
+    assert "Cancelled RY buy 1: daily loss limit reached" in events(s, acc)
+
+
+def test_usd_account_without_rate_runs_a_minute_without_error(s):
+    """Reviewer's repro: an account holding USD with no rate stored used to raise."""
+    st = day_strategy(s, "Above 50")
+    acc = auto_account(s, [st], usd=25000)
+    sym = symbol(s, "SHOP")
+    events_ = Feed(s, acc, [sym], {st.id: {sym.id}}).minute("10:00", {sym: 100.0})
+    assert [e.kind for e in events_] == ["DATA"]
+    assert buys(s, acc) == []

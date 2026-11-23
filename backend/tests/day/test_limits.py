@@ -9,7 +9,7 @@ from invstr.accounts import day_settings
 from invstr.day.data import store_minutes
 from invstr.day.limits import daily_loss
 from invstr.day.orders import cancel_day_order, check_buy, place_bracket
-from invstr.models import AccountSnapshot, FxRate
+from invstr.models import AccountSnapshot, CashEntry, FxRate
 from tests.day.test_orders import MON, bought, bracket, day_account, mb, run, symbol, utc
 
 TUE = date(2026, 11, 24)
@@ -161,16 +161,43 @@ def test_daily_loss_cad_amount(s):
 
 
 def test_checks_run_in_order(s):
-    """The first failing check wins: past 15:30 beats a too-large position."""
-    acc = day_account(s)
-    sym = symbol(s, "SHOP")
-    settings = day_settings(s, acc.id)
-    assert check_buy(s, acc.id, at=utc("15:45"), symbol_id=sym.id,
-                     est_cost_cad=Decimal(100000), settings=settings) == (
-        "no new buys after 15:30")
-    assert check_buy(s, acc.id, at=utc("10:00"), symbol_id=sym.id,
-                     est_cost_cad=Decimal(100000), settings=settings).startswith(
-        "position would be 400%")
-    assert check_buy(s, acc.id, at=utc("10:00"), symbol_id=sym.id,
-                     est_cost_cad=Decimal(1000), settings=settings) is None
+    """The first failing check wins: time, FX rate, daily loss, trades, open, size, cash.
+    Each step breaks every later limit too, then lifts its own."""
+    from invstr.accounts import update_day_settings
 
+    acc = day_account(s, max_position_pct=Decimal(100))
+    sym = symbol(s, "SHOP")
+    bought(s, acc, sym, shares="200")  # C$4,990 cash left; account ~C$25,000
+    store_minutes(s, sym.id, [mb("10:30", 97.0)], "yahoo")  # open P&L -610 (limit 500)
+    s.add(CashEntry(account_id=acc.id, date=MON, currency="USD", amount=Decimal(1),
+                    kind="DEPOSIT"))  # USD held, no rate yet
+    s.flush()
+    update_day_settings(s, acc.id, today=MON, max_trades_per_day=1, max_open_positions=1,
+                        max_position_pct=Decimal(20))
+
+    def check(hhmm="10:31", est=Decimal(6000)):
+        return check_buy(s, acc.id, at=utc(hhmm), symbol_id=sym.id, est_cost_cad=est,
+                         settings=day_settings(s, acc.id))
+
+    assert check("15:45") == "no new buys after 15:30"
+    assert check() == "no USD/CAD rate yet"
+    s.add(FxRate(date=MON, usd_cad=Decimal("1.40"), source="fake"))
+    s.flush()
+    assert check() == "daily loss limit reached (C$610 of C$500)"
+    update_day_settings(s, acc.id, today=MON, max_daily_loss_kind="CAD",
+                        max_daily_loss_value=Decimal(5000))
+    assert check() == "max 1 trades a day reached"
+    update_day_settings(s, acc.id, today=MON, max_trades_per_day=10)
+    assert check() == "1 open would be exceeded"
+    update_day_settings(s, acc.id, today=MON, max_open_positions=5)
+    assert check() == "position would be 24% of the account (max 20%)"
+    update_day_settings(s, acc.id, today=MON, max_position_pct=Decimal(25))
+    assert check() == "not enough cash (need C$6,000, have C$4,990)"
+    assert check(est=Decimal(1000)) is None
+
+
+def test_usd_deposit_older_than_any_rate_refuses_with_plain_reason(s):
+    acc = day_account(s, usd=1000)  # USD deposited on MON
+    s.add(FxRate(date=TUE, usd_cad=Decimal("1.40"), source="fake"))  # only a later rate
+    sym = symbol(s, "SHOP")
+    assert refused(s, acc, bracket(sym, shares="1"), utc("10:00", TUE)) == "no USD/CAD rate yet"

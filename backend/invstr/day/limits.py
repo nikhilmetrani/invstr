@@ -25,6 +25,14 @@ from invstr.paper.valuation import account_value, fx_on_or_before
 NO_RATE = "no USD/CAD rate yet"
 
 
+class LossUnknown(ValueError):
+    """The daily loss can't be computed: the account holds USD and no rate is stored (for the
+    day, or for a USD deposit the % base needs)."""
+
+    def __init__(self):
+        super().__init__(NO_RATE)
+
+
 def day_bounds(day: date) -> tuple[datetime, datetime]:
     """Naive-UTC start and end of a Toronto calendar day."""
     def utc(d: date) -> datetime:
@@ -66,7 +74,11 @@ def daily_loss(s: Session, account_id: int, *, day: date, at: datetime,
                settings: DaySettings) -> DailyLoss:
     """Realized P&L of the account's sells on `day` plus the open P&L of its OPEN positions at
     the latest price by `at`, in CAD; against the limit (a CAD amount, or a % of the previous
-    session's snapshot total, or of the net deposits before the first snapshot)."""
+    session's snapshot total, or of the net deposits before the first snapshot). Raises
+    LossUnknown when a needed USD/CAD rate is missing."""
+    fx = fx_on_or_before(s, day)
+    if fx is None and holds_usd(s, account_id):
+        raise LossUnknown
     pnl = Decimal(0)
     for realized, rate in s.execute(
             select(Trade.realized_pnl, Trade.fx_rate)
@@ -74,7 +86,6 @@ def daily_loss(s: Session, account_id: int, *, day: date, at: datetime,
             .where(Position.account_id == account_id, Trade.side == "SELL",
                    Trade.fill_date == day)):
         pnl += (realized or 0) * rate
-    fx = fx_on_or_before(s, day)
     for pos, ccy in s.execute(
             select(Position, Symbol.currency).join(Symbol, Symbol.id == Position.symbol_id)
             .where(Position.account_id == account_id, Position.status == "OPEN")):
@@ -88,7 +99,10 @@ def daily_loss(s: Session, account_id: int, *, day: date, at: datetime,
             AccountSnapshot.account_id == account_id, AccountSnapshot.date < day)
             .order_by(AccountSnapshot.date.desc()).limit(1))
         if base is None:
-            base = net_deposits_cad(s, day, account_id=account_id)
+            try:
+                base = net_deposits_cad(s, day, account_id=account_id)
+            except RuntimeError as e:  # a USD deposit dated before any stored rate
+                raise LossUnknown from e
         limit = base * settings.max_daily_loss_value / 100
     return DailyLoss(cash(pnl), cash(limit))
 
@@ -125,7 +139,7 @@ def open_count(s: Session, account_id: int) -> int:
     return positions + pending
 
 
-def _holds_usd(s: Session, account_id: int) -> bool:
+def holds_usd(s: Session, account_id: int) -> bool:
     if s.scalar(select(CashEntry.id).where(CashEntry.account_id == account_id,
                                            CashEntry.currency == "USD").limit(1)):
         return True
@@ -164,9 +178,12 @@ def check_limits(s: Session, account_id: int, *, at: datetime, day: date, sym: S
         if at.replace(tzinfo=UTC).astimezone(TORONTO).time() > time(hh, mm):
             return f"no new buys after {settings.no_buys_after}"
     fx = fx_on_or_before(s, day)
-    if fx is None and (sym.currency == "USD" or _holds_usd(s, account_id)):
+    if fx is None and sym.currency == "USD":
         return NO_RATE
-    loss = daily_loss(s, account_id, day=day, at=at, settings=settings)
+    try:
+        loss = daily_loss(s, account_id, day=day, at=at, settings=settings)
+    except LossUnknown as e:
+        return str(e)
     if loss.reached:
         return loss.text()
     if buys_on(s, account_id, day) >= settings.max_trades_per_day:

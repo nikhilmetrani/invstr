@@ -27,7 +27,7 @@ from invstr.accounts import (
 from invstr.calendar import TORONTO
 from invstr.day.data import MinuteBar, local_date, resample
 from invstr.day.events import log
-from invstr.day.limits import daily_loss, day_bounds
+from invstr.day.limits import LossUnknown, daily_loss, day_bounds
 from invstr.day.orders import (
     DEFAULT_OR_MINUTES,
     FALLBACK_STOP_PCT,
@@ -50,6 +50,7 @@ NO_CASH = "not enough cash"
 NO_RATE = "no USD/CAD rate"
 NOT_FILLED_BY_CLOSE = "not filled by the close"
 POSITION_CLOSED = "position already closed"
+LOSS_LIMIT = "daily loss limit reached"
 _SELL_WHY = {"MANUAL": "sell now", "RULE": "sell rule", "LIMIT": "daily loss limit"}
 _LEVEL_NAMES = {"or_low": "opening range low", "or_high": "opening range high", "vwap": "VWAP",
                 "day_low": "day's low", "day_high": "day's high"}
@@ -265,7 +266,8 @@ def close_session(s: Session, account_id: int, symbol_id: int, *, close_ts: date
     """The stock's close for an account: cancel its orders unfilled by the close and, when
     sell at close applies, sell its OPEN positions at `last_bar`'s close. Without a last bar
     (none near the close), the latest stored bar of that session day is used, with an INFO
-    note (dated when the day is not today); with none, the position stays open.
+    note (its time; it is always from the close's own session day, so live and replay notes
+    read the same); with none, the position stays open.
     Pending sells of a position sold here are cancelled too. Only flushes."""
     sym = s.get(Symbol, symbol_id)
     final_ts = close_ts - timedelta(minutes=1)
@@ -278,11 +280,8 @@ def close_session(s: Session, account_id: int, symbol_id: int, *, close_ts: date
             .order_by(IntradayBar.ts.desc()).limit(1))
         if row is not None:
             last_bar = MinuteBar(final_ts, row.close, row.close, row.close, row.close, 0)
-            when = _toronto_hhmm(row.ts)
-            if day != _today():
-                when += f" on {day.isoformat()}"
             note = (f"{sym.ticker} had no bar at the close; used its last price "
-                    f"{_fmt(D(str(row.close)))} from {when}")
+                    f"{_fmt(D(str(row.close)))} from {_toronto_hhmm(row.ts)}")
     c = _context(s, account_id, sym,
                  last_bar or MinuteBar(final_ts, 0.0, 0.0, 0.0, 0.0, 0), settings)
     for order in s.scalars(select(DayOrder).where(
@@ -314,11 +313,6 @@ def close_session(s: Session, account_id: int, symbol_id: int, *, close_ts: date
                           f"position sold at the close", order.strategy_id)
     s.flush()
     return c.events
-
-
-def _today() -> date:
-    """Today in Toronto (a function so tests can fix it)."""
-    return datetime.now(TORONTO).date()
 
 
 def _toronto_hhmm(ts: datetime) -> str:
@@ -408,22 +402,45 @@ def _pending_sell(s: Session, position_id: int) -> bool:
 
 def _check_loss_limit(s: Session, account_id: int, minute: datetime,
                       settings: DaySettings) -> tuple[bool, list[DayEvent]]:
-    """Whether the daily loss limit is reached; the first time today, one LIMIT event and
-    (with also_sell_on_loss_limit) a sell of every OPEN position."""
+    """Whether buys are blocked: the daily loss limit is reached, or it can't be computed (no
+    USD/CAD rate; one DATA event a day). The first time the limit is reached today: one LIMIT
+    event, today's PENDING buys cancelled and (with also_sell_on_loss_limit) a sell of every
+    OPEN position."""
     day = local_date(minute)
-    loss = daily_loss(s, account_id, day=day, at=minute, settings=settings)
+    start, end = day_bounds(day)
+
+    def logged_today(kind: str, text: str | None = None) -> bool:
+        q = select(DayEvent.id).where(DayEvent.account_id == account_id, DayEvent.kind == kind,
+                                      DayEvent.ts >= start, DayEvent.ts < end)
+        if text is not None:
+            q = q.where(DayEvent.text == text)
+        return s.scalar(q.limit(1)) is not None
+
+    try:
+        loss = daily_loss(s, account_id, day=day, at=minute, settings=settings)
+    except LossUnknown as e:
+        reason = str(e)
+        text = f"{reason[0].upper()}{reason[1:]}: the daily loss can't be checked, no new buys"
+        if logged_today("DATA", text):
+            return True, []
+        return True, [log(s, at=minute, kind="DATA", text=text, account_id=account_id)]
     if not loss.reached:
         return False, []
-    start, end = day_bounds(day)
-    if s.scalar(select(DayEvent.id).where(
-            DayEvent.account_id == account_id, DayEvent.kind == "LIMIT",
-            DayEvent.ts >= start, DayEvent.ts < end).limit(1)) is not None:
+    if logged_today("LIMIT"):
         return True, []
     text = loss.text()
     text = f"{text[0].upper()}{text[1:]}: no new buys today"
     if settings.also_sell_on_loss_limit:
         text += "; selling everything"
     events = [log(s, at=minute, kind="LIMIT", text=text, account_id=account_id)]
+    for order in s.scalars(select(DayOrder).where(
+            DayOrder.account_id == account_id, DayOrder.side == "BUY",
+            DayOrder.status == "PENDING", DayOrder.fill_after < end).order_by(DayOrder.id)):
+        order.status, order.note = "CANCELLED", LOSS_LIMIT
+        ticker = s.get(Symbol, order.symbol_id).ticker
+        events.append(log(s, at=minute, kind="INFO", account_id=account_id,
+                          strategy_id=order.strategy_id, symbol_id=order.symbol_id,
+                          text=f"Cancelled {ticker} buy {qty_str(order.shares)}: {LOSS_LIMIT}"))
     if settings.also_sell_on_loss_limit:
         for pos in s.scalars(select(Position).where(
                 Position.account_id == account_id, Position.status == "OPEN")
