@@ -581,7 +581,7 @@ def test_auto_trade_buys_fill_on_the_next_day_of_a_catch_up(s):
 
 
 def test_auto_trade_off_places_no_orders_in_a_run(s):
-    sym, src = _world(s)
+    _, src = _world(s)
     run_day(s, D_LAST, [src], late=False)
     assert _count(s, Order) == 0
 
