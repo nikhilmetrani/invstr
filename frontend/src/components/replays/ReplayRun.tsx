@@ -6,7 +6,7 @@ import { describeDayStrategy } from "../../dayStrategyText";
 import { describeStrategy } from "../../strategyText";
 import Icon from "../Icon";
 import LineChart, { type ChartLine } from "../LineChart";
-import ReplayTrades from "./ReplayTrades";
+import ReplayTradesSection from "./trades/ReplayTradesSection";
 import { BUSY, dash, duration, measureRows, settingRows, STATUS_TEXT, stocksText, timing, tone, utcMs } from "./replayText";
 
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
@@ -125,7 +125,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       )}
       <h3>Settings</h3>
       <Settings r={r} />
-      {hasResult && (<><h3>{invest ? "By month" : "By day"}</h3><ReplayTrades r={r} /></>)}
+      {hasResult && <ReplayTradesSection replay={r} />}
       {r.source_note && <p className="note">{r.source_note}</p>}
       {invest && r.stocks === "BROADER" && <p className="note">The broader list is today's index members, so it still favours stocks that survived.</p>}
       {hasResult && <p className="note">Estimate.{invest && " Dividends are left out of both sides."}</p>}

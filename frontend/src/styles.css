@@ -381,3 +381,28 @@ td.wrap { white-space: normal; min-width: 180px; }
 }
 .cmp-table tr.diff th, .cmp-table tr.diff td { background: var(--soft); }
 .rp-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+
+/* replay trades section */
+.tr-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px 24px; margin: 4px 0 16px; }
+.tr-stocks li { display: grid; grid-template-columns: 64px 1fr 80px; align-items: center; gap: 8px; padding: 2px 0; }
+.tr-stocks .small { text-align: right; }
+.tr-tick { text-align: left; padding: 0; }
+.tr-axis { position: relative; height: 12px; background: var(--soft); border-radius: 3px; }
+.tr-zero { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--mute); }
+.tr-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.tr-bar.pos { left: 50%; background: var(--up); }
+.tr-bar.neg { right: 50%; background: var(--dn); }
+.tr-best-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 16px; }
+.tr-best li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
+.tr-best-val { margin-left: auto; white-space: nowrap; }
+.tr-pill { font-size: 11px; padding: 1px 8px; border-radius: 10px; background: var(--soft); color: var(--ink); }
+.tr-pill.dn { background: var(--dn); color: #fff; }
+.tr-tag { font-size: 10px; margin-left: 6px; padding: 0 5px; border-radius: 8px; background: var(--soft); color: var(--mute); }
+.tr-filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 8px; }
+.tr-filters .seg { margin-bottom: 0; }
+.tr-table th button { font-weight: 500; color: var(--mute); padding: 0; }
+.tr-group th, .tr-group td { background: var(--soft); font-weight: 500; color: var(--ink); }
+.tr-barcell { width: 90px; min-width: 90px; }
+.tr-rbar { display: block; height: 8px; border-radius: 2px; }
+.tr-rbar.pos { background: var(--up); } .tr-rbar.neg { background: var(--dn); }
+.tr-rbar.faint { opacity: .35; }

@@ -1,0 +1,118 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReplayPosition, ReplayRow } from "../../../api";
+import ReplayTradesSection from "./ReplayTradesSection";
+
+let n = 0;
+const pos = (o: Partial<ReplayPosition>): ReplayPosition => ({
+  position_id: ++n, symbol_id: 1, ticker: "AAA", currency: "CAD", open: false,
+  bought_at: "2026-05-04T14:00:00Z", bought_date: "2026-05-04", sold_at: "2026-05-10T14:00:00Z", sold_date: "2026-05-10",
+  group: "2026-05", held_days: 6, held_minutes: null, shares: "10", buy_price: "10.0000", sell_price: "11.0000",
+  cost_cad: "100", result_cad: "10", result_pct: "10", exit: "SIGNAL", ...o,
+});
+const base = [
+  pos({ symbol_id: 1, ticker: "AAA", result_cad: "50" }),
+  pos({ symbol_id: 1, ticker: "AAA", result_cad: "-20", exit: "STOP", group: "2026-06", bought_at: "2026-06-02T14:00:00Z", bought_date: "2026-06-02" }),
+  pos({ symbol_id: 2, ticker: "BBB", currency: "USD", result_cad: "30", group: "2026-06", bought_at: "2026-06-03T14:00:00Z", bought_date: "2026-06-03" }),
+  pos({ symbol_id: 2, ticker: "BBB", currency: "USD", result_cad: "-5", group: "2026-06", bought_at: "2026-06-04T14:00:00Z", bought_date: "2026-06-04" }),
+];
+const replay = { id: 1, kind: "INVESTING", status: "DONE" } as ReplayRow;
+
+function setup(rows: ReplayPosition[], r: ReplayRow = replay) {
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => { calls.push(url); return new Response(JSON.stringify(rows), { status: 200 }); }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ReplayTradesSection replay={r} />
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+const openTable = async () => userEvent.click(await screen.findByRole("tab", { name: "Table" }));
+
+describe("ReplayTradesSection", () => {
+  it("Summary is the first tab and shows the figures", async () => {
+    setup(base);
+    expect(screen.getByRole("heading", { name: "Trades" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Summary" })).toHaveAttribute("aria-selected", "true");
+    for (const k of ["Closed trades", "Winners", "Losers", "Average hold", "Ended by stop", "Still open"]) expect(screen.getByText(k)).toBeInTheDocument();
+    expect(screen.getByText("Closed trades").previousSibling).toHaveTextContent("4");
+    expect(screen.getByText("Average hold").previousSibling).toHaveTextContent("6 d");
+    expect(screen.getByText("Ended by stop").previousSibling).toHaveTextContent("1");
+    expect(screen.getByText("Result by stock")).toBeInTheDocument();
+    expect(screen.getByText("Best trades")).toBeInTheDocument();
+    expect(screen.getByText("Worst trades")).toBeInTheDocument();
+    expect(screen.getAllByText("Stop")).not.toHaveLength(0);
+  });
+
+  it("clicking a stock in Summary opens Table filtered to it", async () => {
+    setup(base);
+    const list = await screen.findByRole("list", { name: "Result by stock" });
+    await userEvent.click(within(list).getByRole("button", { name: "BBB" }));
+    expect(screen.getByRole("tab", { name: "Table" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("combobox", { name: "Stock" })).toHaveValue("2");
+    const t = screen.getByRole("table", { name: "Trades" });
+    expect(within(t).getAllByText("BBB")).toHaveLength(2);
+    expect(within(t).queryByText("AAA")).not.toBeInTheDocument();
+  });
+
+  it("month heading equals the sum of its rows", async () => {
+    setup(base);
+    await openTable();
+    expect(screen.getByText("May 2026")).toBeInTheDocument();
+    const june = screen.getByText("June 2026").closest("tr") as HTMLElement;
+    expect(june).toHaveTextContent("3 positions");
+    expect(june).toHaveTextContent("+$5 CAD");
+  });
+
+  it("Winners segment shows only winners", async () => {
+    setup(base);
+    await openTable();
+    await userEvent.click(screen.getByRole("button", { name: "Winners 2" }));
+    const t = screen.getByRole("table", { name: "Trades" });
+    expect(within(t).getAllByRole("row")).toHaveLength(1 + 2 + 2); // header, two group rows, two winners
+    expect(within(t).queryByText("-$20 CAD")).not.toBeInTheDocument();
+  });
+
+  it("sorting by Result hides group rows", async () => {
+    setup(base);
+    await openTable();
+    expect(screen.getByText("May 2026")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Result" }));
+    expect(screen.queryByText("May 2026")).not.toBeInTheDocument();
+    const rows = within(screen.getByRole("table", { name: "Trades" })).getAllByRole("row");
+    expect(rows).toHaveLength(5);
+    expect(rows[1]).toHaveTextContent("-$20 CAD");
+    await userEvent.click(screen.getByRole("button", { name: /Result/ }));
+    expect(within(screen.getByRole("table", { name: "Trades" })).getAllByRole("row")[1]).toHaveTextContent("+$50 CAD");
+  });
+
+  it("open position without a price shows a dash", async () => {
+    setup([pos({ open: true, sold_at: null, sold_date: null, sell_price: null, result_cad: null, result_pct: null, exit: "OPEN" })]);
+    await openTable();
+    const row = screen.getByText("still open", { selector: "td span" }).closest("tr") as HTMLElement;
+    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("more than 10 stocks shows top 5, bottom 5 and Show all N", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => pos({ symbol_id: i + 1, ticker: `S${String(i + 1).padStart(2, "0")}`, result_cad: String(100 - i * 20) }));
+    setup(rows);
+    const list = await screen.findByRole("list", { name: "Result by stock" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(10);
+    expect(within(list).queryByText("S06")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show all 12" }));
+    expect(within(screen.getByRole("list", { name: "Result by stock" })).getAllByRole("listitem")).toHaveLength(12);
+  });
+
+  it("empty replay shows the empty text", async () => {
+    setup([]);
+    expect(await screen.findByText("No trades in this replay.")).toBeInTheDocument();
+  });
+
+  it("no positions request while running", async () => {
+    const calls = setup(base, { ...replay, status: "RUNNING" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toHaveLength(0);
+  });
+});

@@ -114,15 +114,19 @@ describe("ReplayRun", () => {
     expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/replays/1")).toBe(true);
   });
 
-  it("day run shows trades by day", async () => {
+  it("day run shows the Trades section with its Summary tab", async () => {
     setup([dayRun], (url) => {
-      if (url === "/api/replays/2/days/2026-11-03") {
-        return new Response(JSON.stringify([{ id: 1, time: "09:41", ticker: "AMD", currency: "USD", side: "BUY", shares: "10", price: "152.10", reason: "SIGNAL", pnl: null }]), { status: 200 });
+      if (url === "/api/replays/2/positions") {
+        return new Response(JSON.stringify([{
+          position_id: 1, symbol_id: 7, ticker: "AMD", currency: "USD", open: false, bought_at: "2026-11-03T14:41:00Z", bought_date: "2026-11-03",
+          sold_at: "2026-11-03T15:10:00Z", sold_date: "2026-11-03", group: "2026-11-03", held_days: 0, held_minutes: 29, shares: "10",
+          buy_price: "152.1000", sell_price: "153.1000", cost_cad: "2100", result_cad: "13.50", result_pct: "0.6", exit: "LIMIT",
+        }]), { status: 200 });
       }
     });
     expect(await screen.findByRole("rowheader", { name: "Trades a day" })).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "Trades on 2026-11-03" }));
-    expect(await screen.findByText(/Bought AMD 10 at \$152.10 USD/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Trades" })).toBeInTheDocument();
+    expect(await screen.findByText("29 min")).toBeInTheDocument();
   });
 
   it("day run shows the rules of an active strategy and the starting cash", async () => {
