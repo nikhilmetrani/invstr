@@ -6,7 +6,7 @@ import ReplayCompare from "./ReplayCompare";
 const pt = (date: string, r: string, v: string) => ({ date, return_pct: r, value_cad: v });
 const settings = { risk_pct: "1", concentration_pct: "20", stop_pct: "10", commission_per_trade: "1", fx_fee_kind: "PCT", fx_fee_value: "1.5" };
 const base = {
-  kind: "INVESTING", stocks: "BROADER", months: 6, strategy_id: 4, account_id: 30, days_requested: 0,
+  kind: "INVESTING", stocks: "BROADER", watchlists_all: true, watchlist_ids: [], scan_on: false, scan_markets: ["US"], scan_top_n: 10, broader: true, months: 6, strategy_id: 4, account_id: 30, days_requested: 0,
   start: "2026-05-24", end: "2026-11-24", status: "DONE", progress: 100, message: "", source_note: "", created_by: null, reason: null,
   started_at: null, finished_at: null, step_done: null, step_total: null, step_started_at: null, stop_requested: false,
   largest_drop_pct: "-4.0", win_rate: "60", avg_win_pct: "5", avg_loss_pct: "-2", closed_trades: 5, trades_per_day: null, days: [],

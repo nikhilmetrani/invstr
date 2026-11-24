@@ -1,4 +1,5 @@
-import type { ReplayRow } from "../../api";
+import { useQuery } from "@tanstack/react-query";
+import { getWatchlists, type ReplayRow } from "../../api";
 import { money, pctPoints, price } from "../../format";
 
 export const BUSY = new Set(["QUEUED", "RUNNING"]);
@@ -33,12 +34,20 @@ export const shortDate = (iso: string) => {
   return `${MONTHS[m - 1]} ${d}`;
 };
 
+/** "Broader list", "scan (US, 10/day)" or "watchlists + scan (US, 10/day)": what a list row says it replays. */
+function stocksShort(r: ReplayRow): string {
+  if (r.broader) return "broader list";
+  const scan = r.scan_on ? `scan (${r.scan_markets.join(" + ")}, ${r.scan_top_n}/day)` : "";
+  const lists = r.watchlists_all || r.watchlist_ids.length > 0 ? "watchlists" : "";
+  return [lists, scan].filter(Boolean).join(" + ") || "no stocks";
+}
+
 /** "6 months · broader list · Nov 24", or "10 days · scan · Stopped" when it did not finish. */
 export function periodLine(r: ReplayRow): string {
   const length = r.kind === "INVESTING" && r.months != null
     ? `${r.months} ${r.months === 1 ? "month" : "months"}`
     : `${r.days_requested} ${r.days_requested === 1 ? "day" : "days"}`;
-  const stocks = r.stocks === "BROADER" ? (r.kind === "DAY" ? "scan" : "broader list") : "strategy's stocks";
+  const stocks = stocksShort(r);
   const tail = r.status === "DONE" ? shortDate(r.started_at ?? r.start) : (STATUS_TEXT[r.status] ?? r.status);
   return `${length} · ${stocks} · ${tail}`;
 }
@@ -47,8 +56,17 @@ export const dash = (v: string | null | undefined, f: (v: string) => string) => 
 export const whole = (v: string) => `${Math.round(Number(v))}%`;
 export const tone = (v: string | null) => (v == null ? "" : Number(v) < 0 ? "dn" : "up");
 
-export function stocksText(r: ReplayRow): string {
-  const list = r.stocks === "BROADER" ? (r.kind === "DAY" ? "Morning scan" : "Broader list") : "Strategy's stocks";
+/** Watchlist names by id, for the settings text. */
+export function useListNames(): Map<number, string> {
+  const q = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
+  return new Map((q.data ?? []).map((w) => [w.id, w.name]));
+}
+
+/** "Tech, Banks + scan (US, 10/day)" or "Broader list"; with the count once it is known. */
+export function stocksText(r: ReplayRow, listNames?: Map<number, string>): string {
+  const names = r.watchlists_all ? "All watchlists" : r.watchlist_ids.map((id) => listNames?.get(id) ?? "A watchlist").join(", ");
+  const parts = [names, r.scan_on ? `scan (${r.scan_markets.join(" + ")}, ${r.scan_top_n}/day)` : ""].filter(Boolean);
+  const list = r.broader ? "Broader list" : parts.join(" + ") || "No stocks";
   return r.stock_count != null ? `${list} · ${r.stock_count}` : list;
 }
 
@@ -67,9 +85,9 @@ export function measureRows(r: ReplayRow): [string, string][] {
 }
 
 /** The rows of the Settings table before Rules: label and text. */
-export function settingRows(r: ReplayRow): [string, string][] {
+export function settingRows(r: ReplayRow, listNames?: Map<number, string>): [string, string][] {
   const s = r.settings;
-  const rows: [string, string][] = [["Stocks", stocksText(r)]];
+  const rows: [string, string][] = [["Stocks", stocksText(r, listNames)]];
   rows.push(["Starting cash", `${money(r.cash_cad, "CAD")} + ${money(r.cash_usd, "USD")}`]);
   if (s) {
     rows.push(["Risk per trade", `${s.risk_pct}%`], ["Stop", `${s.stop_pct}%`], ["Commission", price(s.commission_per_trade)],

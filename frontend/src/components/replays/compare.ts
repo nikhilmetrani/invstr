@@ -17,17 +17,20 @@ export function tick(ticked: number[], row: ReplayRow, rows: ReplayRow[]): { tic
 
 const differ = <T,>(runs: ReplayRow[], f: (r: ReplayRow) => T) => new Set(runs.map((r) => JSON.stringify(f(r)))).size > 1;
 
+const stocksKey = (r: ReplayRow) =>
+  JSON.stringify([r.watchlists_all, r.watchlist_ids, r.scan_on, r.scan_markets, r.scan_top_n, r.broader]);
+
 export function samePeriod(runs: ReplayRow[]): boolean {
   return !differ(runs, (r) => [r.start, r.end]);
 }
 
 export function sharedBuyAndHold(runs: ReplayRow[]): boolean {
-  return !differ(runs, (r) => [r.stocks, r.stock_count, r.start, r.end]);
+  return !differ(runs, (r) => [stocksKey(r), r.stock_count, r.start, r.end]);
 }
 
 export function differences(runs: ReplayRow[]): string[] {
   const out: string[] = [];
-  if (differ(runs, (r) => [r.stocks, r.stock_count])) out.push("Different stocks");
+  if (differ(runs, (r) => [stocksKey(r), r.stock_count])) out.push("Different stocks");
   if (!samePeriod(runs)) out.push("Different periods");
   if (differ(runs, (r) => [r.cash_cad, r.cash_usd])) out.push("Different starting cash");
   if (differ(runs, (r) => r.settings)) out.push("Different settings");

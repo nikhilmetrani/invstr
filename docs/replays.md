@@ -15,8 +15,13 @@ Replays page also lists every run, opens one, and compares up to six of one kind
 - **Months.** 1 to 36, default 6.
 - **Starting cash.** C$25,000 and US$25,000 by default. "Copy settings from" is optional; it copies
   risk %, concentration %, stop %, commission and the FX fee from one of your investing accounts.
-- **Stocks.** "The strategy's stocks" (its watchlists, or every watchlist) or "A broader list
-  (S&P 500 + TSX 60)".
+- **Stocks to replay.** Three cards you can tick in any combination. **Watchlists**: the stocks on the
+  lists you tick (or all), fixed for the whole replay. **Morning scan**: markets and picks a day per market;
+  each replayed day adds that day's top movers, rebuilt from past prices (investing: tradable from the
+  next open). **Broader list**: the S&P 500 + TSX 60 plus your watchlists. The form starts from the
+  "Copy settings from" account's choice, else all watchlists (investing, scan off) or all watchlists with
+  the scan on (day). The scan and the broader list fetch many prices, so the replay takes longer; a
+  summary line shows how many stocks it can buy. Nothing ticked is refused.
 - **Prices.** The replay first fetches any daily prices it lacks, then replays day by day from the
   stored prices. **Stop** keeps what was fetched and the days already replayed.
 
@@ -73,7 +78,7 @@ beat it, simply holding those stocks would have done as well or better.
 ## What is left out
 
 - **Dividends** are left out of both the replay and buy and hold.
-- **Survivorship.** The broader list is today's index members, so over more than a few months it
+- **Survivorship.** The broader list (and the scan, which ranks the same pool) is today's index members, so over more than a few months it
   still favours stocks that survived and did well enough to stay in the index. Treat a broader
   replay of a long period as optimistic.
 - No news, and no price a stock did not have (a stock with no bar on a day is skipped that day).

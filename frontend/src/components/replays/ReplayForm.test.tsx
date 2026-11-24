@@ -25,6 +25,8 @@ function setup(replays: object[] = [], again: object | null = null, props: { str
     if (url === "/api/strategies?archived=true") return ok([oldInv]);
     if (url === "/api/strategies?archived=false&kind=DAY") return ok([dayScan, dayList]);
     if (url === "/api/strategies?archived=true&kind=DAY") return ok([]);
+    if (url === "/api/watchlists") return ok([{ id: 5, name: "Tech", items: [{ id: 1, ticker: "AAPL" }, { id: 2, ticker: "MSFT" }] }]);
+    if (url === "/api/accounts/1/settings") return ok({ watchlists_all: false, watchlist_ids: [5], scan_on: true, scan_markets: ["US"], scan_top_n: 7 });
     if (url === "/api/accounts") return ok([{ id: 1, name: "TFSA", platform: "x", total_cad: "1", change_pct: null, kind: "INVESTING" }]);
     if (url === "/api/replays" && !init?.method) return ok(replays);
     if (url === "/api/replays" && init?.method === "POST") return ok(started, 201);
@@ -45,7 +47,10 @@ describe("ReplayForm", () => {
     expect(screen.getByLabelText("Starting cash (CAD)")).toHaveValue(25000);
     expect(screen.getByLabelText("Starting cash (USD)")).toHaveValue(25000);
     expect(await screen.findByLabelText("Copy settings from (optional)")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "The strategy's stocks" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Use watchlists" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Use the morning scan" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Use the broader list" })).not.toBeChecked();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Trading days to replay")).not.toBeInTheDocument();
   });
 
@@ -57,13 +62,43 @@ describe("ReplayForm", () => {
     expect(names).toContain("ORB scan · day trading");
   });
 
-  it("day strategy shows trading days, stocks default to the strategy's", async () => {
+  it("day strategy shows trading days, the scan on by default; broader warns", async () => {
     setup([], null, { strategyId: 7 });
     expect(await screen.findByLabelText("Trading days to replay")).toHaveValue(20);
     expect(screen.queryByLabelText("Months to replay")).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "The strategy's stocks" })).toBeChecked();
-    await userEvent.click(screen.getByRole("radio", { name: /A broader list/ }));
+    expect(screen.getByRole("checkbox", { name: "Use the morning scan" })).toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Use the broader list" }));
     expect(screen.getByText(/takes much longer/)).toBeInTheDocument();
+  });
+
+  it("the three cards tick together and the summary follows", async () => {
+    setup([], null, { strategyId: 1 });
+    await screen.findByLabelText("Months to replay");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Use the morning scan" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Use the broader list" }));
+    for (const n of ["Use watchlists", "Use the morning scan", "Use the broader list"]) {
+      expect(screen.getByRole("checkbox", { name: n })).toBeChecked();
+    }
+    expect(screen.getByTestId("stocks-summary")).toHaveTextContent("The replay can buy from about 580 stocks + up to 20 scan picks a day");
+    expect(screen.getByText(/takes longer/)).toBeInTheDocument();
+  });
+
+  it("scan on an investment replay warns about the wait; nothing ticked blocks Start", async () => {
+    setup([], null, { strategyId: 1 });
+    await screen.findByLabelText("Months to replay");
+    expect(screen.queryByText(/takes longer/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Use the morning scan" }));
+    expect(screen.getByText(/takes longer/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Use the morning scan" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Use watchlists" }));
+    expect(screen.getByRole("button", { name: "Start replay" })).toBeDisabled();
+  });
+
+  it("prefills from the settings-from account", async () => {
+    setup([], null, { strategyId: 1 });
+    await userEvent.selectOptions(await screen.findByLabelText("Copy settings from (optional)"), "1");
+    await vi.waitFor(() => expect(screen.getByRole("checkbox", { name: "Use the morning scan" })).toBeChecked());
+    expect(screen.getByTestId("stocks-summary")).toHaveTextContent("The replay can buy from 2 watchlist stocks + up to 7 scan picks a day");
   });
 
   it("limits days to 60", async () => {
@@ -76,9 +111,10 @@ describe("ReplayForm", () => {
   });
 
   it("prefills from again", async () => {
-    setup([], { kind: "INVESTING", strategy_id: 1, months: 12, stocks: "BROADER", cash_cad: "10000.00", cash_usd: "500.00" }, { strategyId: 1 });
+    setup([], { kind: "INVESTING", strategy_id: 1, months: 12, cash_cad: "10000.00", cash_usd: "500.00",
+      watchlists_all: false, watchlist_ids: [], scan_on: false, scan_markets: ["US"], scan_top_n: 10, broader: true }, { strategyId: 1 });
     expect(await screen.findByLabelText("Months to replay")).toHaveValue(12);
-    expect(screen.getByRole("radio", { name: /A broader list/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Use the broader list" })).toBeChecked();
     expect(screen.getByLabelText("Starting cash (CAD)")).toHaveValue(10000);
     expect(screen.getByLabelText("Starting cash (USD)")).toHaveValue(500);
   });
@@ -89,15 +125,20 @@ describe("ReplayForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start replay" }));
     await vi.waitFor(() => expect(onStarted).toHaveBeenCalledWith(started));
     expect(calls.find((c) => c.method === "POST")!.body)
-      .toEqual({ strategy_id: 1, months: 6, stocks: "STRATEGY", cash_cad: 25000, cash_usd: 25000 });
+      .toEqual({
+        strategy_id: 1, months: 6, cash_cad: 25000, cash_usd: 25000, watchlists_all: true, watchlist_ids: [],
+        scan_on: false, scan_markets: ["US", "CA"], scan_top_n: 10, broader: false,
+      });
   });
 
-  it("a day replay posts days and stocks", async () => {
+  it("a day replay posts days and the six stock fields", async () => {
     const { calls } = setup([], null, { strategyId: 7 });
     await screen.findByLabelText("Trading days to replay");
     await userEvent.click(screen.getByRole("button", { name: "Start replay" }));
     await vi.waitFor(() => expect(calls.find((c) => c.method === "POST")).toBeTruthy());
-    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ strategy_id: 7, days: 20, stocks: "STRATEGY" });
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({
+      strategy_id: 7, days: 20, watchlists_all: true, watchlist_ids: [], scan_on: true, scan_markets: ["US"], scan_top_n: 20, broader: false,
+    });
   });
 
   it("disabled while a replay runs", async () => {

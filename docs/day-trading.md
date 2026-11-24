@@ -27,7 +27,11 @@ estimates: real fills depend on the order book, which minute bars do not show.
   stocks and up to a week per request. Then it replays from the stored prices only. The replay
   page shows the step, a count and the time left; a second replay over the same days skips straight
   to replaying. **Stop** ends a running replay; the prices fetched and the days already replayed
-  are kept. Which stocks a replay watches (the strategy's own, or a broader list) is explained in
-  [replays.md](replays.md); a day strategy that uses the morning scan defaults to the broader list.
+  are kept. Which stocks a replay watches (watchlists, the morning scan, the broader list) is explained in
+  [replays.md](replays.md); a day replay starts with all watchlists and the morning scan on in the strategy's markets.
+- **Which stocks a day account watches.** The account chooses them, not the strategy: the stocks on its
+  ticked watchlists plus, with the morning scan on, each day's top picks (markets and picks a day per market),
+  and always its open positions and pending orders. Strategies on one account share its picks; each strategy's
+  markets still decide which picks it trades. Set it on the account under "Stocks it can buy".
 - **Yahoo stand-in.** Without IBKR intraday data, Yahoo prices are delayed and cover fewer days; the
   Day page and replay notes say so.

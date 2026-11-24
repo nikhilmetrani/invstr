@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Replays from "./Replays";
 
 const base = {
-  kind: "INVESTING", stocks: "BROADER", months: 6, strategy_id: 4, strategy: "Golden cross 50/200", account_id: 30,
+  kind: "INVESTING", stocks: "BROADER", watchlists_all: true, watchlist_ids: [], scan_on: false, scan_markets: ["US"], scan_top_n: 10, broader: true, months: 6, strategy_id: 4, strategy: "Golden cross 50/200", account_id: 30,
   days_requested: 0, start: "2026-05-24", end: "2026-11-24", status: "DONE", progress: 100, message: "", source_note: "",
   created_by: null, reason: null, started_at: null, finished_at: null, step_done: null, step_total: null,
   step_started_at: null, stop_requested: false, return_pct: "8.20", largest_drop_pct: null, win_rate: null,
@@ -15,7 +15,7 @@ const base = {
 };
 const golden = { ...base, id: 1 };
 const ema = { ...base, id: 2, strategy: "EMA crossover 12/26", return_pct: "12.40" };
-const dayRow = { ...base, id: 3, kind: "DAY", strategy: "Morning gap", months: null, days_requested: 10, status: "STOPPED", return_pct: "-1.30", buy_and_hold: null };
+const dayRow = { ...base, id: 3, kind: "DAY", strategy: "Morning gap", months: null, broader: false, scan_on: true, scan_top_n: 20, days_requested: 10, status: "STOPPED", return_pct: "-1.30", buy_and_hold: null };
 const running = { ...base, id: 4, status: "RUNNING", strategy: "RSI 2 pullback", progress: 41, message: "Getting prices", return_pct: null, spark: [] };
 
 function Where() { return <div data-testid="where">{useLocation().pathname}{useLocation().search}</div>; }
@@ -54,7 +54,7 @@ describe("Replays page", () => {
     expect(screen.getByText("Morning gap")).toBeInTheDocument();
     expect(screen.getByText("Golden cross 50/200")).toBeInTheDocument();
     expect(screen.getAllByText("6 months · broader list · May 24")).toHaveLength(2);
-    expect(screen.getByText("10 days · scan · Stopped")).toBeInTheDocument();
+    expect(screen.getByText("10 days · watchlists + scan (US, 20/day) · Stopped")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Day trading" }));
     const list = screen.getByRole("list", { name: "Replays" });
     expect(within(list).getByText("Morning gap")).toBeInTheDocument();

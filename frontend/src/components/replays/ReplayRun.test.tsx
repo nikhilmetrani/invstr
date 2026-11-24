@@ -12,7 +12,7 @@ const series = [
   { date: "2026-06-03", return_pct: "12.4", value_cad: "56200" },
 ];
 const invest = {
-  id: 1, kind: "INVESTING", stocks: "BROADER", months: 6, strategy_id: 4, strategy: "Golden cross", account_id: 30, days_requested: 0,
+  id: 1, kind: "INVESTING", stocks: "BROADER", watchlists_all: true, watchlist_ids: [], scan_on: false, scan_markets: ["US"], scan_top_n: 10, broader: true, months: 6, strategy_id: 4, strategy: "Golden cross", account_id: 30, days_requested: 0,
   start: "2026-06-01", end: "2026-11-20", status: "DONE", progress: 100, message: "", source_note: "Prices came from Yahoo.",
   created_by: null, reason: null, started_at: "2026-11-24T10:00:00", finished_at: "2026-11-24T10:04:00", step_done: null, step_total: null,
   step_started_at: null, stop_requested: false, return_pct: "12.4", largest_drop_pct: "-4.0", win_rate: "60", avg_win_pct: "5", avg_loss_pct: "-2",
@@ -23,7 +23,7 @@ const invest = {
   buy_and_hold: { return_pct: "11.0", largest_drop_pct: "-5", series: series.map((p) => ({ ...p, return_pct: "11" })) },
 };
 const dayRun = {
-  ...invest, id: 2, kind: "DAY", months: null, stocks: "STRATEGY", stock_count: null, strategy_kind: "DAY", rules: null, rules_changed: null,
+  ...invest, id: 2, kind: "DAY", months: null, stocks: "STRATEGY", watchlists_all: true, watchlist_ids: [], scan_on: true, scan_markets: ["US"], scan_top_n: 20, broader: false, stock_count: null, strategy_kind: "DAY", rules: null, rules_changed: null,
   settings: null, buy_and_hold: null, trades_per_month: undefined, months_rows: undefined, trades_per_day: "0.5",
   days: [{ date: "2026-11-03", trades: 2, pnl_cad: "120.50" }],
 };

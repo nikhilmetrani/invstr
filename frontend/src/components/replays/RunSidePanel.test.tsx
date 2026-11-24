@@ -8,7 +8,7 @@ const ind = { kind: "indicator", indicator: "rsi", params: { period: 14 } };
 const num = (value: number) => ({ kind: "number", value, params: {} });
 const rules = { buy_all: [{ left: ind, op: "below", right: num(30) }], sell_any: [{ left: ind, op: "above", right: num(70) }], stop_pct: 10 };
 const replay = {
-  id: 1, kind: "INVESTING", stocks: "BROADER", stock_count: 521, cash_cad: "25000", cash_usd: "25000", return_pct: "12.4",
+  id: 1, kind: "INVESTING", stocks: "BROADER", watchlists_all: true, watchlist_ids: [], scan_on: false, scan_markets: ["US"], scan_top_n: 10, broader: true, stock_count: 521, cash_cad: "25000", cash_usd: "25000", return_pct: "12.4",
   largest_drop_pct: "-4.0", win_rate: "60", avg_win_pct: "5", avg_loss_pct: "-2", closed_trades: 5, end_value_cad: "56200",
   trades_per_month: "2.5", started_at: "2026-11-24T10:00:00", finished_at: "2026-11-24T10:04:00", rules,
   settings: { risk_pct: "1", concentration_pct: "20", stop_pct: "10", commission_per_trade: "1", fx_fee_kind: "PCT", fx_fee_value: "1.5" },

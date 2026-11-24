@@ -5,7 +5,7 @@ import { cadWhole, pctPoints } from "../../format";
 import LineChart from "../LineChart";
 import { Rules } from "./ReplayRun";
 import { differences, samePeriod, sharedBuyAndHold, toLines } from "./compare";
-import { BUSY, dash, measureRows, settingRows, tone } from "./replayText";
+import { BUSY, dash, measureRows, settingRows, tone, useListNames } from "./replayText";
 
 type Measure = "pct" | "cad";
 type Axis = "date" | "start";
@@ -59,7 +59,8 @@ function Measures({ runs }: { runs: ReplayRow[] }) {
 const rulesKey = (r: ReplayRow) => (r.kind === "INVESTING" ? JSON.stringify(r.rules) : String(r.strategy_id));
 
 function Settings({ runs }: { runs: ReplayRow[] }) {
-  const cols = runs.map(settingRows);
+  const listNames = useListNames();
+  const cols = runs.map((r) => settingRows(r, listNames));
   const labels = [...new Set(cols.flatMap((c) => c.map(([label]) => label)))];
   const rows = labels.map((label) => ({ label, cells: cols.map((c) => c.find(([l]) => l === label)?.[1] ?? "—"), node: false }));
   rows.push({ label: "Rules", cells: runs.map(rulesKey), node: true });

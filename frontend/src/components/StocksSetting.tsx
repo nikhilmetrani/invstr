@@ -119,7 +119,7 @@ export default function StocksSetting({ value, onChange, lists, todayPicks, show
         ? <p className="note" role="status">{subject} has no stocks to buy.</p>
         : (
           <p className="stocks-sum" data-testid="stocks-summary">
-            {subject} can buy from {stocks.length} watchlist stocks{value.scan_on ? ` + up to ${scanPicks} scan picks a day` : ""}
+            {subject} can buy from {value.broader ? "about 580 stocks" : `${stocks.length} watchlist stocks`}{value.scan_on ? ` + up to ${scanPicks} scan picks a day` : ""}
           </p>
         )}
     </section>
