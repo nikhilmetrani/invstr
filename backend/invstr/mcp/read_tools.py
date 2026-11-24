@@ -37,7 +37,13 @@ from invstr.services.day import (
     scan_rows,
 )
 from invstr.services.plans import plan_row
-from invstr.services.replays import replay_day, replay_detail, replay_month, replay_rows
+from invstr.services.replays import (
+    replay_day,
+    replay_detail,
+    replay_month,
+    replay_positions_view,
+    replay_rows,
+)
 from invstr.services.scorecard import scorecard
 from invstr.services.status import status_view
 from invstr.services.strategies import compare_rows, describe_rules, strategy_rows
@@ -340,15 +346,20 @@ def register_read_tools(server: MCPServer, state) -> None:
         return run(lambda s: {"replays": jsonable(replay_rows(s))})
 
     @server.tool(annotations=READ_ONLY)
-    def get_replay(replay_id: int, day: date | None = None, month: str | None = None) -> dict:
-        """One replay's results; with `day`, that day's trades as well, with `month` (YYYY-MM,
-        investment replays), that month's trades."""
+    def get_replay(replay_id: int, day: date | None = None, month: str | None = None,
+                   positions: bool = False) -> dict:
+        """One replay's results, including `sides` (returns by CAD and USD side, once the
+        replay has finished); with `day`, that day's trades as well, with `month` (YYYY-MM,
+        investment replays), that month's trades, with `positions` true, its positions
+        (each buy paired with its sells)."""
         def go(s):
             out = jsonable(replay_detail(s, replay_id))
             if day is not None:
                 out["day_trades"] = jsonable(replay_day(s, replay_id, day))
             if month is not None:
                 out["month_trades"] = jsonable(replay_month(s, replay_id, month))
+            if positions:
+                out["positions"] = jsonable(replay_positions_view(s, replay_id))
             return out
         return run(go)
 

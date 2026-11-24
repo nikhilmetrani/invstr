@@ -169,6 +169,21 @@ def test_read_tools_live_scans_replays(app, wserver, launched):
     assert err
 
 
+def test_get_replay_positions_and_sides(app, wserver, launched):
+    server = build_mcp(app.state, "read")
+    _, out = apply(wserver, "start_replay", strategy_id=day_strategy_id(app), reason=REASON)
+    rid = out["replay_id"]
+    plain = preview(server, "get_replay", replay_id=rid)
+    assert "positions" not in plain and "sides" in plain
+    with_pos = preview(server, "get_replay", replay_id=rid, positions=True)
+    assert with_pos["positions"] == []
+    with app.state.session_factory() as s:
+        s.get(DayReplay, rid).status = "DONE"
+        s.commit()
+    done = preview(server, "get_replay", replay_id=rid)
+    assert set(done["sides"]) >= {"CAD", "USD"}
+
+
 def test_read_tools_hide_replay_accounts_and_filter_kind(app, wserver, launched):
     acc = make_day_account(app)
     _, out = apply(wserver, "start_replay", strategy_id=day_strategy_id(app), reason=REASON)
