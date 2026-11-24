@@ -122,16 +122,6 @@ The selected run is in the URL (`/replays/:id`) so it survives refresh and can b
 With nothing open and nothing ticked, the right side opens the newest finished replay; with no
 replays at all, it shows a short empty state with **+ New replay**.
 
-### 3.7 Calendar or from start (owner's decision)
-The compare graph has a switch next to **% return / C$ value**: **By date** and **From start**
-(the owner: "add it as a switch").
-- **By date:** x-axis is calendar dates, as on every other graph.
-- **From start:** every line starts at the left edge; the x-axis is trading days since that run's
-  start (sessions for investment replays, trading days for day replays), labelled "Day 0, 20,
-  40…"; the readout shows the day number and each run's own date at that point.
-- Default: **By date** when the ticked runs cover the same period, **From start** when they don't.
-  *(Claude's call.)* Buy-and-hold lines follow the same axis. A single open run has no switch.
-
 ### 3.5 Starting a replay
 **+ New replay** opens a form on the Replays page (in the right column, replacing what's there):
 strategy (any investment or day strategy), then the fields that kind already has today — months
@@ -147,6 +137,16 @@ form open and that strategy picked.
 - The replay drawer on the Strategies page (`ReplayPanel` as a drawer) — its parts move to the page.
 - The replay list at the bottom of the Strategies page (both tabs), and any replay rows in the
   Strategies compare area. Strategies' compare of auto-trading accounts stays.
+
+### 3.7 Calendar or from start (owner's decision)
+The compare graph has a switch next to **% return / C$ value**: **By date** and **From start**
+(the owner: "add it as a switch").
+- **By date:** x-axis is calendar dates, as on every other graph.
+- **From start:** every line starts at the left edge; the x-axis is trading days since that run's
+  start (sessions for investment replays, trading days for day replays), labelled "Day 0, 20,
+  40…"; the readout shows the day number and each run's own date at that point.
+- Default: **By date** when the ticked runs cover the same period, **From start** when they don't.
+  *(Claude's call.)* Buy-and-hold lines follow the same axis. A single open run has no switch.
 
 ## 4. Data
 
