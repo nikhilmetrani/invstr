@@ -22,7 +22,6 @@ from sqlalchemy.orm import Session
 
 from invstr.data.store import last_close_on_or_before
 from invstr.day.orders import BracketRequest
-from invstr.day.replay import DEFAULT_DAYS
 from invstr.day.rules import StopSpec, TargetSpec
 from invstr.models import Order, Position, Run, Strategy, Symbol, Trade
 from invstr.money import cash, px
@@ -420,11 +419,16 @@ class BracketBody(BaseModel):
             target=self.target, strategy_id=self.strategy_id, note=self.note)
 
 
-class DayReplayBody(BaseModel):
+class ReplayBody(BaseModel):
+    """Start a replay: the strategy's kind picks days (DAY) or months and cash (INVESTING)."""
     model_config = ConfigDict(extra="forbid")
     strategy_id: int
-    days: int = DEFAULT_DAYS
-    account_id: int | None = None  # copy this day account's settings
+    days: int | None = None  # DAY strategies; default DEFAULT_DAYS
+    months: int | None = None  # INVESTING strategies; default DEFAULT_MONTHS
+    stocks: Literal["STRATEGY", "BROADER"] | None = None
+    cash_cad: Decimal | None = None
+    cash_usd: Decimal | None = None
+    account_id: int | None = None  # copy this account's settings
 
 
 class StrategyCreateBody(BaseModel):

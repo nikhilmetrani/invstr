@@ -216,3 +216,54 @@ def test_get_intraday(app):
     assert err and "bar_minutes" in text
     err, text = call(server, "get_intraday", ticker_or_symbol_id="AAA", date="2026-11-19")
     assert err and "no intraday bars" in text
+
+
+def invest_strategy_id(app) -> int:
+    with app.state.session_factory() as s:
+        return s.scalar(select(Strategy.id).where(Strategy.kind == "INVESTING").order_by(Strategy.id))
+
+
+def test_start_replay_investment_two_step(app, wserver, launched):
+    sid = invest_strategy_id(app)
+    p = preview(wserver, "start_replay", strategy_id=sid, reason=REASON)
+    assert "Investing replay" in p["summary"] and "over 6 months" in p["summary"]
+    assert "the strategy's stocks" in p["summary"] and "stocks)" in p["summary"]
+    assert "C$25,000.00 + US$25,000.00" in p["summary"]
+    with app.state.session_factory() as s:
+        assert s.scalar(select(func.count()).select_from(DayReplay)) == 0
+    err, out = call(wserver, "start_replay", strategy_id=sid, reason=REASON,
+                    token=p["token"], summary=p["summary"])
+    assert not err, out
+    assert launched == [out["replay_id"]]
+    with app.state.session_factory() as s:
+        rep = s.get(DayReplay, out["replay_id"])
+        assert (rep.kind, rep.months, rep.created_by) == ("INVESTING", 6, "claude")
+
+
+def test_start_replay_investment_options_and_errors(app, wserver, launched):
+    sid = invest_strategy_id(app)
+    p = preview(wserver, "start_replay", strategy_id=sid, months=3, stocks="BROADER",
+                cash_cad="10000", cash_usd="0", reason=REASON)
+    assert "over 3 months" in p["summary"] and "S&P 500 + TSX 60" in p["summary"]
+    assert "C$10,000.00 + US$0.00" in p["summary"]
+    err, text = call(wserver, "start_replay", strategy_id=sid, months=99, reason=REASON)
+    assert err and "months must be between 1 and 36" in text
+    err, text = call(wserver, "start_replay", strategy_id=sid, stocks="ALL", reason=REASON)
+    assert err and "STRATEGY or BROADER" in text
+    assert launched == []
+
+
+def test_read_tools_list_both_kinds_and_month_trades(app, wserver, launched):
+    _, day = apply(wserver, "start_replay", strategy_id=day_strategy_id(app), reason=REASON)
+    with app.state.session_factory() as s:
+        s.get(DayReplay, day["replay_id"]).status = "DONE"
+        s.commit()
+    _, inv = apply(wserver, "start_replay", strategy_id=invest_strategy_id(app), reason=REASON)
+    server = build_mcp(app.state, "read")
+    listed = preview(server, "list_replays")["replays"]
+    assert [(r["id"], r["kind"]) for r in listed] == [(inv["replay_id"], "INVESTING"),
+                                                      (day["replay_id"], "DAY")]
+    got = preview(server, "get_replay", replay_id=inv["replay_id"], month="2026-11")
+    assert got["kind"] == "INVESTING" and got["month_trades"] == []
+    err, text = call(server, "get_replay", replay_id=inv["replay_id"], month="bad")
+    assert err and "YYYY-MM" in text

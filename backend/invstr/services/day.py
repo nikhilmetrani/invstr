@@ -16,14 +16,13 @@ from invstr.day.data import load_minutes, resample
 from invstr.day.limits import day_bounds
 from invstr.day.live import live_state, symbol_history
 from invstr.day.orders import BracketRequest, estimate_bracket, place_bracket
-from invstr.day.replay import replay_day, replay_result
 from invstr.day.scan import scan_rows as day_scan_rows
-from invstr.models import Account, DayOrder, DayReplay, IntradayBar, Symbol
+from invstr.models import Account, DayOrder, IntradayBar, Symbol
 from invstr.money import qty_str
 
 NOT_DAY = "this is not a day-trading account"
-__all__ = ["day_accounts", "intraday_view", "live_state", "order_view", "preview_bracket", "replay_day",
-           "replay_detail", "replay_rows", "require_day", "scan_rows"]
+__all__ = ["day_accounts", "intraday_view", "live_state", "order_view", "preview_bracket", "require_day",
+           "scan_rows"]
 
 
 def require_day(s: Session, account_id: int) -> Account:
@@ -70,16 +69,6 @@ def preview_bracket(s: Session, account_id: int, req: BracketRequest, *, at: dat
 
 def scan_rows(s: Session, day: date) -> list[dict]:
     return jsonable(day_scan_rows(s, day))
-
-
-def replay_rows(s: Session) -> list[dict]:
-    """Every replay, newest first, with its results."""
-    ids = s.scalars(select(DayReplay.id).order_by(DayReplay.id.desc()))
-    return [replay_result(s, i) for i in list(ids)]
-
-
-def replay_detail(s: Session, replay_id: int) -> dict:
-    return replay_result(s, replay_id)
 
 
 REL_VOLUME_DAYS = 14

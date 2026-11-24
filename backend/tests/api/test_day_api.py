@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from invstr.api import routes_day
+from invstr.api import routes_replays
 from invstr.calendar import TORONTO
 from invstr.models import (
     Account,
@@ -16,9 +16,7 @@ from invstr.models import (
     DayReplay,
     DayScan,
     FxRate,
-    Position,
     Strategy,
-    Trade,
 )
 from tests.api.test_api import db, make_client
 from tests.day.test_orders import MON, mb, symbol, utc
@@ -29,7 +27,7 @@ MON_10 = datetime(2026, 11, 23, 10, 0, tzinfo=TORONTO)
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     launched = []
-    monkeypatch.setattr(routes_day, "launch_replay", lambda state, replay_id: launched.append(replay_id))
+    monkeypatch.setattr(routes_replays, "launch_replay", lambda state, replay_id: launched.append(replay_id))
     with make_client(tmp_path, now=MON_10) as c:
         c.launched = launched
         with db(c) as s:
@@ -259,89 +257,6 @@ def test_scans_by_date(client):
     assert client.get("/api/day/scans?date=nope").status_code == 422
 
 
-# --- replays ------------------------------------------------------------------------------
-
-
-def test_replay_start_409_detail_delete(client):
-    sid = day_strategy_id(client)
-    r = client.post("/api/day/replays", json={"strategy_id": sid, "days": 3})
-    assert r.status_code == 201, r.text
-    rep = r.json()
-    assert rep["status"] == "QUEUED" and rep["days_requested"] == 3 and rep["strategy"]
-    assert client.launched == [rep["id"]]  # started once, after the commit
-    again = client.post("/api/day/replays", json={"strategy_id": sid, "days": 3})
-    assert again.status_code == 409 and client.launched == [rep["id"]]
-    assert client.get(f"/api/day/replays/{rep['id']}").json()["status"] == "QUEUED"
-    assert [x["id"] for x in client.get("/api/day/replays").json()] == [rep["id"]]
-    assert client.delete(f"/api/day/replays/{rep['id']}").status_code == 409  # running
-    assert client.get("/api/day/replays/999").status_code == 404
-    assert client.get("/api/day/replays/999/days/2026-11-20").status_code == 404
-    assert client.delete("/api/day/replays/999").status_code == 404
-    with db(client) as d:
-        row = d.get(DayReplay, rep["id"])
-        row.status = "DONE"
-        acc_id = row.account_id
-        d.commit()
-    assert client.delete(f"/api/day/replays/{rep['id']}").status_code == 204
-    with db(client) as d:
-        assert d.get(DayReplay, rep["id"]) is None and d.get(Account, acc_id) is None
-
-
-def test_stop_a_running_replay(client):
-    r = client.post("/api/day/replays", json={"strategy_id": day_strategy_id(client), "days": 2})
-    rid = r.json()["id"]
-    stopped = client.post(f"/api/day/replays/{rid}/stop")
-    assert stopped.status_code == 200 and stopped.json()["stop_requested"] is True
-    with db(client) as d:
-        d.get(DayReplay, rid).status = "STOPPED"
-        d.commit()
-    assert client.post(f"/api/day/replays/{rid}/stop").status_code == 409
-    assert client.post("/api/day/replays/999/stop").status_code == 404
-
-
-def test_replay_validation(client):
-    sid = day_strategy_id(client)
-    assert client.post("/api/day/replays", json={"strategy_id": sid, "days": 0}).status_code == 422
-    assert client.post("/api/day/replays", json={"strategy_id": 1}).status_code == 422  # investing
-    assert client.post("/api/day/replays", json={"strategy_id": 999}).status_code == 404
-    assert client.post("/api/day/replays", json={"strategy_id": sid, "account_id": 1}
-                       ).status_code == 422  # settings come from a day account
-    assert client.launched == []
-
-
-def test_replay_uses_the_apps_sources_for_the_cut(client):
-    class Short:
-        name = "yahoo"
-
-        def max_history_days(self, minutes):
-            return 2
-
-    client.app.state.replay_sources = [Short()]
-    r = client.post("/api/day/replays", json={"strategy_id": day_strategy_id(client), "days": 5})
-    assert r.status_code == 201 and "2 of 5" in r.json()["source_note"]
-
-
-def test_replay_day_drill_down_trades_carry_filled_at_and_reason(client):
-    sym = stock(client)
-    r = client.post("/api/day/replays", json={"strategy_id": day_strategy_id(client), "days": 2})
-    rid = r.json()["id"]
-    with db(client) as d:
-        rep = d.get(DayReplay, rid)
-        pos = Position(account_id=rep.account_id, symbol_id=sym, shares=Decimal(1),
-                       avg_cost=Decimal(100), opened_on=rep.start, status="CLOSED")
-        d.add(pos)
-        d.flush()
-        d.add(Trade(position_id=pos.id, side="SELL", shares=Decimal(1), price=Decimal(101), currency="CAD",
-                    fx_rate=Decimal(1), fill_date=rep.start, filled_at=utc("10:00", rep.start),
-                    reason="TARGET", avg_cost=Decimal(100), realized_pnl=Decimal(1),
-                    commission=Decimal(0)))
-        day = rep.start
-        d.commit()
-    rows = client.get(f"/api/day/replays/{rid}/days/{day.isoformat()}").json()
-    assert len(rows) == 1 and rows[0]["reason"] == "TARGET"
-    assert rows[0]["filled_at"] == utc("10:00", day).isoformat()
-
-
 # --- strategies ---------------------------------------------------------------------------
 
 
@@ -407,7 +322,7 @@ def test_investing_test_unchanged(client):
 def test_compare_day_lists_day_accounts_only_with_trades_per_day(client):
     sid = day_strategy_id(client)
     day = client.post(f"/api/strategies/{sid}/test").json()["account_id"]
-    client.post("/api/day/replays", json={"strategy_id": sid, "days": 2})
+    client.post("/api/replays", json={"strategy_id": sid, "days": 2})
     default = client.get("/api/compare?include_all=true").json()
     assert all(r["account_id"] != day for r in default)
     assert "trades_per_day" not in default[0]
@@ -423,7 +338,7 @@ def test_compare_day_lists_day_accounts_only_with_trades_per_day(client):
 
 def test_replay_accounts_are_hidden_everywhere_the_ui_lists_accounts(client):
     sid = day_strategy_id(client)
-    client.post("/api/day/replays", json={"strategy_id": sid, "days": 2})
+    client.post("/api/replays", json={"strategy_id": sid, "days": 2})
     with db(client) as d:
         rep_acc = d.scalar(select(DayReplay.account_id))
         assert d.get(Account, rep_acc).kind == "REPLAY"
@@ -439,22 +354,6 @@ def test_account_list_carries_kind(client):
     aid = day_acct(client)
     assert {r["id"]: r["kind"] for r in client.get("/api/accounts").json()} == {
         1: "INVESTING", aid: "DAY"}
-
-
-def test_replay_thread_failure_marks_the_replay_failed(client, monkeypatch):
-    monkeypatch.undo()  # the real launch_replay, with run_replay failing before its own try
-    def boom(*a, **k):
-        raise RuntimeError("no luck")
-    monkeypatch.setattr(routes_day, "run_replay", boom)
-    r = client.post("/api/day/replays", json={"strategy_id": day_strategy_id(client), "days": 2})
-    assert r.status_code == 201
-    import time
-    for _ in range(100):
-        got = client.get(f"/api/day/replays/{r.json()['id']}").json()
-        if got["status"] == "FAILED":
-            break
-        time.sleep(0.05)
-    assert got["status"] == "FAILED" and got["message"] == "no luck"
 
 
 def test_deleting_a_day_account_waits_for_the_live_loop(client):

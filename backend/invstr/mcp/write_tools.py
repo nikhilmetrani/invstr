@@ -22,10 +22,11 @@ from sqlalchemy import select
 
 from invstr import strategies
 from invstr.accounts import day_settings, get_account
-from invstr.api.routes_day import _START_LOCK, launch_replay
+from invstr.api.routes_replays import _START_LOCK, launch_replay
 from invstr.api.schemas import SymbolBody, jsonable
 from invstr.data.types import SourceUnavailable, SymbolRef
-from invstr.day.replay import replay_days, start_replay
+from invstr.day.replay import definition as day_definition
+from invstr.day.replay import replay_days
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.mcp import confirm
 from invstr.mcp.common import find_symbol, today, with_session
@@ -45,9 +46,11 @@ from invstr.money import D, cash, px, qty_str
 from invstr.paper import plans
 from invstr.paper.orders import MAX_REASON, OrderRequest, cancel_order, place_order
 from invstr.paper.plan_templates import plan_templates
+from invstr.paper.replay import STOCK_IDS
 from invstr.services import watchlists
 from invstr.services.claude_actions import record_action
 from invstr.services.orders import preview_order
+from invstr.services.replays import start_any_replay
 from invstr.services.strategies import describe_rules, start_day_test, strategy_test_plan
 from invstr.services.strategies import start_strategy_test as start_test
 from invstr.strategy.text import describe_conditions
@@ -526,33 +529,54 @@ def register_write_tools(server: MCPServer, state) -> None:
 
         return jsonable(two_step(state, "start_strategy_test", args, token, summary, act))
 
-    @tool("Replay a DAY strategy over its last `days` sessions (default 20, max 60) on stored "
-          "1-minute prices: a hidden REPLAY account with C$25,000 + US$25,000 and the day "
-          "defaults (or the settings of the day account `account_id`) trades them in the "
-          "background; read the result with list_replays / get_replay. Only one replay runs at "
-          "a time. The preview states the days that can really be replayed (the price source "
-          "keeps only some days of 1-minute prices). A replay is an estimate.",
+    @tool("Replay a strategy over the past: a DAY strategy over its last `days` sessions "
+          "(default 20, max 60) on stored 1-minute prices, an INVESTING strategy over the last "
+          "`months` months (default 6, max 36) on daily prices. A hidden REPLAY account with "
+          "C$25,000 + US$25,000 (investing: `cash_cad` / `cash_usd`) and the default settings "
+          "(or those of the account `account_id`, of the same kind) trades it in the "
+          "background; read the result with list_replays / get_replay. `stocks` is STRATEGY "
+          "(the strategy's stocks) or BROADER (also the S&P 500 + TSX 60 starter list); the "
+          "default is STRATEGY, BROADER for a day strategy that uses the scan. Only one replay "
+          "runs at a time. A replay is an estimate.",
           name="start_replay")
-    def start_replay_tool(strategy_id: int, reason: str, days: int = 20,
-                          account_id: int | None = None, token: str | None = None,
-                          summary: str | None = None) -> dict:
-        args = {"strategy_id": strategy_id, "days": days, "account_id": account_id,
-                "reason": reason}
+    def start_replay_tool(strategy_id: int, reason: str, days: int = 20, months: int = 6,
+                          stocks: str | None = None, cash_cad: Decimal | None = None,
+                          cash_usd: Decimal | None = None, account_id: int | None = None,
+                          token: str | None = None, summary: str | None = None) -> dict:
+        args = {"strategy_id": strategy_id, "days": days, "months": months, "stocks": stocks,
+                "cash_cad": str(cash_cad) if cash_cad is not None else None,
+                "cash_usd": str(cash_usd) if cash_usd is not None else None,
+                "account_id": account_id, "reason": reason}
 
         def act(s) -> Outcome:
             with _START_LOCK:  # same one-at-a-time check as the API
-                rep = start_replay(s, strategy_id, days=days, account_id=account_id,
-                                   created_by=CLAUDE, reason=args["reason"], today=today(state),
-                                   sources=state.replay_sources)
+                rep = start_any_replay(
+                    s, strategy_id, today=today(state), sources=state.replay_sources,
+                    days=days, months=months, stocks=stocks, cash_cad=cash_cad,
+                    cash_usd=cash_usd, account_id=account_id, created_by=CLAUDE,
+                    reason=args["reason"])
             st = strategies.get_strategy(s, strategy_id)
-            n = len(replay_days(st, today(state), state.replay_sources, days))
-            cut = rep.source_note.split(";")[0] if rep.source_note else ""
             settings = (f"the settings of {get_account(s, account_id).name}"
-                        if account_id is not None else "the day test defaults")
-            text = (f'Replay "{st.name}" over {n} of {days} days'
-                    + (f" ({cut})" if cut else "")
-                    + f" with C$25,000 + US$25,000 and {settings}; "
-                    "stocks: scan picks + watchlists + starter list")
+                        if account_id is not None else "the default settings")
+            if rep.kind == "DAY":
+                n = len(replay_days(st, today(state), state.replay_sources, days))
+                cut = rep.source_note.split(";")[0] if rep.source_note else ""
+                period = f"over {n} of {days} days" + (f" ({cut})" if cut else "")
+                cash_text = "C$25,000 + US$25,000"
+            else:
+                unit = "month" if rep.months == 1 else "months"
+                period = f"over {rep.months} {unit} ({rep.start} to {rep.end})"
+                cash_text = f"{_money(rep.cash_cad)} + {_money(rep.cash_usd, 'USD')}"
+            starter = rep.stocks == "BROADER"
+            if rep.kind == "DAY":
+                scan = "scan picks + " if day_definition(st).use_scan else ""
+                stock_text = f"{scan}watchlists" + (" + starter list" if starter else "")
+            else:
+                stock_text = ("the strategy's stocks" + (" + the starter list (S&P 500 + TSX 60)"
+                              if starter else "")
+                              + f" ({len(rep.definition.get(STOCK_IDS, []))} stocks)")
+            text = (f'{rep.kind.capitalize()} replay "{st.name}" {period} with {cash_text} and '
+                    f"{settings}; stocks: {stock_text}")
             return Outcome(Preview(text, {"first_day": rep.start, "last_day": rep.end}),
                            {"replay_id": rep.id},
                            after_commit=lambda: launch_replay(state, rep.id))

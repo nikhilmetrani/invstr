@@ -33,13 +33,11 @@ from invstr.services.claude_actions import list_actions
 from invstr.services.day import (
     intraday_view,
     live_state,
-    replay_day,
-    replay_detail,
-    replay_rows,
     require_day,
     scan_rows,
 )
 from invstr.services.plans import plan_row
+from invstr.services.replays import replay_day, replay_detail, replay_month, replay_rows
 from invstr.services.scorecard import scorecard
 from invstr.services.status import status_view
 from invstr.services.strategies import compare_rows, describe_rules, strategy_rows
@@ -335,18 +333,22 @@ def register_read_tools(server: MCPServer, state) -> None:
 
     @server.tool(annotations=READ_ONLY)
     def list_replays() -> dict:
-        """Replays of day strategies over recent days, newest first, with status and results
-        (return %, largest drop, win rate, trades per day, per-day P&L, source note). Replays
-        are estimates from stored 1-minute prices."""
+        """Replays of day strategies (over recent days) and investment strategies (over past
+        months), newest first, with kind, status and results (return %, largest drop, win
+        rate, trades per day or month, source note; investment replays also compare with
+        buying and holding the same stocks). Replays are estimates."""
         return run(lambda s: {"replays": jsonable(replay_rows(s))})
 
     @server.tool(annotations=READ_ONLY)
-    def get_replay(replay_id: int, day: date | None = None) -> dict:
-        """One replay's results; with `day`, that day's trades as well."""
+    def get_replay(replay_id: int, day: date | None = None, month: str | None = None) -> dict:
+        """One replay's results; with `day`, that day's trades as well, with `month` (YYYY-MM,
+        investment replays), that month's trades."""
         def go(s):
             out = jsonable(replay_detail(s, replay_id))
             if day is not None:
                 out["day_trades"] = jsonable(replay_day(s, replay_id, day))
+            if month is not None:
+                out["month_trades"] = jsonable(replay_month(s, replay_id, month))
             return out
         return run(go)
 

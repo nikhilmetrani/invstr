@@ -1,0 +1,46 @@
+"""Replay views and the start dispatch, shared by the HTTP routes and the MCP tools."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from invstr.day.replay import DEFAULT_DAYS, replay_day, replay_result, start_replay
+from invstr.models import DayReplay
+from invstr.paper.replay import DEFAULT_MONTHS, replay_month, start_invest_replay
+from invstr.strategies import get_strategy
+
+__all__ = ["replay_day", "replay_detail", "replay_month", "replay_rows", "start_any_replay"]
+
+
+def replay_rows(s: Session, kind: str | None = None) -> list[dict]:
+    """Every replay (of `kind`, when given), newest first, with its results."""
+    q = select(DayReplay.id).order_by(DayReplay.id.desc())
+    if kind is not None:
+        q = q.where(DayReplay.kind == kind)
+    return [replay_result(s, i) for i in list(s.scalars(q))]
+
+
+def replay_detail(s: Session, replay_id: int) -> dict:
+    return replay_result(s, replay_id)
+
+
+def start_any_replay(s: Session, strategy_id: int, *, today: date, sources: list,
+                     days: int | None = None, months: int | None = None,
+                     stocks: str | None = None, cash_cad: Decimal | None = None,
+                     cash_usd: Decimal | None = None, account_id: int | None = None,
+                     created_by: str | None = None, reason: str | None = None) -> DayReplay:
+    """Queue a replay; the strategy's kind picks the day replay (`days`) or the investment
+    replay (`months`, starting cash). LookupError for an unknown strategy, ValueError for
+    anything invalid or when a replay is already running. Flushes."""
+    if get_strategy(s, strategy_id).kind == "DAY":
+        return start_replay(s, strategy_id, days=DEFAULT_DAYS if days is None else days, account_id=account_id,
+                            created_by=created_by, reason=reason, today=today, sources=sources,
+                            stocks=stocks)
+    extra = {k: v for k, v in (("cash_cad", cash_cad), ("cash_usd", cash_usd)) if v is not None}
+    return start_invest_replay(s, strategy_id, months=DEFAULT_MONTHS if months is None else months,
+                               stocks=stocks or "STRATEGY", account_id=account_id,
+                               created_by=created_by, reason=reason, today=today, **extra)
