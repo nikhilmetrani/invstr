@@ -8,6 +8,7 @@ import { applyFilter, type Filter } from "./tradeStats";
 
 type Tab = "Summary" | "Table" | "Timeline";
 const TABS: Tab[] = ["Summary", "Table", "Timeline"];
+const SEG_LABEL = { ALL: "All", WIN: "Winners", LOSS: "Losers", OPEN: "Still open" } as const;
 
 /** The trades of one replay: Summary, Table and Timeline tabs over one list of positions. */
 export default function ReplayTradesSection({ replay }: { replay: ReplayRow }) {
@@ -32,7 +33,16 @@ export default function ReplayTradesSection({ replay }: { replay: ReplayRow }) {
           </div>
           {tab === "Summary" && <Summary rows={q.data} onPickStock={(symbolId) => { setFilter({ seg: "ALL", symbolId }); setTab("Table"); }} />}
           {tab === "Table" && <TradesTable rows={q.data} filter={filter} onFilter={setFilter} />}
-          {tab === "Timeline" && <Timeline rows={applyFilter(q.data, filter)} replay={replay} />}
+          {tab === "Timeline" && (() => {
+            const shown = applyFilter(q.data, filter);
+            const label = [filter.seg !== "ALL" && SEG_LABEL[filter.seg], filter.symbolId != null && q.data.find((p) => p.symbol_id === filter.symbolId)?.ticker].filter(Boolean).join(" · ");
+            return (
+              <>
+                {label && <p className="small muted">Filtered: {label} · <button type="button" className="link" onClick={() => setFilter({ seg: "ALL", symbolId: null })}>Clear</button></p>}
+                {shown.length === 0 ? <p className="small muted">No trades match.</p> : <Timeline rows={shown} replay={replay} />}
+              </>
+            );
+          })()}
         </>
       )}
     </section>

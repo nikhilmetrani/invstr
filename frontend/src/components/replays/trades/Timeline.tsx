@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReplayPosition, ReplayRow } from "../../../api";
-import { gain, pctPoints, price } from "../../../format";
+import { gain, pctPoints, priceIn } from "../../../format";
 import type { Ccy } from "../../../format";
 import { byStock } from "./tradeStats";
 
@@ -19,7 +19,7 @@ interface Tick { v: number; text: string }
 function ticks(isDay: boolean, lo: number, hi: number, plotW: number): Tick[] {
   const all: Tick[] = [];
   if (isDay) {
-    for (let t = lo; t < hi; t += DAY_MS) { const d = new Date(t); all.push({ v: t, text: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` }); }
+    for (let t = lo; t < hi; t += DAY_MS) { const d = new Date(t); all.push({ v: t, text: `${d.getDate()} ${MONTHS[d.getMonth()]}` }); }
   } else {
     const s = new Date(lo);
     for (let t = Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + 1, 1); t <= hi; ) {
@@ -31,7 +31,7 @@ function ticks(isDay: boolean, lo: number, hi: number, plotW: number): Tick[] {
   return all.filter((_, i) => i % every === 0);
 }
 
-/** One lane per stock, one bar per position from bought to sold; open positions run to the replay's end, hatched. */
+/** One lane per stock, one bar per position from bought to sold; open positions run to the last day replayed, hatched. */
 export default function Timeline({ rows, replay }: { rows: ReplayPosition[]; replay: ReplayRow }) {
   const [width, setWidth] = useState(600);
   const [showAll, setShowAll] = useState(false);
@@ -53,7 +53,10 @@ export default function Timeline({ rows, replay }: { rows: ReplayPosition[]; rep
   const plotW = Math.max(1, width - PAD_L - PAD_R);
   const sx = (t: number) => PAD_L + Math.min(1, Math.max(0, (t - lo) / (hi - lo || 1))) * plotW;
   const startOf = (p: ReplayPosition) => ms(isDay ? p.bought_at : p.bought_date);
-  const endOf = (p: ReplayPosition) => (p.open || !p.sold_at ? hi : ms(isDay ? p.sold_at : p.sold_date ?? p.sold_at));
+  // an open bar runs to the last day replayed (a stopped replay ends before `end`)
+  const lastDate = replay.series?.length ? replay.series[replay.series.length - 1].date.slice(0, 10) : replay.end.slice(0, 10);
+  const openEnd = Math.min(hi, isDay ? ms(`${lastDate}T00:00:00`) + DAY_MS : ms(lastDate));
+  const endOf = (p: ReplayPosition) => (p.open || !p.sold_at ? openEnd : ms(isDay ? p.sold_at : p.sold_date ?? p.sold_at));
 
   const order = byStock(rows);
   const lanes = showAll ? order : order.slice(0, MAX_LANES);
@@ -66,7 +69,7 @@ export default function Timeline({ rows, replay }: { rows: ReplayPosition[]; rep
     const span = `${dmt(isDay ? p.bought_at : p.bought_date, isDay)} → ${p.open ? "still open" : dmt((isDay ? p.sold_at : p.sold_date) ?? "", isDay)}`;
     const held = isDay && p.held_minutes != null ? `${p.held_minutes} min` : `${p.held_days} ${p.held_days === 1 ? "day" : "days"}`;
     const ccy = p.currency as Ccy;
-    const trade = `Bought ${price(p.buy_price, ccy)}`.replace(` ${ccy}`, "") + (p.sell_price ? ` · sold ${price(p.sell_price)}` : "");
+    const trade = `Bought ${priceIn(p.buy_price, ccy)}` + (p.sell_price ? ` · sold ${priceIn(p.sell_price, ccy)}` : "");
     const res = p.result_cad == null ? "Still open" : `${gain(p.result_cad)} · ${p.result_pct == null ? "—" : pctPoints(p.result_pct)} · ${sentence(p.exit)}`;
     return { head: `${p.ticker} · ${span} · ${held}`, trade, res };
   };

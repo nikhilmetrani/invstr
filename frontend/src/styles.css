@@ -403,9 +403,7 @@ td.wrap { white-space: normal; min-width: 180px; }
 .tr-table th button { font-weight: 500; color: var(--mute); padding: 0; }
 .tr-group th, .tr-group td { background: var(--soft); font-weight: 500; color: var(--ink); }
 .tr-barcell { width: 90px; min-width: 90px; }
-.tr-rbar { display: block; height: 8px; border-radius: 2px; }
-.tr-rbar.pos { background: var(--up); } .tr-rbar.neg { background: var(--dn); }
-.tr-rbar.faint { opacity: .35; }
+.tr-barcell .tr-axis { display: block; width: 90px; }
 .tr-bar.faint { opacity: .35; }
 
 /* Trades timeline (components/replays/trades/Timeline.tsx) */

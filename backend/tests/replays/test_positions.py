@@ -3,7 +3,16 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from invstr.models import Bar, DayReplay, FxRate, IntradayBar, Position, Trade
+from invstr.models import (
+    AccountSnapshot,
+    Bar,
+    DayDailyBar,
+    DayReplay,
+    FxRate,
+    IntradayBar,
+    Position,
+    Trade,
+)
 from invstr.replays.common import replay_positions
 from tests.paper.helpers import symbol
 from tests.replays.test_common import invest_strategy, queued
@@ -130,3 +139,51 @@ def test_day_replay_times_and_minutes(s):
 def pos_trades(s, pos):
     from sqlalchemy import select
     return list(s.scalars(select(Trade).where(Trade.position_id == pos.id).order_by(Trade.id)))
+
+
+def snap(s, rep, day):
+    s.add(AccountSnapshot(account_id=rep.account_id, date=day, total_cad=Decimal(1),
+                          net_deposits_cad=Decimal(1), usd_cad=Decimal(1)))
+    s.flush()
+
+
+def test_stopped_replay_marks_at_last_snapshot_day(s):
+    rep = replay(s)
+    rep.status = "STOPPED"
+    sym = symbol(s, "AAA")
+    stop_day = date(2026, 8, 3)
+    snap(s, rep, date(2026, 7, 30))
+    snap(s, rep, stop_day)
+    for d, c in ((stop_day, 130), (END, 200)):
+        s.add(Bar(symbol_id=sym.id, date=d, open=c, high=c, low=c, close=c, adj_close=c,
+                  volume=1, source="t"))
+    position(s, rep, sym, [buy(10, 100, date(2026, 6, 1))], closed=False)
+    [r] = replay_positions(s, rep)
+    assert r["result_cad"] == "300.00"
+    assert r["held_days"] == (stop_day - date(2026, 6, 1)).days
+
+
+def test_open_day_position_minute_mark_and_minutes(s):
+    rep = replay(s)
+    rep.kind, rep.start, rep.end = "DAY", date(2026, 11, 23), date(2026, 11, 23)
+    sym = symbol(s, "AAA")
+    pos = position(s, rep, sym, [buy(10, 100, date(2026, 11, 23))], closed=False)
+    pos_trades(s, pos)[0].filled_at = datetime(2026, 11, 23, 14, 45)
+    for ts, c in ((datetime(2026, 11, 23, 15, 0), 105), (datetime(2026, 11, 23, 20, 55), 110),
+                  (datetime(2026, 11, 24, 15, 0), 999)):
+        s.add(IntradayBar(symbol_id=sym.id, ts=ts, open=c, high=c, low=c, close=c, volume=1,
+                          source="t"))
+    [r] = replay_positions(s, rep)
+    assert r["open"] and r["result_cad"] == "100.00"
+    assert r["held_minutes"] == 370
+
+
+def test_open_day_position_falls_back_to_daily_bar(s):
+    rep = replay(s)
+    rep.kind, rep.start, rep.end = "DAY", date(2026, 11, 23), date(2026, 11, 23)
+    sym = symbol(s, "AAA")
+    s.add(DayDailyBar(symbol_id=sym.id, date=date(2026, 11, 23), open=1,
+                      close=120, volume=1, source="t"))
+    position(s, rep, sym, [buy(10, 100, date(2026, 11, 23))], closed=False)
+    [r] = replay_positions(s, rep)
+    assert r["result_cad"] == "200.00" and r["held_minutes"] is None

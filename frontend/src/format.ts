@@ -34,6 +34,12 @@ export function price(value: string, ccy?: Ccy): string {
   return `${sign}$${cents.format(n)}${ccy ? ` ${ccy}` : ""}`;
 }
 
+/** Share price in its own currency: "118.4" -> "$118.40" (CAD) or "US$118.40" (USD). */
+export function priceIn(value: string, ccy: Ccy): string {
+  const [sign, n] = split(value);
+  return `${sign}${ccy === "USD" ? "US$" : "$"}${cents.format(n)}`;
+}
+
 /** Fraction -> signed percent: "0.043" -> "+4.3%". */
 export function pct(value: string): string {
   return pctPoints(String(Number(value) * 100));

@@ -34,10 +34,11 @@ Under the result, **Trades** lists every position the replay opened, in three ta
   with the other tabs.
 - **Timeline:** one lane per stock (best result first; 20 lanes, then "Show all N"), one bar per
   position from bought to sold. Green is a gain, red a loss, and a stronger colour is a bigger
-  move; a hatched bar is still open and runs to the replay's end. Hover, tap or focus a bar for
+  move; a hatched bar is still open and runs to the last day replayed. Hover, tap or focus a bar for
   the dates, prices and result.
 
-Results are in CAD.
+Results are in CAD. A closed position's result is the profit the sells realized, after commission;
+a still-open position is marked at the last price and its cost and result leave commission out.
 
 ## Buy and hold
 

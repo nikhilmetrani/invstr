@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ReplayPosition } from "../../../api";
-import { day, gain, pctPoints, price, qty } from "../../../format";
+import type { Ccy } from "../../../format";
+import { day, gain, pctPoints, priceIn, qty } from "../../../format";
 import { applyFilter, counts, groups, type Filter, type Seg } from "./tradeStats";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -24,8 +25,8 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
       <td>{p.sold_date ? day(p.sold_date) : <span className="muted">still open</span>}</td>
       <td>{p.held_minutes != null ? `${p.held_minutes} min` : `${p.held_days} d`}</td>
       <td>{qty(p.shares)}</td>
-      <td>{price(p.buy_price)}</td>
-      <td>{p.sell_price == null ? "—" : price(p.sell_price)}</td>
+      <td>{priceIn(p.buy_price, p.currency as Ccy)}</td>
+      <td>{p.sell_price == null ? "—" : priceIn(p.sell_price, p.currency as Ccy)}</td>
       <td className={r == null ? undefined : r > 0 ? "up" : r < 0 ? "dn" : undefined}>
         {r == null ? "—" : <>{gain(p.result_cad as string, "CAD")}{p.result_pct != null && <span className="muted"> {pctPoints(p.result_pct)}</span>}</>}
       </td>
@@ -35,7 +36,7 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
           {r != null && <span className={`tr-bar ${r < 0 ? "neg" : "pos"}${p.open ? " faint" : ""}`} style={{ width: `${(Math.abs(r) / max) * 50}%` }} />}
         </span>
       </td>
-      <td>{p.exit === "OPEN" ? "—" : <span className={`tr-pill${p.exit === "STOP" ? " dn" : ""}`}>{sentence(p.exit)}</span>}</td>
+      <td><span className={`tr-pill${p.exit === "STOP" ? " dn" : ""}`}>{sentence(p.exit)}</span></td>
     </tr>
   );
 }

@@ -324,15 +324,23 @@ def _toronto_iso(t: datetime) -> str:
     return t.replace(tzinfo=UTC).astimezone(TORONTO).replace(tzinfo=None).isoformat()
 
 
-def _open_mark(s: Session, rep: DayReplay, symbol_id: int) -> tuple[Decimal | None, datetime | None]:
+def _last_day(s: Session, rep: DayReplay) -> date:
+    """The last day the replay ran: its account's last snapshot (a stopped replay ends before
+    `rep.end`), else `rep.end`."""
+    snaps = snapshots(s, rep.account_id)
+    return min(snaps[-1].date, rep.end) if snaps else rep.end
+
+
+def _open_mark(s: Session, rep: DayReplay, symbol_id: int,
+               last_day: date) -> tuple[Decimal | None, datetime | None]:
     """The price of a stock still held after the replay's last day, and when it was struck
     (day replays, from a minute bar): investment replays take the last daily close on or
-    before `rep.end`; day replays the last minute bar through the end of `rep.end`
+    before `last_day`; day replays the last minute bar through the end of `last_day`
     (Toronto), else the last stored daily close."""
     if rep.kind != "DAY":
-        bar = last_close_on_or_before(s, symbol_id, rep.end)
+        bar = last_close_on_or_before(s, symbol_id, last_day)
         return (None if bar is None else Decimal(str(bar.close))), None
-    until = datetime.combine(rep.end + timedelta(days=1), time.min, tzinfo=TORONTO)
+    until = datetime.combine(last_day + timedelta(days=1), time.min, tzinfo=TORONTO)
     bar = s.scalar(select(IntradayBar).where(
         IntradayBar.symbol_id == symbol_id,
         IntradayBar.ts < until.astimezone(UTC).replace(tzinfo=None))
@@ -340,7 +348,7 @@ def _open_mark(s: Session, rep: DayReplay, symbol_id: int) -> tuple[Decimal | No
     if bar is not None:
         return Decimal(str(bar.close)), bar.ts
     daily = s.scalar(select(DayDailyBar).where(
-        DayDailyBar.symbol_id == symbol_id, DayDailyBar.date <= rep.end)
+        DayDailyBar.symbol_id == symbol_id, DayDailyBar.date <= last_day)
         .order_by(DayDailyBar.date.desc()).limit(1))
     return (None if daily is None else Decimal(str(daily.close))), None
 
@@ -354,7 +362,8 @@ def replay_positions(s: Session, rep: DayReplay) -> list[dict]:
     for t, sym in replay_trades(s, rep.account_id):
         by_pos.setdefault(t.position_id, []).append((t, sym))
     day = rep.kind == "DAY"
-    fx = fx_on_or_before(s, rep.end)
+    last_day = _last_day(s, rep)
+    fx = fx_on_or_before(s, last_day)
     rows = []
     for pid, items in by_pos.items():
         buys = [t for t, _ in items if t.side == "BUY"]
@@ -374,14 +383,14 @@ def replay_positions(s: Session, rep: DayReplay) -> list[dict]:
         sold_at = sold_date = sell_price = None
         marked_at = None
         if is_open:
-            mark, marked_at = _open_mark(s, rep, sym.id)
+            mark, marked_at = _open_mark(s, rep, sym.id, last_day)
             rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else None)
             if mark is None or rate is None:
                 result = None
             else:
                 left = bought - sold
                 result = realized + (mark * left - cost_ccy / bought * left) * rate
-            held_to = rep.end
+            held_to = last_day
         else:
             held_to = last.fill_date
             sold_date = last.fill_date.isoformat()

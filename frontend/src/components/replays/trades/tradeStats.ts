@@ -49,7 +49,7 @@ export function byStock(rows: ReplayPosition[]): { symbolId: number; ticker: str
 
 export function bestWorst(rows: ReplayPosition[], n = 3) {
   const closed = rows.filter(isClosed).sort((a, b) => result(b) - result(a));
-  return { best: closed.slice(0, n), worst: closed.slice(-n).reverse() };
+  return { best: closed.slice(0, n), worst: closed.slice(n).slice(-n).reverse() };
 }
 
 export function groups(rows: ReplayPosition[]): { key: string; rows: ReplayPosition[]; resultCad: number }[] {

@@ -46,6 +46,28 @@ describe("Timeline", () => {
     expect(container.querySelectorAll(".tl-lane")).toHaveLength(25);
   });
 
+  it("open bar runs to the last replayed day, not the replay end", () => {
+    const open = pos({ open: true, sold_at: null, sold_date: null, sell_price: null, result_cad: null, result_pct: null, exit: "OPEN" });
+    const w = (r: ReplayRow) => Number(bars(render(<Timeline rows={[open]} replay={r} />).container)[0].getAttribute("width"));
+    const full = w(replay);
+    const stopped = w({ ...replay, status: "STOPPED", series: [{ date: "2026-08-01", return_pct: "1" }] } as ReplayRow);
+    expect(stopped).toBeLessThan(full);
+  });
+
+  it("a USD position's prices show US$", async () => {
+    const { container } = render(<Timeline rows={[pos({ currency: "USD" })]} replay={replay} />);
+    await userEvent.tab();
+    expect(container.querySelector("[aria-live]")).toHaveTextContent("Bought US$142.10 · sold US$171.50");
+  });
+
+  it("day replay axis labels match the local dates of the bars", () => {
+    const day = { id: 2, kind: "DAY", status: "DONE", start: "2026-11-23", end: "2026-11-24" } as ReplayRow;
+    const { container } = render(<Timeline rows={[pos({ bought_at: "2026-11-23T09:45:00", sold_at: "2026-11-23T10:15:00", sold_date: "2026-11-23" })]} replay={day} />);
+    const labels = [...container.querySelectorAll("svg text")].map((t) => t.textContent);
+    expect(labels).toContain("23 Nov");
+    expect(labels).toContain("24 Nov");
+  });
+
   it("no stretched text", () => {
     const { container } = render(<Timeline rows={[pos({})]} replay={replay} />);
     expect(container.querySelector('[preserveAspectRatio="none"]')).toBeNull();

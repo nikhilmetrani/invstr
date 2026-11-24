@@ -48,8 +48,16 @@ describe("tradeStats", () => {
   it("bestWorst skips open", () => {
     const { best, worst } = bestWorst(rows);
     expect(best.map((p) => p.ticker)).toEqual(["AAA", "BBB", "BBB"]);
-    expect(worst[0].result_cad).toBe("-20");
+    expect(worst).toEqual([]); // three closed trades are all in best
     expect(best.concat(worst).some((p) => p.open)).toBe(false);
+  });
+  it("bestWorst never lists a trade twice", () => {
+    const one = [pos({ result_cad: "50" })];
+    expect(bestWorst(one)).toEqual({ best: one, worst: [] });
+    const four = [10, 20, 30, 40].map((r) => pos({ result_cad: String(r) }));
+    const { best, worst } = bestWorst(four);
+    expect(best.map((p) => p.result_cad)).toEqual(["40", "30", "20"]);
+    expect(worst.map((p) => p.result_cad)).toEqual(["10"]);
   });
   it("sums are rounded to cents", () => {
     const f = [pos({ result_cad: "0.1" }), pos({ result_cad: "0.2" })];

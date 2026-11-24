@@ -128,6 +128,33 @@ describe("ReplayTradesSection", () => {
     expect(bars().find((b) => b.classList.contains("neg"))?.style.width).toBe("20%");
   });
 
+  it("table shows US$ for USD stocks, an Open pill and a block-level bar axis", async () => {
+    setup([...base, pos({ symbol_id: 3, ticker: "OOO", open: true, sold_at: null, sold_date: null, sell_price: null, result_cad: null, result_pct: null, exit: "OPEN" })]);
+    await openTable();
+    const t = screen.getByRole("table", { name: "Trades" });
+    const usd = within(t).getAllByText("BBB")[0].closest("tr") as HTMLElement;
+    expect(usd).toHaveTextContent("US$10.00");
+    const open = within(t).getByText("OOO").closest("tr") as HTMLElement;
+    expect(within(open).getByText("Open")).toHaveClass("tr-pill");
+    expect(open.querySelector("td.tr-barcell > .tr-axis")).not.toBeNull();
+  });
+
+  it("Timeline shows the active filter, Clear resets it, and an empty match says so", async () => {
+    setup(base);
+    await openTable();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Stock" }), "2");
+    await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    expect(screen.getByText(/Filtered: BBB/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.queryByText(/Filtered:/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll(".tl-lane")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("tab", { name: "Table" }));
+    await userEvent.click(screen.getByRole("button", { name: "Still open 0" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    expect(screen.getByText("No trades match.")).toBeInTheDocument();
+    expect(screen.getByText(/Filtered: Still open/)).toBeInTheDocument();
+  });
+
   it("best trade shows bought and sold dates", async () => {
     setup(base);
     const list = await screen.findByRole("list", { name: "Best trades" });
