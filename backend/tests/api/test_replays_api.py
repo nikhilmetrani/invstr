@@ -7,7 +7,16 @@ import pytest
 from sqlalchemy import select, text
 
 from invstr.api import routes_replays
-from invstr.models import Account, AccountSnapshot, DayReplay, FxRate, Position, Strategy, Trade
+from invstr.models import (
+    Account,
+    AccountSnapshot,
+    DayReplay,
+    FxRate,
+    Position,
+    Strategy,
+    Trade,
+    Watchlist,
+)
 from tests.api.test_api import db, make_client
 from tests.api.test_day_api import MON_10, day_strategy_id, stock
 from tests.day.test_orders import utc
@@ -165,6 +174,40 @@ def test_investment_replay_defaults_and_validation(client):
     with db(client) as d:
         row = d.get(DayReplay, r.json()["id"])
         assert (row.stocks, row.cash_cad, row.cash_usd) == ("STRATEGY", Decimal(25000), Decimal(25000))
+
+
+def test_start_body_takes_the_stock_choice(client):
+    sid = invest_strategy_id(client)
+    with db(client) as d:
+        wl = Watchlist(name="Picked")
+        d.add(wl)
+        d.commit()
+        wl_id = wl.id
+    for bad in ({"scan_top_n": 0}, {"scan_top_n": 51}, {"scan_markets": ["XX"]},
+                {"watchlist_ids": [999]}, {"scan_on": True, "scan_markets": []},
+                {"watchlists_all": False}, {"broader": "maybe"}, {"scan": True}):
+        r = client.post("/api/replays", json={"strategy_id": sid, **bad})
+        assert r.status_code == 422, (bad, r.text)
+    assert client.launched == []
+    r = client.post("/api/replays", json={
+        "strategy_id": sid, "watchlists_all": False, "watchlist_ids": [wl_id], "scan_on": True,
+        "scan_markets": ["CA", "US"], "scan_top_n": 5, "broader": False})
+    assert r.status_code == 201, r.text
+    row = r.json()
+    assert {k: row[k] for k in ("watchlists_all", "watchlist_ids", "scan_on", "scan_markets",
+                                "scan_top_n", "broader", "stocks")} == {
+        "watchlists_all": False, "watchlist_ids": [wl_id], "scan_on": True,
+        "scan_markets": ["US", "CA"], "scan_top_n": 5, "broader": False, "stocks": "STRATEGY"}
+    listed = client.get("/api/replays").json()[0]
+    assert (listed["scan_on"], listed["broader"]) == (True, False)
+
+
+def test_the_old_stocks_field_is_still_mapped(client):
+    r = client.post("/api/replays", json={"strategy_id": invest_strategy_id(client),
+                                          "stocks": "BROADER"})
+    assert r.status_code == 201, r.text
+    assert (r.json()["broader"], r.json()["watchlists_all"], r.json()["scan_on"]) == \
+        (True, True, False)
 
 
 def test_list_filters_by_kind(client):

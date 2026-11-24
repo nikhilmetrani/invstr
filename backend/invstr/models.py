@@ -457,7 +457,17 @@ class DayReplay(Base):
     stop_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     kind: Mapped[str] = mapped_column(String, default="DAY", server_default="DAY")  # DAY|INVESTING
     stocks: Mapped[str] = mapped_column(String, default="STRATEGY",
-                                        server_default="STRATEGY")  # STRATEGY|BROADER
+                                        server_default="STRATEGY")  # STRATEGY|BROADER (old rows)
+    # The stocks it replays, like an account's choice: its watchlists (every one when
+    # watchlists_all), with scan_on each day's top scan_top_n picks per market rebuilt from
+    # past prices, and with broader the S&P 500 + TSX 60.
+    watchlists_all: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    watchlist_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    scan_on: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    scan_markets: Mapped[list] = mapped_column(JSON, default=lambda: ["US", "CA"],
+                                               server_default='["US","CA"]')
+    scan_top_n: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    broader: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     definition: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # the strategy's, at start
     months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cash_cad: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)

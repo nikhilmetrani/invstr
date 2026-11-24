@@ -4,7 +4,7 @@ import { differences, MAX_COMPARE, sharedBuyAndHold, samePeriod, tick, toLines }
 
 const pt = (date: string, r: string, v: string) => ({ date, return_pct: r, value_cad: v });
 const mk = (id: number, over: Partial<ReplayRow> = {}): ReplayRow => ({
-  id, kind: "INVESTING", stocks: "BROADER", months: 6, strategy_id: id, strategy: `S${id}`, account_id: 1, days_requested: 0,
+  id, kind: "INVESTING", stocks: "BROADER", months: 6, watchlists_all: true, watchlist_ids: [], scan_on: false, scan_markets: ["US", "CA"], scan_top_n: 10, broader: true, strategy_id: id, strategy: `S${id}`, account_id: 1, days_requested: 0,
   start: "2026-05-24", end: "2026-11-24", status: "DONE", progress: 100, message: "", source_note: "", created_by: null, reason: null,
   started_at: null, finished_at: null, step_done: null, step_total: null, step_started_at: null, stop_requested: false,
   return_pct: "5", largest_drop_pct: null, win_rate: null, avg_win_pct: null, avg_loss_pct: null, closed_trades: 0,

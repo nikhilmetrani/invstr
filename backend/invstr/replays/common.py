@@ -10,16 +10,19 @@ done.
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from itertools import pairwise
+from types import SimpleNamespace
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from invstr.account_stocks import clean_stock_setting, watchlist_symbols
 from invstr.accounts import (
     DaySettings,
     create_account,
@@ -38,6 +41,7 @@ from invstr.models import (
     AccountStrategy,
     DayDailyBar,
     DayReplay,
+    DayScan,
     IntradayBar,
     Order,
     Position,
@@ -46,7 +50,7 @@ from invstr.models import (
     Strategy,
     Symbol,
     Trade,
-    WatchlistItem,
+    Watchlist,
 )
 from invstr.money import cash, px, qty_str
 from invstr.paper.cash import deposit
@@ -244,10 +248,103 @@ def make_replay_account(s: Session, *, strategy: Strategy, start: date, name: st
     return acc
 
 
-def strategy_stocks(s: Session, st: Strategy) -> set[int]:
-    """A replay's STRATEGY stock list: every watchlist's stocks (strategies have no watchlists
-    of their own any more; replays choose their stocks like accounts do in a later change)."""
-    return set(s.scalars(select(WatchlistItem.symbol_id)))
+STOCKS = ("STRATEGY", "BROADER")  # the old stock lists, still accepted when starting
+CHOICE = ("watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n")
+DAY_TOP_N = 20  # scan picks a day per market for a day replay without a settings account
+NO_STOCKS = "the replay has no stocks to buy: pick watchlists, the morning scan or the broader list"
+
+
+def stock_choice(s: Session, *, kind: str, settings_account_id: int | None,
+                 strategy_markets: list[str], given: dict, stocks: str | None = None) -> dict:
+    """A replay's stock choice: the `CHOICE` fields and `broader`. Prefilled from the settings
+    account's choice (broader off), else every watchlist with the scan off (investing) or on
+    in the strategy's markets with DAY_TOP_N picks (day); then the old `stocks` (BROADER is
+    the broader list, or for a day replay that scans the scan's pool, which every scan uses
+    now), then `given` (the fields that aren't None). ValueError for an invalid value or a
+    choice with nothing to buy."""
+    choice: dict = {"watchlists_all": True, "watchlist_ids": [], "scan_on": kind == "DAY",
+                    "scan_markets": list(strategy_markets) if kind == "DAY" else ["US", "CA"],
+                    "scan_top_n": DAY_TOP_N if kind == "DAY" else 10}
+    src = None if settings_account_id is None else s.get(Account, settings_account_id)
+    if src is not None and src.kind == kind:  # a wrong one is refused by make_replay_account
+        choice = {k: copy.deepcopy(getattr(src, k)) for k in CHOICE}
+    given = {k: v for k, v in given.items() if v is not None}
+    broader = given.pop("broader", None)
+    choice.update(clean_stock_setting(s, SimpleNamespace(**choice), given))
+    if broader is None:
+        if stocks is not None and stocks not in STOCKS:
+            raise ValueError("stocks must be STRATEGY or BROADER")
+        broader = stocks == "BROADER" and not (kind == "DAY" and choice["scan_on"])
+    elif not isinstance(broader, bool):
+        raise ValueError("broader must be true or false")
+    choice["broader"] = broader
+    if not (choice["watchlists_all"] or choice["watchlist_ids"] or choice["scan_on"]
+            or broader):
+        raise ValueError(NO_STOCKS)
+    return choice
+
+
+def set_stock_choice(rep: DayReplay, acc: Account, choice: dict) -> None:
+    """Keep `choice` on the replay (`stocks` is BROADER for the broader list) and mirror its
+    CHOICE fields on the replay's account."""
+    for k in CHOICE:
+        setattr(rep, k, copy.deepcopy(choice[k]))
+        setattr(acc, k, copy.deepcopy(choice[k]))
+    rep.broader = choice["broader"]
+    rep.stocks = "BROADER" if choice["broader"] else "STRATEGY"
+
+
+def choice_fields(rep: DayReplay) -> dict:
+    """The replay's stock choice as JSON-ready values."""
+    return {"watchlists_all": rep.watchlists_all, "watchlist_ids": list(rep.watchlist_ids),
+            "scan_on": rep.scan_on, "scan_markets": list(rep.scan_markets),
+            "scan_top_n": rep.scan_top_n, "broader": rep.broader}
+
+
+def _in(s: Session, ids: set[int], currencies: set[str]) -> set[int]:
+    return set(s.scalars(select(Symbol.id).where(Symbol.id.in_(ids),
+                                                 Symbol.currency.in_(currencies))))
+
+
+def fixed_stocks(s: Session, rep: DayReplay, currencies: set[str],
+                 starter: list[tuple[str, str, str]] | None = None) -> set[int]:
+    """The replay's stocks for its whole length, in `currencies`: its watchlists' stocks and,
+    with `broader`, the starter list (`starter_stocks`, creating missing symbols). Flushes."""
+    ids = watchlist_symbols(s, rep)
+    if rep.broader:
+        ids |= starter_stocks(s, currencies, starter)
+    return _in(s, ids, currencies)
+
+
+def scan_pool(s: Session, rep: DayReplay, currencies: set[str],
+              starter: list[tuple[str, str, str]] | None = None) -> set[int]:
+    """What a replay's morning scan ranks each day, in `currencies`: the starter list (S&P 500
+    + TSX 60, missing symbols created), every stock a live morning scan picked, and the
+    replay's watchlist stocks. Flushes."""
+    ids = starter_stocks(s, currencies, starter)
+    ids |= set(s.scalars(select(DayScan.symbol_id).distinct()))
+    ids |= watchlist_symbols(s, rep)
+    return _in(s, ids, currencies)
+
+
+def choice_text(s: Session, rep: DayReplay) -> str:
+    """The stock choice in words: the watchlists (with their stock count), the scan's markets
+    and picks a day, the broader list."""
+    parts = []
+    n = len(watchlist_symbols(s, rep))
+    count = f"({n} {'stock' if n == 1 else 'stocks'})"
+    if rep.watchlists_all:
+        parts.append(f"all watchlists {count}")
+    elif rep.watchlist_ids:
+        names = list(s.scalars(select(Watchlist.name).where(Watchlist.id.in_(rep.watchlist_ids))
+                               .order_by(Watchlist.name)))
+        parts.append(f"watchlists {', '.join(names)} {count}")
+    if rep.scan_on:
+        parts.append(f"morning scan {' + '.join(rep.scan_markets)}, top {rep.scan_top_n} "
+                     "a day per market")
+    if rep.broader:
+        parts.append("broader list (S&P 500 + TSX 60)")
+    return "; ".join(parts) or "none"
 
 
 def starter_stocks(s: Session, currencies: set[str],
@@ -451,7 +548,8 @@ def result_fields(s: Session, rep: DayReplay, series: list[tuple[date, Decimal]]
     st = s.get(Strategy, rep.strategy_id)
     stats = trade_stats([t for t, _ in trades])
     return {
-        "id": rep.id, "kind": rep.kind, "stocks": rep.stocks, "strategy_id": rep.strategy_id,
+        "id": rep.id, "kind": rep.kind, "stocks": rep.stocks, **choice_fields(rep),
+        "strategy_id": rep.strategy_id,
         "strategy": st.name if st else None, "account_id": rep.account_id,
         "days_requested": rep.days, "start": rep.start.isoformat(), "end": rep.end.isoformat(),
         "status": rep.status, "progress": rep.progress, "message": rep.message,

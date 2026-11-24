@@ -16,6 +16,8 @@ from invstr.models import (
     IntradayBar,
     Strategy,
     Symbol,
+    Watchlist,
+    WatchlistItem,
 )
 from invstr.services.strategies import start_day_test
 from tests.mcp.conftest import NOW, call, tool_names
@@ -125,7 +127,9 @@ def test_start_replay_two_step(app, wserver, launched):
     p = preview(wserver, "start_replay", strategy_id=sid, days=20, reason=REASON)
     assert "over 7 of 20 days" in p["summary"]
     assert "Yahoo keeps 7 days of 1-minute prices" in p["summary"]
-    assert "scan picks + watchlists + starter list" in p["summary"]
+    assert "stocks: all watchlists (" in p["summary"]
+    assert "morning scan US + CA, top 20 a day per market" in p["summary"]
+    assert "broader list" not in p["summary"]
     with app.state.session_factory() as s:
         assert s.scalar(select(func.count()).select_from(DayReplay)) == 0
     err, out = call(wserver, "start_replay", strategy_id=sid, days=20, reason=REASON,
@@ -265,7 +269,8 @@ def test_start_replay_investment_two_step(app, wserver, launched):
     sid = invest_strategy_id(app)
     p = preview(wserver, "start_replay", strategy_id=sid, reason=REASON)
     assert "Investing replay" in p["summary"] and "over 6 months" in p["summary"]
-    assert "the strategy's stocks" in p["summary"] and "stocks)" in p["summary"]
+    assert "stocks: all watchlists (" in p["summary"] and "fixed stocks)" in p["summary"]
+    assert "morning scan" not in p["summary"]
     assert "C$25,000.00 + US$25,000.00" in p["summary"]
     with app.state.session_factory() as s:
         assert s.scalar(select(func.count()).select_from(DayReplay)) == 0
@@ -280,15 +285,41 @@ def test_start_replay_investment_two_step(app, wserver, launched):
 
 def test_start_replay_investment_options_and_errors(app, wserver, launched):
     sid = invest_strategy_id(app)
-    p = preview(wserver, "start_replay", strategy_id=sid, months=3, stocks="BROADER",
+    p = preview(wserver, "start_replay", strategy_id=sid, months=3, broader=True,
                 cash_cad="10000", cash_usd="0", reason=REASON)
     assert "over 3 months" in p["summary"] and "S&P 500 + TSX 60" in p["summary"]
     assert "C$10,000.00 + US$0.00" in p["summary"]
     err, text = call(wserver, "start_replay", strategy_id=sid, months=99, reason=REASON)
     assert err and "months must be between 1 and 36" in text
-    err, text = call(wserver, "start_replay", strategy_id=sid, stocks="ALL", reason=REASON)
-    assert err and "STRATEGY or BROADER" in text
+    err, text = call(wserver, "start_replay", strategy_id=sid, scan_on=True, scan_top_n=0,
+                     reason=REASON)
+    assert err and "scan_top_n must be a whole number from 1 to 50" in text
+    err, text = call(wserver, "start_replay", strategy_id=sid, watchlists_all=False,
+                     reason=REASON)
+    assert err and "no stocks to buy" in text
     assert launched == []
+
+
+def test_start_replay_preview_lists_the_stock_choice(app, wserver, launched):
+    with app.state.session_factory() as s:
+        wl = Watchlist(name="Tech")
+        s.add(wl)
+        s.flush()
+        s.add(WatchlistItem(watchlist_id=wl.id, symbol_id=s.scalar(select(Symbol.id))))
+        s.commit()
+        wl_id = wl.id
+    p = preview(wserver, "start_replay", strategy_id=invest_strategy_id(app), reason=REASON,
+                watchlists_all=False, watchlist_ids=[wl_id], scan_on=True,
+                scan_markets=["CA"], scan_top_n=5, broader=True)
+    assert ("stocks: watchlists Tech (1 stock); morning scan CA, top 5 a day per market; "
+            "broader list (S&P 500 + TSX 60)") in p["summary"]
+    _, out = apply(wserver, "start_replay", strategy_id=invest_strategy_id(app),
+                   reason=REASON, watchlists_all=False, watchlist_ids=[wl_id], scan_on=True,
+                   scan_markets=["CA"], scan_top_n=5, broader=True)
+    with app.state.session_factory() as s:
+        rep = s.get(DayReplay, out["replay_id"])
+        assert (rep.watchlists_all, rep.watchlist_ids, rep.scan_on, rep.scan_markets,
+                rep.scan_top_n, rep.broader) == (False, [wl_id], True, ["CA"], 5, True)
 
 
 def test_read_tools_list_both_kinds_and_month_trades(app, wserver, launched):

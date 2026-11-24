@@ -45,6 +45,7 @@ from invstr.paper import plans
 from invstr.paper.orders import MAX_REASON, OrderRequest, cancel_order, place_order
 from invstr.paper.plan_templates import plan_templates
 from invstr.paper.replay import STOCK_IDS
+from invstr.replays.common import choice_text as replay_choice_text
 from invstr.services import watchlists
 from invstr.services.claude_actions import record_action
 from invstr.services.orders import preview_order
@@ -519,16 +520,28 @@ def register_write_tools(server: MCPServer, state) -> None:
           "`months` months (default 6, max 36) on daily prices. A hidden REPLAY account with "
           "C$25,000 + US$25,000 (investing: `cash_cad` / `cash_usd`) and the default settings "
           "(or those of the account `account_id`, of the same kind) trades it in the "
-          "background; read the result with list_replays / get_replay. `stocks` is STRATEGY "
-          "(the strategy's stocks) or BROADER (also the S&P 500 + TSX 60 starter list); the "
-          "default is STRATEGY, BROADER for a day strategy that uses the scan. Only one replay "
-          "runs at a time. A replay is an estimate.",
+          "background; read the result with list_replays / get_replay. Its stocks, chosen like "
+          "an account's (what's left out comes from `account_id`'s choice, else every "
+          "watchlist with the scan off for investing, on in the strategy's markets with 20 "
+          "picks for day): `watchlists_all` (every watchlist) or `watchlist_ids`; "
+          "`scan_on` with `scan_markets` (US, CA) and `scan_top_n` (1-50 picks a day per "
+          "market), each replayed day's morning scan picks rebuilt from past prices over the "
+          "S&P 500 + TSX 60 and past live picks; `broader` adds the S&P 500 + TSX 60 for the "
+          "whole replay (the scan or the broader list makes getting prices take longer). Only "
+          "one replay runs at a time. A replay is an estimate.",
           name="start_replay")
     def start_replay_tool(strategy_id: int, reason: str, days: int = 20, months: int = 6,
-                          stocks: str | None = None, cash_cad: StartCash | None = None,
+                          cash_cad: StartCash | None = None,
                           cash_usd: StartCash | None = None, account_id: int | None = None,
+                          watchlists_all: bool | None = None,
+                          watchlist_ids: list[int] | None = None, scan_on: bool | None = None,
+                          scan_markets: list[str] | None = None,
+                          scan_top_n: int | None = None, broader: bool | None = None,
                           token: str | None = None, summary: str | None = None) -> dict:
-        args = {"strategy_id": strategy_id, "days": days, "months": months, "stocks": stocks,
+        choice = {"watchlists_all": watchlists_all, "watchlist_ids": watchlist_ids,
+                  "scan_on": scan_on, "scan_markets": scan_markets, "scan_top_n": scan_top_n,
+                  "broader": broader}
+        args = {"strategy_id": strategy_id, "days": days, "months": months, **choice,
                 "cash_cad": str(cash_cad) if cash_cad is not None else None,
                 "cash_usd": str(cash_usd) if cash_usd is not None else None,
                 "account_id": account_id, "reason": reason}
@@ -537,9 +550,9 @@ def register_write_tools(server: MCPServer, state) -> None:
             with _START_LOCK:  # same one-at-a-time check as the API
                 rep = start_any_replay(
                     s, strategy_id, today=today(state), sources=state.replay_sources,
-                    days=days, months=months, stocks=stocks, cash_cad=cash_cad,
-                    cash_usd=cash_usd, account_id=account_id, created_by=CLAUDE,
-                    reason=args["reason"])
+                    days=days, months=months, cash_cad=cash_cad, cash_usd=cash_usd,
+                    account_id=account_id, created_by=CLAUDE, reason=args["reason"],
+                    **choice)
             st = strategies.get_strategy(s, strategy_id)
             settings = (f"the settings of {get_account(s, account_id).name}"
                         if account_id is not None else "the default settings")
@@ -552,14 +565,10 @@ def register_write_tools(server: MCPServer, state) -> None:
                 unit = "month" if rep.months == 1 else "months"
                 period = f"over {rep.months} {unit} ({rep.start} to {rep.end})"
                 cash_text = f"{_money(rep.cash_cad)} + {_money(rep.cash_usd, 'USD')}"
-            starter = rep.stocks == "BROADER"
-            if rep.kind == "DAY":
-                scan = "scan picks + " if s.get(Account, rep.account_id).scan_on else ""
-                stock_text = f"{scan}watchlists" + (" + starter list" if starter else "")
-            else:
-                stock_text = ("the strategy's stocks" + (" + the starter list (S&P 500 + TSX 60)"
-                              if starter else "")
-                              + f" ({len(rep.definition.get(STOCK_IDS, []))} stocks)")
+            stock_text = replay_choice_text(s, rep)
+            if rep.kind == "INVESTING":
+                n_fixed = len(rep.definition.get(STOCK_IDS, []))
+                stock_text += f" ({n_fixed} fixed {'stock' if n_fixed == 1 else 'stocks'})"
             text = (f'{rep.kind.capitalize()} replay "{st.name}" {period} with {cash_text} and '
                     f"{settings}; stocks: {stock_text}")
             return Outcome(Preview(text, {"first_day": rep.start, "last_day": rep.end}),

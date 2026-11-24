@@ -435,6 +435,10 @@ export interface ReplaySettings {
 }
 export interface ReplayRow {
   id: number; kind: "DAY" | "INVESTING"; stocks: ReplayStocks; months: number | null;
+  /** The stocks it replays: watchlists (all, or these ids), the morning scan (markets, picks a
+   * day per market, rebuilt each day from past prices) and the broader list (S&P 500 + TSX 60). */
+  watchlists_all: boolean; watchlist_ids: number[]; scan_on: boolean; scan_markets: ("US" | "CA")[];
+  scan_top_n: number; broader: boolean;
   strategy_id: number; strategy: string | null; account_id: number; days_requested: number;
   start: string; end: string; status: ReplayStatus; progress: number; message: string; source_note: string;
   created_by: string | null; reason: string | null; started_at: string | null; finished_at: string | null;
@@ -490,8 +494,13 @@ export interface ReplayPosition {
   exit: string;
 }
 export interface ReplayStart {
-  strategy_id: number; days?: number; months?: number; stocks?: ReplayStocks;
+  strategy_id: number; days?: number; months?: number;
+  /** Old form, still accepted: BROADER is the broader list. */
+  stocks?: ReplayStocks;
   cash_cad?: number; cash_usd?: number; account_id?: number;
+  /** The stock choice; left out, it comes from account_id's choice or the defaults. */
+  watchlists_all?: boolean; watchlist_ids?: number[]; scan_on?: boolean; scan_markets?: ("US" | "CA")[];
+  scan_top_n?: number; broader?: boolean;
 }
 export const getReplays = (kind?: "DAY" | "INVESTING") => request<ReplayRow[]>(kind ? `/api/replays?kind=${kind}` : "/api/replays");
 export const getReplay = (id: number) => request<ReplayRow>(`/api/replays/${id}`);

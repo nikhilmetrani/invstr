@@ -8,7 +8,15 @@ from sqlalchemy import select
 
 from invstr.accounts import create_account, day_settings, unique_account_name
 from invstr.db import make_session_factory
-from invstr.models import Account, AccountStrategy, CashEntry, DayReplay, Symbol, WatchlistItem
+from invstr.models import (
+    Account,
+    AccountStrategy,
+    CashEntry,
+    DayReplay,
+    DayScan,
+    Symbol,
+    WatchlistItem,
+)
 from invstr.replays import common
 from invstr.strategies import create_strategy
 from invstr.strategy.rules import SEED_RSI_DEF
@@ -80,20 +88,94 @@ def test_make_replay_account_copies_day_settings(s):
     assert day_settings(s, acc.id).max_trades_per_day == 3
 
 
-def test_strategy_and_starter_stocks(s, monkeypatch):
+def test_starter_stocks_are_created_once_and_never_watched(s, monkeypatch):
     monkeypatch.setattr(common, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ"),
                                                  ("NEWCA", "CAD", "TSE")])
-    a, b = symbol(s, "AAA", "USD"), symbol(s, "BBB", "CAD")
-    watchlist(s, "One", [a])
-    watchlist(s, "Two", [b])
-    # until replays choose their stocks: every watchlist's
-    assert common.strategy_stocks(s, invest_strategy(s)) == {a.id, b.id}
     ids = common.starter_stocks(s, {"USD"})
     newco = s.scalar(select(Symbol).where(Symbol.ticker == "NEWCO"))
     assert ids == {newco.id}
     assert s.scalar(select(Symbol).where(Symbol.ticker == "NEWCA")) is None
     assert common.starter_stocks(s, {"USD"}) == ids  # created once
     assert s.scalar(select(WatchlistItem).where(WatchlistItem.symbol_id == newco.id)) is None
+
+
+def test_fixed_stocks_are_the_watchlists_and_the_broader_list(s, monkeypatch):
+    monkeypatch.setattr(common, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ"),
+                                                 ("NEWCA", "CAD", "TSE")])
+    a, b = symbol(s, "AAA", "USD"), symbol(s, "BBB", "CAD")
+    one = watchlist(s, "One", [a])
+    watchlist(s, "Two", [b])
+    rep = DayReplay(watchlists_all=True, watchlist_ids=[], broader=False)
+    assert common.fixed_stocks(s, rep, {"USD", "CAD"}) == {a.id, b.id}
+    assert common.fixed_stocks(s, rep, {"USD"}) == {a.id}
+    rep = DayReplay(watchlists_all=False, watchlist_ids=[one.id], broader=False)
+    assert common.fixed_stocks(s, rep, {"USD", "CAD"}) == {a.id}
+    rep.broader = True  # the broader list includes the starter list
+    got = common.fixed_stocks(s, rep, {"USD", "CAD"})
+    newco, newca = (s.scalar(select(Symbol.id).where(Symbol.ticker == t))
+                    for t in ("NEWCO", "NEWCA"))
+    assert got == {a.id, newco, newca}
+    rep = DayReplay(watchlists_all=False, watchlist_ids=[], broader=False)
+    assert common.fixed_stocks(s, rep, {"USD", "CAD"}) == set()
+
+
+def test_scan_pool_is_the_starter_list_past_live_picks_and_the_watchlists(s, monkeypatch):
+    monkeypatch.setattr(common, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ")])
+    a, picked, other, ca = (symbol(s, "AAA", "USD"), symbol(s, "PICK", "USD"),
+                            symbol(s, "OTHER", "USD"), symbol(s, "CAPK", "CAD"))
+    one = watchlist(s, "One", [a])
+    watchlist(s, "Two", [other])
+    for sym, market in ((picked, "US"), (ca, "CA")):
+        s.add(DayScan(date=START, market=market, symbol_id=sym.id, rank=1, source="ibkr",
+                      reason="x"))
+    s.flush()
+    rep = DayReplay(watchlists_all=False, watchlist_ids=[one.id], broader=False)
+    pool = common.scan_pool(s, rep, {"USD"})
+    newco = s.scalar(select(Symbol.id).where(Symbol.ticker == "NEWCO"))
+    assert pool == {newco, a.id, picked.id}
+    assert common.scan_pool(s, rep, {"CAD"}) == {ca.id}
+
+
+def test_stock_choice_prefill_mapping_and_validation(s):
+    wl = watchlist(s, "One", [])
+    src = create_account(s, "Src")
+    src.watchlists_all, src.watchlist_ids = False, [wl.id]
+    src.scan_on, src.scan_markets, src.scan_top_n = True, ["CA"], 7
+    day_src = create_account(s, "Day src", kind="DAY")
+
+    def choice(kind="INVESTING", account=None, stocks=None, markets=("US",), **given):
+        return common.stock_choice(s, kind=kind, settings_account_id=account,
+                                   strategy_markets=list(markets), given=given, stocks=stocks)
+
+    base = {"watchlists_all": True, "watchlist_ids": [], "broader": False}
+    assert choice() == {**base, "scan_on": False, "scan_markets": ["US", "CA"],
+                        "scan_top_n": 10}
+    assert choice("DAY", markets=("CA",)) == {**base, "scan_on": True, "scan_markets": ["CA"],
+                                              "scan_top_n": 20}
+    assert choice(account=src.id) == {"watchlists_all": False, "watchlist_ids": [wl.id],
+                                      "scan_on": True, "scan_markets": ["CA"],
+                                      "scan_top_n": 7, "broader": False}
+    # a settings account of the other kind is refused later, by make_replay_account
+    assert choice(account=day_src.id)["scan_on"] is False
+    # given values win; None means "not given"
+    assert choice(account=src.id, scan_on=False, watchlists_all=None)["scan_on"] is False
+    assert choice(scan_on=True, scan_markets=["CA", "US"], scan_top_n=50)["scan_markets"] == \
+        ["US", "CA"]
+    # the old stock lists
+    assert choice(stocks="BROADER")["broader"] is True
+    assert choice(stocks="STRATEGY")["broader"] is False
+    assert choice("DAY", stocks="BROADER")["broader"] is False  # a scan's pool is broad now
+    assert choice("DAY", stocks="BROADER", scan_on=False)["broader"] is True
+    assert choice(stocks="STRATEGY", broader=True)["broader"] is True
+    for bad, match in (({"stocks": "ALL"}, "stocks must be STRATEGY or BROADER"),
+                       ({"scan_top_n": 0}, "scan_top_n"), ({"scan_markets": ["XX"]}, "markets"),
+                       ({"scan_on": True, "scan_markets": []}, "at least one market"),
+                       ({"watchlist_ids": [999]}, "unknown watchlist ids"),
+                       ({"broader": "yes"}, "broader must be true or false"),
+                       ({"watchlists_all": False}, "no stocks to buy")):
+        with pytest.raises(ValueError, match=match):
+            choice(**bad)
+    assert choice(watchlists_all=False, broader=True)["broader"] is True
 
 
 def test_run_replay_job_states(sf):

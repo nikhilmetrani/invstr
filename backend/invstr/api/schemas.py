@@ -432,10 +432,17 @@ class ReplayBody(BaseModel):
     strategy_id: int
     days: int | None = None  # DAY strategies; default DEFAULT_DAYS
     months: int | None = None  # INVESTING strategies; default DEFAULT_MONTHS
-    stocks: Literal["STRATEGY", "BROADER"] | None = None
+    stocks: Literal["STRATEGY", "BROADER"] | None = None  # old form: mapped to the choice
     cash_cad: StartCash | None = None
     cash_usd: StartCash | None = None
-    account_id: int | None = None  # copy this account's settings
+    account_id: int | None = None  # copy this account's settings (and stock choice)
+    # The stock choice; what's left out comes from account_id's choice or the defaults.
+    watchlists_all: bool | None = None
+    watchlist_ids: list[int] | None = None
+    scan_on: bool | None = None
+    scan_markets: list[Literal["US", "CA"]] | None = None
+    scan_top_n: int | None = Field(default=None, ge=1, le=50)
+    broader: bool | None = None
 
 
 class StrategyCreateBody(BaseModel):

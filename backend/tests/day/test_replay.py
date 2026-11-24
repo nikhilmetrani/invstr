@@ -208,7 +208,7 @@ def test_replay_account_settings_cash_and_name(sf):
         acc = create_account(s, "Mine", kind="DAY", starting_cash_cad=Decimal(1000),
                              on=DEPOSIT_DAY, day_settings={"max_trades_per_day": 3})
         rep = start_replay(s, st_id, days=3, account_id=acc.id, today=TODAY,
-                           created_by="claude", reason="try it")
+                           created_by="claude", reason="try it", watchlists_all=True)
         a = s.get(Account, rep.account_id)
         assert a.kind == "REPLAY" and a.auto_trade
         assert a.name == "Replay: Above 101 2026-11-18–2026-11-20"
@@ -1012,45 +1012,73 @@ def test_a_strategy_with_a_running_replay_cant_be_deleted(sf):
 # --- the stock list -------------------------------------------------------------------------
 
 
-def test_scan_replay_with_the_strategys_stocks_ranks_only_those(sf, monkeypatch):
-    monkeypatch.setattr(replay, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ")])
-    st_id, _ = scan_setup(sf)
+def test_scan_picks_are_the_top_n_per_market(sf, monkeypatch):
+    """Like the live scan: top N of each market, not of both together."""
+    monkeypatch.setattr(replay, "STARTER_LIST", [])
     d = DAYS[0]
-    intraday = FakeIntraday(bars={("GAP", d): bars_of(d, [105] * 10),
-                                  ("NEWCO", d): bars_of(d, [105] * 10)})
-    daily_src = FakeSource("fake", bars={"NEWCO": make_bars(date(2026, 10, 12), [100.0] * 30)})
     with sf() as s:
-        rep = start_replay(s, st_id, days=1, today=DAYS[1], sources=[intraday],
-                           stocks="STRATEGY")
+        rates(s)
+        for t, ccy, today_row in (("GAPUS", "USD", (d, 105.0, 105.0, 3000)),
+                                  ("SLOWUS", "USD", (d, 101.0, 101.0, 1500)),
+                                  ("GAPCA", "CAD", (d, 103.0, 103.0, 2000))):
+            sym = symbol(s, t, ccy)
+            store_daily(s, sym, history(d) + [today_row])
+            s.add(DayScan(date=date(2026, 11, 2), market="US" if ccy == "USD" else "CA",
+                          symbol_id=sym.id, rank=1, source="ibkr", reason="x"))
+        st = day_strategy(s, markets=("US", "CA"), name="Both", entry_from="09:30")
         s.commit()
-        rep_id = rep.id
-        assert rep.stocks == "STRATEGY"
-    run(sf, rep_id, [intraday], daily_sources=[daily_src])
-    assert "NEWCO" not in {c[0] for c in daily_src.calls}
-    assert {t for t, _ in intraday.fetches} <= {"ON_WL"}  # GAP (past scans) and NEWCO left out
+        st_id = st.id
+    src = FakeIntraday(bars={(t, d): bars_of(d, [105] * 10)
+                             for t in ("GAPUS", "SLOWUS", "GAPCA")})
+    with sf() as s:
+        rep = replay.start_replay(s, st_id, days=1, today=DAYS[1], sources=[src],
+                                  watchlists_all=False, scan_on=True,
+                                  scan_markets=["US", "CA"], scan_top_n=1)
+        s.commit()
+        rep_id, acc = rep.id, rep.account_id
+    run(sf, rep_id, [src])
     with sf() as s:
         assert s.get(DayReplay, rep_id).status == "DONE"
-        assert s.scalar(select(Symbol).where(Symbol.ticker == "NEWCO")) is None
+        bought = {t[0] for t in trades_of(s, acc) if t[1] == "BUY"}
+        assert bought == {"GAPUS", "GAPCA"}  # SLOWUS is second in the US
 
 
-def test_default_stock_list(sf):
-    st_id = setup(sf)
+def test_scan_markets_outside_the_strategys_are_not_ranked(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [("NEWCA", "CAD", "TSE")])
+    st_id, _ = scan_setup(sf)  # a US strategy
+    daily_src = FakeSource("fake", bars={})
     with sf() as s:
-        scan_st = day_strategy(s, scan=True, name="Scanner")
-        rep = start_replay(s, scan_st.id, days=3, today=TODAY)
-        assert (rep.kind, rep.stocks) == ("DAY", "BROADER")
-        rep.status = "DONE"
-        rep = start_replay(s, st_id, days=3, today=TODAY)
-        assert (rep.kind, rep.stocks) == ("DAY", "STRATEGY")
-        rep.status = "DONE"
-        rep = start_replay(s, st_id, days=3, today=TODAY, stocks="BROADER")
-        assert rep.stocks == "BROADER"
-        rep.status = "DONE"
-        rep = start_replay(s, scan_st.id, days=3, today=TODAY, stocks="STRATEGY")
-        assert rep.stocks == "STRATEGY"
-        rep.status = "DONE"
+        rep = start_replay(s, st_id, days=1, today=DAYS[1], scan_markets=["CA"])
+        s.commit()
+        rep_id = rep.id
+    run(sf, rep_id, [FakeIntraday()], daily_sources=[daily_src])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+    assert daily_src.calls == []  # no market to scan: nothing ranked or fetched
+
+
+def test_default_stock_choice_and_the_old_stock_lists(sf):
+    setup(sf)
+    choice = ("watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n",
+              "broader")
+    with sf() as s:
+        st = day_strategy(s, markets=("US",), name="US only")
+
+        def start(**kw):
+            rep = replay.start_replay(s, st.id, days=3, today=TODAY, **kw)
+            rep.status = "DONE"
+            return [getattr(rep, k) for k in choice], rep.stocks
+
+        assert start() == ([True, [], True, ["US"], 20, False], "STRATEGY")
+        # BROADER while scanning was the scan's pool, which every scan ranks now
+        assert start(stocks="BROADER") == ([True, [], True, ["US"], 20, False], "STRATEGY")
+        assert start(stocks="BROADER", scan_on=False) == (
+            [True, [], False, ["US"], 20, True], "BROADER")
+        assert start(broader=True) == ([True, [], True, ["US"], 20, True], "BROADER")
         with pytest.raises(ValueError, match="^stocks must be STRATEGY or BROADER$"):
-            start_replay(s, st_id, days=3, today=TODAY, stocks="ALL")
+            start(stocks="ALL")
+        with pytest.raises(ValueError, match="no stocks to buy"):
+            start(watchlists_all=False, scan_on=False)
 
 
 def test_non_scan_broader_watches_the_starter_list(sf, monkeypatch):
@@ -1082,12 +1110,13 @@ def test_the_replay_account_holds_the_stock_choice(sf):
         rep = replay.start_replay(s, st.id, days=3, today=TODAY, account_id=src.id)
         acc = s.get(Account, rep.account_id)
         assert [getattr(acc, k) for k in choice] == [False, [wl.id], False, ["US"], 7]
-        assert rep.stocks == "STRATEGY"  # no scan
+        assert [getattr(rep, k) for k in choice] == [False, [wl.id], False, ["US"], 7]
+        assert (rep.stocks, rep.broader) == ("STRATEGY", False)
         rep.status = "DONE"
         rep = replay.start_replay(s, st.id, days=3, today=TODAY)  # no settings account
         acc = s.get(Account, rep.account_id)
         assert [getattr(acc, k) for k in choice] == [True, [], True, ["US"], 20]
-        assert rep.stocks == "BROADER"
+        assert [getattr(rep, k) for k in choice] == [True, [], True, ["US"], 20]
         rep.status = "DONE"
         rep = replay.start_replay(s, st.id, days=3, today=TODAY, account_id=src.id,
                                   scan_on=True, scan_top_n=3)

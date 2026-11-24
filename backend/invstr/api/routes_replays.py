@@ -16,6 +16,7 @@ from invstr.models import DayReplay
 from invstr.paper.replay import run_invest_replay
 from invstr.replays.common import ALREADY_RUNNING, BUSY, delete_replay, stop_replay
 from invstr.services.replays import (
+    CHOICE_ARGS,
     replay_day,
     replay_detail,
     replay_month,
@@ -73,7 +74,8 @@ def new_replay(body: ReplayBody, request: Request, s: SessionDep):
                 s, body.strategy_id, today=today_of(request),
                 sources=request.app.state.replay_sources, days=body.days, months=body.months,
                 stocks=body.stocks, cash_cad=body.cash_cad, cash_usd=body.cash_usd,
-                account_id=body.account_id)
+                account_id=body.account_id,
+                **{k: getattr(body, k) for k in CHOICE_ARGS})
         except LookupError as e:
             s.rollback()
             raise HTTPException(404, str(e)) from e

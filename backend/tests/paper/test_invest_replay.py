@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 from invstr.accounts import create_account, set_account_strategies
 from invstr.data.store import store_history
 from invstr.data.types import Bar as DataBar
-from invstr.day.replay import replay_result
+from invstr.day.replay import market_picks, replay_result
 from invstr.db import make_session_factory
 from invstr.engine.signals import generate_signals, visible_signals
 from invstr.models import (
@@ -590,3 +590,85 @@ def test_validation(sf):
         start_invest_replay(s, st_id, cash_usd=Decimal(0), today=TODAY)
         with pytest.raises(ValueError, match=common.ALREADY_RUNNING):
             start_invest_replay(s, st_id, today=TODAY)
+
+
+# --- the stock choice -----------------------------------------------------------------------
+
+
+def test_with_some_watchlists_it_buys_only_their_stocks(sf):
+    st_id = setup(sf, bbb=step(DAYS[3]))  # both AAA and BBB cross 100 on DAYS[3]
+    with sf() as s:
+        aaa = s.scalar(select(Symbol).where(Symbol.ticker == "AAA"))
+        only = watchlist(s, "Only AAA", [aaa])
+        s.commit()
+        only_id, aaa_id = only.id, aaa.id
+    rep_id = run(sf, st_id, watchlists_all=False, watchlist_ids=[only_id])
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "DONE", rep.message
+        assert rep.definition[invest.STOCK_IDS] == [aaa_id]
+        assert [t[:3] for t in trades(s, rep.account_id)] == [("AAA", "BUY", DAYS[4])]
+    rep_id = run(sf, st_id)  # every watchlist
+    with sf() as s:
+        acc = s.get(DayReplay, rep_id).account_id
+        assert sorted(t[:3] for t in trades(s, acc)) == [("AAA", "BUY", DAYS[4]),
+                                                          ("BBB", "BUY", DAYS[4])]
+
+
+def test_the_broader_list_adds_the_starter_list(sf, monkeypatch):
+    monkeypatch.setattr(common, "STARTER_LIST", [("NEW1", "USD", "NYSE")])
+    st_id = setup(sf)
+    with sf() as s:
+        rep = start_invest_replay(s, st_id, months=1, today=TODAY, broader=True)
+        new1 = s.scalar(select(Symbol.id).where(Symbol.ticker == "NEW1"))
+        mine = set(s.scalars(select(Symbol.id).where(Symbol.ticker.in_(["AAA", "BBB"]))))
+        assert set(rep.definition[invest.STOCK_IDS]) == mine | {new1}
+        assert (rep.broader, rep.stocks, rep.scan_on) == (True, "BROADER", False)
+
+
+def gapper(gap_on, open_=110.0, volume=5000):
+    """Bars at 105 every weekday; on `gap_on` it opens at `open_` on `volume`."""
+    return [DataBar(d, open_ if d == gap_on else 105.0, 106.0, 104.0, 105.0, 105.0,
+                    volume if d == gap_on else 1000) for d in weekdays()]
+
+
+def test_with_the_scan_a_days_buys_include_that_days_picks(sf, monkeypatch):
+    """GAP gaps up on volume on DAYS[5] only: it is that day's top US pick, so its signal at
+    DAYS[5]'s close fills at DAYS[6]'s open; it is above 100 every day but never a pick (so
+    never bought) before. MILD gaps less that day: not in the top 1."""
+    monkeypatch.setattr(common, "STARTER_LIST", [("GAP", "USD", "NYSE"), ("MILD", "USD", "NYSE")])
+    st_id = setup(sf)
+    with sf() as s:
+        store_history(s, symbol(s, "GAP", "USD"), gapper(DAYS[5]), "fake")
+        store_history(s, symbol(s, "MILD", "USD"), gapper(DAYS[5], open_=106.0), "fake")
+        s.commit()
+    rep_id = run(sf, st_id, scan_on=True, scan_markets=["US"], scan_top_n=1)
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "DONE", rep.message
+        assert sorted(t[:4] for t in trades(s, rep.account_id)) == [
+            ("AAA", "BUY", DAYS[4], Decimal("105.0000")),
+            ("GAP", "BUY", DAYS[6], Decimal("105.0000"))]
+        gap = s.scalar(select(Symbol.id).where(Symbol.ticker == "GAP"))
+        first = s.scalar(select(func.min(Signal.run_date)).where(
+            Signal.replay_id == rep_id, Signal.symbol_id == gap))
+        assert first == DAYS[5]  # no signal (no pick) before the day it gapped
+        # buy-and-hold covers the fixed list only, never the day's picks
+        assert gap not in rep.definition[invest.STOCK_IDS]
+        assert set(invest.buy_and_hold_holdings(s, rep).shares) == set(
+            rep.definition[invest.STOCK_IDS])
+
+
+def test_scan_picks_of_a_day_read_prices_up_to_that_day_only():
+    d1, d2, d3 = DAYS[0], DAYS[1], DAYS[2]
+    past = [(d1 - timedelta(days=i + 1), 100.0, 100.0, 1000) for i in range(25)][::-1]
+    rows = {1: past + [(d1, 100.0, 100.0, 1000), (d2, 105.0, 105.0, 3000),
+                       (d3, 105.0, 105.0, 1000)],
+            2: past + [(d1, 100.0, 100.0, 1000), (d2, 100.0, 100.0, 1000),
+                       (d3, 150.0, 150.0, 9000)]}
+    currency = {1: "USD", 2: "USD"}
+    picks = {d: market_picks(rows, currency, d, ["US"], 1) for d in (d1, d2, d3)}
+    assert picks == {d1: [], d2: [1], d3: [2]}
+    up_to_d2 = {sid: [r for r in rs if r[0] <= d2] for sid, rs in rows.items()}
+    assert market_picks(up_to_d2, currency, d2, ["US"], 1) == [1]  # later prices change nothing
+    assert market_picks(rows, currency, d2, ["CA"], 1) == []  # only the scanned markets
