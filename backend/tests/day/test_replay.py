@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from invstr.accounts import (
     create_account,
+    day_settings,
     delete_account,
     list_accounts,
     set_account_strategies,
@@ -19,7 +20,6 @@ from invstr.day import replay
 from invstr.day.data import MinuteBar
 from invstr.day.live import DAY_LOCK, DayLive
 from invstr.day.replay import (
-    fail_interrupted,
     pass_one,
     replay_day,
     replay_result,
@@ -44,9 +44,12 @@ from invstr.models import (
     Position,
     Symbol,
     Trade,
+    WatchlistItem,
 )
 from invstr.paper.cash import deposit
 from invstr.paper.valuation import fx_on_or_before, snapshot
+from invstr.replays import common
+from invstr.replays.common import fail_interrupted
 from invstr.strategies import create_strategy
 from invstr.strategy.rules import SEED_RSI_DEF
 from tests.day.test_orders import MON, symbol, utc
@@ -192,7 +195,7 @@ def test_replay_account_settings_cash_and_name(sf):
         a = s.get(Account, rep.account_id)
         assert a.kind == "REPLAY" and a.auto_trade
         assert a.name == "Replay: Above 101 2026-11-18–2026-11-20"
-        assert replay.day_settings(s, a.id).max_trades_per_day == 3
+        assert day_settings(s, a.id).max_trades_per_day == 3
         entries = sorted((e.currency, e.amount, e.date) for e in s.scalars(
             select(CashEntry).where(CashEntry.account_id == a.id)))
         assert entries == [("CAD", Decimal("25000.00"), DEPOSIT_DAY),
@@ -284,7 +287,7 @@ def test_delete_removes_the_replay_ledger_even_when_it_is_the_only_account(sf):
     run(sf, rep_id, [src])
     with sf() as s:
         assert s.scalar(select(Trade.id).join(Position).where(Position.account_id == acc))
-        replay.delete_replay(s, rep_id)
+        common.delete_replay(s, rep_id)
         s.commit()
         assert s.get(DayReplay, rep_id) is None and s.get(Account, acc) is None
         for model in (Position, CashEntry, AccountSnapshot, DayEvent):
@@ -299,7 +302,7 @@ def test_running_replay_cant_be_deleted_and_the_only_real_account_stays(sf):
         rep = start_replay(s, st_id, days=3, today=TODAY)
         rep.status = "RUNNING"
         with pytest.raises(ValueError, match="running"):
-            replay.delete_replay(s, rep.id)
+            common.delete_replay(s, rep.id)
         with pytest.raises(ValueError, match="only account"):
             delete_account(s, real.id)
 
@@ -515,8 +518,8 @@ def test_all_prices_are_fetched_before_replaying_with_counts(sf, monkeypatch):
     monkeypatch.setattr(replay, "_trade_day",
                         lambda *a, **kw: (seen.append("trade"), real(*a, **kw))[1])
     counts = []
-    real_advance = replay._advance
-    monkeypatch.setattr(replay, "_advance", lambda s, rep, done: (
+    real_advance = common.advance
+    monkeypatch.setattr(common, "advance", lambda s, rep, done: (
         real_advance(s, rep, done), counts.append(rep.message))[0])
     with sf() as s:
         rep_id = start_replay(s, st_id, days=3, today=TODAY).id
@@ -583,7 +586,7 @@ def test_stop_while_getting_prices_keeps_the_prices_fetched(sf, monkeypatch):
 
     def ask_stop():
         with sf() as other:
-            replay.stop_replay(other, rep_id)
+            common.stop_replay(other, rep_id)
             other.commit()
 
     src.on_fetch = ask_stop
@@ -608,7 +611,7 @@ def test_stop_between_days_keeps_the_replayed_days(sf, monkeypatch):
     def stop_after_first(s, ctx, day, *a, **kw):
         if day == DAYS[1]:  # asked as day 2 starts; noticed within its first 30 minutes
             with sf() as other:
-                replay.stop_replay(other, rep_id)
+                common.stop_replay(other, rep_id)
                 other.commit()
         real(s, ctx, day, *a, **kw)
 
@@ -634,7 +637,7 @@ def test_stop_in_the_middle_of_a_day(sf, monkeypatch):
         calls.append(1)
         if len(calls) == 5:
             with sf() as other:
-                replay.stop_replay(other, rep_id)
+                common.stop_replay(other, rep_id)
                 other.commit()
         return real(s, *a, **kw)
 
@@ -649,7 +652,7 @@ def test_stop_before_it_starts_and_only_while_busy(sf):
     st_id = setup(sf)
     with sf() as s:
         rep_id = start_replay(s, st_id, days=3, today=TODAY).id
-        replay.stop_replay(s, rep_id)
+        common.stop_replay(s, rep_id)
         s.commit()
     src = FakeIntraday(bars=fixture_bars())
     run(sf, rep_id, [src])
@@ -658,10 +661,10 @@ def test_stop_before_it_starts_and_only_while_busy(sf):
         rep = s.get(DayReplay, rep_id)
         assert (rep.status, rep.message) == ("STOPPED", "Stopped before it started")
         with pytest.raises(ValueError, match="isn't running"):
-            replay.stop_replay(s, rep_id)
+            common.stop_replay(s, rep_id)
         with pytest.raises(LookupError):
-            replay.stop_replay(s, 999)
-        replay.delete_replay(s, rep_id)  # a stopped replay can be deleted
+            common.stop_replay(s, 999)
+        common.delete_replay(s, rep_id)  # a stopped replay can be deleted
 
 
 def test_bars_stored_for_reuse(sf):
@@ -986,3 +989,65 @@ def test_a_strategy_with_a_running_replay_cant_be_deleted(sf):
         s.commit()
         with pytest.raises(StrategyInUse, match="replay"):
             delete_strategy(s, st_id)
+
+
+# --- the stock list -------------------------------------------------------------------------
+
+
+def test_scan_replay_with_the_strategys_stocks_ranks_only_those(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ")])
+    st_id, _ = scan_setup(sf)
+    d = DAYS[0]
+    intraday = FakeIntraday(bars={("GAP", d): bars_of(d, [105] * 10),
+                                  ("NEWCO", d): bars_of(d, [105] * 10)})
+    daily_src = FakeSource("fake", bars={"NEWCO": make_bars(date(2026, 10, 12), [100.0] * 30)})
+    with sf() as s:
+        rep = start_replay(s, st_id, days=1, today=DAYS[1], sources=[intraday],
+                           stocks="STRATEGY")
+        s.commit()
+        rep_id = rep.id
+        assert rep.stocks == "STRATEGY"
+    run(sf, rep_id, [intraday], daily_sources=[daily_src])
+    assert "NEWCO" not in {c[0] for c in daily_src.calls}
+    assert {t for t, _ in intraday.fetches} <= {"ON_WL"}  # GAP (past scans) and NEWCO left out
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+        assert s.scalar(select(Symbol).where(Symbol.ticker == "NEWCO")) is None
+
+
+def test_default_stock_list(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        scan_st = day_strategy(s, None, use_scan=True, name="Scanner")
+        rep = start_replay(s, scan_st.id, days=3, today=TODAY)
+        assert (rep.kind, rep.stocks) == ("DAY", "BROADER")
+        rep.status = "DONE"
+        rep = start_replay(s, st_id, days=3, today=TODAY)
+        assert (rep.kind, rep.stocks) == ("DAY", "STRATEGY")
+        rep.status = "DONE"
+        rep = start_replay(s, st_id, days=3, today=TODAY, stocks="BROADER")
+        assert rep.stocks == "BROADER"
+        rep.status = "DONE"
+        rep = start_replay(s, scan_st.id, days=3, today=TODAY, stocks="STRATEGY")
+        assert rep.stocks == "STRATEGY"
+        rep.status = "DONE"
+        with pytest.raises(ValueError, match="^stocks must be STRATEGY or BROADER$"):
+            start_replay(s, st_id, days=3, today=TODAY, stocks="ALL")
+
+
+def test_non_scan_broader_watches_the_starter_list(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ")])
+    st_id = setup(sf)
+    d = DAYS[0]
+    src = FakeIntraday(bars={("NEWCO", d): bars_of(d, UP_THEN_TARGET)})
+    with sf() as s:
+        rep = start_replay(s, st_id, days=1, today=DAYS[1], sources=[src], stocks="BROADER")
+        s.commit()
+        rep_id, acc = rep.id, rep.account_id
+    run(sf, rep_id, [src])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+        assert ("NEWCO", "BUY") in {(t[0], t[1]) for t in trades_of(s, acc)}
+        # the starter stock is never added to a watchlist
+        newco = s.scalar(select(Symbol.id).where(Symbol.ticker == "NEWCO"))
+        assert s.scalar(select(WatchlistItem).where(WatchlistItem.symbol_id == newco)) is None

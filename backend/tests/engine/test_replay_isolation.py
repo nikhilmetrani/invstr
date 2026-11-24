@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import select
 
 from invstr.accounts import create_account
-from invstr.day.replay import delete_replay
 from invstr.engine.daily_run import _day_symbols
 from invstr.engine.signals import _upsert, generate_signals, visible_signals
 from invstr.models import (
@@ -17,6 +16,7 @@ from invstr.models import (
     Signal,
     SignalAction,
 )
+from invstr.replays.common import delete_replay
 from invstr.strategies import delete_strategy
 from tests.engine.test_signals_strategies import RISE, mk, stock, wlist
 from tests.paper.helpers import hold, symbol

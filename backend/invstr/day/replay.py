@@ -11,12 +11,13 @@ trade 1-minute bars, as the live loop does; a 5-minute strategy resamples them),
 
 A replay runs in two phases. Getting prices fetches everything first and stores it; replaying
 then trades from stored prices only (a stock carried overnight outside the day's stocks is
-the one exception, fetched when needed). The stocks each day: the strategy's watchlists and
-the account's holdings, plus, for a strategy using the scan, the day's stocks in play rebuilt
-in two passes from the candidates (watchlists, every stock the live scan ever returned, and
-STARTER_LIST): daily prices keep the 3 x top N best by gap % times volume against the 20-day
-average, then 1-minute bars are fetched for those only and ranked by opening-range relative
-volume -> top N. Daily prices for ranking come from `bars` where a stock has them, else are
+the one exception, fetched when needed). The stocks each day: the strategy's watchlists (with
+the BROADER stock list and no scan, also STARTER_LIST) and the account's holdings, plus, for a
+strategy using the scan, the day's stocks in play rebuilt in two passes from the candidates
+(STRATEGY: the strategy's stocks; BROADER: watchlists, every stock the live scan ever
+returned, and STARTER_LIST): daily prices keep the 3 x top N best by gap % times volume
+against the 20-day average, then 1-minute bars are fetched for those only and ranked by
+opening-range relative volume -> top N. Daily prices for ranking come from `bars` where a stock has them, else are
 fetched in batches (Yahoo first, `replay_daily_sources`) into `day_daily_bars`, never into
 `bars`, so no daily-run lock is needed. 1-minute bars are fetched several stocks and up to
 a week per request.
@@ -33,7 +34,6 @@ failure leaves the minutes already committed and marks the replay FAILED.
 
 from __future__ import annotations
 
-import logging
 import time as time_mod
 from collections import defaultdict
 from collections.abc import Callable
@@ -42,19 +42,10 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invstr.accounts import (
-    DaySettings,
-    create_account,
-    day_settings,
-    delete_account,
-    get_account,
-    set_account_strategies,
-    unique_account_name,
-    update_account,
-)
+from invstr.accounts import unique_account_name
 from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.day.data import (
@@ -66,7 +57,7 @@ from invstr.day.data import (
 )
 from invstr.day.engine import run_minute
 from invstr.day.events import log
-from invstr.day.live import DAY_LOCK, close_market, minute_context, rel_volume_days, symbol_history
+from invstr.day.live import close_market, minute_context, rel_volume_days, symbol_history
 from invstr.day.rules import DayStrategyDef
 from invstr.day.scan import (
     MARKET_CURRENCY,
@@ -88,21 +79,24 @@ from invstr.models import (
     DayDailyBar,
     DayReplay,
     DayScan,
-    Order,
     Position,
-    Signal,
-    SignalAction,
     Strategy,
     Symbol,
     Trade,
 )
 from invstr.money import cash, qty_str
-from invstr.paper.cash import deposit
 from invstr.paper.metrics import TWO, cumulative_returns, max_drawdown, pct, trade_stats
 from invstr.paper.valuation import fx_on_or_before, snapshot
+from invstr.replays import common
+from invstr.replays.common import (
+    ALREADY_RUNNING,
+    START_CASH,
+    JobProgress,
+    ReplayError,
+    get_replay,
+    utcnow,
+)
 from invstr.strategies import get_strategy
-
-logger = logging.getLogger(__name__)
 
 DEFAULT_DAYS, MAX_DAYS = 20, 60
 DAILY_BATCH = 100  # stocks per daily-price request (one Yahoo batch download)
@@ -110,34 +104,15 @@ MINUTE_BATCH = 10  # stocks per 1-minute batch (one IBKR connection)
 STOP_CHECK_MINUTES = 30  # replayed minutes between stop checks
 # Overall progress % each step fills: daily prices, ranking minutes, minutes, replaying.
 DAILY_SPAN, RANK_SPAN, MINUTE_SPAN, REPLAY_SPAN = (0, 10), (10, 45), (45, 70), (70, 100)
-STOPPED_BEFORE = "Stopped before it started"
-KEPT = "prices fetched so far are kept"
-START_CASH = (("CAD", Decimal(25000)), ("USD", Decimal(25000)))
-POLL = 1  # seconds between lock checks
 PASS_ONE_FACTOR = 3
 VOLUME_DAYS = 20
 DAILY_LOOKBACK = timedelta(days=45)  # calendar days of daily bars before a replay (>= 20 sessions)
-BUSY = ("QUEUED", "RUNNING")
-ALREADY_RUNNING = "a replay is already running"
-INTERRUPTED = "interrupted by a restart"
 SCAN_DELAY = timedelta(minutes=5)
 YAHOO_SOME = "Prices from Yahoo for some or all stocks (IBKR didn't have them)"
 YAHOO_ALL = "Prices from Yahoo"
-_COPIED_ACCOUNT_FIELDS = ("risk_pct", "concentration_pct", "stop_pct", "commission_per_trade",
-                          "fx_fee_kind", "fx_fee_value")
+STOCKS = ("STRATEGY", "BROADER")
 
 DailyRow = tuple[date, float, float, int]  # (date, open, close, volume)
-
-
-_STEPS: dict[int, tuple[str, int, tuple[int, int], str]] = {}  # replay id -> current step
-
-
-class ReplayError(Exception):
-    """A replay can't go on; the text is shown as the replay's message."""
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def _currencies(defn: DayStrategyDef) -> list[str]:
@@ -182,78 +157,40 @@ def replay_days(strategy: Strategy, today: date, sources: list[IntradaySource],
     return _sessions_before(_currencies(definition(strategy)), today, n)
 
 
-def _busy(s: Session) -> bool:
-    return s.scalar(select(DayReplay.id).where(DayReplay.status.in_(BUSY)).limit(1)) is not None
-
-
 def start_replay(s: Session, strategy_id: int, *, days: int = DEFAULT_DAYS,
                  account_id: int | None = None, created_by: str | None = None,
                  reason: str | None = None, today: date,
-                 sources: list[IntradaySource] | None = None) -> DayReplay:
+                 sources: list[IntradaySource] | None = None,
+                 stocks: str | None = None) -> DayReplay:
     """Queue a replay of a DAY strategy over the last `days` sessions before `today` (cut to
-    what `sources` keep, noted in source_note). Creates its REPLAY account: C$25,000 and
-    US$25,000 deposited the day before the first day, the day test defaults or `account_id`'s
-    day-trading settings, only this strategy, auto trading on. Flushes."""
+    what `sources` keep, noted in source_note). `stocks` is the stock list, STRATEGY or
+    BROADER (default: BROADER for a strategy using the scan, else STRATEGY). Creates its
+    REPLAY account: C$25,000 and US$25,000 deposited the day before the first day, the day
+    test defaults or `account_id`'s day-trading settings, only this strategy, auto trading
+    on. Flushes."""
     st = get_strategy(s, strategy_id)
     if st.kind != "DAY":
         raise ValueError("only day-trading strategies can be replayed")
     if not 1 <= days <= MAX_DAYS:
         raise ValueError(f"days must be between 1 and {MAX_DAYS}")
-    if _busy(s):
+    defn = definition(st)
+    if stocks is None:
+        stocks = "BROADER" if defn.use_scan else "STRATEGY"
+    if stocks not in STOCKS:
+        raise ValueError("stocks must be STRATEGY or BROADER")
+    if common.busy(s):
         raise ValueError(ALREADY_RUNNING)
-    settings, fields = None, {}
-    if account_id is not None:
-        src = get_account(s, account_id)
-        if src.kind != "DAY":
-            raise ValueError("settings can only be copied from a day-trading account")
-        ds = day_settings(s, account_id)
-        settings = {k: getattr(ds, k) for k in DaySettings.__dataclass_fields__
-                    if k != "sell_at_close_from"}
-        fields = {k: getattr(src, k) for k in _COPIED_ACCOUNT_FIELDS}
     n, note = _cut(sources or [], days)
-    sessions = _sessions_before(_currencies(definition(st)), today, n)
+    sessions = _sessions_before(_currencies(defn), today, n)
     start, end = sessions[0], sessions[-1]
-    on = start - timedelta(days=1)
     name = unique_account_name(s, f"Replay: {st.name} {start.isoformat()}–{end.isoformat()}")
-    acc = create_account(s, name, kind="REPLAY", day_settings=settings)
-    for ccy, amount in START_CASH:
-        deposit(s, amount, on, "Replay starting cash", account_id=acc.id, currency=ccy)
-    update_account(s, acc.id, auto_trade=True, **fields)
-    set_account_strategies(s, acc.id, [st.id])
+    acc = common.make_replay_account(s, strategy=st, start=start, name=name, cash=START_CASH,
+                                     settings_account_id=account_id, kind="DAY")
     rep = DayReplay(strategy_id=st.id, account_id=acc.id, days=days, start=start, end=end,
                     status="QUEUED", progress=0, message="Waiting to start", source_note=note,
-                    created_by=created_by, reason=reason)
+                    created_by=created_by, reason=reason, kind="DAY", stocks=stocks)
     s.add(rep)
     s.flush()
-    return rep
-
-
-def fail_interrupted(s: Session) -> int:
-    """At app start: replays left QUEUED or RUNNING by a restart become FAILED. Flushes;
-    returns how many."""
-    reps = list(s.scalars(select(DayReplay).where(DayReplay.status.in_(BUSY))))
-    for rep in reps:
-        rep.status, rep.message, rep.finished_at = "FAILED", INTERRUPTED, _utcnow()
-    s.flush()
-    return len(reps)
-
-
-def delete_replay(s: Session, replay_id: int) -> None:
-    """Delete a replay and its REPLAY account's ledger. Flushes."""
-    rep = _replay(s, replay_id)
-    if rep.status in BUSY:
-        raise ValueError("a running replay can't be deleted")
-    sig_ids = select(Signal.id).where(Signal.replay_id == rep.id)
-    s.execute(delete(SignalAction).where(SignalAction.signal_id.in_(sig_ids)))
-    s.execute(update(Order).where(Order.signal_id.in_(sig_ids)).values(signal_id=None))
-    s.execute(delete(Signal).where(Signal.replay_id == rep.id))  # they reference the replay
-    delete_account(s, rep.account_id)
-
-
-def _replay(s: Session, replay_id: int) -> DayReplay:
-    rep = s.get(DayReplay, replay_id)
-    if rep is None:
-        raise LookupError(f"replay {replay_id} not found")
     return rep
 
 
@@ -292,25 +229,12 @@ class _Run:
     daily_sources: list
     clock: Callable[[], datetime]
     sleep: Callable[[float], None]
+    progress: JobProgress
+    stocks: str = "STRATEGY"  # the stock list, STRATEGY or BROADER
+    watched: set[int] = field(default_factory=set)  # stocks watched besides the picks
     picks: dict[date, list[int]] = field(default_factory=dict)  # stocks in play per day
-    days_done: int = 0
     used: set[str] = field(default_factory=set)  # sources of the bars traded on
     tried: set[tuple[int, date]] = field(default_factory=set)  # (stock, day) fetched or tried
-
-
-def _market_hours(now: datetime) -> bool:
-    now_utc = now.astimezone(UTC).replace(tzinfo=None)
-    day = now.astimezone(TORONTO).date()
-    return any(exchange_open(c, day) and session_open_ts(c, day) <= now_utc
-               < session_close_ts(c, day) for c in ("USD", "CAD"))
-
-
-def _give_way(ctx: _Run) -> None:
-    """During market hours, wait while the live loop holds DAY_LOCK (never taken here)."""
-    if not _market_hours(ctx.clock()):
-        return
-    while DAY_LOCK.locked():
-        ctx.sleep(POLL)
 
 
 def _ensure_minutes(s: Session, ctx: _Run, sym: Symbol, days: list[date]) -> None:
@@ -322,30 +246,28 @@ def _ensure_minutes(s: Session, ctx: _Run, sym: Symbol, days: list[date]) -> Non
         if d in have or (sym.id, d) in ctx.tried:
             continue
         ctx.tried.add((sym.id, d))
-        _give_way(ctx)
+        common.give_way(ctx.clock, ctx.sleep)
         for bars, src in fetch_days(ctx.sources, symbol_ref(sym), [d]):
             store_minutes(s, sym.id, bars, src)
         s.commit()
 
 
 def _candidates(s: Session, ctx: _Run) -> list[Symbol]:
-    """Watchlist stocks, every stock the live scan returned and the starter list, in the
-    strategy's markets; starter symbols are created here. Commits."""
+    """The pool a scan strategy's stocks in play are ranked from, in its markets: STRATEGY,
+    the strategy's stocks (`strategy_stocks`); BROADER, its watchlist stocks, every stock the
+    live scan returned and the starter list (starter symbols are created here). Commits."""
     ccys = set(_currencies(ctx.defn))
-    ids = watchlist_symbols(s, ctx.strategy)
-    ids |= set(s.scalars(select(DayScan.symbol_id).join(Symbol, Symbol.id == DayScan.symbol_id)
-                         .where(Symbol.currency.in_(ccys))))
-    for ticker, ccy, exchange in STARTER_LIST:
-        if ccy not in ccys:
-            continue
-        sym = s.scalar(select(Symbol).where(Symbol.ticker == ticker, Symbol.currency == ccy))
-        if sym is None:
-            sym = Symbol(ticker=ticker, currency=ccy, exchange=exchange, name="")
-            s.add(sym)
-            s.flush()
-        ids.add(sym.id)
+    if ctx.stocks == "STRATEGY":
+        ids = common.strategy_stocks(s, ctx.strategy)
+    else:
+        ids = watchlist_symbols(s, ctx.strategy)
+        ids |= set(s.scalars(select(DayScan.symbol_id)
+                             .join(Symbol, Symbol.id == DayScan.symbol_id)
+                             .where(Symbol.currency.in_(ccys))))
+        ids |= common.starter_stocks(s, ccys, STARTER_LIST)
     s.commit()
-    return list(s.scalars(select(Symbol).where(Symbol.id.in_(ids)).order_by(Symbol.id)))
+    return list(s.scalars(select(Symbol).where(Symbol.id.in_(ids), Symbol.currency.in_(ccys))
+                          .order_by(Symbol.id)))
 
 
 def _load_daily(s: Session, ids: list[int], start: date, end: date) -> dict[int, list[DailyRow]]:
@@ -413,12 +335,12 @@ def _daily_prices(s: Session, ctx: _Run, rep: DayReplay, syms: list[Symbol],
     last = {c: next((d for d in reversed(days) if exchange_open(c, d)), None)
             for c in {x.currency for x in syms}}
     need = [x for x in syms if not _daily_covered(have.get(x.id), start, last[x.currency])]
-    _begin(s, rep, "Getting prices: daily prices to rank stocks in play", len(need), DAILY_SPAN,
-           "stocks")
+    common.begin(s, rep, "Getting prices: daily prices to rank stocks in play", len(need),
+                 DAILY_SPAN, "stocks")
     for i in range(0, len(need), DAILY_BATCH):
-        _check_stop(s, rep.id)
+        common.check_stop(s, rep.id)
         chunk = need[i:i + DAILY_BATCH]
-        _give_way(ctx)
+        common.give_way(ctx.clock, ctx.sleep)
         refs = {symbol_ref(x): x for x in chunk}
         got = fetch_daily(ctx.daily_sources, list(refs), lookback, days[-1])
         for ref, (rows, name) in got.items():
@@ -427,7 +349,7 @@ def _daily_prices(s: Session, ctx: _Run, rep: DayReplay, syms: list[Symbol],
                 s.merge(DayDailyBar(symbol_id=sid, date=d, open=o, close=c, volume=int(v),
                                     source=name))
         s.commit()
-        _advance(s, rep, i + len(chunk))
+        common.advance(s, rep, i + len(chunk))
 
 
 def _fetch_minutes(s: Session, ctx: _Run, rep: DayReplay, wants: dict[int, set[date]],
@@ -442,13 +364,13 @@ def _fetch_minutes(s: Session, ctx: _Run, rep: DayReplay, wants: dict[int, set[d
         rest = [d for d in days_left if d not in have]
         if rest:
             todo[sid] = rest
-    _begin(s, rep, text, sum(len(v) for v in todo.values()), span, "stock-days")
+    common.begin(s, rep, text, sum(len(v) for v in todo.values()), span, "stock-days")
     items = list(todo.items())
     done = 0
     for i in range(0, len(items), MINUTE_BATCH):
-        _check_stop(s, rep.id)
+        common.check_stop(s, rep.id)
         batch = items[i:i + MINUTE_BATCH]
-        _give_way(ctx)
+        common.give_way(ctx.clock, ctx.sleep)
         refs = {symbol_ref(s.get(Symbol, sid)): sid for sid, _ in batch}
         got = fetch_minute_days(ctx.sources, {ref: todo[sid] for ref, sid in refs.items()})
         for ref, sid in refs.items():
@@ -457,7 +379,7 @@ def _fetch_minutes(s: Session, ctx: _Run, rep: DayReplay, wants: dict[int, set[d
                 store_minutes(s, sid, bars, src)
         s.commit()
         done += sum(len(days) for _, days in batch)
-        _advance(s, rep, done)
+        common.advance(s, rep, done)
 
 
 def _kept(ctx: _Run, day: date, daily: dict[int, list[DailyRow]],
@@ -489,31 +411,6 @@ def _rank(s: Session, ctx: _Run, day: date, kept: list[int], syms: dict[int, Sym
 
 
 # --- running ------------------------------------------------------------------------------
-
-
-class _Stopped(Exception):
-    """The owner asked the replay to stop."""
-
-
-def _check_stop(s: Session, replay_id: int) -> None:
-    if s.scalar(select(DayReplay.stop_requested).where(DayReplay.id == replay_id)):
-        raise _Stopped
-
-
-def _begin(s: Session, rep: DayReplay, text: str, total: int, span: tuple[int, int],
-           unit: str) -> None:
-    """Start a step: its text, count (0 of `total` `unit`) and the overall % range it fills."""
-    rep.step_started_at = _utcnow()
-    _STEPS[rep.id] = (text, total, span, unit)
-    _advance(s, rep, 0)
-
-
-def _advance(s: Session, rep: DayReplay, done: int) -> None:
-    text, total, (lo, hi), unit = _STEPS[rep.id]
-    rep.step_done, rep.step_total = done, total
-    rep.progress = lo + (hi - lo) * done // total if total else hi
-    rep.message = f"{text} ({done} of {total} {unit})" if total else text
-    s.commit()
 
 
 def _snapshot(s: Session, account_id: int, day: date) -> None:
@@ -552,7 +449,7 @@ def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
     # The live scan's picks exist from 5 minutes after the open (the scan's due time).
     scan_from = min(session_open_ts(c, day) for c in open_ccys) + SCAN_DELAY
     scan = {st.id: picks} if ctx.defn.use_scan else {}
-    lists = {st.id: watchlist_symbols(s, st)}
+    lists = {st.id: ctx.watched}
     by_minute: dict[datetime, dict[int, MinuteBar]] = defaultdict(dict)
     for sid, df in frames.items():
         for ts, o, h, lo, c, v in zip(df.index, df["open"], df["high"], df["low"],
@@ -561,7 +458,7 @@ def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
             by_minute[minute][sid] = MinuteBar(minute, o, h, lo, c, int(v))
     for k, minute in enumerate(sorted(by_minute)):
         if k and k % STOP_CHECK_MINUTES == 0:
-            _check_stop(s, ctx.replay_id)
+            common.check_stop(s, ctx.replay_id)
         bars = by_minute[minute]
         context = minute_context(minute, bars, frames, history, prev_close,
                                  scan=scan if minute >= scan_from else {},
@@ -580,6 +477,10 @@ def _prepare(s: Session, ctx: _Run, rep: DayReplay, days: list[date]) -> dict[da
     (the universe); the picks are kept on ctx."""
     ccys = _currencies(ctx.defn)
     lists = watchlist_symbols(s, ctx.strategy)
+    if not ctx.defn.use_scan and ctx.stocks == "BROADER":
+        lists |= common.starter_stocks(s, set(ccys), STARTER_LIST)
+        s.commit()
+    ctx.watched = lists
     if ctx.defn.use_scan:
         candidates = _candidates(s, ctx)
         _daily_prices(s, ctx, rep, candidates, days)
@@ -615,9 +516,9 @@ def _run(s: Session, ctx: _Run, rep: DayReplay) -> None:
         s.commit()
     universe = _prepare(s, ctx, rep, days)
     hist_days = rel_volume_days([ctx.strategy])
-    _begin(s, rep, "Replaying", n, REPLAY_SPAN, "days")
+    common.begin(s, rep, "Replaying", n, REPLAY_SPAN, "days")
     for i, day in enumerate(days, start=1):
-        _check_stop(s, rep.id)
+        common.check_stop(s, rep.id)
         for sid in sorted(held_symbols(s, ctx.account_id) - universe[day]):
             sym = s.get(Symbol, sid)  # carried overnight: its prices weren't prepared
             if sym.currency in ccys and exchange_open(sym.currency, day):
@@ -625,12 +526,12 @@ def _run(s: Session, ctx: _Run, rep: DayReplay) -> None:
                                                                       hist_days)])
         _trade_day(s, ctx, day, universe[day], ctx.picks.get(day, []))
         s.commit()
-        ctx.days_done = i
-        _advance(s, rep, i)
+        ctx.progress.days_done = i
+        common.advance(s, rep, i)
     if "yahoo" in ctx.used and "Yahoo" not in rep.source_note:
         extra = YAHOO_SOME if any(src.name == "ibkr" for src in ctx.sources) else YAHOO_ALL
         rep.source_note = "; ".join(x for x in (rep.source_note, extra) if x)
-    rep.status, rep.progress, rep.finished_at = "DONE", 100, _utcnow()
+    rep.status, rep.progress, rep.finished_at = "DONE", 100, utcnow()
     rep.message = f"Replayed {n} days"
     s.commit()
 
@@ -645,50 +546,14 @@ def run_replay(session_factory: Callable[[], Session], replay_id: int,
     (`replay_daily_sources`); `clock` returns an aware now (market hours), `sleep` waits
     between lock checks."""
     clock = clock or (lambda: datetime.now(UTC))
-    with session_factory() as s:
-        rep = s.get(DayReplay, replay_id)
-        if rep is None or rep.status != "QUEUED":
-            return
-        if rep.stop_requested:
-            rep.status, rep.finished_at, rep.message = "STOPPED", _utcnow(), STOPPED_BEFORE
-            s.commit()
-            return
-        rep.status, rep.started_at, rep.message = "RUNNING", _utcnow(), "Starting"
-        s.commit()
-        ctx: _Run | None = None
-        try:
-            st = s.get(Strategy, rep.strategy_id)
-            ctx = _Run(replay_id, rep.account_id, st, definition(st), list(sources),
-                       list(daily_sources), clock, sleep)
-            _run(s, ctx, rep)
-        except _Stopped:
-            s.rollback()
-            rep = s.get(DayReplay, replay_id)
-            done = ctx.days_done if ctx else 0
-            rep.status, rep.finished_at = "STOPPED", _utcnow()
-            rep.message = (f"Stopped after {done} replayed days; {KEPT}" if done
-                           else f"Stopped while getting prices; {KEPT}")
-            s.commit()
-        except Exception as e:
-            logger.exception("replay %s failed", replay_id)
-            s.rollback()
-            rep = s.get(DayReplay, replay_id)
-            rep.status, rep.finished_at = "FAILED", _utcnow()
-            rep.message = str(e) or type(e).__name__
-            s.commit()
-        finally:
-            _STEPS.pop(replay_id, None)
 
+    def body(s: Session, rep: DayReplay, progress: JobProgress) -> None:
+        st = s.get(Strategy, rep.strategy_id)
+        ctx = _Run(replay_id, rep.account_id, st, definition(st), list(sources),
+                   list(daily_sources), clock, sleep, progress, stocks=rep.stocks)
+        _run(s, ctx, rep)
 
-def stop_replay(s: Session, replay_id: int) -> DayReplay:
-    """Ask a queued or running replay to stop; it stops at its next check (between price
-    batches, days, or every 30 replayed minutes). Flushes."""
-    rep = _replay(s, replay_id)
-    if rep.status not in BUSY:
-        raise ValueError("the replay isn't running")
-    rep.stop_requested = True
-    s.flush()
-    return rep
+    common.run_replay_job(session_factory, replay_id, body)
 
 
 # --- results ------------------------------------------------------------------------------
@@ -711,7 +576,7 @@ def replay_result(s: Session, replay_id: int) -> dict:
     """A replay's status and results: return % (first snapshot to last), largest drop, win
     rate, average win/loss %, trades (buys) per replayed day, and per day its buys and P&L
     (CAD, the change in value). Decimals as strings."""
-    rep = _replay(s, replay_id)
+    rep = get_replay(s, replay_id)
     st = s.get(Strategy, rep.strategy_id)
     snaps = list(s.scalars(select(AccountSnapshot).where(
         AccountSnapshot.account_id == rep.account_id).order_by(AccountSnapshot.date)))
@@ -752,7 +617,7 @@ def replay_result(s: Session, replay_id: int) -> dict:
 
 def replay_day(s: Session, replay_id: int, day: date) -> list[dict]:
     """The replay's trades on `day`, in fill order (times in Toronto)."""
-    rep = _replay(s, replay_id)
+    rep = get_replay(s, replay_id)
     return [{"id": t.id, "at": None if t.filled_at is None else t.filled_at.isoformat(),
              "filled_at": None if t.filled_at is None else t.filled_at.isoformat(),
              "time": None if t.filled_at is None else t.filled_at.replace(tzinfo=UTC)

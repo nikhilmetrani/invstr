@@ -1,0 +1,266 @@
+"""What day replays (`day/replay.py`) and investment replays share: one replay at a time,
+progress steps, stopping, the job's status handling, the hidden REPLAY account, the stock
+lists, deleting a replay and giving way to the live day-trading loop.
+
+Progress is a step text, a count (step_done of step_total) and an overall %: `begin` starts a
+step, `advance` moves its count and commits. The owner can stop a replay (`stop_replay`); the
+replay calls `check_stop` at its checks and `Stopped` ends it as STOPPED, keeping what it has
+done.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+from invstr.accounts import (
+    DaySettings,
+    create_account,
+    day_settings,
+    delete_account,
+    get_account,
+    update_account,
+)
+from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
+from invstr.day.live import DAY_LOCK
+from invstr.day.starter_list import STARTER_LIST
+from invstr.models import (
+    Account,
+    AccountStrategy,
+    DayReplay,
+    Order,
+    Signal,
+    SignalAction,
+    Strategy,
+    Symbol,
+)
+from invstr.paper.cash import deposit
+from invstr.strategies import scanned_symbol_ids
+
+logger = logging.getLogger(__name__)
+
+BUSY = ("QUEUED", "RUNNING")
+ALREADY_RUNNING = "a replay is already running"
+INTERRUPTED = "interrupted by a restart"
+KEPT = "prices fetched so far are kept"
+STOPPED_BEFORE = "Stopped before it started"
+START_CASH = (("CAD", Decimal(25000)), ("USD", Decimal(25000)))
+POLL = 1  # seconds between lock checks
+_COPIED_ACCOUNT_FIELDS = ("risk_pct", "concentration_pct", "stop_pct", "commission_per_trade",
+                          "fx_fee_kind", "fx_fee_value")
+_KIND_LABEL = {"DAY": "a day-trading account", "INVESTING": "an investing account"}
+
+_STEPS: dict[int, tuple[str, int, tuple[int, int], str]] = {}  # replay id -> current step
+
+
+class ReplayError(Exception):
+    """A replay can't go on; the text is shown as the replay's message."""
+
+
+class Stopped(Exception):
+    """The owner asked the replay to stop."""
+
+
+@dataclass
+class JobProgress:
+    """What a replay's body reports back to `run_replay_job`: days replayed so far."""
+
+    days_done: int = 0
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def busy(s: Session) -> bool:
+    return s.scalar(select(DayReplay.id).where(DayReplay.status.in_(BUSY)).limit(1)) is not None
+
+
+def get_replay(s: Session, replay_id: int) -> DayReplay:
+    rep = s.get(DayReplay, replay_id)
+    if rep is None:
+        raise LookupError(f"replay {replay_id} not found")
+    return rep
+
+
+# --- progress and stopping ----------------------------------------------------------------
+
+
+def check_stop(s: Session, replay_id: int) -> None:
+    if s.scalar(select(DayReplay.stop_requested).where(DayReplay.id == replay_id)):
+        raise Stopped
+
+
+def begin(s: Session, rep: DayReplay, text: str, total: int, span: tuple[int, int],
+          unit: str) -> None:
+    """Start a step: its text, count (0 of `total` `unit`) and the overall % range it fills."""
+    rep.step_started_at = utcnow()
+    _STEPS[rep.id] = (text, total, span, unit)
+    advance(s, rep, 0)
+
+
+def advance(s: Session, rep: DayReplay, done: int) -> None:
+    """The step's count is `done`; commits."""
+    text, total, (lo, hi), unit = _STEPS[rep.id]
+    rep.step_done, rep.step_total = done, total
+    rep.progress = lo + (hi - lo) * done // total if total else hi
+    rep.message = f"{text} ({done} of {total} {unit})" if total else text
+    s.commit()
+
+
+def stop_replay(s: Session, replay_id: int) -> DayReplay:
+    """Ask a queued or running replay to stop; it stops at its next check. Flushes."""
+    rep = get_replay(s, replay_id)
+    if rep.status not in BUSY:
+        raise ValueError("the replay isn't running")
+    rep.stop_requested = True
+    s.flush()
+    return rep
+
+
+# --- the job ------------------------------------------------------------------------------
+
+
+def run_replay_job(session_factory: Callable[[], Session], replay_id: int,
+                   body: Callable[[Session, DayReplay, JobProgress], None]) -> None:
+    """Run a QUEUED replay: RUNNING, then `body(s, rep, progress)`, which does the work and
+    marks the replay DONE (keeping `progress.days_done` up to date). A stop asked before the
+    start makes it STOPPED without running; `Stopped` from the body makes it STOPPED, any
+    other error FAILED with the error's text (what the body committed stays)."""
+    with session_factory() as s:
+        rep = s.get(DayReplay, replay_id)
+        if rep is None or rep.status != "QUEUED":
+            return
+        if rep.stop_requested:
+            rep.status, rep.finished_at, rep.message = "STOPPED", utcnow(), STOPPED_BEFORE
+            s.commit()
+            return
+        rep.status, rep.started_at, rep.message = "RUNNING", utcnow(), "Starting"
+        s.commit()
+        progress = JobProgress()
+        try:
+            body(s, rep, progress)
+        except Stopped:
+            s.rollback()
+            rep = s.get(DayReplay, replay_id)
+            done = progress.days_done
+            rep.status, rep.finished_at = "STOPPED", utcnow()
+            rep.message = (f"Stopped after {done} replayed days; {KEPT}" if done
+                           else f"Stopped while getting prices; {KEPT}")
+            s.commit()
+        except Exception as e:
+            logger.exception("replay %s failed", replay_id)
+            s.rollback()
+            rep = s.get(DayReplay, replay_id)
+            rep.status, rep.finished_at = "FAILED", utcnow()
+            rep.message = str(e) or type(e).__name__
+            s.commit()
+        finally:
+            _STEPS.pop(replay_id, None)
+
+
+def fail_interrupted(s: Session) -> int:
+    """At app start: replays left QUEUED or RUNNING by a restart become FAILED. Flushes;
+    returns how many."""
+    reps = list(s.scalars(select(DayReplay).where(DayReplay.status.in_(BUSY))))
+    for rep in reps:
+        rep.status, rep.message, rep.finished_at = "FAILED", INTERRUPTED, utcnow()
+    s.flush()
+    return len(reps)
+
+
+def delete_replay(s: Session, replay_id: int) -> None:
+    """Delete a replay, its signals and its REPLAY account's ledger. Flushes."""
+    rep = get_replay(s, replay_id)
+    if rep.status in BUSY:
+        raise ValueError("a running replay can't be deleted")
+    sig_ids = select(Signal.id).where(Signal.replay_id == rep.id)
+    s.execute(delete(SignalAction).where(SignalAction.signal_id.in_(sig_ids)))
+    s.execute(update(Order).where(Order.signal_id.in_(sig_ids)).values(signal_id=None))
+    s.execute(delete(Signal).where(Signal.replay_id == rep.id))  # they reference the replay
+    delete_account(s, rep.account_id)
+
+
+# --- the replay account and its stocks ----------------------------------------------------
+
+
+def make_replay_account(s: Session, *, strategy: Strategy, start: date, name: str,
+                        cash: tuple[tuple[str, Decimal], ...], settings_account_id: int | None,
+                        kind: str) -> Account:
+    """The replay's hidden REPLAY account: `cash` (currency, amount; zero amounts skipped)
+    deposited the day before `start`, auto trading on, only `strategy` assigned. Settings are
+    copied from `settings_account_id`, which must be of `kind` (DAY: also its day-trading
+    settings); without one, a day replay has the day test defaults and an investment replay
+    a new account's defaults. Flushes."""
+    if kind not in _KIND_LABEL:
+        raise ValueError("kind must be DAY or INVESTING")
+    settings, fields = None, {}
+    if settings_account_id is not None:
+        src = get_account(s, settings_account_id)
+        if src.kind != kind:
+            raise ValueError(f"settings can only be copied from {_KIND_LABEL[kind]}")
+        if kind == "DAY":
+            ds = day_settings(s, settings_account_id)
+            settings = {k: getattr(ds, k) for k in DaySettings.__dataclass_fields__
+                        if k != "sell_at_close_from"}
+        fields = {k: getattr(src, k) for k in _COPIED_ACCOUNT_FIELDS}
+    acc = create_account(s, name, kind="REPLAY", day_settings=settings)
+    if kind == "INVESTING" and not fields:
+        template = s.get(Account, 1)  # a REPLAY account starts with the day test's risk %
+        if template is not None:
+            fields = {"risk_pct": template.risk_pct}
+    on = start - timedelta(days=1)
+    for ccy, amount in cash:
+        if amount > 0:
+            deposit(s, amount, on, "Replay starting cash", account_id=acc.id, currency=ccy)
+    update_account(s, acc.id, auto_trade=True, **fields)
+    # added directly: set_account_strategies lets a REPLAY account hold DAY strategies only
+    s.add(AccountStrategy(account_id=acc.id, strategy_id=strategy.id))
+    s.flush()
+    return acc
+
+
+def strategy_stocks(s: Session, st: Strategy) -> set[int]:
+    """The strategy's stocks: its watchlists, or every watchlist when none is picked."""
+    return scanned_symbol_ids(s, st)
+
+
+def starter_stocks(s: Session, currencies: set[str],
+                   starter: list[tuple[str, str, str]] | None = None) -> set[int]:
+    """Symbol ids of the starter list (S&P 500 + TSX 60, or `starter`) in `currencies`,
+    creating the missing symbols (never adding them to a watchlist). Flushes."""
+    ids: set[int] = set()
+    for ticker, ccy, exchange in STARTER_LIST if starter is None else starter:
+        if ccy not in currencies:
+            continue
+        sym = s.scalar(select(Symbol).where(Symbol.ticker == ticker, Symbol.currency == ccy))
+        if sym is None:
+            sym = Symbol(ticker=ticker, currency=ccy, exchange=exchange, name="")
+            s.add(sym)
+            s.flush()
+        ids.add(sym.id)
+    return ids
+
+
+# --- the live loop goes first -------------------------------------------------------------
+
+
+def _market_hours(now: datetime) -> bool:
+    now_utc = now.astimezone(UTC).replace(tzinfo=None)
+    day = now.astimezone(TORONTO).date()
+    return any(exchange_open(c, day) and session_open_ts(c, day) <= now_utc
+               < session_close_ts(c, day) for c in ("USD", "CAD"))
+
+
+def give_way(clock: Callable[[], datetime], sleep: Callable[[float], None]) -> None:
+    """During market hours, wait while the live loop holds DAY_LOCK (never taken here)."""
+    if not _market_hours(clock()):
+        return
+    while DAY_LOCK.locked():
+        sleep(POLL)

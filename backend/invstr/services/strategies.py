@@ -15,7 +15,6 @@ from invstr.accounts import (
 )
 from invstr.api.schemas import jsonable
 from invstr.app_settings import get_app_settings
-from invstr.day.replay import START_CASH
 from invstr.day.text import describe_day_strategy
 from invstr.models import (
     Account,
@@ -29,6 +28,7 @@ from invstr.models import (
 from invstr.paper.cash import deposit
 from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
 from invstr.paper.valuation import account_value, fx_on_or_before, holdings_value_cad
+from invstr.replays.common import START_CASH
 from invstr.strategies import get_strategy, is_locked
 from invstr.strategy.text import describe_strategy
 
