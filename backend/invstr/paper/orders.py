@@ -157,8 +157,8 @@ def _default_stop_pct(s: Session, sig: Signal | None, account_stop_pct: Decimal)
     """A buy from a signal defaults to its strategy's stop %, any other to the account's."""
     if sig is None:
         return account_stop_pct
-    from invstr.engine.signals import strategy_stop_pct  # signals imports this module
-    return strategy_stop_pct(s, sig.strategy_id)
+    from invstr.engine.signals import signal_stop_pct  # signals imports this module
+    return signal_stop_pct(s, sig)
 
 
 def _investing_replay_account(s: Session, account_id: int) -> bool:

@@ -160,3 +160,10 @@ def test_investment_replay_account_without_settings_takes_new_account_defaults(s
                                      cash=common.START_CASH, settings_account_id=None,
                                      kind="INVESTING")
     assert acc.risk_pct == create_account(s, "Fresh").risk_pct  # not the day test's 0.5%
+
+
+def test_make_replay_account_strategy_must_match_the_kind(s):
+    with pytest.raises(ValueError, match="kind"):
+        common.make_replay_account(s, strategy=invest_strategy(s), start=START, name="k",
+                                   cash=common.START_CASH, settings_account_id=None,
+                                   kind="DAY")

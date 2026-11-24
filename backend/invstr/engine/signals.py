@@ -17,6 +17,7 @@ from invstr.fees import cad_needed_for_usd, fx_fee_of
 from invstr.models import (
     Account,
     AccountStrategy,
+    DayReplay,
     Order,
     Position,
     Signal,
@@ -50,6 +51,16 @@ def strategy_stop_pct(s: Session, strategy_id: int) -> Decimal:
     """The strategy's stop %, from its definition."""
     st = s.get(Strategy, strategy_id)
     return D(f"{StrategyDef.model_validate(st.definition).stop_pct:g}")
+
+
+def signal_stop_pct(s: Session, sig: Signal) -> Decimal:
+    """The stop % of the signal's strategy: a replay signal's from the definition the replay
+    started with, a live one's from the strategy."""
+    if sig.replay_id is not None:
+        rep = s.get(DayReplay, sig.replay_id)
+        if rep is not None and rep.definition is not None:
+            return D(f"{StrategyDef.model_validate(rep.definition).stop_pct:g}")
+    return strategy_stop_pct(s, sig.strategy_id)
 
 
 def _upsert(s: Session, d: date, strategy_id: int, symbol_id: int, side: str, *, close: Decimal,
@@ -289,7 +300,7 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
             views[i] = SignalView(sig, None, None, False)
             continue
         fx_to_cad = rate if usd else Decimal(1)
-        stop_pct = strategy_stop_pct(s, sig.strategy_id)
+        stop_pct = signal_stop_pct(s, sig)
         planned, exposure = exposure_for_symbol(s, sym.id, sig.close, fx_to_cad,
                                                 account_id=account_id, stop_pct=stop_pct)
         extra_planned, extra_exposure = funded.get(sym.id, (Decimal(0), Decimal(0)))

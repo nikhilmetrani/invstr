@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
@@ -32,15 +33,20 @@ from invstr.day.live import DAY_LOCK
 from invstr.day.starter_list import STARTER_LIST
 from invstr.models import (
     Account,
+    AccountSnapshot,
     AccountStrategy,
     DayReplay,
     Order,
+    Position,
     Signal,
     SignalAction,
     Strategy,
     Symbol,
+    Trade,
 )
+from invstr.money import cash, qty_str
 from invstr.paper.cash import deposit
+from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
 from invstr.strategies import scanned_symbol_ids
 
 logger = logging.getLogger(__name__)
@@ -210,6 +216,8 @@ def make_replay_account(s: Session, *, strategy: Strategy, start: date, name: st
             settings = {k: getattr(ds, k) for k in DaySettings.__dataclass_fields__
                         if k != "sell_at_close_from"}
         fields = {k: getattr(src, k) for k in _COPIED_ACCOUNT_FIELDS}
+    if strategy.kind != kind:
+        raise ValueError("the strategy's kind doesn't match the replay's kind")
     acc = create_account(s, name, kind="REPLAY", day_settings=settings)
     if kind == "INVESTING" and not fields:
         template = s.get(Account, 1)  # a REPLAY account starts with the day test's risk %
@@ -264,3 +272,82 @@ def give_way(clock: Callable[[], datetime], sleep: Callable[[float], None]) -> N
         return
     while DAY_LOCK.locked():
         sleep(POLL)
+
+
+# --- results ------------------------------------------------------------------------------
+
+
+def dec_str(x: Decimal | None) -> str | None:
+    return None if x is None else str(x)
+
+
+def _iso(x: date | datetime | None) -> str | None:
+    return None if x is None else x.isoformat()
+
+
+def replay_trades(s: Session, account_id: int, *, start: date | None = None,
+                  end: date | None = None) -> list[tuple[Trade, Symbol]]:
+    """The account's trades (with their stock) filled from `start` through `end`, in fill
+    order."""
+    q = (select(Trade, Symbol).join(Position, Position.id == Trade.position_id)
+         .join(Symbol, Symbol.id == Position.symbol_id)
+         .where(Position.account_id == account_id))
+    if start is not None:
+        q = q.where(Trade.fill_date >= start)
+    if end is not None:
+        q = q.where(Trade.fill_date <= end)
+    return list(s.execute(q.order_by(Trade.filled_at, Trade.id)).all())
+
+
+def trade_row(t: Trade, sym: Symbol) -> dict:
+    """One replay trade for the drill-down (times in Toronto)."""
+    return {"id": t.id, "date": t.fill_date.isoformat(), "at": _iso(t.filled_at),
+            "filled_at": _iso(t.filled_at),
+            "time": None if t.filled_at is None else t.filled_at.replace(tzinfo=UTC)
+            .astimezone(TORONTO).strftime("%H:%M"),
+            "symbol_id": sym.id, "ticker": sym.ticker, "currency": sym.currency,
+            "side": t.side, "shares": qty_str(t.shares), "price": str(t.price),
+            "reason": t.reason, "pnl": dec_str(t.realized_pnl)}
+
+
+def snapshots(s: Session, account_id: int) -> list[AccountSnapshot]:
+    return list(s.scalars(select(AccountSnapshot).where(
+        AccountSnapshot.account_id == account_id).order_by(AccountSnapshot.date)))
+
+
+def value_series(snaps: list[AccountSnapshot]) -> list[tuple[date, Decimal]]:
+    """Cumulative return % per snapshot (deposits taken out)."""
+    return cumulative_returns([(x.date, x.total_cad, x.net_deposits_cad) for x in snaps])
+
+
+def daily_pnl(snaps: list[AccountSnapshot], start: date) -> list[tuple[date, Decimal]]:
+    """(day, CAD change in value less deposits) for each snapshot from `start`."""
+    out = []
+    for prev, x in pairwise(snaps):
+        if x.date >= start:
+            out.append((x.date, cash((x.total_cad - prev.total_cad)
+                                     - (x.net_deposits_cad - prev.net_deposits_cad))))
+    return out
+
+
+def result_fields(s: Session, rep: DayReplay, series: list[tuple[date, Decimal]],
+                  trades: list[tuple[Trade, Symbol]]) -> dict:
+    """What every replay's result has: its status and progress, return % (first snapshot to
+    last), largest drop, win rate, average win/loss %, closed trades. Decimals as strings."""
+    st = s.get(Strategy, rep.strategy_id)
+    stats = trade_stats([t for t, _ in trades])
+    return {
+        "id": rep.id, "kind": rep.kind, "stocks": rep.stocks, "strategy_id": rep.strategy_id,
+        "strategy": st.name if st else None, "account_id": rep.account_id,
+        "days_requested": rep.days, "start": rep.start.isoformat(), "end": rep.end.isoformat(),
+        "status": rep.status, "progress": rep.progress, "message": rep.message,
+        "source_note": rep.source_note, "step_done": rep.step_done,
+        "step_total": rep.step_total, "step_started_at": _iso(rep.step_started_at),
+        "stop_requested": bool(rep.stop_requested),
+        "created_by": rep.created_by, "reason": rep.reason,
+        "started_at": _iso(rep.started_at), "finished_at": _iso(rep.finished_at),
+        "return_pct": str(pct(series[-1][1])) if len(series) > 1 else None,
+        "largest_drop_pct": str(max_drawdown(series)) if len(series) > 1 else None,
+        "win_rate": dec_str(stats.win_rate), "avg_win_pct": dec_str(stats.avg_gain_pct),
+        "avg_loss_pct": dec_str(stats.avg_loss_pct), "closed_trades": stats.closed,
+    }
