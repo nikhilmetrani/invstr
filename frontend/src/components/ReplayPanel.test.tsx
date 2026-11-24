@@ -5,6 +5,7 @@ import Drawer from "./Drawer";
 import ReplayPanel, { duration, timing } from "./ReplayPanel";
 
 const base = {
+  kind: "DAY", stocks: "STRATEGY", months: null,
   strategy_id: 4, strategy: "ORB + VWAP", account_id: 30, days_requested: 20, start: "2026-11-02", end: "2026-11-20",
   progress: 0, message: "", source_note: "Prices came from Yahoo; 1-minute history reaches back about 7 days.",
   created_by: null, reason: null, started_at: null, finished_at: null, step_done: null, step_total: null,
@@ -18,25 +19,26 @@ const done = {
   days: [{ date: "2026-11-03", trades: 2, pnl_cad: "120.50" }],
 };
 
-function setup(sequence: object[][]) {
+function setup(sequence: object[][], props: { kind?: "DAY" | "INVESTING"; useScan?: boolean } = {}, extra: Record<string, unknown> = {}) {
   let n = 0;
   const calls: { url: string; method?: string; body?: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (url === "/api/day/replays" && !init?.method) return ok(sequence[Math.min(n++, sequence.length - 1)]);
-    if (url === "/api/day/replays" && init?.method === "POST") return ok(running, 201);
-    if (url === "/api/day/replays/1/days/2026-11-03") {
+    if (url in extra) return ok(extra[url]);
+    if (url.startsWith("/api/replays?kind=") && !init?.method) return ok(sequence[Math.min(n++, sequence.length - 1)]);
+    if (url === "/api/replays" && init?.method === "POST") return ok(running, 201);
+    if (url === "/api/replays/1/days/2026-11-03") {
       return ok([{ id: 1, time: "09:41", ticker: "AMD", currency: "USD", side: "BUY", shares: "10", price: "152.10", reason: "SIGNAL", pnl: null },
         { id: 2, time: "10:20", ticker: "AMD", currency: "USD", side: "SELL", shares: "10", price: "154.70", reason: "TARGET", pnl: "26.00" }]);
     }
-    if (url === "/api/day/replays/1/stop" && init?.method === "POST") return ok({ ...running, stop_requested: true });
-    if (url === "/api/day/replays/1" && init?.method === "DELETE") return new Response(null, { status: 204 });
+    if (url === "/api/replays/1/stop" && init?.method === "POST") return ok({ ...running, stop_requested: true });
+    if (url === "/api/replays/1" && init?.method === "DELETE") return new Response(null, { status: 204 });
     return ok({}, 404);
   }));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Drawer title="Replay" onClose={() => {}}><ReplayPanel strategyId={4} /></Drawer>
+      <Drawer title="Replay" onClose={() => {}}><ReplayPanel strategyId={4} kind={props.kind ?? "DAY"} useScan={props.useScan} /></Drawer>
     </QueryClientProvider>,
   );
   return calls;
@@ -50,7 +52,7 @@ describe("ReplayPanel", () => {
       const days = await screen.findByLabelText("Trading days to replay");
       expect(days).toHaveValue(20);
       await userEvent.click(screen.getByRole("button", { name: "Start replay" }));
-      expect(calls.find((c) => c.method === "POST")!.body).toEqual({ strategy_id: 4, days: 20 });
+      expect(calls.find((c) => c.method === "POST")!.body).toEqual({ strategy_id: 4, days: 20, stocks: "STRATEGY" });
       expect(await screen.findByText(/Day 8 of 20 · trading/)).toBeInTheDocument();
       expect(screen.getByRole("progressbar", { name: "Replay progress" })).toHaveValue(40);
       expect(screen.getByRole("button", { name: "Start replay" })).toBeDisabled();
@@ -73,7 +75,7 @@ describe("ReplayPanel", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     const ask = screen.getByRole("group", { name: "Delete replay" });
     await userEvent.click(within(ask).getByRole("button", { name: "Delete replay" }));
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/day/replays/1"]));
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/replays/1"]));
   });
 
   it("shows why a replay failed", async () => {
@@ -86,11 +88,68 @@ describe("ReplayPanel", () => {
       days: [{ date: "2026-11-03", trades: 2, pnl_cad: "120.50" }] };
     const calls = setup([[running], [{ ...running, stop_requested: true }], [stopped]]);
     await userEvent.click(await screen.findByRole("button", { name: "Stop replay" }));
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual(["/api/day/replays/1/stop"]));
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual(["/api/replays/1/stop"]));
     expect(await screen.findByRole("button", { name: "Stopping…" })).toBeDisabled();
     expect(await screen.findByText(/prices fetched so far are kept/, {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Replay days" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop replay" })).not.toBeInTheDocument();
+  });
+});
+
+const invDone = {
+  ...base, kind: "INVESTING", months: 6, id: 1, status: "DONE", progress: 100, message: "Replayed 6 months",
+  start: "2026-05-20", end: "2026-11-20", return_pct: "8.40", largest_drop_pct: "-4.00", closed_trades: 5,
+  series: [{ date: "2026-05-20", return_pct: "0.00" }, { date: "2026-11-20", return_pct: "8.40" }],
+  buy_and_hold: { return_pct: "5.10", largest_drop_pct: "-9.30",
+    series: [{ date: "2026-05-20", return_pct: "0.00" }, { date: "2026-11-20", return_pct: "5.10" }] },
+  trades_per_month: "1.50", months_rows: [{ month: "2026-10", trades: 2, pnl_cad: "310.00" }],
+};
+
+describe("ReplayPanel for investing", () => {
+  it("starts 6 months with C$25,000 and US$25,000, then compares with buy and hold", async () => {
+    const calls = setup([[], [invDone]], { kind: "INVESTING" }, { "/api/accounts": [{ id: 1, name: "TFSA", platform: "x", total_cad: "1", change_pct: null, kind: "INVESTING" }] });
+    const months = await screen.findByLabelText("Months to replay");
+    expect(months).toHaveValue(6);
+    expect(screen.getByLabelText("Starting cash (CAD)")).toHaveValue(25000);
+    expect(screen.getByLabelText("Starting cash (USD)")).toHaveValue(25000);
+    expect(screen.getByRole("radio", { name: "The strategy's stocks" })).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Start replay" }));
+    await vi.waitFor(() => expect(calls.find((c) => c.method === "POST")).toBeTruthy());
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ strategy_id: 4, months: 6, stocks: "STRATEGY", cash_cad: 25000, cash_usd: 25000 });
+  });
+
+  it("shows return against buy and hold, both lines, and a month's trades", async () => {
+    const calls = setup([[invDone]], { kind: "INVESTING" });
+    expect(await screen.findByText(/Buy and hold \+5.1/)).toBeInTheDocument();
+    expect(screen.getByText(/Dividends are left out of both/)).toBeInTheDocument();
+    const legend = screen.getByRole("button", { name: "Buy and hold" });
+    expect(legend).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Replay months" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Trades in 2026-10" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/replays/1/months/2026-10")).toBe(true));
+  });
+
+  it("notes survivorship for a broader list over more than 3 months", async () => {
+    setup([[]], { kind: "INVESTING" });
+    await screen.findByLabelText("Months to replay");
+    expect(screen.queryByText(/still favours stocks that survived/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "A broader list (S&P 500 + TSX 60)" }));
+    expect(screen.getByText(/still favours stocks that survived/)).toBeInTheDocument();
+  });
+});
+
+describe("ReplayPanel stock list for day strategies", () => {
+  it("defaults to the broader list for a scan strategy and warns for a non-scan one", async () => {
+    setup([[]], { kind: "DAY", useScan: true });
+    expect(await screen.findByRole("radio", { name: "A broader list (S&P 500 + TSX 60)" })).toBeChecked();
+    expect(screen.queryByText(/takes much longer/)).not.toBeInTheDocument();
+  });
+
+  it("warns that watching the broader list minute by minute takes longer", async () => {
+    setup([[]], { kind: "DAY", useScan: false });
+    await userEvent.click(await screen.findByRole("radio", { name: "A broader list (S&P 500 + TSX 60)" }));
+    expect(screen.getByText("Watching about 560 stocks minute by minute takes much longer.")).toBeInTheDocument();
   });
 });
 

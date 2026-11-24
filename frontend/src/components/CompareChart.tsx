@@ -26,7 +26,7 @@ export function cutAndRebase(series: Point[], from: string | null): Point[] {
 }
 
 /** One calm line per account (colours are theme tokens), a zero line, and a legend whose items hide lines. */
-export default function CompareChart({ rows, range }: { rows: CompareRow[]; range: HistoryRange }) {
+export default function CompareChart({ rows, range, label = "Cumulative return by account" }: { rows: CompareRow[]; range: HistoryRange; label?: string }) {
   const [hidden, setHidden] = useState<Set<number>>(new Set());
   const from = rangeStart(rows, range);
   const lines = rows.map((r, i) => ({ r, color: `var(--series-${(i % 6) + 1})`, points: cutAndRebase(r.series, from) }));
@@ -50,7 +50,7 @@ export default function CompareChart({ rows, range }: { rows: CompareRow[]; rang
 
   return (
     <div className="cmp-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Cumulative return by account" preserveAspectRatio="none">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} preserveAspectRatio="none">
         <line x1={0} x2={W} y1={y(0)} y2={y(0)} stroke="var(--line)" strokeWidth={1} strokeDasharray="4 4" />
         {shown.map(({ r, color, points }) => (
           <polyline key={r.account_id} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round"

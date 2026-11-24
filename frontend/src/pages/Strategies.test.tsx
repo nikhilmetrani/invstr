@@ -39,6 +39,9 @@ function setup(rows: object[] = [seed, locked], compare: unknown[] = [], score: 
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.startsWith("/api/compare")) return ok(compare);
+    if (url === "/api/replays?kind=INVESTING") return ok([{ id: 1, kind: "INVESTING", stocks: "STRATEGY", months: 6, strategy_id: 1, strategy: "RSI swing",
+      status: "DONE", start: "2026-05-20", end: "2026-11-20", return_pct: "8.40", largest_drop_pct: "-4.00", win_rate: "60.00", source_note: "",
+      buy_and_hold: { return_pct: "5.10", largest_drop_pct: "-9.30", series: [] }, days: [] }]);
     if (url === "/api/claude/scorecard") return ok(score);
     if (url === "/api/strategies?archived=false") return ok(rows);
     if (url === "/api/strategies?archived=true") return ok([old]);
@@ -173,6 +176,18 @@ describe("Strategies page", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("investing cards offer Replay and the tab lists investment replays", async () => {
+    setup();
+    const a = await card("RSI swing");
+    expect(a.getByRole("button", { name: "Replay" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Replays" });
+    expect(within(table).getByText("Buy and hold")).toBeInTheDocument();
+    expect(within(table).getByText("RSI swing")).toBeInTheDocument();
+    expect(within(table).getByText("+5.1%")).toBeInTheDocument();
+    await userEvent.click(a.getByRole("button", { name: "Replay" }));
+    expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
+  });
+
   it("pause switch sends active", async () => {
     const calls = setup();
     const a = await card("RSI swing");
@@ -206,8 +221,9 @@ describe("Strategies page", () => {
       }
       const fresh = within(screen.getByRole("row", { name: /Fresh/ }));
       expect(fresh.getAllByText("—").length).toBeGreaterThanOrEqual(6);
+      const table = within(screen.getByRole("row", { name: /Trial/ }).closest("table")!);
       for (const h of ["Account", "Strategies", "Return", "Largest drop", "Trades", "Win rate", "Avg gain", "Avg loss", "In holdings"]) {
-        expect(screen.getByRole("columnheader", { name: h })).toBeInTheDocument();
+        expect(table.getByRole("columnheader", { name: h })).toBeInTheDocument();
       }
     });
 

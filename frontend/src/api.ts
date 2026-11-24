@@ -418,9 +418,13 @@ export interface DayStrategyRow extends Omit<StrategyRow, "definition"> {
   kind: "DAY"; definition: DayStrategyDef; rules_text?: string;
 }
 export type ReplayStatus = "QUEUED" | "RUNNING" | "DONE" | "FAILED" | "STOPPED";
+export type ReplayStocks = "STRATEGY" | "BROADER";
 export interface ReplayDay { date: string; trades: number; pnl_cad: string }
+export interface ReplayMonth { month: string; trades: number; pnl_cad: string }
+export interface ReplayPoint { date: string; return_pct: string }
 export interface ReplayRow {
-  id: number; strategy_id: number; strategy: string | null; account_id: number; days_requested: number;
+  id: number; kind: "DAY" | "INVESTING"; stocks: ReplayStocks; months: number | null;
+  strategy_id: number; strategy: string | null; account_id: number; days_requested: number;
   start: string; end: string; status: ReplayStatus; progress: number; message: string; source_note: string;
   created_by: string | null; reason: string | null; started_at: string | null; finished_at: string | null;
   /** The current step's count (e.g. stock-days fetched) and when the step began (UTC, no zone). */
@@ -428,19 +432,26 @@ export interface ReplayRow {
   return_pct: string | null; largest_drop_pct: string | null; win_rate: string | null;
   avg_win_pct: string | null; avg_loss_pct: string | null; closed_trades: number;
   trades_per_day: string | null; days: ReplayDay[];
+  /** Investment replays only. */
+  series?: ReplayPoint[];
+  buy_and_hold?: { return_pct: string | null; largest_drop_pct: string | null; series: ReplayPoint[] };
+  trades_per_month?: string | null; months_rows?: ReplayMonth[];
 }
 export interface ReplayTrade {
   id: number; time: string | null; ticker: string; currency: Currency; side: "BUY" | "SELL";
   shares: string; price: string; reason: string; pnl: string | null;
 }
-export const getReplays = () => request<ReplayRow[]>("/api/day/replays");
-export const getReplay = (id: number) => request<ReplayRow>(`/api/day/replays/${id}`);
-export const startReplay = (strategy_id: number, days: number) =>
-  request<ReplayRow>("/api/day/replays", json("POST", { strategy_id, days }));
-export const getReplayDay = (id: number, date: string) =>
-  request<ReplayTrade[]>(`/api/day/replays/${id}/days/${date}`);
-export const stopReplay = (id: number) => request<ReplayRow>(`/api/day/replays/${id}/stop`, { method: "POST" });
-export const deleteReplay = (id: number) => request<void>(`/api/day/replays/${id}`, { method: "DELETE" });
+export interface ReplayStart {
+  strategy_id: number; days?: number; months?: number; stocks?: ReplayStocks;
+  cash_cad?: number; cash_usd?: number; account_id?: number;
+}
+export const getReplays = (kind?: "DAY" | "INVESTING") => request<ReplayRow[]>(kind ? `/api/replays?kind=${kind}` : "/api/replays");
+export const getReplay = (id: number) => request<ReplayRow>(`/api/replays/${id}`);
+export const startReplay = (body: ReplayStart) => request<ReplayRow>("/api/replays", json("POST", body));
+export const getReplayDay = (id: number, date: string) => request<ReplayTrade[]>(`/api/replays/${id}/days/${date}`);
+export const getReplayMonth = (id: number, month: string) => request<ReplayTrade[]>(`/api/replays/${id}/months/${month}`);
+export const stopReplay = (id: number) => request<ReplayRow>(`/api/replays/${id}/stop`, { method: "POST" });
+export const deleteReplay = (id: number) => request<void>(`/api/replays/${id}`, { method: "DELETE" });
 
 // --- holding plans ---
 const plans = (a: number) => `${acct(a)}/plans`;

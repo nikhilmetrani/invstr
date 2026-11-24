@@ -37,7 +37,7 @@ function setup() {
     if (url === "/api/strategies?archived=false") return ok([invRow]);
     if (url === "/api/strategies?archived=false&kind=DAY") return ok([dayRow]);
     if (url === "/api/watchlists") return ok([]);
-    if (url === "/api/day/replays") return ok([replay]);
+    if (url === "/api/replays?kind=DAY") return ok([replay]);
     if (url === "/api/strategies/7/test") return ok({ account_id: 55, name: "ORB + VWAP", activated: true }, 201);
     return ok({}, 404);
   }));
