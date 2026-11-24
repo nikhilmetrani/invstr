@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getReplayPositions, type ReplayRow } from "../../../api";
 import Summary from "./Summary";
+import Timeline from "./Timeline";
 import TradesTable from "./TradesTable";
-import type { Filter } from "./tradeStats";
+import { applyFilter, type Filter } from "./tradeStats";
 
 type Tab = "Summary" | "Table" | "Timeline";
 const TABS: Tab[] = ["Summary", "Table", "Timeline"];
@@ -31,7 +32,7 @@ export default function ReplayTradesSection({ replay }: { replay: ReplayRow }) {
           </div>
           {tab === "Summary" && <Summary rows={q.data} onPickStock={(symbolId) => { setFilter({ seg: "ALL", symbolId }); setTab("Table"); }} />}
           {tab === "Table" && <TradesTable rows={q.data} filter={filter} onFilter={setFilter} />}
-          {tab === "Timeline" && <p className="muted small">The timeline is coming.</p>}
+          {tab === "Timeline" && <Timeline rows={applyFilter(q.data, filter)} replay={replay} />}
         </>
       )}
     </section>

@@ -17,7 +17,7 @@ const base = [
   pos({ symbol_id: 2, ticker: "BBB", currency: "USD", result_cad: "30", group: "2026-06", bought_at: "2026-06-03T14:00:00Z", bought_date: "2026-06-03" }),
   pos({ symbol_id: 2, ticker: "BBB", currency: "USD", result_cad: "-5", group: "2026-06", bought_at: "2026-06-04T14:00:00Z", bought_date: "2026-06-04" }),
 ];
-const replay = { id: 1, kind: "INVESTING", status: "DONE" } as ReplayRow;
+const replay = { id: 1, kind: "INVESTING", status: "DONE", start: "2026-05-01", end: "2026-07-01" } as ReplayRow;
 
 function setup(rows: ReplayPosition[], r: ReplayRow = replay) {
   const calls: string[] = [];
@@ -132,5 +132,14 @@ describe("ReplayTradesSection", () => {
     setup(base);
     const list = await screen.findByRole("list", { name: "Best trades" });
     expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Mon 4 May → Sun 10 May");
+  });
+
+  it("stock filter applies to Timeline", async () => {
+    setup(base);
+    await openTable();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Stock" }), "2");
+    await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    expect(document.querySelectorAll(".tl-lane")).toHaveLength(1);
+    expect(document.querySelectorAll("rect.tl-bar")).toHaveLength(2);
   });
 });

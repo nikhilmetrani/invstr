@@ -23,6 +23,22 @@ Replays page also lists every run, opens one, and compares up to six of one kind
 The result shows the return and largest drop, the same figures for buy and hold, a chart with a
 "Replay" and a "Buy and hold" line, and a table by month whose trades you can open.
 
+## Trades
+
+Under the result, **Trades** lists every position the replay opened, in three tabs:
+
+- **Summary:** closed trades, winners, losers, average hold, ended by stop and still open, the
+  result by stock (click a stock to open it in the table), and the best and worst trades.
+- **Table:** one row per position, grouped by month (by day for day replays), with a bar for the
+  result. Filter with All, Winners, Losers or Still open, or pick one stock; the filter is shared
+  with the other tabs.
+- **Timeline:** one lane per stock (best result first; 20 lanes, then "Show all N"), one bar per
+  position from bought to sold. Green is a gain, red a loss, and a stronger colour is a bigger
+  move; a hatched bar is still open and runs to the replay's end. Hover, tap or focus a bar for
+  the dates, prices and result.
+
+Results are in CAD.
+
 ## Buy and hold
 
 Buy and hold is the yardstick: the same starting cash, split equally in CAD across the replay's
