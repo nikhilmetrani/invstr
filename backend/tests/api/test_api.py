@@ -217,7 +217,7 @@ def test_new_accounts_get_stock_defaults_by_kind(client):
     i = client.get(f"/api/accounts/{inv}/settings").json()
     d = client.get(f"/api/accounts/{day}/settings").json()
     assert (i["watchlists_all"], i["scan_on"], i["scan_markets"]) == (True, False, ["US", "CA"])
-    assert (d["watchlists_all"], d["scan_on"], d["scan_markets"]) == (True, True, ["US"])
+    assert (d["watchlists_all"], d["scan_on"], d["scan_markets"]) == (False, True, ["US"])
 
 
 def test_account_settings_duplicate_name_is_422(client):

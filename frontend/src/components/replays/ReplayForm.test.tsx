@@ -5,12 +5,12 @@ import ReplayForm from "./ReplayForm";
 import type { ReplayRow } from "../../api";
 
 const stats = { closed: 0, win_rate: null, avg_gain_pct: null, avg_loss_pct: null, realized_cad: null };
-const inv = { id: 1, name: "RSI swing", kind: "INVESTING", watchlist_ids: [], active: true, archived: false, locked: false, accounts: [], stats, open_value_cad: null,
+const inv = { id: 1, name: "RSI swing", kind: "INVESTING", active: true, archived: false, locked: false, accounts: [], stats, open_value_cad: null,
   definition: { buy_all: [], sell_any: [], stop_pct: 10 } };
 const oldInv = { ...inv, id: 3, name: "Old one", archived: true };
-const dayDef = { markets: ["US"], use_scan: true, top_n: 20, bar_minutes: 1, entry_from: "09:35", entry_until: "11:30", buy_all: [], sell_any: [] };
+const dayDef = { markets: ["US"], bar_minutes: 1, entry_from: "09:35", entry_until: "11:30", buy_all: [], sell_any: [] };
 const dayScan = { ...inv, id: 7, name: "ORB scan", kind: "DAY", definition: dayDef };
-const dayList = { ...inv, id: 8, name: "ORB list", kind: "DAY", definition: { ...dayDef, use_scan: false } };
+const dayList = { ...inv, id: 8, name: "ORB list", kind: "DAY", definition: dayDef };
 const busy = { id: 9, status: "RUNNING" };
 const started = { id: 55, kind: "INVESTING", status: "QUEUED" };
 
@@ -57,12 +57,10 @@ describe("ReplayForm", () => {
     expect(names).toContain("ORB scan · day trading");
   });
 
-  it("day strategy shows trading days, scan defaults to broader", async () => {
+  it("day strategy shows trading days, stocks default to the strategy's", async () => {
     setup([], null, { strategyId: 7 });
     expect(await screen.findByLabelText("Trading days to replay")).toHaveValue(20);
     expect(screen.queryByLabelText("Months to replay")).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /A broader list/ })).toBeChecked();
-    await userEvent.selectOptions(screen.getByLabelText("Strategy"), "8");
     expect(screen.getByRole("radio", { name: "The strategy's stocks" })).toBeChecked();
     await userEvent.click(screen.getByRole("radio", { name: /A broader list/ }));
     expect(screen.getByText(/takes much longer/)).toBeInTheDocument();
@@ -99,7 +97,7 @@ describe("ReplayForm", () => {
     await screen.findByLabelText("Trading days to replay");
     await userEvent.click(screen.getByRole("button", { name: "Start replay" }));
     await vi.waitFor(() => expect(calls.find((c) => c.method === "POST")).toBeTruthy());
-    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ strategy_id: 7, days: 20, stocks: "BROADER" });
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ strategy_id: 7, days: 20, stocks: "STRATEGY" });
   });
 
   it("disabled while a replay runs", async () => {

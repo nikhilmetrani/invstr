@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  createDayStrategy, updateDayStrategy, type DayStrategyDef, type DayStrategyRow, type StopSpec, type TargetSpec, type Watchlist,
+  createDayStrategy, updateDayStrategy, type DayStrategyDef, type DayStrategyRow, type StopSpec, type TargetSpec,
 } from "../api";
 import { LEVELS, describeDayStrategy } from "../dayStrategyText";
 import {
@@ -12,26 +12,23 @@ import Icon from "./Icon";
 
 type Market = "US" | "CA";
 interface DayForm {
-  name: string; markets: Market[]; useScan: boolean; topN: string; barMinutes: "1" | "5"; from: string; until: string;
+  name: string; markets: Market[]; barMinutes: "1" | "5"; from: string; until: string;
   buy: DayCondForm[]; sell: DayCondForm[];
   stopKind: StopSpec["kind"]; stopPct: string; stopLevel: string; stopPrice: string; stopBuffer: string;
   targetKind: TargetSpec["kind"]; targetPct: string; targetR: string; targetLevel: string; targetPrice: string;
-  allLists: boolean; lists: number[];
 }
 
-function fromRow(r: DayStrategyRow | null, watchlists: Watchlist[]): DayForm {
+function fromRow(r: DayStrategyRow | null): DayForm {
   const blank: DayForm = {
-    name: "", markets: ["US", "CA"], useScan: true, topN: "20", barMinutes: "1", from: "09:35", until: "15:30",
+    name: "", markets: ["US", "CA"], barMinutes: "1", from: "09:35", until: "15:30",
     buy: [newDayBuy()], sell: [],
     stopKind: "PCT", stopPct: "1", stopLevel: "", stopPrice: "", stopBuffer: "0",
     targetKind: "NONE", targetPct: "2", targetR: "2", targetLevel: "", targetPrice: "",
-    allLists: true, lists: [],
   };
   if (!r) return blank;
   const d = r.definition;
-  const known = new Set(watchlists.map((w) => w.id));
   return {
-    ...blank, name: r.name, markets: d.markets, useScan: d.use_scan, topN: String(d.top_n), barMinutes: String(d.bar_minutes) as "1" | "5",
+    ...blank, name: r.name, markets: d.markets, barMinutes: String(d.bar_minutes) as "1" | "5",
     from: d.entry_from, until: d.entry_until, buy: d.buy_all.map(toDayCondForm), sell: d.sell_any.map(toDayCondForm),
     stopKind: d.stop.kind,
     stopPct: d.stop.kind === "PCT" ? String(d.stop.pct) : blank.stopPct,
@@ -43,7 +40,6 @@ function fromRow(r: DayStrategyRow | null, watchlists: Watchlist[]): DayForm {
     targetR: d.target.kind === "R" ? String(d.target.r) : blank.targetR,
     targetLevel: d.target.kind === "LEVEL" ? d.target.level : "",
     targetPrice: d.target.kind === "PRICE" ? String(d.target.price) : "",
-    allLists: r.watchlist_ids.length === 0, lists: r.watchlist_ids.filter((id) => known.has(id)),
   };
 }
 
@@ -53,10 +49,8 @@ const inRange = (v: string, lo: number, hi: number, loOpen = false) =>
 
 export function validateDay(f: DayForm, rules: boolean): string | null {
   if (!f.name.trim()) return "Name is required";
-  if (!f.allLists && f.lists.length === 0) return "Pick at least one watchlist, or choose All watchlists";
   if (!rules) return null;
   if (f.markets.length === 0) return "Pick at least one market";
-  if (f.useScan && !(/^\d+$/.test(f.topN) && Number(f.topN) >= 1 && Number(f.topN) <= 50)) return "Top N must be a whole number from 1 to 50";
   if (!HHMM.test(f.from) || !HHMM.test(f.until)) return "Entry times must look like 09:35";
   if (f.from < "09:30") return "Entries can start at 09:30 at the earliest";
   if (f.until > "15:59") return "Entries must end by 15:59";
@@ -94,7 +88,7 @@ function targetOf(f: DayForm): TargetSpec {
   }
 }
 export const dayDefinitionOf = (f: DayForm): DayStrategyDef => ({
-  markets: f.markets, use_scan: f.useScan, top_n: Number(f.topN) || 20, bar_minutes: Number(f.barMinutes) as 1 | 5,
+  markets: f.markets, bar_minutes: Number(f.barMinutes) as 1 | 5,
   entry_from: f.from, entry_until: f.until, buy_all: f.buy.map(dayCondBody), sell_any: f.sell.map(dayCondBody),
   stop: stopOf(f), target: targetOf(f),
 });
@@ -104,21 +98,20 @@ const levelOptions = (keys: string[]) => [
   ...keys.map((k) => <option key={k} value={k}>{LEVELS[k]}</option>),
 ];
 
-export default function DayStrategyForm({ row, watchlists, onDone }: {
-  row: DayStrategyRow | null; watchlists: Watchlist[]; onDone: () => void;
+export default function DayStrategyForm({ row, onDone }: {
+  row: DayStrategyRow | null; onDone: () => void;
 }) {
   const qc = useQueryClient();
   const locked = row?.locked ?? false;
-  const [f, setF] = useState(() => fromRow(row, watchlists));
+  const [f, setF] = useState(() => fromRow(row));
   const [localError, setLocalError] = useState<string | null>(null);
   const formId = useId();
   const set = (patch: Partial<DayForm>) => setF({ ...f, ...patch });
   const save = useMutation({
     mutationFn: () => {
-      const watchlist_ids = f.allLists ? [] : f.lists;
-      if (!row) return createDayStrategy({ name: f.name.trim(), definition: dayDefinitionOf(f), watchlist_ids });
-      if (locked) return updateDayStrategy(row.id, { name: f.name.trim(), watchlist_ids });
-      return updateDayStrategy(row.id, { name: f.name.trim(), definition: dayDefinitionOf(f), watchlist_ids });
+      if (!row) return createDayStrategy({ name: f.name.trim(), definition: dayDefinitionOf(f) });
+      if (locked) return updateDayStrategy(row.id, { name: f.name.trim() });
+      return updateDayStrategy(row.id, { name: f.name.trim(), definition: dayDefinitionOf(f) });
     },
     onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["strategies"] }); onDone(); },
   });
@@ -130,8 +123,7 @@ export default function DayStrategyForm({ row, watchlists, onDone }: {
   };
   const toggleMarket = (m: Market) =>
     set({ markets: f.markets.includes(m) ? f.markets.filter((x) => x !== m) : [...f.markets, m] });
-  const toggleList = (id: number) => set({ lists: f.lists.includes(id) ? f.lists.filter((x) => x !== id) : [...f.lists, id] });
-  const words = !locked && validateDay({ ...f, name: "x", allLists: true }, true) === null
+  const words = !locked && validateDay({ ...f, name: "x" }, true) === null
     ? describeDayStrategy(dayDefinitionOf(f)) : null;
   return (
     <form id={formId} className="builder" onSubmit={submit}>
@@ -143,18 +135,13 @@ export default function DayStrategyForm({ row, watchlists, onDone }: {
       <label className="fld">Name
         <input type="text" value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
       {locked ? (
-        <p className="note">Rules locked — duplicate to change. You can still rename it and change its stock lists.</p>
+        <p className="note">Rules locked — duplicate to change. You can still rename it.</p>
       ) : (
         <>
           <div role="group" aria-label="Markets">
             <h4>Markets</h4>
             <label className="chk"><input type="checkbox" checked={f.markets.includes("US")} onChange={() => toggleMarket("US")} /> US</label>
             <label className="chk"><input type="checkbox" checked={f.markets.includes("CA")} onChange={() => toggleMarket("CA")} /> TSX</label>
-            <label className="chk"><input type="checkbox" checked={f.useScan} onChange={(e) => set({ useScan: e.target.checked })} /> Use the morning scan</label>
-            {f.useScan && (
-              <label className="fld">Top N from the scan
-                <input type="number" min="1" max="50" aria-label="Top N" value={f.topN} onChange={(e) => set({ topN: e.target.value })} /></label>
-            )}
           </div>
           <label className="fld">Bar size
             <select aria-label="Bar size" value={f.barMinutes} onChange={(e) => set({ barMinutes: e.target.value as "1" | "5" })}>
@@ -218,15 +205,6 @@ export default function DayStrategyForm({ row, watchlists, onDone }: {
           <p className="note" aria-live="polite" style={{ minHeight: "3em" }}>{words ?? "The rules in words appear here once they are complete."}</p>
         </>
       )}
-      <div role="group" aria-label="Stocks to scan">
-        <h4>Also watch</h4>
-        <label className="chk"><input type="checkbox" checked={f.allLists} onChange={(e) => set({ allLists: e.target.checked })} /> All watchlists</label>
-        {!f.allLists && watchlists.map((w) => (
-          <label className="chk" key={w.id}>
-            <input type="checkbox" checked={f.lists.includes(w.id)} onChange={() => toggleList(w.id)} /> {w.name}
-          </label>
-        ))}
-      </div>
     </form>
   );
 }

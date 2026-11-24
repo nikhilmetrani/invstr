@@ -13,7 +13,7 @@ function setup() {
   const onDone = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Drawer title="New strategy" onClose={() => {}}><DayStrategyForm row={null} watchlists={[]} onDone={onDone} /></Drawer>
+      <Drawer title="New strategy" onClose={() => {}}><DayStrategyForm row={null} onDone={onDone} /></Drawer>
     </QueryClientProvider>,
   );
   return { posts, onDone, dlg: screen.getByRole("dialog", { name: "New strategy" }) };

@@ -6,7 +6,7 @@ const ind = (indicator: string, params: Record<string, number> = {}, extra = {})
 
 // The same definition as backend DAY_LIBRARY "ORB + VWAP"; the text must equal describe_day_strategy's.
 const ORB: DayStrategyDef = {
-  markets: ["US", "CA"], use_scan: true, top_n: 20, bar_minutes: 1, entry_from: "09:35", entry_until: "11:30",
+  markets: ["US", "CA"], bar_minutes: 1, entry_from: "09:35", entry_until: "11:30",
   buy_all: [
     { left: ind("close"), op: "crosses_above", right: ind("or_high", { minutes: 5 }) },
     { left: ind("close"), op: "above", right: ind("vwap") },

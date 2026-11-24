@@ -280,8 +280,11 @@ def create_account(s: Session, name: str, platform: str = "",
     }
     if kind != "INVESTING":
         copied["risk_pct"] = Decimal("0.5")
-    scan = {"scan_on": True, "scan_markets": ["US"]} if kind == "DAY" else {}
-    acc = Account(name=name, platform=platform, kind=kind, watchlists_all=True, **scan, **copied)
+    # Investing starts on every watchlist with the scan off; a day account starts on the scan
+    # (US) alone, with no watchlists ticked.
+    stocks = ({"scan_on": True, "scan_markets": ["US"]} if kind == "DAY"
+              else {"watchlists_all": True})
+    acc = Account(name=name, platform=platform, kind=kind, **stocks, **copied)
     s.add(acc)
     s.flush()
     if kind != "INVESTING":

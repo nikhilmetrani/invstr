@@ -187,7 +187,12 @@ export interface LedgerRow {
 export interface Balances { CAD: string; USD: string }
 export interface ConvertBody { from_ccy: Currency; to_ccy: Currency; amount: string; amount_is: "from" | "to" }
 export type FxFeeKind = "PCT" | "FIXED";
-export interface AccountSettings {
+/** The stocks an account can buy: ticked watchlists (all of them when `watchlists_all`) plus,
+ * with the scan on, the top `scan_top_n` morning scan picks a day per market. */
+export interface StockSetting {
+  watchlists_all: boolean; watchlist_ids: number[]; scan_on: boolean; scan_markets: ("US" | "CA")[]; scan_top_n: number;
+}
+export interface AccountSettings extends StockSetting {
   name: string; platform: string; risk_pct: string; concentration_pct: string; stop_pct: string;
   commission_per_trade: string; fx_fee_kind: FxFeeKind; fx_fee_value: string; strategy_ids: number[];
   auto_trade: boolean;
@@ -213,8 +218,8 @@ export const getAccountSettings = (a: number) => request<AccountSettings>(`${acc
 export const getDaySettings = (a: number) => request<DaySettings>(`${acct(a)}/day-settings`);
 export const patchDaySettings = (a: number, body: DaySettingsBody) =>
   request<DaySettings>(`${acct(a)}/day-settings`, json("PATCH", body));
-export const putAccountSettings = (a: number, body: AccountSettingsBody) =>
-  request<AccountSettings>(`${acct(a)}/settings`, json("PUT", body));
+export const patchAccount = (a: number, body: AccountSettingsBody) =>
+  request<AccountSettings>(acct(a), json("PATCH", body));
 
 export const getDashboard = (a: number) => request<Dashboard>(`${acct(a)}/dashboard`);
 export const getHistory = (a: number, range: HistoryRange = "ALL") =>
@@ -354,12 +359,14 @@ export interface TradeStats {
   closed: number; win_rate: string | null; avg_gain_pct: string | null; avg_loss_pct: string | null;
   realized_cad: string | null;
 }
+/** An account a strategy runs on, with the stocks it can buy: watchlist stocks and the scan. */
+export interface StrategyAccount { id: number; name: string; stocks: number; scan_on: boolean; scan_top_n: number }
 export interface StrategyRow extends Attribution {
-  id: number; name: string; kind?: StrategyKind; definition: StrategyDef; watchlist_ids: number[];
-  active: boolean; archived: boolean; locked: boolean; accounts: { id: number; name: string }[];
+  id: number; name: string; kind?: StrategyKind; definition: StrategyDef;
+  active: boolean; archived: boolean; locked: boolean; accounts: StrategyAccount[];
   stats: TradeStats; open_value_cad: string | null;
 }
-export interface StrategyBody { name: string; definition: StrategyDef; watchlist_ids: number[] }
+export interface StrategyBody { name: string; definition: StrategyDef }
 export type StrategyKind = "INVESTING" | "DAY";
 export interface CompareRow {
   /** Day accounts only: buys per trading day. */
@@ -373,10 +380,10 @@ export const getStrategiesFull = (archived = false) =>
   request<StrategyRow[]>(`/api/strategies?archived=${archived}`);
 export const getDayStrategies = (archived = false) =>
   request<DayStrategyRow[]>(`/api/strategies?archived=${archived}&kind=DAY`);
-export const createDayStrategy = (body: { name: string; definition: DayStrategyDef; watchlist_ids: number[] }) =>
+export const createDayStrategy = (body: { name: string; definition: DayStrategyDef }) =>
   request<DayStrategyRow>("/api/strategies", json("POST", { ...body, kind: "DAY" }));
 export const updateDayStrategy = (id: number,
-  body: { name?: string; definition?: DayStrategyDef; watchlist_ids?: number[]; active?: boolean }) =>
+  body: { name?: string; definition?: DayStrategyDef; active?: boolean }) =>
   request<DayStrategyRow>(strat(id), json("PUT", body));
 export const createStrategy = (body: StrategyBody) =>
   request<StrategyRow>("/api/strategies", json("POST", body));
@@ -410,7 +417,7 @@ export type TargetSpec =
   | { kind: "NONE" } | { kind: "PCT"; pct: number } | { kind: "R"; r: number }
   | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" } | { kind: "PRICE"; price: number };
 export interface DayStrategyDef {
-  markets: ("US" | "CA")[]; use_scan: boolean; top_n: number; bar_minutes: 1 | 5;
+  markets: ("US" | "CA")[]; bar_minutes: 1 | 5;
   entry_from: string; entry_until: string; buy_all: DayCondition[]; sell_any: DayCondition[];
   stop: StopSpec; target: TargetSpec;
 }
@@ -574,6 +581,8 @@ export interface BracketPreview {
   stop: string | null; target: string | null; risk_cad: string | null; warnings: string[];
 }
 const day = (a: number) => `/api/day/accounts/${a}`;
+/** Today's morning scan picks, all markets, ranked (empty before the scan runs). */
+export const getDayScans = () => request<ScanRow[]>("/api/day/scans");
 export const getDayLive = (a: number) => request<DayLive>(`${day(a)}/live`);
 export const previewBracket = (a: number, req: BracketRequest) =>
   request<BracketPreview>(`${day(a)}/orders/preview`, json("POST", req));

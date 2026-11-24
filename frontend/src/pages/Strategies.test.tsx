@@ -12,11 +12,11 @@ const DEF = { buy_all: [rsi("below", 30)], sell_any: [rsi("above", 70)], stop_pc
 const stats = { closed: 0, win_rate: null, avg_gain_pct: null, avg_loss_pct: null, realized_cad: null };
 
 const seed = {
-  id: 1, name: "RSI swing", definition: DEF, watchlist_ids: [], active: true, archived: false,
-  locked: false, accounts: [{ id: 1, name: "TFSA" }], stats, open_value_cad: null,
+  id: 1, name: "RSI swing", definition: DEF, active: true, archived: false,
+  locked: false, accounts: [{ id: 1, name: "TFSA", stocks: 24, scan_on: true, scan_top_n: 10 }, { id: 2, name: "Test RSI", stocks: 41, scan_on: false, scan_top_n: 10 }], stats, open_value_cad: null,
 };
 const locked = {
-  ...seed, id: 2, name: "Traded one", locked: true, watchlist_ids: [5], accounts: [],
+  ...seed, id: 2, name: "Traded one", locked: true, accounts: [],
   stats: { closed: 3, win_rate: "66.67", avg_gain_pct: "4.20", avg_loss_pct: "-2.10", realized_cad: "310.50" },
 };
 const old = { ...seed, id: 3, name: "Old one", archived: true, active: false, locked: true, accounts: [] };
@@ -64,11 +64,11 @@ describe("Strategies page", () => {
     setup();
     const a = await card("RSI swing");
     expect(a.getByText("Buy when RSI 14 < 30 · Sell when RSI 14 > 70 · Stop 10%")).toBeInTheDocument();
-    expect(a.getByText(/All watchlists/)).toBeInTheDocument();
-    expect(a.getByText(/TFSA/)).toBeInTheDocument();
+    expect(a.getByText("Accounts: TFSA (24 stocks + scan), Test RSI (41 stocks)")).toBeInTheDocument();
+    expect(a.queryByText(/Stocks:/)).not.toBeInTheDocument();
     expect(a.getByText(/No closed trades yet/)).toBeInTheDocument();
     const b = await card("Traded one");
-    expect(b.getByText(/Tech/)).toBeInTheDocument();
+    expect(b.getByText("Accounts: none")).toBeInTheDocument();
     expect(b.getByText(/3 closed/)).toBeInTheDocument();
     expect(b.getByText(/67% won/)).toBeInTheDocument();
   });
@@ -83,15 +83,15 @@ describe("Strategies page", () => {
     await userEvent.clear(within(dlg).getByLabelText("Buy 1 right period"));
     await userEvent.type(within(dlg).getByLabelText("Buy 1 right period"), "50");
     await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 indicator"), "close");
-    await userEvent.click(within(dlg).getByRole("checkbox", { name: "All watchlists" }));
-    await userEvent.click(within(dlg).getByRole("checkbox", { name: "Banks" }));
+    expect(within(dlg).queryByText(/Stocks to scan/)).not.toBeInTheDocument();
+    expect(within(dlg).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(dlg).getByText(/ranked by how far past the first buy rule/)).toBeInTheDocument();
     await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
     await screen.findByRole("article", { name: "RSI swing" });
     const post = calls.find((c) => c.method === "POST")!;
     expect(post.url).toBe("/api/strategies");
     expect(post.body).toEqual({
-      name: "Dip buyer", watchlist_ids: [6],
+      name: "Dip buyer",
       definition: {
         buy_all: [{ left: { kind: "indicator", indicator: "close", params: {} }, op: "crosses_above",
           right: { kind: "indicator", indicator: "sma", params: { period: 50 } } }],
@@ -112,7 +112,7 @@ describe("Strategies page", () => {
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
-  it("a locked strategy's edit hides rule editing and sends only name and lists", async () => {
+  it("a locked strategy's edit hides rule editing and sends only the name", async () => {
     const calls = setup();
     await userEvent.click(within(await screen.findByRole("article", { name: "Traded one" }))
       .getByRole("button", { name: "Edit" }));
@@ -120,10 +120,9 @@ describe("Strategies page", () => {
     expect(within(dlg).getByText(/Rules locked/)).toBeInTheDocument();
     expect(within(dlg).queryByLabelText("Buy 1 operator")).not.toBeInTheDocument();
     expect(within(dlg).queryByLabelText("Stop %")).not.toBeInTheDocument();
-    await userEvent.click(within(dlg).getByRole("checkbox", { name: "Banks" }));
     await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
     await screen.findAllByRole("article");
-    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ name: "Traded one", watchlist_ids: [5, 6] });
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ name: "Traded one" });
   });
 
   it("asks before deleting", async () => {
@@ -136,14 +135,10 @@ describe("Strategies page", () => {
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/strategies/1"]);
   });
 
-  it("editing drops watchlists that no longer exist and the page explains pausing", async () => {
-    const calls = setup([{ ...seed, watchlist_ids: [5, 99] }]);
-    const a = await card("RSI swing");
+  it("the page explains pausing", async () => {
+    setup([seed]);
+    await card("RSI swing");
     expect(screen.getByText(/Orders already placed still fill/)).toBeInTheDocument();
-    await userEvent.click(a.getByRole("button", { name: "Edit" }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save" }));
-    await screen.findAllByRole("article");
-    expect(calls.find((c) => c.method === "PUT")?.body.watchlist_ids).toEqual([5]);
   });
 
   it("compare table says its figures run from account start", async () => {

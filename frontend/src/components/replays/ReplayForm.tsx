@@ -15,7 +15,7 @@ const STOCK_CHOICES: { value: ReplayStocks; label: string }[] = [
 
 type Pick = { id: number; name: string; archived: boolean; day: boolean; useScan: boolean };
 const fromInvesting = (r: StrategyRow): Pick => ({ id: r.id, name: r.name, archived: r.archived, day: false, useScan: false });
-const fromDay = (r: DayStrategyRow): Pick => ({ id: r.id, name: r.name, archived: r.archived, day: true, useScan: r.definition.use_scan });
+const fromDay = (r: DayStrategyRow): Pick => ({ id: r.id, name: r.name, archived: r.archived, day: true, useScan: false });
 
 /** Start a replay: pick a strategy, then the fields for its kind. `again` prefills from an earlier run. */
 export default function ReplayForm({ strategyId, again, onStarted, onCancel }: {

@@ -73,8 +73,7 @@ export function describeDayStrategy(d: DayStrategyDef): string {
   return parts.join(" · ");
 }
 
-/** "US and CA · top 20 of the morning scan · plus your watchlists" for a card's Stocks line. */
+/** "US and TSX" for a card's Markets line. */
 export function describeUniverse(d: DayStrategyDef): string {
-  const markets = d.markets.map((m) => (m === "CA" ? "TSX" : "US")).join(" and ");
-  return `${markets} · ${d.use_scan ? `top ${d.top_n} of the morning scan` : "watchlists only"}`;
+  return d.markets.map((m) => (m === "CA" ? "TSX" : "US")).join(" and ");
 }

@@ -7,16 +7,16 @@ import Strategies from "./Strategies";
 const stats = { closed: 0, win_rate: null, avg_gain_pct: null, avg_loss_pct: null, realized_cad: null };
 const ind = (indicator: string, params = {}) => ({ kind: "indicator", indicator, params, scale: 1, bars_ago: 0 });
 const DAY_DEF = {
-  markets: ["US", "CA"], use_scan: true, top_n: 20, bar_minutes: 1, entry_from: "09:35", entry_until: "11:30",
+  markets: ["US", "CA"], bar_minutes: 1, entry_from: "09:35", entry_until: "11:30",
   buy_all: [{ left: ind("close"), op: "crosses_above", right: ind("or_high", { minutes: 5 }) }, { left: ind("close"), op: "above", right: ind("vwap") }],
   sell_any: [], stop: { kind: "LEVEL", level: "or_low" }, target: { kind: "R", r: 2 },
 };
 const dayRow = {
-  id: 7, name: "ORB + VWAP", kind: "DAY", definition: DAY_DEF, watchlist_ids: [], active: false, archived: false, locked: false,
+  id: 7, name: "ORB + VWAP", kind: "DAY", definition: DAY_DEF, active: false, archived: false, locked: false,
   accounts: [], stats, open_value_cad: null,
   rules_text: "1-min bars, entries 09:35-11:30 · Buy when Close crosses above Opening range high 5 min and Close > VWAP · Stop at the opening range low · Target 2x the risk",
 };
-const invRow = { id: 1, name: "RSI swing", kind: "INVESTING", watchlist_ids: [], active: true, archived: false, locked: false, accounts: [], stats, open_value_cad: null,
+const invRow = { id: 1, name: "RSI swing", kind: "INVESTING", active: true, archived: false, locked: false, accounts: [], stats, open_value_cad: null,
   definition: { buy_all: [{ left: { kind: "indicator", indicator: "rsi", params: { period: 14 } }, op: "below", right: { kind: "number", params: {}, value: 30 } }], sell_any: [], stop_pct: 10 } };
 const dcmp = { account_id: 12, name: "ORB live", strategies: ["ORB + VWAP"], auto_trade: true, series: [], return_pct: "1.50", max_drawdown_pct: "-0.50",
   stats, invested_pct: "10.0", trades_per_day: "1.5" };
@@ -56,7 +56,7 @@ describe("Strategies: day trading tab", () => {
     const a = within(await screen.findByRole("article", { name: "ORB + VWAP" }));
     expect(screen.queryByRole("article", { name: "RSI swing" })).not.toBeInTheDocument();
     expect(a.getByText(/Buy when Close crosses above Opening range high 5 min/)).toBeInTheDocument();
-    expect(a.getByText(/Markets: US and TSX · top 20 of the morning scan/)).toBeInTheDocument();
+    expect(a.getByText(/Markets: US and TSX/)).toBeInTheDocument();
     expect(localStorage.getItem("strategies.tab")).toBe("day");
     expect(calls.some((c) => c.url === "/api/strategies?archived=false&kind=DAY")).toBe(true);
   });

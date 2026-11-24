@@ -430,3 +430,31 @@ td.wrap { white-space: normal; min-width: 180px; }
 .run-details { margin: 12px 0; }
 .run-details summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 700px) { .run-grid, .run-grid.folded { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- stocks setting (accounts, replays) ---- */
+.stocks { margin: 14px 0; }
+.stocks-cards { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 8px; }
+@media (min-width: 720px) { .stocks-cards { grid-template-columns: 1fr 1fr; } .stocks-cards.three { grid-template-columns: repeat(3, 1fr); } }
+.scard { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel); }
+.scard.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.scard .t { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.scard .count { margin-left: auto; font-weight: 500; color: var(--mute); font-size: 13px; }
+.scard .what { color: var(--mute); font-size: 12.5px; margin: 4px 0 8px; }
+.scard .fld { border-top: 0; padding: 4px 0; }
+.scard .num { width: 64px; }
+.box { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--mute); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; flex: none; }
+.scard.on .box { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+.box-btn { background: none; border: 0; padding: 0; display: inline-flex; }
+.stocks-sum { background: var(--soft); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-top: 12px; }
+.chip { background: var(--soft); border-radius: 10px; padding: 1px 8px; font-size: 12px; }
+.wlpick { position: relative; }
+.wlpick-btn { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 10px; background: var(--bg); color: var(--ink); font-size: 13px; }
+.wlpick-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wlpick-menu { position: absolute; z-index: 20; left: 0; right: 0; margin-top: 4px; max-height: 260px; overflow-y: auto; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.18); padding: 6px; }
+.wlpick-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.wlpick-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 13px; }
+.wlpick-row:hover { background: var(--soft); }
+.wlpick-row .n { margin-left: auto; color: var(--mute); font-size: 12px; }
+.wlpick-row input[type="checkbox"] { width: auto; min-width: 0; }

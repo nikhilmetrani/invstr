@@ -85,7 +85,7 @@ def test_new_accounts_get_defaults_by_kind(s):
     day = create_account(s, "Day", kind="DAY")
     assert (inv.watchlists_all, inv.watchlist_ids, inv.scan_on) == (True, [], False)
     assert (inv.scan_markets, inv.scan_top_n) == (["US", "CA"], 10)
-    assert (day.watchlists_all, day.watchlist_ids, day.scan_on) == (True, [], True)
+    assert (day.watchlists_all, day.watchlist_ids, day.scan_on) == (False, [], True)
     assert (day.scan_markets, day.scan_top_n) == (["US"], 10)
 
 

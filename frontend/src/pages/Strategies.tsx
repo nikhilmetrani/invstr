@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getDayCompare, getDayStrategies,
-  getScorecard, type Scorecard, getStrategiesFull, getWatchlists,
+  getScorecard, type Scorecard, getStrategiesFull,
   restoreStrategy, testStrategy, updateStrategy,
-  type CompareRow, type DayStrategyRow, type HistoryRange, type PositionsRecord, type StrategyDef, type StrategyRow, type Watchlist,
+  type CompareRow, type DayStrategyRow, type HistoryRange, type PositionsRecord, type StrategyDef, type StrategyAccount, type StrategyRow,
 } from "../api";
 import DayStrategyForm from "../components/DayStrategyForm";
 import { describeDayStrategy, describeUniverse } from "../dayStrategyText";
@@ -19,21 +19,19 @@ import { Rules, condBody, newBuy, newSell, operandError, toCondForm, type CondFo
 import { describeStrategy } from "../strategyText";
 
 interface BuilderForm {
-  name: string; buy: CondForm[]; sell: CondForm[]; stop: string; allLists: boolean; lists: number[];
+  name: string; buy: CondForm[]; sell: CondForm[]; stop: string;
 }
 
-function fromRow(r: StrategyRow | null, watchlists: Watchlist[]): BuilderForm {
-  const known = new Set(watchlists.map((w) => w.id));
-  if (!r) return { name: "", buy: [newBuy()], sell: [newSell()], stop: "10", allLists: true, lists: [] };
+function fromRow(r: StrategyRow | null): BuilderForm {
+  if (!r) return { name: "", buy: [newBuy()], sell: [newSell()], stop: "10" };
   return {
     name: r.name, buy: r.definition.buy_all.map(toCondForm), sell: r.definition.sell_any.map(toCondForm),
-    stop: String(r.definition.stop_pct), allLists: r.watchlist_ids.length === 0, lists: r.watchlist_ids.filter((id) => known.has(id)), // drop lists deleted since
+    stop: String(r.definition.stop_pct),
   };
 }
 
 function validate(f: BuilderForm, rules: boolean): string | null {
   if (!f.name.trim()) return "Name is required";
-  if (!f.allLists && f.lists.length === 0) return "Pick at least one watchlist, or choose All watchlists";
   if (!rules) return null;
   if (f.buy.length === 0) return "Add at least one buy rule";
   if (f.sell.length === 0) return "Add at least one sell rule";
@@ -50,17 +48,16 @@ const definitionOf = (f: BuilderForm): StrategyDef => ({
   buy_all: f.buy.map(condBody), sell_any: f.sell.map(condBody), stop_pct: Number(f.stop),
 });
 
-function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchlists: Watchlist[]; onDone: () => void }) {
+function Builder({ row, onDone }: { row: StrategyRow | null; onDone: () => void }) {
   const qc = useQueryClient();
   const locked = row?.locked ?? false;
-  const [f, setF] = useState(() => fromRow(row, watchlists));
+  const [f, setF] = useState(() => fromRow(row));
   const [localError, setLocalError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: () => {
-      const watchlist_ids = f.allLists ? [] : f.lists;
-      if (!row) return createStrategy({ name: f.name.trim(), definition: definitionOf(f), watchlist_ids });
-      if (locked) return updateStrategy(row.id, { name: f.name.trim(), watchlist_ids });
-      return updateStrategy(row.id, { name: f.name.trim(), definition: definitionOf(f), watchlist_ids });
+      if (!row) return createStrategy({ name: f.name.trim(), definition: definitionOf(f) });
+      if (locked) return updateStrategy(row.id, { name: f.name.trim() });
+      return updateStrategy(row.id, { name: f.name.trim(), definition: definitionOf(f) });
     },
     onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["strategies"] }); onDone(); },
   });
@@ -70,9 +67,6 @@ function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchli
     setLocalError(err);
     if (!err) save.mutate();
   };
-  const toggleList = (id: number) => setF({
-    ...f, lists: f.lists.includes(id) ? f.lists.filter((x) => x !== id) : [...f.lists, id],
-  });
   const formId = useId();
   return (
     <form id={formId} className="builder" onSubmit={submit}>
@@ -84,7 +78,7 @@ function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchli
       <label className="fld">Name
         <input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       {locked ? (
-        <p className="note">Rules locked — duplicate to change. You can still rename it and change its stock lists.</p>
+        <p className="note">Rules locked — duplicate to change. You can still rename it.</p>
       ) : (
         <>
           <Rules title="Buy when all of" prefix="Buy" rows={f.buy} set={(buy) => setF({ ...f, buy })} fresh={newBuy} />
@@ -98,16 +92,6 @@ function Builder({ row, watchlists, onDone }: { row: StrategyRow | null; watchli
               onChange={(e) => setF({ ...f, stop: e.target.value })} /></label>
         </>
       )}
-      <div role="group" aria-label="Stocks to scan">
-        <h4>Stocks to scan</h4>
-        <label className="chk"><input type="checkbox" checked={f.allLists}
-          onChange={(e) => setF({ ...f, allLists: e.target.checked })} /> All watchlists</label>
-        {!f.allLists && watchlists.map((w) => (
-          <label className="chk" key={w.id}>
-            <input type="checkbox" checked={f.lists.includes(w.id)} onChange={() => toggleList(w.id)} /> {w.name}
-          </label>
-        ))}
-      </div>
     </form>
   );
 }
@@ -163,8 +147,11 @@ function statsLine(r: Omit<StrategyRow, "definition">): string {
 
 type CardRow = Omit<StrategyRow, "definition">;
 
-function Card({ r, rules, universe, watchlists, onEdit, onTest, testLabel = "Test this strategy", testIcon = "flask", extra }: {
-  r: CardRow; rules: string; universe?: string; watchlists: Watchlist[]; onEdit: () => void; onTest: () => void;
+/** "Main (24 stocks + scan)": what the account can buy, counts only. */
+const accountText = (a: StrategyAccount) => `${a.name} (${a.stocks} stocks${a.scan_on ? " + scan" : ""})`;
+
+function Card({ r, rules, universe, onEdit, onTest, testLabel = "Test this strategy", testIcon = "flask", extra }: {
+  r: CardRow; rules: string; universe?: string; onEdit: () => void; onTest: () => void;
   testLabel?: string; testIcon?: "flask" | "play"; extra?: ReactNode;
 }) {
   const qc = useQueryClient();
@@ -174,8 +161,6 @@ function Card({ r, rules, universe, watchlists, onEdit, onTest, testLabel = "Tes
     mutationFn: (fn: () => Promise<unknown>) => fn(),
     onSuccess: async () => { setAsking(false); await refresh(); },
   });
-  const lists = r.watchlist_ids.length === 0 ? "All watchlists"
-    : r.watchlist_ids.map((id) => watchlists.find((w) => w.id === id)?.name ?? `List ${id}`).join(", ");
   return (
     <article className="strat" aria-label={r.name}>
       <div className="strat-head">
@@ -190,8 +175,7 @@ function Card({ r, rules, universe, watchlists, onEdit, onTest, testLabel = "Tes
       </div>
       <p className="strat-rules">{rules}</p>
       {universe && <p className="strat-meta">Markets: {universe}</p>}
-      <p className="strat-meta">Stocks: {lists}</p>
-      <p className="strat-meta">Accounts: {r.accounts.length ? r.accounts.map((a) => a.name).join(", ") : "none"}</p>
+      <p className="strat-meta">Accounts: {r.accounts.length ? r.accounts.map(accountText).join(", ") : "none"}</p>
       <p className="strat-meta">{statsLine(r)}{r.open_value_cad != null && ` · open ${money(r.open_value_cad, "CAD")}`}</p>
       {r.locked && !r.archived && <p className="strat-meta">Rules locked — duplicate to change</p>}
       {asking ? (
@@ -406,8 +390,6 @@ export default function Strategies() {
   const dayList = useQuery({
     queryKey: ["strategies", "day", archived ? "archived" : "active"], queryFn: () => getDayStrategies(archived), enabled: isDay,
   });
-  const wl = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
-  const watchlists = wl.data ?? [];
   const cur = isDay ? dayList : list;
   const empty = archived ? "No archived strategies." : "No strategies yet.";
   return (
@@ -427,10 +409,10 @@ export default function Strategies() {
         : [!archived && <p key="note" className="strat-meta">Pausing or archiving stops new buy signals. Orders already placed still fill.</p>,
           ...(isDay ? (dayList.data ?? []).map((r) => (
             <Card key={r.id} r={r} rules={r.rules_text ?? describeDayStrategy(r.definition)} universe={describeUniverse(r.definition)}
-              watchlists={watchlists} onEdit={() => setEditing(r)} onTest={() => setLive(r)} testLabel="Run it live" testIcon="play"
+              onEdit={() => setEditing(r)} onTest={() => setLive(r)} testLabel="Run it live" testIcon="play"
               extra={<button type="button" className="link" onClick={() => navigate(`/replays?new=1&strategy=${r.id}`)}><Icon name="refresh" />Replay recent days</button>} />
           )) : (list.data ?? []).map((r) => (
-            <Card key={r.id} r={r} rules={describeStrategy(r.definition)} watchlists={watchlists}
+            <Card key={r.id} r={r} rules={describeStrategy(r.definition)}
               onEdit={() => setEditing(r)} onTest={() => setTesting(r)}
               extra={<button type="button" className="link" onClick={() => navigate(`/replays?new=1&strategy=${r.id}`)}><Icon name="refresh" />Replay</button>} />
           )))]}
@@ -438,8 +420,8 @@ export default function Strategies() {
       {editing && (
         <Drawer title={editing === "new" ? "New strategy" : "Edit strategy"} onClose={() => setEditing(null)}>
           {isDay
-            ? <DayStrategyForm row={editing === "new" ? null : (editing as DayStrategyRow)} watchlists={watchlists} onDone={() => setEditing(null)} />
-            : <Builder row={editing === "new" ? null : (editing as StrategyRow)} watchlists={watchlists} onDone={() => setEditing(null)} />}
+            ? <DayStrategyForm row={editing === "new" ? null : (editing as DayStrategyRow)} onDone={() => setEditing(null)} />
+            : <Builder row={editing === "new" ? null : (editing as StrategyRow)} onDone={() => setEditing(null)} />}
         </Drawer>
       )}
       {testing && (

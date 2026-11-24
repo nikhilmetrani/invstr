@@ -7,7 +7,12 @@ import Accounts from "./Accounts";
 const settings = {
   name: "TFSA", platform: "Wealthsimple", risk_pct: "1", concentration_pct: "20", stop_pct: "10",
   commission_per_trade: "0", fx_fee_kind: "PCT", fx_fee_value: "1.5", strategy_ids: [1, 3], auto_trade: false,
+  watchlists_all: false, watchlist_ids: [1], scan_on: true, scan_markets: ["US"], scan_top_n: 10,
 };
+const lists = [
+  { id: 1, name: "Tech", items: [{ id: 10, ticker: "AAPL" }, { id: 11, ticker: "MSFT" }] },
+  { id: 2, name: "Banks", items: [{ id: 11, ticker: "MSFT" }, { id: 12, ticker: "RY" }] },
+];
 
 function setup(withClaude = false) {
   let summary = [
@@ -27,7 +32,10 @@ function setup(withClaude = false) {
       summary = [summary[1]];
       return new Response(null, { status: 204 });
     }
-    if (url === "/api/accounts/1/settings" && init?.method === "PUT") return ok(settings);
+    if (url === "/api/watchlists") return ok(lists);
+    if (url === "/api/day/scans") return ok([
+      { market: "US", rank: 1, ticker: "AMD" }, { market: "US", rank: 2, ticker: "PLTR" }, { market: "CA", rank: 1, ticker: "SHOP" }]);
+    if (url === "/api/accounts/1" && init?.method === "PATCH") return ok(settings);
     if (url === "/api/accounts/1/settings") return ok(settings);
     if (url === "/api/accounts" && init?.method === "POST") {
       summary = [summary[0], { account_id: 2, name: "IBKR", platform: "IBKR", total_cad: "1000", change_pct: "0" }, summary[1]];
@@ -64,8 +72,38 @@ describe("Accounts", () => {
     await userEvent.type(v, "4.95");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
-    const put = calls.find((c) => c.method === "PUT")!;
+    const put = calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH")!;
     expect(put.body).toMatchObject({ fx_fee_kind: "FIXED", fx_fee_value: "4.95", strategy_ids: [1, 3] });
+  });
+
+  it("shows the account's stocks and saves the five fields in the PATCH body", async () => {
+    const calls = setup();
+    const form = await openPanel();
+    expect(within(form).getByText("Stocks it can buy")).toBeInTheDocument();
+    expect(within(form).getByTestId("stocks-summary")).toHaveTextContent(
+      "This account can buy from 2 watchlist stocks + up to 10 scan picks a day");
+    expect(await within(form).findByTestId("today-picks")).toHaveTextContent("Today: AMD, PLTR");
+    expect(within(form).getByTestId("account-strategies")).toHaveTextContent("Strategies on it: RSI");
+    await userEvent.click(within(form).getByRole("button", { name: "Watchlists" }));
+    await userEvent.click(within(form).getByRole("checkbox", { name: /Banks/ }));
+    await userEvent.click(within(form).getByRole("button", { name: "Canada" }));
+    await userEvent.clear(within(form).getByLabelText("Picks a day per market"));
+    await userEvent.type(within(form).getByLabelText("Picks a day per market"), "7");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    const patch = calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH")!;
+    expect(patch.body).toMatchObject({
+      watchlists_all: false, watchlist_ids: [1, 2], scan_on: true, scan_markets: ["US", "CA"], scan_top_n: 7,
+    });
+  });
+
+  it("warns when nothing is ticked and the scan is off", async () => {
+    setup();
+    const form = await openPanel();
+    await userEvent.click(within(form).getByRole("checkbox", { name: "Use the morning scan" }));
+    expect(within(form).queryByRole("status")).not.toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("checkbox", { name: "Use watchlists" }));
+    expect(within(form).getByRole("status")).toHaveTextContent("This account has no stocks to buy");
   });
 
   it("percent fee validates 0-100", async () => {
@@ -76,7 +114,7 @@ describe("Accounts", () => {
     await userEvent.type(v, "101");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await within(form).findByText(/FX fee percent must be between 0 and 100/)).toBeInTheDocument();
-    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(calls.some((c) => c.url === "/api/accounts/1" && c.method === "PATCH")).toBe(false);
   });
 
   it("new account appears in list", async () => {
@@ -128,7 +166,7 @@ describe("Accounts", () => {
     await userEvent.click(within(form).getByRole("checkbox", { name: "SMA" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
-    expect(calls.find((c) => c.method === "PUT")!.body).toMatchObject({ auto_trade: true, strategy_ids: [1, 3, 2] });
+    expect(calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH")!.body).toMatchObject({ auto_trade: true, strategy_ids: [1, 3, 2] });
   });
 
   it("phones get a Settings link in the header", async () => {
@@ -155,7 +193,8 @@ describe("Accounts", () => {
           { account_id: 1, name: "TFSA", platform: "", kind: "INVESTING", total_cad: "1", change_pct: "0" },
           { account_id: 5, name: "ORB live", platform: "", kind: "DAY", total_cad: "2", change_pct: "0" },
           { account_id: null, name: "Total", platform: "", kind: null, total_cad: "3", change_pct: "0" }]);
-        if (url === "/api/accounts/5/settings" && init?.method === "PUT") return ok(settings);
+        if (url === "/api/watchlists") return ok([]);
+        if (url === "/api/accounts/5" && init?.method === "PATCH") return ok(settings);
         if (url === "/api/accounts/5/settings") return ok({ ...settings, name: "ORB live", strategy_ids: [7] });
         if (url === "/api/accounts/1/settings") return ok(settings);
         if (url === "/api/accounts/5/day-settings" && init?.method === "PATCH") return ok(dayLimits);
@@ -184,8 +223,9 @@ describe("Accounts", () => {
       await userEvent.type(within(form).getByLabelText("Max trades per day"), "6");
       await userEvent.click(within(form).getByRole("checkbox", { name: /Sell everything at the close/ }));
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
-      await vi.waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-      expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({ max_trades_per_day: 6, sell_at_close: false, no_buys_after: "15:30" });
+      const dayPatch = () => calls.find((c) => c.url === "/api/accounts/5/day-settings" && c.method === "PATCH");
+      await vi.waitFor(() => expect(dayPatch()).toBeTruthy());
+      expect(dayPatch()!.body).toMatchObject({ max_trades_per_day: 6, sell_at_close: false, no_buys_after: "15:30" });
     });
 
     it("an investing account has no day settings and lists investing strategies", async () => {

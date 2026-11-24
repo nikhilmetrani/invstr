@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   convert, createAccount, deleteAccount, deposit, getAccountSettings, getDayStrategies, getDaySettings, getStrategiesFull, getSummary,
-  patchDaySettings, putAccountSettings,
+  getDayScans, getWatchlists, patchDaySettings, patchAccount,
   type AccountKind, type AccountSettings, type Currency, type DaySettings, type FxFeeKind,
 } from "../api";
 import { money, pct } from "../format";
@@ -14,6 +14,7 @@ import DayLimitsFields, { DEFAULT_LIMITS, limitsBody, limitsFrom, validateLimits
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
+import StocksSetting, { pickedToday } from "../components/StocksSetting";
 
 type Form = Omit<AccountSettings, "strategy_ids"> & { strategy_ids: number[] };
 /** A strategy of the account's kind, with its rules in words. */
@@ -27,6 +28,8 @@ function validate(f: Form): string | null {
   const fee = Number(f.fx_fee_value);
   if (f.fx_fee_value === "" || !(fee >= 0)) return "FX fee must be 0 or more";
   if (f.fx_fee_kind === "PCT" && fee > 100) return "FX fee percent must be between 0 and 100";
+  if (f.scan_on && f.scan_markets.length === 0) return "Pick at least one market for the morning scan";
+  if (!(Number.isInteger(f.scan_top_n) && f.scan_top_n >= 1 && f.scan_top_n <= 50)) return "Scan picks a day must be from 1 to 50";
   return null;
 }
 
@@ -46,9 +49,11 @@ function SettingsPanel({ id, s, strategies, day }: { id: number; s: AccountSetti
   const [limits, setLimits] = useState<DayLimits>(() => (day ? limitsFrom(day) : DEFAULT_LIMITS));
   const [localError, setLocalError] = useState<string | null>(null);
   const formId = useId();
+  const lists = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
+  const scans = useQuery({ queryKey: ["day-scans"], queryFn: getDayScans, enabled: f.scan_on, retry: false });
   const save = useMutation({
     mutationFn: async () => {
-      const saved = await putAccountSettings(id, f);
+      const saved = await patchAccount(id, f);
       if (day) await patchDaySettings(id, limitsBody(limits));
       return saved;
     },
@@ -79,6 +84,13 @@ function SettingsPanel({ id, s, strategies, day }: { id: number; s: AccountSetti
         <input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       <label className="fld">Platform
         <input type="text" value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value })} /></label>
+      {lists.data ? (
+        <StocksSetting kind="account" lists={lists.data} value={f} onChange={(v) => setF({ ...f, ...v })}
+          todayPicks={scans.data ? pickedToday(f, scans.data) : undefined} />
+      ) : lists.isError ? <p className="error" role="alert">Could not load watchlists: {lists.error.message}</p>
+        : <p className="muted">Loading stocks…</p>}
+      <p className="muted small" data-testid="account-strategies">Strategies on it: {
+        strategies.filter((st) => f.strategy_ids.includes(st.id)).map((st) => st.name).join(", ") || "none"}</p>
       <Num label="Risk %" k="risk_pct" f={f} set={setF} />
       <Num label="Concentration %" k="concentration_pct" f={f} set={setF} />
       <Num label="Stop %" k="stop_pct" f={f} set={setF} />

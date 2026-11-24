@@ -68,7 +68,7 @@ def _edt(hhmm, day):
 def day_account(s, *args, scan=False, **kwargs):
     """A day account buying from every watchlist; its morning scan (US) only with `scan`."""
     acc = new_day_account(s, *args, **kwargs)
-    update_account(s, acc.id, scan_on=scan)
+    update_account(s, acc.id, watchlists_all=True, scan_on=scan)
     return acc
 
 

@@ -162,7 +162,7 @@ def test_replay_trades_match_the_live_loop_on_the_same_bars(sf):
                              on=DEPOSIT_DAY)
         deposit(s, Decimal(25000), DEPOSIT_DAY, account_id=acc.id, currency="USD")
         set_account_strategies(s, acc.id, [st_id])
-        update_account(s, acc.id, auto_trade=True)
+        update_account(s, acc.id, auto_trade=True, watchlists_all=True, scan_on=False)
         snapshot(s, DEPOSIT_DAY, fx_on_or_before(s, DEPOSIT_DAY), account_id=acc.id)
         s.commit()
         live_acc = acc.id
