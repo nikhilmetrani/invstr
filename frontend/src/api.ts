@@ -438,7 +438,7 @@ export interface ReplayRow {
   trades_per_month?: string | null; months_rows?: ReplayMonth[];
 }
 export interface ReplayTrade {
-  id: number; time: string | null; ticker: string; currency: Currency; side: "BUY" | "SELL";
+  id: number; date: string; time: string | null; ticker: string; currency: Currency; side: "BUY" | "SELL";
   shares: string; price: string; reason: string; pnl: string | null;
 }
 export interface ReplayStart {

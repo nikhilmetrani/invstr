@@ -25,6 +25,7 @@ function setup(sequence: object[][], props: { kind?: "DAY" | "INVESTING"; useSca
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.startsWith("/api/replays") && !init?.method && !url.includes("kind=") && url.split("/").length === 3) return ok(sequence[Math.max(0, Math.min(n, sequence.length) - 1)]);
     if (url in extra) return ok(extra[url]);
     if (url.startsWith("/api/replays?kind=") && !init?.method) return ok(sequence[Math.min(n++, sequence.length - 1)]);
     if (url === "/api/replays" && init?.method === "POST") return ok(running, 201);
@@ -32,6 +33,7 @@ function setup(sequence: object[][], props: { kind?: "DAY" | "INVESTING"; useSca
       return ok([{ id: 1, time: "09:41", ticker: "AMD", currency: "USD", side: "BUY", shares: "10", price: "152.10", reason: "SIGNAL", pnl: null },
         { id: 2, time: "10:20", ticker: "AMD", currency: "USD", side: "SELL", shares: "10", price: "154.70", reason: "TARGET", pnl: "26.00" }]);
     }
+    if (url === "/api/replays/1/months/2026-10") return ok([{ id: 3, date: "2026-10-14", time: null, ticker: "AMD", currency: "USD", side: "BUY", shares: "5", price: "150", reason: "SIGNAL", pnl: null }]);
     if (url === "/api/replays/1/stop" && init?.method === "POST") return ok({ ...running, stop_requested: true });
     if (url === "/api/replays/1" && init?.method === "DELETE") return new Response(null, { status: 204 });
     return ok({}, 404);
@@ -128,6 +130,14 @@ describe("ReplayPanel for investing", () => {
     expect(screen.getByRole("table", { name: "Replay months" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Trades in 2026-10" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/replays/1/months/2026-10")).toBe(true));
+    const list = await screen.findByRole("list", { name: "Trades in 2026-10" });
+    expect(list).toHaveTextContent(/Oct 14|14 Oct|2026/);
+    expect(list).toHaveTextContent("AMD");
+  });
+
+  it("shows no chart for a replay with too few points", async () => {
+    setup([[{ ...invDone, series: [], buy_and_hold: { return_pct: null, largest_drop_pct: null, series: [] } }]], { kind: "INVESTING" });
+    expect(await screen.findByText("No chart yet.")).toBeInTheDocument();
   });
 
   it("notes survivorship for a broader list over more than 3 months", async () => {

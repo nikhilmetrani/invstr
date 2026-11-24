@@ -46,10 +46,10 @@ function Trades({ replayId, when, label }: { replayId: number; when: string; lab
   if (q.isError) return <p className="error" role="alert">{q.error.message}</p>;
   if (q.data.length === 0) return <p className="muted small">No trades this {label}.</p>;
   return (
-    <ul className="plain small" aria-label={`Trades on ${when}`}>
+    <ul className="plain small" aria-label={label === "month" ? `Trades in ${when}` : `Trades on ${when}`}>
       {q.data.map((t) => (
         <li key={t.id}>
-          {t.time ?? "—"} {t.side === "BUY" ? "Bought" : "Sold"} {t.ticker} {qty(t.shares)} at {price(t.price, t.currency)}
+          {label === "month" && t.date ? `${day(t.date)} ` : ""}{t.time ?? (label === "month" ? "" : "—")} {t.side === "BUY" ? "Bought" : "Sold"} {t.ticker} {qty(t.shares)} at {price(t.price, t.currency)}
           {t.pnl != null && ` · ${gain(t.pnl, t.currency)}`}{t.reason && ` · ${t.reason}`}
         </li>
       ))}
@@ -62,6 +62,7 @@ function ReplayChart({ r }: { r: ReplayRow }) {
   const line = (account_id: number, name: string, series: { date: string; return_pct: string }[]) =>
     ({ account_id, name, series, strategies: [], auto_trade: true, return_pct: null, max_drawdown_pct: null, invested_pct: null } as unknown as CompareRow);
   const rows = [line(1, "Replay", r.series ?? []), line(2, "Buy and hold", r.buy_and_hold?.series ?? [])];
+  if (rows.every((x) => x.series.length < 2)) return <p className="muted small">No chart yet.</p>;
   return <CompareChart rows={rows} range="ALL" label="Replay and buy and hold, cumulative return" />;
 }
 
@@ -167,9 +168,13 @@ export default function ReplayPanel({ strategyId, kind, useScan = false }: { str
     queryKey: ["replays", kind], queryFn: () => getReplays(kind),
     refetchInterval: (query) => ((query.state.data ?? []).some((r) => BUSY.has(r.status)) ? 2000 : false),
   });
+  const every = useQuery({
+    queryKey: ["replays", "all"], queryFn: () => getReplays(),
+    refetchInterval: (query) => ((query.state.data ?? []).some((r) => BUSY.has(r.status)) ? 2000 : false),
+  });
   const all = q.data ?? [];
   const mine = all.filter((r) => r.strategy_id === strategyId);
-  const anyBusy = all.some((r) => BUSY.has(r.status));
+  const anyBusy = (every.data ?? all).some((r) => BUSY.has(r.status));
   const shown = mine.find((r) => r.id === picked) ?? mine[0] ?? null;
   const n = Number(days);
   const daysOk = /^\d+$/.test(days) && n >= 1 && n <= MAX_DAYS;
