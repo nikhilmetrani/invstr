@@ -177,6 +177,44 @@ def ensure_bars(s: Session, symbol: Symbol, through: date, sources: list[BarSour
                        split_ratio=split_ratio, history_changed=history_changed)
 
 
+def store_history(s: Session, symbol: Symbol, bars: list[DataBar], source: str) -> int:
+    """Store a full fetched history for a symbol with no stored bar (the "no stored history"
+    branch of `ensure_bars`); non-finite bars are skipped. Returns the rows stored."""
+    if s.execute(select(Bar.date).where(Bar.symbol_id == symbol.id).limit(1)).first():
+        raise ValueError("symbol already has bars")
+    rows = [_to_row(symbol.id, b, source) for b in bars if _finite(b)]
+    s.add_all(rows)
+    s.flush()
+    return len(rows)
+
+
+def fetch_history_many(sources: list[BarSource], refs: list[SymbolRef], start: date, end: date
+                       ) -> dict[SymbolRef, tuple[list[DataBar], str]]:
+    """Daily bars per stock with the source's name, from the first source that has it: a
+    source with `fetch_bars_many` serves the batch at once, others stock by stock."""
+    out: dict[SymbolRef, tuple[list[DataBar], str]] = {}
+    for src in sources:
+        todo = [r for r in refs if r not in out]
+        if not todo:
+            break
+        many = getattr(src, "fetch_bars_many", None)
+        if many is not None:
+            try:
+                out.update({r: (bars, src.name) for r, bars in many(todo, start, end).items()
+                            if bars})
+            except SourceUnavailable:
+                pass
+            continue
+        for ref in todo:
+            try:
+                bars = src.fetch_bars(ref, start, end)
+            except SourceUnavailable:
+                continue
+            if bars:
+                out[ref] = (bars, src.name)
+    return out
+
+
 def ensure_fx(s: Session, through: date, sources: list[BarSource]) -> FxResult:
     last = s.execute(select(func.max(FxRate.date))).scalar()
     if last is None or last < through:

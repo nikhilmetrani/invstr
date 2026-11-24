@@ -93,6 +93,17 @@ def _daily_rows(df) -> list[DailyRow]:
     return out
 
 
+def _bars(df, start: date, end: date) -> list[Bar]:
+    out: list[Bar] = []
+    for idx, row in df.iterrows():
+        d = idx.date() if hasattr(idx, "date") else idx
+        vals = [_num(row.get(c)) for c in ("Open", "High", "Low", "Close", "Adj Close")]
+        if any(v is None for v in vals) or not (start <= d <= end):
+            continue
+        out.append(Bar(d, *vals, int(_num(row.get("Volume")) or 0)))
+    return out
+
+
 class YahooSource:
     name = "yahoo"
 
@@ -128,19 +139,40 @@ class YahooSource:
                 out[ref] = rows
         return out
 
+    def fetch_bars_many(self, refs: list[SymbolRef], start: date, end: date
+                        ) -> dict[SymbolRef, list[Bar]]:
+        """Full daily bars (with adjusted close) of many stocks in one batch download; rows
+        with no price are dropped and stocks Yahoo lacks are left out."""
+        import yfinance as yf
+
+        if not refs:
+            return {}
+        tickers = {yahoo_symbol(r): r for r in refs}
+        try:
+            df = yf.download(list(tickers), start=start.isoformat(),
+                             end=(end + timedelta(days=1)).isoformat(), interval="1d",
+                             auto_adjust=False, actions=False, group_by="ticker",
+                             threads=True, progress=False)
+        except Exception as e:  # network, parsing, rate limit
+            raise SourceUnavailable(f"yahoo: {e}") from e
+        if df is None or len(df) == 0:
+            return {}
+        multi = df.columns.nlevels > 1
+        level0 = set(df.columns.get_level_values(0)) if multi else set()
+        out: dict[SymbolRef, list[Bar]] = {}
+        for ticker, ref in tickers.items():
+            if multi and ticker not in level0:
+                continue
+            bars = _bars(df[ticker] if multi else df, start, end)
+            if bars:
+                out[ref] = bars
+        return out
+
     def fetch_bars(self, ref: SymbolRef, start: date, end: date) -> list[Bar]:
         df = _history(yahoo_symbol(ref), start, end)
         if df is None or len(df) == 0:
             return []
-        out: list[Bar] = []
-        for idx, row in df.iterrows():
-            d = idx.date() if hasattr(idx, "date") else idx
-            vals = [_num(row.get(c)) for c in ("Open", "High", "Low", "Close", "Adj Close")]
-            if any(v is None for v in vals) or not (start <= d <= end):
-                continue
-            vol = _num(row.get("Volume")) or 0.0
-            out.append(Bar(d, *vals, int(vol)))
-        return out
+        return _bars(df, start, end)
 
     def fetch_usd_cad(self, start: date, end: date) -> dict[date, Decimal]:
         df = _history(FX_TICKER, start, end)

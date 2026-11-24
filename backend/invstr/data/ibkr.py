@@ -130,6 +130,29 @@ class IbkrSource:
 
         return self._run(work)
 
+    def fetch_bars_many(self, refs: list[SymbolRef], start: date, end: date
+                        ) -> dict[SymbolRef, list[Bar]]:
+        """`fetch_bars` for several stocks over ONE connection; a stock whose requests fail
+        is left out."""
+        if not refs:
+            return {}
+
+        async def work(ib) -> dict[SymbolRef, list[Bar]]:
+            out = {}
+            for ref in refs:
+                try:
+                    contract = self._contract(ref)
+                    raw = await self._hist(ib, contract, start, end, "TRADES")
+                    adj = await self._hist(ib, contract, start, end, "ADJUSTED_LAST")
+                    bars = _merge_adjusted(raw or [], adj or [], start, end)
+                except Exception:  # noqa: BLE001, S112 -- this stock failed; others go on
+                    continue
+                if bars:
+                    out[ref] = bars
+            return out
+
+        return self._run(work)
+
     def fetch_daily_many(self, refs: list[SymbolRef], start: date, end: date
                          ) -> dict[SymbolRef, list[tuple[date, float, float, int]]]:
         """Unadjusted daily (date, open, close, volume) of several stocks over ONE
