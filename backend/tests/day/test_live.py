@@ -18,7 +18,9 @@ from invstr.engine.daily_run import RUN_LOCK
 from invstr.mcp.write_tools import Outcome, Preview, two_step
 from invstr.models import DayEvent, DayOrder, DayScan, FxRate, IntradayBar, Position, Trade
 from invstr.strategies import create_strategy
-from tests.day.test_orders import MON, bracket, day_account, symbol, utc
+from invstr.strategy.rules import SEED_RSI_DEF
+from tests.day.test_orders import MON, bracket, symbol, utc
+from tests.day.test_orders import day_account as new_day_account
 from tests.day.test_scan import FakeIntraday, hit, minutes, scan_strategy, watchlist
 
 THANKSGIVING_CA = date(2026, 10, 12)  # TSX closed, NYSE open (EDT, UTC-4)
@@ -63,12 +65,19 @@ def _edt(hhmm, day):
     return datetime(day.year, day.month, day.day, h, m) + timedelta(hours=4)
 
 
-def close_above(s, name, above, wl, markets=("CA",)):
-    defn = {"markets": list(markets), "use_scan": False,
+def day_account(s, *args, scan=False, **kwargs):
+    """A day account buying from every watchlist; its morning scan (US) only with `scan`."""
+    acc = new_day_account(s, *args, **kwargs)
+    update_account(s, acc.id, scan_on=scan)
+    return acc
+
+
+def close_above(s, name, above, markets=("CA",)):
+    defn = {"markets": list(markets),
             "buy_all": [{"left": {"kind": "indicator", "indicator": "close"}, "op": "above",
                          "right": {"kind": "number", "value": above}}],
             "stop": {"kind": "PCT", "pct": 1}}
-    return create_strategy(s, name=name, definition=defn, watchlist_ids=[wl.id], kind="DAY")
+    return create_strategy(s, name=name, definition=defn, kind="DAY")
 
 
 def recorder(monkeypatch):
@@ -88,8 +97,8 @@ def setup_watch(sf, tickers=("SHOP",), currency="CAD", accounts=1, auto=False):
     """DAY accounts watching `tickers` through one strategy's watchlist; returns ids."""
     with sf() as s:
         syms = [symbol(s, t, currency) for t in tickers]
-        wl = watchlist(s, "Day", syms)
-        st = close_above(s, "Above", 1e6, wl, markets=("CA",) if currency == "CAD" else ("US",))
+        watchlist(s, "Day", syms)
+        st = close_above(s, "Above", 1e6, markets=("CA",) if currency == "CAD" else ("US",))
         accs = []
         for i in range(accounts):
             acc = day_account(s, name=f"Day {i}")
@@ -157,8 +166,8 @@ def test_tsx_holiday_skips_canadian_stocks_while_us_trades(sf, monkeypatch):
     day = THANKSGIVING_CA
     with sf() as s:
         aapl, ry = symbol(s, "AAPL", "USD"), symbol(s, "RY")
-        wl = watchlist(s, "Both", [aapl, ry])
-        st = close_above(s, "Both", 1e6, wl, markets=("US", "CA"))
+        watchlist(s, "Both", [aapl, ry])
+        st = close_above(s, "Both", 1e6, markets=("US", "CA"))
         acc = day_account(s)
         set_account_strategies(s, acc.id, [st.id])
         s.commit()
@@ -174,8 +183,8 @@ def test_tsx_holiday_skips_canadian_stocks_while_us_trades(sf, monkeypatch):
 def test_outage_pauses_buys_then_missed_minutes_settle_in_order(sf):
     with sf() as s:
         shop, ry = symbol(s, "SHOP"), symbol(s, "RY", close=40.0)
-        wl = watchlist(s, "Day", [shop, ry])
-        st = close_above(s, "Above 50", 50.0, wl)
+        watchlist(s, "Day", [shop, ry])
+        st = close_above(s, "Above 50", 50.0)
         acc = day_account(s)
         set_account_strategies(s, acc.id, [st.id])
         update_account(s, acc.id, auto_trade=True)
@@ -223,8 +232,8 @@ def test_outage_pauses_buys_then_missed_minutes_settle_in_order(sf):
 def test_buy_on_the_newest_minute(sf):
     with sf() as s:
         ry = symbol(s, "RY", close=40.0)
-        wl = watchlist(s, "Day", [ry])
-        st = close_above(s, "Above 50", 50.0, wl)
+        watchlist(s, "Day", [ry])
+        st = close_above(s, "Above 50", 50.0)
         acc = day_account(s)
         set_account_strategies(s, acc.id, [st.id])
         update_account(s, acc.id, auto_trade=True)
@@ -284,8 +293,9 @@ def test_tick_skips_while_day_lock_held_and_ignores_run_lock(sf, monkeypatch):
 
 def test_scan_runs_once_after_the_opening_range_and_delay(sf):
     with sf() as s:
-        acc = day_account(s)
-        st = scan_strategy(s, top_n=1)
+        acc = day_account(s, scan=True)
+        update_account(s, acc.id, scan_top_n=1)
+        st = scan_strategy(s)
         set_account_strategies(s, acc.id, [st.id])
         s.commit()
     src = FakeIntraday(hits={"US": [hit("AAA"), hit("BBB")]},
@@ -310,8 +320,8 @@ def test_scan_runs_once_after_the_opening_range_and_delay(sf):
 def test_close_sweep_sells_a_stock_without_a_final_bar(sf):
     with sf() as s:
         shop = symbol(s, "SHOP")
-        wl = watchlist(s, "Day", [shop])
-        st = close_above(s, "Never", 1e6, wl)
+        watchlist(s, "Day", [shop])
+        st = close_above(s, "Never", 1e6)
         acc = day_account(s)
         set_account_strategies(s, acc.id, [st.id])
         order = place_bracket(s, acc.id, bracket(shop, stop=None), at=utc("15:29"))
@@ -345,8 +355,8 @@ def test_live_state_shape(sf):
     with sf() as s:
         shop, ry = symbol(s, "SHOP"), symbol(s, "RY")
         aapl = symbol(s, "AAPL", "USD")
-        wl = watchlist(s, "Day", [shop, ry])
-        st = close_above(s, "Above", 1e6, wl)
+        watchlist(s, "Day", [shop, ry])
+        st = close_above(s, "Above", 1e6)
         acc = day_account(s)
         set_account_strategies(s, acc.id, [st.id])
         place_bracket(s, acc.id, bracket(shop), at=utc("09:59"))
@@ -400,13 +410,13 @@ def auto_setup(sf, specs, *, strategy=None, usd=0):
         syms = [symbol(s, t, c, close=close) for t, c, close in specs]
         if usd:
             s.add(FxRate(date=date(2026, 11, 20), usd_cad=Decimal("1.40"), source="fake"))
-        wl = watchlist(s, "Day", syms)
+        watchlist(s, "Day", syms)
         markets = sorted({"US" if c == "USD" else "CA" for _, c, _ in specs}, reverse=True)
         if strategy is None:
-            st = close_above(s, "Above 50", 50.0, wl, markets=tuple(markets))
+            st = close_above(s, "Above 50", 50.0, markets=tuple(markets))
         else:
             st = create_strategy(s, name="Custom", definition={"markets": markets, **strategy},
-                                 watchlist_ids=[wl.id], kind="DAY")
+                                 kind="DAY")
         acc = day_account(s, usd=usd)
         set_account_strategies(s, acc.id, [st.id])
         update_account(s, acc.id, auto_trade=True)
@@ -436,9 +446,32 @@ def test_buy_checks_per_stock_when_markets_arrive_at_different_delays(sf):
     assert sorted(buy_orders(sf, acc_id)) == sorted([(aapl, utc("10:00")), (ry, utc("09:45"))])
 
 
+def test_a_day_account_watches_and_buys_its_stocks_in_its_markets(sf):
+    with sf() as s:
+        ry, td = symbol(s, "RY", close=40.0), symbol(s, "TD", close=40.0)
+        aapl = symbol(s, "AAPL", "USD", close=40.0)
+        mine = watchlist(s, "Mine", [ry, aapl])  # AAPL is outside the strategy's markets
+        watchlist(s, "Other", [td])  # not ticked
+        st = close_above(s, "Above 50", 50.0)  # CA
+        acc = day_account(s)
+        update_account(s, acc.id, watchlists_all=False, watchlist_ids=[mine.id],
+                       auto_trade=True)
+        set_account_strategies(s, acc.id, [st.id])
+        all_lists = day_account(s, name="All lists")  # every watchlist, same strategy
+        set_account_strategies(s, all_lists.id, [st.id])
+        update_account(s, all_lists.id, auto_trade=True)
+        s.commit()
+        acc_id, all_id, ids = acc.id, all_lists.id, (ry.id, td.id)
+    src = FakeIntraday(bars={(t, MON): series(MON, "10:00", [40, 60])
+                             for t in ("RY", "TD", "AAPL")})
+    DayLive(sf, [src], clock=Clock("10:02")).tick()
+    assert {t for t, _ in src.fetches} == {"RY", "TD"}  # AAPL: no account trades US
+    assert [sid for sid, _ in buy_orders(sf, acc_id)] == [ids[0]]  # RY only
+    assert sorted(sid for sid, _ in buy_orders(sf, all_id)) == sorted(ids)
+
+
 def test_older_of_two_new_minutes_can_still_buy(sf):
-    cross = {"use_scan": False,
-             "buy_all": [{"left": {"kind": "indicator", "indicator": "close"},
+    cross = {"buy_all": [{"left": {"kind": "indicator", "indicator": "close"},
                           "op": "crosses_above", "right": {"kind": "number", "value": 50}}],
              "stop": {"kind": "PCT", "pct": 1}}
     acc_id, (ry,) = auto_setup(sf, [("RY", "CAD", 40.0)], strategy=cross)
@@ -542,8 +575,7 @@ def test_a_stock_without_prices_is_noted_once(sf):
 
 
 def test_history_backfill_runs_after_the_minutes_within_a_budget(sf):
-    rel = {"use_scan": False,
-           "buy_all": [{"left": {"kind": "indicator", "indicator": "rel_volume",
+    rel = {"buy_all": [{"left": {"kind": "indicator", "indicator": "rel_volume",
                                  "params": {"days": 3}},
                         "op": "above", "right": {"kind": "number", "value": 100}}],
            "stop": {"kind": "PCT", "pct": 1}}
@@ -568,21 +600,34 @@ def test_history_backfill_runs_after_the_minutes_within_a_budget(sf):
                         .order_by(IntradayBar.symbol_id).limit(1)) == 99
 
 
+def test_the_loop_scans_for_an_investing_account_without_any_day_account(sf):
+    with sf() as s:
+        rsi = create_strategy(s, name="RSI", definition=SEED_RSI_DEF)
+        inv = create_account(s, "Invest")
+        set_account_strategies(s, inv.id, [rsi.id])
+        update_account(s, inv.id, scan_on=True, scan_markets=["US"])
+        s.commit()
+    src = FakeIntraday(hits={"US": [hit("AAA"), hit("BBB")]})
+    DayLive(sf, [src], clock=Clock("09:50")).tick()
+    assert src.scans == ["US"] and src.fetches == []  # nothing to trade minute by minute
+    with sf() as s:
+        assert len(s.scalars(select(DayScan)).all()) == 2
+
+
 def test_scan_again_for_a_market_needed_later(sf):
     with sf() as s:
-        acc = day_account(s)
+        acc = day_account(s, scan=True)  # scans US
         us = scan_strategy(s, name="US")
         set_account_strategies(s, acc.id, [us.id])
         s.commit()
-        acc_id, us_id = acc.id, us.id
+        acc_id = acc.id
     src = FakeIntraday(hits={"US": [hit("AAA")]},  # no CA scanner
                        bars={("AAA", MON): minutes(MON, "09:30", 30)})
     clock = Clock("09:50")
     loop = DayLive(sf, [src], clock=clock)
     loop.tick()
     with sf() as s:
-        ca = scan_strategy(s, name="CA", markets=("CA",))
-        set_account_strategies(s, acc_id, [us_id, ca.id])
+        update_account(s, acc_id, scan_markets=["US", "CA"])  # the account now scans CA too
         s.commit()
     for t in ("09:51", "09:52"):
         clock.set(t)
@@ -591,7 +636,7 @@ def test_scan_again_for_a_market_needed_later(sf):
     with sf() as s:
         data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA"))]
     assert data == [("Morning scan for TSX stocks unavailable (ibkr: no scanner for CA); "
-                    "strategies use their watchlists only")]
+                    "accounts use their watchlists only")]
 
 
 # --- final review fixes --------------------------------------------------------------------
@@ -694,8 +739,7 @@ def test_no_write_is_pending_while_sources_are_fetched(sf, engine):
 
 
 def test_gap_strategy_backfills_the_previous_session_for_its_close(sf):
-    gap = {"use_scan": False,
-           "buy_all": [{"left": {"kind": "indicator", "indicator": "gap_pct"},
+    gap = {"buy_all": [{"left": {"kind": "indicator", "indicator": "gap_pct"},
                         "op": "above", "right": {"kind": "number", "value": 100}}],
            "stop": {"kind": "PCT", "pct": 1}}
     _, (shop,) = auto_setup(sf, [("SHOP", "CAD", 100.0)], strategy=gap)

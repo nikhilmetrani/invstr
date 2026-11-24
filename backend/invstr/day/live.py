@@ -4,7 +4,8 @@
 DAY_LOCK (never the daily run's RUN_LOCK, so imports, watchlist backfills and Claude's writes
 keep working). Each tick:
 
-1. fetches the session's bars of every stock any DAY account watches (`watch_list`) and keeps
+1. fetches the session's bars of every stock any DAY account watches (`watch_list`: its stocks
+   in its strategies' markets, plus its positions and pending orders) and keeps
    those completed and newer than the stock's last processed minute. Each stock keeps to one
    source a day: the first that returned bars for it, falling back to another only when that
    one fails (one DATA event the first time). A stock no source serves while others are
@@ -21,10 +22,11 @@ keep working). Each tick:
    then its minutes only settle fills, stops, targets, sell rules and the close, since nobody
    could have bought on them in time. An account whose minute fails is rolled back for that
    minute only (one DATA event a day per account) and the loop moves on;
-3. then, within a 20-second budget continued on later ticks: the morning scan (once its
-   markets' first 5 minutes of bars can be stored; again for a market a strategy assigned
-   later needs) and backfilling previous sessions for relative volume (up to 14; at least
-   one when a strategy uses gap_pct, for the previous close);
+3. then, within a 20-second budget continued on later ticks: the morning scan of the markets
+   accounts with the scan on need, investing or day, also when there is no DAY account (once
+   its markets' first 5 minutes of bars can be stored; again for a market an account needs
+   later) and backfilling previous sessions for relative volume (up to 14; at least one
+   when a strategy uses gap_pct, for the previous close);
 4. after a market's close (plus the data delay), sweeps every account's positions and pending
    orders in that market's stocks through `close_session`, so a stock with no final bar is
    still sold at the close.
@@ -83,18 +85,17 @@ from invstr.day.limits import (
     open_count,
 )
 from invstr.day.scan import (
+    day_stocks,
     day_strategies,
     definition,
     fetch_days,
     needed_markets,
     previous_sessions,
     run_scan,
-    scan_picks,
     scan_rows,
     stored_days,
     symbol_ref,
     watch_list,
-    watchlist_symbols,
 )
 from invstr.engine.daily_run import RunLock
 from invstr.models import (
@@ -256,15 +257,15 @@ def symbol_history(s: Session, day: date, sym: Symbol, days: int
 
 def minute_context(minute: datetime, bars: dict[int, MinuteBar], frames: dict[int, pd.DataFrame],
                    history: dict[int, pd.DataFrame | None], prev_close: dict[int, float | None],
-                   *, scan: dict[int, list[int]], watchlists: dict[int, set[int]],
-                   close_ts: dict[int, datetime], symbols: dict[int, Symbol]) -> MinuteContext:
+                   *, stocks: dict[int, set[int]], close_ts: dict[int, datetime],
+                   symbols: dict[int, Symbol]) -> MinuteContext:
     """The `run_minute` context for `minute`'s bars: each stock's session frame cut at the
     minute, its history and previous close. Shared by the live loop and replays."""
     return MinuteContext(
         day_frames={sid: frames[sid][frames[sid].index <= minute] for sid in bars},
         history={sid: history.get(sid) for sid in bars},
         prev_close={sid: prev_close.get(sid) for sid in bars},
-        scan=scan, watchlists=watchlists, close_ts=close_ts, symbols=symbols)
+        stocks=stocks, close_ts=close_ts, symbols=symbols)
 
 
 def close_market(s: Session, account_id: int, currency: str, close: datetime) -> None:
@@ -356,8 +357,7 @@ class DayLive:
         with self.session_factory() as s:
             accounts = list(s.scalars(select(Account.id).where(Account.kind == "DAY")
                                       .order_by(Account.id)))
-            if not accounts:
-                return
+            # Without DAY accounts the tick still runs the scan investing accounts may need.
             p = load_progress(s, day)
             pending = [c for c in open_ccys if c not in p.closed]
             if not pending:
@@ -400,7 +400,7 @@ class DayLive:
         deadline = self.monotonic() + BACKGROUND_BUDGET
         first_open = min(session_open_ts(c, day) for c in open_ccys)
         due = first_open + 5 * MINUTE + _delay(p.latest, now_utc)
-        markets = [m for m in needed_markets(s, day, strategies) if m not in p.scanned]
+        markets = [m for m in needed_markets(s, day) if m not in p.scanned]
         if markets and now_utc >= due:
             s.commit()  # nothing pending while the scan waits on the network
             run_scan(s, self.sources, day=day, at=now_utc, markets=markets)
@@ -538,8 +538,7 @@ class DayLive:
         start = day_bounds(day)[0]
         frames = {sid: _frame(load_minutes(s, sid, start, now_utc), fresh[sid], src)
                   for sid, (_, src) in got.bars.items()}
-        picks = scan_picks(s, day, strategies)
-        lists = {st.id: watchlist_symbols(s, st) for st in strategies}
+        stocks = {acc: day_stocks(s, acc, day) for acc in accounts}
         close_ts = {sid: session_close_ts(sym.currency, day) for sid, sym in syms.items()}
         for minute in sorted(new):
             bars_m = new[minute]
@@ -547,7 +546,7 @@ class DayLive:
                 store_minutes(s, sid, [b], got.bars[sid][1])
             s.commit()
             ctx = minute_context(minute, bars_m, frames, self._history, self._prev_close,
-                                 scan=picks, watchlists=lists, close_ts=close_ts, symbols=syms)
+                                 stocks=stocks, close_ts=close_ts, symbols=syms)
             buyable = {sid for sid in bars_m if sid in buy_from and minute >= buy_from[sid]}
             for acc in accounts:
                 mine = {sid: b for sid, b in bars_m.items() if sid in watches[acc]}

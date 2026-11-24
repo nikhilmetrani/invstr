@@ -57,7 +57,7 @@ def sf(engine):
 def account_one(sf):
     """Overrides the paper conftest's (whose open write would lock out other sessions)."""
     with sf() as s:
-        s.add(Account(id=1, name="Paper account"))
+        s.add(Account(id=1, name="Paper account", watchlists_all=True))
         s.commit()
 
 
@@ -101,9 +101,8 @@ def setup(sf, *, aaa=None, bbb=lambda d: 95.0, rate_on=None, extra=(),
         store_history(s, a, history(aaa), "fake")
         store_history(s, b, history(bbb), "fake")
         more = [symbol(s, t, c) for t, c in extra]
-        wl = watchlist(s, "Mine", [a, b, *more])
-        st = create_strategy(s, name="Above 100", definition=definition,
-                             watchlist_ids=[wl.id])
+        watchlist(s, "Mine", [a, b, *more])
+        st = create_strategy(s, name="Above 100", definition=definition)
         s.commit()
         return st.id
 
@@ -565,7 +564,7 @@ def test_live_data_untouched(sf):
 def test_validation(sf):
     st_id = setup(sf)
     with sf() as s:
-        day = create_strategy(s, name="Day", kind="DAY", watchlist_ids=[], definition={
+        day = create_strategy(s, name="Day", kind="DAY", definition={
             "markets": ["US"], "buy_all": [{"left": {"kind": "indicator", "indicator": "close"},
                                             "op": "above",
                                             "right": {"kind": "number", "value": 1}}],

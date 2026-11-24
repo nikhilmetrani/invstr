@@ -39,7 +39,7 @@ def day_account(s, name="Day"):
 
 
 def day_strategy(s, name="Scalp"):
-    return create_strategy(s, name=name, definition=DAY_DEF, watchlist_ids=[],
+    return create_strategy(s, name=name, definition=DAY_DEF,
                            kind="DAY")
 
 

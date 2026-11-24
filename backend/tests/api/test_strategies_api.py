@@ -12,13 +12,14 @@ from tests.paper.helpers import FRI, MON, hold, symbol
 
 
 def body(name="S1"):
-    return {"name": name, "definition": deepcopy(SEED_RSI_DEF), "watchlist_ids": []}
+    return {"name": name, "definition": deepcopy(SEED_RSI_DEF)}
 
 
 def test_list_has_superset_fields(client):  # noqa: F811
     row = client.get("/api/strategies").json()[0]
-    assert {"id", "name", "definition", "watchlist_ids", "active", "archived", "locked",
+    assert {"id", "name", "definition", "active", "archived", "locked",
             "accounts", "stats", "open_value_cad"} <= set(row)
+    assert "watchlist_ids" not in row  # accounts choose their stocks
     assert row["stats"]["closed"] == 0 and row["open_value_cad"] == "0.00"
     assert client.get("/api/strategies?archived=true").json() == []
 
@@ -41,6 +42,29 @@ def test_crud_and_errors(client):  # noqa: F811
     assert client.delete(f"/api/strategies/{sid}").status_code == 404
     assert client.post("/api/strategies/999/archive").status_code == 404
     assert client.post("/api/strategies/999/duplicate").status_code == 404
+
+
+def test_strategies_have_no_watchlists(client):  # noqa: F811
+    r = client.post("/api/strategies", json={**body(), "watchlist_ids": []})
+    assert r.status_code == 422 and "watchlist_ids" in r.text
+    sid = client.post("/api/strategies", json=body()).json()["id"]
+    assert client.put(f"/api/strategies/{sid}", json={"watchlist_ids": [1]}).status_code == 422
+
+
+def test_rows_show_each_accounts_stocks(client):  # noqa: F811
+    with db(client) as s:
+        a, b, c = symbol(s, "AAA"), symbol(s, "BBB"), symbol(s, "CCC")
+        s.commit()
+        ids = (a.ticker, b.ticker, c.ticker)
+    one = client.post("/api/watchlists", json={"name": "One"}).json()["id"]
+    two = client.post("/api/watchlists", json={"name": "Two"}).json()["id"]
+    for wl, tickers in ((one, ids[:2]), (two, ids[1:])):
+        for t in tickers:
+            client.post(f"/api/watchlists/{wl}/items", json={"ticker": t, "currency": "CAD"})
+    client.patch("/api/accounts/1", json={"watchlists_all": False, "watchlist_ids": [one, two],
+                                          "scan_on": True, "scan_top_n": 5})
+    [acc] = client.get("/api/strategies").json()[0]["accounts"]
+    assert acc == {"id": 1, "name": acc["name"], "stocks": 3, "scan_on": True, "scan_top_n": 5}
 
 
 def test_locked_and_in_use(client):  # noqa: F811

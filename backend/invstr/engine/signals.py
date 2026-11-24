@@ -11,6 +11,7 @@ import pandas as pd
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from invstr.account_stocks import stocks_for
 from invstr.accounts import account_settings, account_strategy_ids
 from invstr.data.store import get_frame
 from invstr.fees import cad_needed_for_usd, fx_fee_of
@@ -32,7 +33,6 @@ from invstr.paper.orders import NO_CASH, max_affordable_shares
 from invstr.paper.positions import exposure_for_symbol
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import Sizing, SizingInput, size_position
-from invstr.strategies import scanned_symbol_ids
 from invstr.strategy.rules import StrategyDef, buy_mask, operand_series, sell_mask, strength
 
 NO_ROOM = "no room under risk limits"
@@ -155,12 +155,12 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
     SELLs are per open position, plus one per assigned strategy for imported holdings.
 
     Every strategy is visited. Only active ones assigned to an account buy (nobody sees the
-    buys of an unassigned strategy), and only active ones sell imported holdings; paused and
-    archived strategies still sell the positions they own."""
+    buys of an unassigned strategy), only in the stocks of the accounts it is assigned to
+    (the union of their `stocks_for` on `d`), and only active ones sell imported holdings;
+    paused and archived strategies still sell the positions they own."""
     out: list[Signal] = []
     strategies = list(s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")
                                 .order_by(Strategy.id)))
-    symbols = {sym.id: sym for sym in universe(s)}
     pending_sell_pos = set(s.scalars(select(Order.position_id).where(
         Order.status == "PENDING", Order.side == "SELL", Order.position_id.is_not(None))))
     open_positions = list(s.scalars(
@@ -172,15 +172,20 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
             .join(Account, Account.id == AccountStrategy.account_id)
             .where(Account.kind != "REPLAY")):
         assigned.setdefault(acct, set()).add(sid)
-    in_use = {sid for ids in assigned.values() for sid in ids}
+    stocks = {acc.id: stocks_for(s, acc, d) for acc in s.scalars(select(Account).where(
+        Account.id.in_(assigned), Account.kind == "INVESTING"))}
 
     for st in strategies:
         sd = StrategyDef.model_validate(st.definition)
         first_left = sd.buy_all[0].left
 
-        scanned = scanned_symbol_ids(s, st) if st.active and st.id in in_use else set()
-        for sym_id in sorted(scanned & symbols.keys()):
-            sym = symbols[sym_id]
+        candidates: set[int] = set()
+        if st.active:
+            for acct, ids in assigned.items():
+                if st.id in ids:
+                    candidates |= stocks.get(acct, set())
+        for sym_id in sorted(candidates):
+            sym = s.get(Symbol, sym_id)
             df = get_frame(s, sym.id, d)
             if d not in df.index:
                 continue

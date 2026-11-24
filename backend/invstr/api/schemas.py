@@ -443,14 +443,12 @@ class StrategyCreateBody(BaseModel):
     name: str
     kind: Literal["INVESTING", "DAY"] = "INVESTING"
     definition: dict
-    watchlist_ids: list[int] = []
 
 
 class StrategyUpdateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = None
     definition: dict | None = None
-    watchlist_ids: list[int] | None = None
     active: bool | None = None
 
 

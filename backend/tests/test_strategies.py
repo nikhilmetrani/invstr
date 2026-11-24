@@ -32,9 +32,8 @@ from invstr.strategy.rules import SEED_RSI_DEF
 D = date(2026, 11, 20)
 
 
-def make(s, name="A", lists=()):
-    return create_strategy(s, name=name, definition=deepcopy(SEED_RSI_DEF),
-                           watchlist_ids=list(lists))
+def make(s, name="A"):
+    return create_strategy(s, name=name, definition=deepcopy(SEED_RSI_DEF))
 
 
 def order(s, st, acc, status, sym=1):
@@ -60,9 +59,9 @@ def test_create_validates(s):
         with pytest.raises(ValueError):
             make(s, bad)
     with pytest.raises(ValueError):
-        create_strategy(s, name="B", definition={"buy_all": []}, watchlist_ids=[])
-    with pytest.raises(ValueError):
-        create_strategy(s, name="B", definition=SEED_RSI_DEF, watchlist_ids=[99])
+        create_strategy(s, name="B", definition={"buy_all": []})
+    with pytest.raises(TypeError):  # strategies have no watchlists: accounts choose stocks
+        create_strategy(s, name="B", definition=SEED_RSI_DEF, watchlist_ids=[1])
 
 
 def test_lock_rules(s, acc):
@@ -88,7 +87,7 @@ def test_locked_edits(s, acc):
     with pytest.raises(StrategyLocked):
         update_strategy(s, st.id, definition=new)
     update_strategy(s, st.id, definition=deepcopy(SEED_RSI_DEF))  # unchanged: not an edit
-    update_strategy(s, st.id, name="Renamed", active=False, watchlist_ids=[])
+    update_strategy(s, st.id, name="Renamed", active=False)
     assert st.name == "Renamed" and not st.active
     other = make(s, "B")
     with pytest.raises(ValueError):
@@ -98,7 +97,7 @@ def test_locked_edits(s, acc):
 
 
 def test_duplicate_and_archive(s):
-    st = make(s, "A", lists=[])
+    st = make(s, "A")
     assert duplicate_strategy(s, st.id).name == "A (copy)"
     assert duplicate_strategy(s, st.id).name == "A (copy 2)"
     archive_strategy(s, st.id)

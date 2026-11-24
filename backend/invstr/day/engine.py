@@ -39,6 +39,7 @@ from invstr.day.orders import (
     target_from_spec,
 )
 from invstr.day.rules import DayStrategyDef, buy_signal, level_value, sell_signal, strength
+from invstr.day.scan import MARKET_CURRENCY
 from invstr.fees import FxFee, fx_fee_of
 from invstr.models import DayEvent, DayOrder, IntradayBar, Position, Strategy, Symbol, Trade
 from invstr.money import D, cash, px, qty_str
@@ -334,8 +335,7 @@ class MinuteContext:
     day_frames: dict[int, pd.DataFrame]  # symbol id -> the session's bars up to the minute
     history: dict[int, pd.DataFrame]  # symbol id -> previous sessions (relative volume)
     prev_close: dict[int, float]  # symbol id -> previous session's close (gap %)
-    scan: dict[int, list[int]]  # strategy id -> ranked symbol ids, already cut to top_n
-    watchlists: dict[int, set[int]]  # strategy id -> symbol ids of its watchlists
+    stocks: dict[int, set[int]]  # account id -> stocks its strategies may buy now
     close_ts: dict[int, datetime]  # symbol id -> that day's session close
     symbols: dict[int, Symbol] = field(default_factory=dict)
 
@@ -489,11 +489,15 @@ def _buy_candidates(s: Session, account_id: int, minute: datetime, bars: dict[in
     if kind != "REPLAY":  # a replay runs the strategy it was given
         q = q.where(Strategy.active.is_(True), Strategy.archived.is_(False))
     out = []
+    stocks = context.stocks.get(account_id, set())
+    currency = {sid: (context.symbols.get(sid) or s.get(Symbol, sid)).currency
+                for sid in stocks if sid in bars}
     for st in s.scalars(q.order_by(Strategy.id)):
         defn = _strategy_def(st)
         if not defn.entry_from <= now <= defn.entry_until:
             continue
-        listed = set(context.scan.get(st.id, [])) | context.watchlists.get(st.id, set())
+        ccys = {MARKET_CURRENCY[m] for m in defn.markets}
+        listed = {sid for sid, ccy in currency.items() if ccy in ccys}
         for sid in watch:
             close = context.close_ts.get(sid)
             if (sid not in listed or sid not in bars or close is None

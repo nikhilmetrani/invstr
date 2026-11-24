@@ -1,7 +1,8 @@
 """Automatic paper trading: an account with `auto_trade` on places orders for its signals.
 
 Paper only: it goes through `place_order`, like the ticket. Sells come first (only of
-positions the signal's own strategy opened), then the buys `fundable_flags` can fund.
+positions the signal's own strategy opened), then the buys `fundable_flags` can fund, of the
+stocks the account may buy that day (`account_stocks.stocks_for`).
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
+from invstr.account_stocks import stocks_for
 from invstr.accounts import get_account
 from invstr.calendar import RUN_TIME, TORONTO
 from invstr.engine.signals import fundable_flags, visible_signals
@@ -17,27 +19,34 @@ from invstr.models import Position, Signal, Symbol
 from invstr.paper.orders import DuplicateOrder, OrderRequest, place_order
 
 
-def auto_trade(s: Session, d: date, *, account_id: int) -> list[str]:
+def auto_trade(s: Session, d: date, *, account_id: int,
+               allowed: set[int] | None = None) -> list[str]:
     """Place the account's automatic orders for market date `d`; returns run-message notes.
 
     Orders are placed as of `d` at the run time, so they fill at the next session's open.
-    One refused order is noted and skipped, never failing the run. Flushes; the caller
-    commits.
+    One refused order is noted and skipped, never failing the run. Buys are limited to
+    `allowed` (see `trade_signals`). Flushes; the caller commits.
     """
     if not get_account(s, account_id).auto_trade:
         return []
-    return trade_signals(s, d, account_id=account_id,
+    return trade_signals(s, d, account_id=account_id, allowed=allowed,
                          signals=visible_signals(s, account_id=account_id, today=d))
 
 
-def trade_signals(s: Session, d: date, *, account_id: int, signals: list[Signal]) -> list[str]:
+def trade_signals(s: Session, d: date, *, account_id: int, signals: list[Signal],
+                  allowed: set[int] | None = None) -> list[str]:
     """Place orders for `signals` as of `d`: sells of positions their strategy owns, then the
-    buys `fundable_flags` can fund, strongest first, as MARKET DAY orders. Refusals are
-    notes. Flushes; the caller commits."""
+    buys `fundable_flags` can fund, strongest first, as MARKET DAY orders. Buys are only of
+    the stocks in `allowed`; without it, of a live account's `stocks_for` on `d` (a REPLAY
+    account's buys aren't limited: its replay passes the set it trades). Sells are never
+    limited. Refusals are notes. Flushes; the caller commits."""
     now = datetime.combine(d, RUN_TIME, tzinfo=TORONTO)
     notes: list[str] = []
 
-    name = get_account(s, account_id).name
+    acc = get_account(s, account_id)
+    name = acc.name
+    if allowed is None and acc.kind != "REPLAY":
+        allowed = stocks_for(s, acc, d)
 
     def place(req: OrderRequest, label: str) -> None:
         sym = s.get(Symbol, req.symbol_id)
@@ -54,7 +63,8 @@ def trade_signals(s: Session, d: date, *, account_id: int, signals: list[Signal]
             continue
         place(OrderRequest("SELL", pos.symbol_id, pos.shares, position_id=pos.id,
                            signal_id=sig.id), "sell")
-    buys = [sig for sig in signals if sig.side == "BUY" and sig.run_date == d]
+    buys = [sig for sig in signals if sig.side == "BUY" and sig.run_date == d
+            and (allowed is None or sig.symbol_id in allowed)]
     for view in fundable_flags(s, buys, d, account_id=account_id):
         if view.fundable and view.sizing is not None:
             sig = view.signal

@@ -203,9 +203,10 @@ def register_read_tools(server: MCPServer, state) -> None:
 
     @server.tool(annotations=READ_ONLY)
     def list_strategies(include_archived: bool = False, kind: str | None = None) -> dict:
-        """Strategies (`kind` INVESTING or DAY; default both) with their rules in plain words and as data, watchlists, active /
-        archived / locked (locked = traded, rules can no longer change), trade stats and open
-        value."""
+        """Strategies (`kind` INVESTING or DAY; default both) with their rules in plain words
+        and as data, the accounts they're assigned to (each with its watchlist stock count
+        `stocks`, and `scan_on` / `scan_top_n` for its morning scan picks), active / archived
+        / locked (locked = traded, rules can no longer change), trade stats and open value."""
         def go(s):
             d = today(state)
             k = _kind(kind, allow_none=True)

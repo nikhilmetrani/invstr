@@ -31,7 +31,7 @@ START = date(2026, 9, 1)
 
 @pytest.fixture(autouse=True)
 def account_one(s):
-    s.add(Account(id=1, name="Paper account"))
+    s.add(Account(id=1, name="Paper account", watchlists_all=True))
     s.flush()
 
 
@@ -238,7 +238,7 @@ def test_sells_always_fundable(s):
 
 
 def test_buy_signal_visible_only_in_accounts_running_strategy(s):
-    s.add(Account(id=2, name="Other"))
+    s.add(Account(id=2, name="Other", watchlists_all=True))
     st, sym, days = _setup(s)
     assign(s, 1, st)
     [sig] = generate_signals(s, days[-1], late=False)
@@ -247,7 +247,7 @@ def test_buy_signal_visible_only_in_accounts_running_strategy(s):
 
 
 def test_skip_in_one_account_keeps_signal_in_other(s):
-    s.add(Account(id=2, name="Other"))
+    s.add(Account(id=2, name="Other", watchlists_all=True))
     st, sym, days = _setup(s)
     assign(s, 1, st)
     assign(s, 2, st)
@@ -280,7 +280,7 @@ def test_imported_position_gets_sell_signal_from_each_assigned_strategy(s):
 
 
 def test_imported_sell_signals_isolated_per_account(s):
-    s.add(Account(id=2, name="Other"))
+    s.add(Account(id=2, name="Other", watchlists_all=True))
     s.flush()
     st, sym, days = _setup(s, RISE)
     assign(s, 1, st)

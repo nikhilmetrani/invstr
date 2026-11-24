@@ -25,7 +25,6 @@ from invstr.accounts import day_settings, get_account
 from invstr.api.routes_replays import _START_LOCK, launch_replay
 from invstr.api.schemas import StartCash, SymbolBody, jsonable
 from invstr.data.types import SourceUnavailable, SymbolRef
-from invstr.day.replay import definition as day_definition
 from invstr.day.replay import replay_days
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.mcp import confirm
@@ -40,7 +39,6 @@ from invstr.models import (
     PlanStep,
     Position,
     Symbol,
-    Watchlist,
 )
 from invstr.money import D, cash, px, qty_str
 from invstr.paper import plans
@@ -181,13 +179,6 @@ def two_step(state, tool: str, args: dict, token: str | None, summary: str | Non
 
 
 # --- descriptions -------------------------------------------------------------------------
-
-
-def _watchlists_text(s, ids: list[int] | None) -> str:
-    if not ids:
-        return "scans all watchlists"
-    names = [f'"{wl.name}"' for i in ids if (wl := s.get(Watchlist, i)) is not None]
-    return "scans watchlists " + ", ".join(names)
 
 
 def _trigger_text(t: dict, currency: str) -> str:
@@ -382,46 +373,43 @@ def register_write_tools(server: MCPServer, state) -> None:
         return jsonable(two_step(state, "cancel_paper_order", args, token, summary, act))
 
     @tool("Create a strategy (active at once). `definition` is like list_strategies' "
-          "definition: buy_all (all must hold), sell_any (any one sells), stop_pct. "
-          "`watchlist_ids` picks the stock lists it scans (empty: all watchlists). It trades "
-          "only in accounts it is assigned to; start_strategy_test gives it its own account. "
-          "`kind` DAY creates a day-trading strategy: `definition` has markets, top_n, "
+          "definition: buy_all (all must hold), sell_any (any one sells), stop_pct. It trades "
+          "only in accounts it is assigned to, and buys only the stocks each account chose "
+          "(its watchlists and morning scan picks, see get_account); start_strategy_test gives "
+          "it its own account. "
+          "`kind` DAY creates a day-trading strategy: `definition` has markets, "
           "bar_minutes, entry_from / entry_until (HH:MM), buy_all / sell_any rules on intraday "
           "indicators, a stop and a target (copy the shape from list_strategies' DAY "
           "definitions). Day strategies are paused until a test or the owner starts them.")
-    def create_strategy(name: str, definition: dict, reason: str,
-                        watchlist_ids: list[int] | None = None, kind: str = "INVESTING",
+    def create_strategy(name: str, definition: dict, reason: str, kind: str = "INVESTING",
                         token: str | None = None, summary: str | None = None) -> dict:
-        args = {"name": name, "definition": definition, "watchlist_ids": watchlist_ids,
-                "kind": kind, "reason": reason}
+        args = {"name": name, "definition": definition, "kind": kind, "reason": reason}
 
         def act(s) -> Outcome:
             st = strategies.create_strategy(s, name=name, definition=definition,
-                                            watchlist_ids=watchlist_ids or [],
                                             created_by=CLAUDE, reason=args["reason"],
                                             kind=kind.upper())
             rules = describe_rules(st.kind, st.definition)
             text = (f'Create strategy "{st.name}": {rules}; '
-                    f"{_watchlists_text(s, None)} · {_lock_text(s, st.id)}")  # Task 2 interim
+                    f"buys the stocks of the accounts it is assigned to · {_lock_text(s, st.id)}")
             return Outcome(Preview(text, {"rules": rules, "definition": st.definition}),
                            {"strategy_id": st.id})
 
         return jsonable(two_step(state, "create_strategy", args, token, summary, act))
 
-    @tool("Edit a strategy: its name, rules (`definition`) and/or `watchlist_ids`; leave out "
-          "what stays. Rules of a strategy that has traded (locked) cannot change: duplicate it "
-          "instead.")
+    @tool("Edit a strategy: its name and/or rules (`definition`); leave out what stays. Rules "
+          "of a strategy that has traded (locked) cannot change: duplicate it instead. The "
+          "stocks it buys are each account's choice (see get_account), not the strategy's.")
     def update_strategy(strategy_id: int, reason: str, name: str | None = None,
-                        definition: dict | None = None, watchlist_ids: list[int] | None = None,
+                        definition: dict | None = None,
                         token: str | None = None, summary: str | None = None) -> dict:
         args = {"strategy_id": strategy_id, "name": name, "definition": definition,
-                "watchlist_ids": watchlist_ids, "reason": reason}
+                "reason": reason}
 
         def act(s) -> Outcome:
             st = strategies.get_strategy(s, strategy_id)
             old_name, old_rules = st.name, describe_rules(st.kind, st.definition)
-            strategies.update_strategy(s, strategy_id, name=name, definition=definition,
-                                       watchlist_ids=watchlist_ids)
+            strategies.update_strategy(s, strategy_id, name=name, definition=definition)
             changes = []
             if st.name != old_name:
                 changes.append(f'rename to "{st.name}"')
@@ -566,7 +554,7 @@ def register_write_tools(server: MCPServer, state) -> None:
                 cash_text = f"{_money(rep.cash_cad)} + {_money(rep.cash_usd, 'USD')}"
             starter = rep.stocks == "BROADER"
             if rep.kind == "DAY":
-                scan = "scan picks + " if day_definition(st).use_scan else ""
+                scan = "scan picks + " if s.get(Account, rep.account_id).scan_on else ""
                 stock_text = f"{scan}watchlists" + (" + starter list" if starter else "")
             else:
                 stock_text = ("the strategy's stocks" + (" + the starter list (S&P 500 + TSX 60)"

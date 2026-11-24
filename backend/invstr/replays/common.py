@@ -46,12 +46,12 @@ from invstr.models import (
     Strategy,
     Symbol,
     Trade,
+    WatchlistItem,
 )
 from invstr.money import cash, px, qty_str
 from invstr.paper.cash import deposit
 from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
 from invstr.paper.valuation import fx_on_or_before
-from invstr.strategies import scanned_symbol_ids
 
 logger = logging.getLogger(__name__)
 
@@ -245,8 +245,9 @@ def make_replay_account(s: Session, *, strategy: Strategy, start: date, name: st
 
 
 def strategy_stocks(s: Session, st: Strategy) -> set[int]:
-    """The strategy's stocks: its watchlists, or every watchlist when none is picked."""
-    return scanned_symbol_ids(s, st)
+    """A replay's STRATEGY stock list: every watchlist's stocks (strategies have no watchlists
+    of their own any more; replays choose their stocks like accounts do in a later change)."""
+    return set(s.scalars(select(WatchlistItem.symbol_id)))
 
 
 def starter_stocks(s: Session, currencies: set[str],

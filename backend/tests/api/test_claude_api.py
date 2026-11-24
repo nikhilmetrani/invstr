@@ -64,9 +64,9 @@ def test_scorecard_empty(client):  # noqa: F811
 def test_scorecard_numbers(client):  # noqa: F811
     with db(client) as s:
         seed(s)
-        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF, watchlist_ids=[],
+        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF,
                                created_by="claude", reason="why")
-        theirs = create_strategy(s, name="Theirs", definition=SEED_RSI_DEF, watchlist_ids=[])
+        theirs = create_strategy(s, name="Theirs", definition=SEED_RSI_DEF)
         a = start_strategy_test(s, mine.id, today=MON)
         b = start_strategy_test(s, theirs.id, today=MON)
         s.commit()
@@ -85,9 +85,9 @@ def test_scorecard_numbers(client):  # noqa: F811
 
 def test_scorecard_strategies_only_test_accounts_and_mixed(client):  # noqa: F811
     with db(client) as s:
-        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF, watchlist_ids=[],
+        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF,
                                created_by="claude", reason="why")
-        theirs = create_strategy(s, name="Theirs", definition=SEED_RSI_DEF, watchlist_ids=[])
+        theirs = create_strategy(s, name="Theirs", definition=SEED_RSI_DEF)
         # account 1 (not a "Paper test" account) runs a Claude strategy: not listed
         s.add(AccountStrategy(account_id=1, strategy_id=mine.id))
         acc = start_strategy_test(s, mine.id, today=MON)
@@ -108,7 +108,7 @@ def test_views_carry_created_by_and_reason(client):  # noqa: F811
         pos = hold(s, sym, 10, "10")
         pos.created_by, pos.reason = "claude", "dip"
         sell(s, pos, "5")
-        create_strategy(s, name="C", definition=SEED_RSI_DEF, watchlist_ids=[],
+        create_strategy(s, name="C", definition=SEED_RSI_DEF,
                         created_by="claude", reason="because")
         s.commit()
     strat = next(r for r in client.get("/api/strategies").json() if r["name"] == "C")
@@ -149,7 +149,7 @@ def test_actions_api_filters_by_account_keeping_unscoped_rows(client):  # noqa: 
 
 def test_summary_marks_a_claude_test_account(client):  # noqa: F811
     with db(client) as s:
-        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF, watchlist_ids=[],
+        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF,
                                created_by="claude", reason="why")
         acc = start_strategy_test(s, mine.id, today=MON)
         s.commit()
@@ -166,7 +166,7 @@ def test_scorecard_ignores_day_and_replay_accounts(client):  # noqa: F811
         base = scorecard(s, MON)
         sym = symbol(s, "DDD")
         load_bars(s, sym, [bar(FRI, 12)])
-        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF, watchlist_ids=[],
+        mine = create_strategy(s, name="Mine", definition=SEED_RSI_DEF,
                                created_by="claude", reason="why")
         for kind in ("DAY", "REPLAY"):
             acc = create_account(s, f"X {kind}", kind=kind)

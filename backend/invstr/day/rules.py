@@ -101,9 +101,9 @@ class TargetSpec(BaseModel):
 
 
 class DayStrategyDef(BaseModel):
+    # Which stocks it watches is the account's choice (watchlists and morning scan picks);
+    # `markets` filters which of them it trades. Old `use_scan` / `top_n` keys are ignored.
     markets: list[Literal["US", "CA"]] = Field(min_length=1, max_length=2)
-    use_scan: bool = True
-    top_n: int = Field(20, ge=1, le=50)
     bar_minutes: Literal[1, 5] = 1
     entry_from: str = "09:35"
     entry_until: str = "15:30"

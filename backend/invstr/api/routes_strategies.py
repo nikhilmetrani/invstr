@@ -56,8 +56,7 @@ def _one(request, s, strategy_id: int) -> dict:
 @router.post("/strategies", status_code=201)
 def new_strategy(body: StrategyCreateBody, request: Request, s: SessionDep):
     try:
-        st = create_strategy(s, name=body.name, definition=body.definition,
-                             watchlist_ids=body.watchlist_ids, kind=body.kind)
+        st = create_strategy(s, name=body.name, definition=body.definition, kind=body.kind)
     except ValueError as e:
         s.rollback()
         raise HTTPException(422, str(e)) from e

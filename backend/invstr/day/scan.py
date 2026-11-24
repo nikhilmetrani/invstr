@@ -5,8 +5,9 @@ stocks in play, then ranks them by relative volume: opening-range relative volum
 volume of the first 5 minutes against the same window of up to SCAN_HISTORY_DAYS previous
 sessions) where those bars are already stored, else the scanner's own relative volume; a
 stock with neither keeps its scanner place after the others. The scan fetches no bars: the
-live loop fetches today's bars and history only for the stocks strategies keep. A strategy
-with both markets takes its top N by rank, US first on equal ranks.
+live loop fetches today's bars and history only for the stocks accounts keep. An account
+with the scan on takes the top N by rank of each market it scans (`account_stocks`); a day
+account watches its stocks in its strategies' markets.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from invstr.account_stocks import watchlist_symbols as account_watchlist_symbols
+from invstr.account_stocks import scan_symbols, stocks_for
 from invstr.calendar import exchange_open, session_open_ts
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.day.data import (
@@ -63,42 +64,35 @@ def day_strategies(s: Session, account_id: int | None = None) -> list[Strategy]:
         Strategy.archived.is_(False)).order_by(Strategy.id)))
 
 
-def watchlist_symbols(s: Session, st: Strategy) -> set[int]:
-    """Interim until Task 2 makes the day loop use each account's stocks: the watchlist stocks
-    of the accounts the strategy is assigned to, in its markets."""
-    currencies = {MARKET_CURRENCY[m] for m in definition(st).markets}
-    accounts = s.scalars(select(Account).join(
-        AccountStrategy, AccountStrategy.account_id == Account.id)
-        .where(AccountStrategy.strategy_id == st.id))
-    ids = set().union(*(account_watchlist_symbols(s, acc) for acc in accounts))
-    return {sym.id for sym in s.scalars(select(Symbol).where(Symbol.id.in_(ids)))
-            if sym.currency in currencies}
+def scanning_accounts(s: Session) -> list[Account]:
+    """Live (non-REPLAY) accounts with the morning scan on that are in use: at least one
+    active, unarchived strategy of the account's kind is assigned to it."""
+    in_use = (select(AccountStrategy.account_id)
+              .join(Strategy, Strategy.id == AccountStrategy.strategy_id)
+              .join(Account, Account.id == AccountStrategy.account_id)
+              .where(Strategy.kind == Account.kind, Strategy.active.is_(True),
+                     Strategy.archived.is_(False)))
+    return list(s.scalars(select(Account).where(
+        Account.kind.in_(("INVESTING", "DAY")), Account.scan_on.is_(True),
+        Account.id.in_(in_use)).order_by(Account.id)))
 
 
-def scan_picks(s: Session, day: date, strategies: list[Strategy] | None = None
-               ) -> dict[int, list[int]]:
-    """Strategy id -> its top N scanned symbol ids on `day`, for strategies using the scan."""
-    rows = list(s.scalars(select(DayScan).where(DayScan.date == day)))
-    out: dict[int, list[int]] = {}
-    for st in day_strategies(s) if strategies is None else strategies:
-        d = definition(st)
-        if not d.use_scan:
-            continue
-        mine = sorted((r for r in rows if r.market in d.markets),
-                      key=lambda r: (r.rank, d.markets.index(r.market)))
-        out[st.id] = [r.symbol_id for r in mine][:d.top_n]
-    return out
+def day_stocks(s: Session, account_id: int, day: date) -> set[int]:
+    """The stocks a day account's strategies may buy on `day`: its stocks (`stocks_for`) in
+    the markets of its active DAY strategies."""
+    currencies = {MARKET_CURRENCY[m] for st in day_strategies(s, account_id)
+                  for m in definition(st).markets}
+    ids = stocks_for(s, s.get(Account, account_id), day)
+    if not ids or not currencies:
+        return set()
+    return set(s.scalars(select(Symbol.id).where(Symbol.id.in_(ids),
+                                                 Symbol.currency.in_(currencies))))
 
 
 def watch_list(s: Session, account_id: int, day: date) -> list[int]:
-    """Symbol ids the account watches on `day`: each assigned active DAY strategy's scan top N
-    and watchlists, plus its OPEN positions and PENDING day orders."""
-    strategies = day_strategies(s, account_id)
-    picks = scan_picks(s, day, strategies)
-    ids: set[int] = set()
-    for st in strategies:
-        ids |= set(picks.get(st.id, [])) | watchlist_symbols(s, st)
-    return sorted(ids | held_symbols(s, account_id))
+    """Symbol ids the account watches on `day`: its stocks in its strategies' markets
+    (`day_stocks`), plus its OPEN positions and PENDING day orders."""
+    return sorted(day_stocks(s, account_id, day) | held_symbols(s, account_id))
 
 
 def held_symbols(s: Session, account_id: int) -> set[int]:
@@ -199,12 +193,11 @@ def _relative_volume(today: list[MinuteBar], history: dict[date, list[MinuteBar]
     return round(now / (sum(past) / len(past)), 2)
 
 
-def needed_markets(s: Session, day: date, strategies: list[Strategy] | None = None) -> list[str]:
-    """Markets open on `day` that an active assigned DAY strategy with use_scan needs."""
-    defs = [definition(st) for st in (day_strategies(s) if strategies is None else strategies)]
-    return [m for m in ("US", "CA")
-            if any(d.use_scan and m in d.markets for d in defs)
-            and exchange_open(MARKET_CURRENCY[m], day)]
+def needed_markets(s: Session, day: date) -> list[str]:
+    """Markets open on `day` that an account with the scan on (`scanning_accounts`, investing
+    or day) scans."""
+    wanted = {m for acc in scanning_accounts(s) for m in acc.scan_markets}
+    return [m for m in ("US", "CA") if m in wanted and exchange_open(MARKET_CURRENCY[m], day)]
 
 
 def _stored_relative_volume(s: Session, symbol_id: int | None, currency: str, day: date,
@@ -225,8 +218,7 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
     the ranked rows (replacing that day's rows for the market) and log one SCAN event, or a
     DATA event per market no source can scan. `at` is naive UTC. The scanner calls happen
     before any write; only flushes."""
-    strategies = day_strategies(s)
-    needed = needed_markets(s, day, strategies)
+    needed = needed_markets(s, day)
     markets = needed if markets is None else [m for m in needed if m in markets]
     scanned: dict[str, tuple[list[ScanHit], str]] = {}
     failed: dict[str, str] = {}
@@ -258,9 +250,9 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
 
     for m, err in failed.items():
         log(s, at=at, kind="DATA", text=f"Morning scan for {MARKET_LABEL[m]} stocks unavailable "
-                                        f"({err}); strategies use their watchlists only")
+                                        f"({err}); accounts use their watchlists only")
     if scanned:
-        picked = set().union(*scan_picks(s, day, strategies).values())
+        picked = set().union(*(scan_symbols(s, acc, day) for acc in scanning_accounts(s)))
         markets_of = {r.symbol_id: r.market for r in rows}
         counts = ", ".join(f"{MARKET_LABEL[m]} {sum(markets_of.get(i) == m for i in picked)}"
                            for m in scanned)

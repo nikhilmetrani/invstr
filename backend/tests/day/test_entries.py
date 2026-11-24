@@ -39,13 +39,13 @@ def day_strategy(s, name, *, above=50.0, sell_below=None, bar_minutes=1, entry=(
                  stop_pct=1.0):
     """Buys while the close is above `above` (stronger the further above); sells below
     `sell_below`."""
-    defn = {"markets": ["CA"], "use_scan": False, "bar_minutes": bar_minutes,
+    defn = {"markets": ["CA"], "bar_minutes": bar_minutes,
             "entry_from": entry[0], "entry_until": entry[1],
             "buy_all": [{"left": _close(), "op": "above", "right": _num(above)}],
             "sell_any": ([] if sell_below is None else
                          [{"left": _close(), "op": "below", "right": _num(sell_below)}]),
             "stop": {"kind": "PCT", "pct": stop_pct}, "target": {"kind": "R", "r": 2}}
-    return create_strategy(s, name=name, definition=defn, watchlist_ids=[], kind="DAY")
+    return create_strategy(s, name=name, definition=defn, kind="DAY")
 
 
 def auto_account(s, strategies, **settings):
@@ -58,10 +58,10 @@ def auto_account(s, strategies, **settings):
 class Feed:
     """Feeds minutes to run_minute: stores each bar and grows the day frames."""
 
-    def __init__(self, s, acc, syms, lists):
+    def __init__(self, s, acc, syms, stocks):
         self.s, self.acc, self.syms = s, acc, syms
         self.rows = {sym.id: [] for sym in syms}
-        self.lists = lists  # strategy id -> set of symbol ids
+        self.stocks = stocks  # the symbol ids the account's strategies may buy
 
     def minute(self, hhmm, prices: dict) -> list[DayEvent]:
         bars = {}
@@ -72,8 +72,7 @@ class Feed:
             bars[sym.id] = b
         ctx = MinuteContext(
             day_frames={sid: _frame(rows) for sid, rows in self.rows.items() if rows},
-            history={}, prev_close={}, scan={},
-            watchlists=self.lists, close_ts={sym.id: CLOSE for sym in self.syms},
+            history={}, prev_close={}, stocks={self.acc.id: self.stocks}, close_ts={sym.id: CLOSE for sym in self.syms},
             symbols={sym.id: sym for sym in self.syms})
         return run_minute(self.s, self.acc.id, minute=utc(hhmm), bars=bars,
                           watch=[sym.id for sym in self.syms], context=ctx)
@@ -110,7 +109,7 @@ def test_signal_places_a_risk_sized_bracket_that_fills_next_bar(s):
     st = day_strategy(s, "Above 50")
     acc = auto_account(s, [st])
     sym = symbol(s, "SHOP")
-    feed = Feed(s, acc, [sym], {st.id: {sym.id}})
+    feed = Feed(s, acc, [sym], {sym.id})
     feed.minute("10:00", {sym: 100.0})
     [order] = buys(s, acc)
     assert (order.strategy_id, order.status, order.fill_after) == (st.id, "PENDING", utc("10:01"))
@@ -127,7 +126,7 @@ def test_no_auto_trade_no_buys(s):
     acc = auto_account(s, [st])
     update_account(s, acc.id, auto_trade=False)
     sym = symbol(s, "SHOP")
-    Feed(s, acc, [sym], {st.id: {sym.id}}).minute("10:00", {sym: 100.0})
+    Feed(s, acc, [sym], {sym.id}).minute("10:00", {sym: 100.0})
     assert buys(s, acc) == []
 
 
@@ -135,15 +134,24 @@ def test_only_listed_stocks_are_bought(s):
     st = day_strategy(s, "Above 50")
     acc = auto_account(s, [st])
     shop, ry = symbol(s, "SHOP"), symbol(s, "RY")
-    Feed(s, acc, [shop, ry], {st.id: {shop.id}}).minute("10:00", {shop: 100.0, ry: 100.0})
+    Feed(s, acc, [shop, ry], {shop.id}).minute("10:00", {shop: 100.0, ry: 100.0})
     assert [o.symbol_id for o in buys(s, acc)] == [shop.id]
+
+
+def test_a_strategy_buys_only_the_accounts_stocks_in_its_markets(s):
+    st = day_strategy(s, "Above 50")  # CA
+    acc = auto_account(s, [st])
+    shop, aapl = symbol(s, "SHOP"), symbol(s, "AAPL", "USD")
+    Feed(s, acc, [shop, aapl], {shop.id, aapl.id}).minute("10:00", {shop: 100.0, aapl: 100.0})
+    assert [o.symbol_id for o in buys(s, acc)] == [shop.id]
+    assert skips(s, acc) == []
 
 
 def test_one_buy_per_stock_per_strategy_per_day(s):
     st = day_strategy(s, "Above 50", stop_pct=5)
     acc = auto_account(s, [st])
     sym = symbol(s, "SHOP")
-    feed = Feed(s, acc, [sym], {st.id: {sym.id}})
+    feed = Feed(s, acc, [sym], {sym.id})
     feed.minute("10:00", {sym: 100.0})
     feed.minute("10:01", {sym: 100.0})  # fills
     [order] = buys(s, acc)
@@ -159,7 +167,7 @@ def test_stronger_strategy_first_second_refused_at_max_open(s):
     strong = day_strategy(s, "Above 50", above=50.0)  # 100 is 100% above
     acc = auto_account(s, [weak, strong], max_open_positions=1)
     sym = symbol(s, "SHOP")
-    Feed(s, acc, [sym], {weak.id: {sym.id}, strong.id: {sym.id}}).minute("10:00", {sym: 100.0})
+    Feed(s, acc, [sym], {sym.id}).minute("10:00", {sym: 100.0})
     [order] = buys(s, acc)
     assert order.strategy_id == strong.id
     assert skips(s, acc) == ["Skipped SHOP: 1 open would be exceeded"]
@@ -170,8 +178,7 @@ def test_ties_break_by_strategy_then_symbol(s):
     b = day_strategy(s, "B", above=50.0)
     acc = auto_account(s, [b, a], max_open_positions=1)
     shop, ry = symbol(s, "SHOP"), symbol(s, "RY")
-    lists = {a.id: {shop.id, ry.id}, b.id: {shop.id, ry.id}}
-    Feed(s, acc, [ry, shop], lists).minute("10:00", {shop: 100.0, ry: 100.0})
+    Feed(s, acc, [ry, shop], {shop.id, ry.id}).minute("10:00", {shop: 100.0, ry: 100.0})
     [order] = buys(s, acc)
     assert (order.strategy_id, order.symbol_id) == (min(a.id, b.id), min(shop.id, ry.id))
 
@@ -180,7 +187,7 @@ def test_repeated_skip_is_logged_once(s):
     st = day_strategy(s, "Above 50")
     acc = auto_account(s, [st], max_open_positions=1)
     shop, ry = symbol(s, "SHOP"), symbol(s, "RY")
-    feed = Feed(s, acc, [shop, ry], {st.id: {shop.id, ry.id}})
+    feed = Feed(s, acc, [shop, ry], {shop.id, ry.id})
     feed.until("10:00", "10:05", {shop: 100.0, ry: 99.0})
     assert skips(s, acc) == ["Skipped RY: 1 open would be exceeded"]
 
@@ -189,7 +196,7 @@ def test_five_minute_strategy_ignores_intermediate_minutes(s):
     st = day_strategy(s, "Above 50 (5 min)", bar_minutes=5)
     acc = auto_account(s, [st])
     sym = symbol(s, "SHOP")
-    feed = Feed(s, acc, [sym], {st.id: {sym.id}})
+    feed = Feed(s, acc, [sym], {sym.id})
     for hhmm in ("09:40", "09:41", "09:42", "09:43"):
         feed.minute(hhmm, {sym: 100.0})
         assert buys(s, acc) == []
@@ -202,14 +209,14 @@ def test_outside_the_entry_window_no_buy(s):
     st = day_strategy(s, "Late", entry=("11:00", "12:00"))
     acc = auto_account(s, [st])
     sym = symbol(s, "SHOP")
-    feed = Feed(s, acc, [sym], {st.id: {sym.id}})
+    feed = Feed(s, acc, [sym], {sym.id})
     feed.minute("10:59", {sym: 100.0})
     assert buys(s, acc) == []
     feed.minute("11:00", {sym: 100.0})
     assert len(buys(s, acc)) == 1
     st2 = day_strategy(s, "Early", entry=("09:35", "10:00"))
     acc2 = auto_account(s, [st2], name="Day 2")
-    Feed(s, acc2, [sym], {st2.id: {sym.id}}).minute("10:01", {sym: 100.0})
+    Feed(s, acc2, [sym], {sym.id}).minute("10:01", {sym: 100.0})
     assert buys(s, acc2) == []
 
 
@@ -219,7 +226,7 @@ def test_sell_rule_sells_only_that_strategys_position(s):
     sym = symbol(s, "SHOP")
     manual = bought(s, acc, sym, at="09:50", fill="09:51", shares="5")  # no strategy
     manual.stop_price = Decimal(50)
-    feed = Feed(s, acc, [sym], {seller.id: {sym.id}})
+    feed = Feed(s, acc, [sym], {sym.id})
     feed.minute("10:00", {sym: 100.0})
     feed.minute("10:01", {sym: 100.0})
     [order] = buys(s, acc, strategy_id=seller.id)
@@ -238,13 +245,13 @@ def test_paused_strategy_does_not_buy_but_its_stop_still_works(s):
     st = day_strategy(s, "Above 50")
     acc = auto_account(s, [st])
     sym = symbol(s, "SHOP")
-    feed = Feed(s, acc, [sym], {st.id: {sym.id}})
+    feed = Feed(s, acc, [sym], {sym.id})
     feed.minute("10:00", {sym: 100.0})
     feed.minute("10:01", {sym: 100.0})
     [order] = buys(s, acc)
     update_strategy(s, st.id, active=False)
     other = symbol(s, "RY")
-    feed2 = Feed(s, acc, [sym, other], {st.id: {sym.id, other.id}})
+    feed2 = Feed(s, acc, [sym, other], {sym.id, other.id})
     feed2.rows[sym.id] = feed.rows[sym.id]
     feed2.minute("10:02", {other: 100.0, sym: 98.0})  # stop at ~99.05 hit
     assert s.get(Position, order.position_id).status == "CLOSED"
@@ -258,7 +265,7 @@ def test_daily_loss_by_open_losses_logs_one_limit_event_and_stops_buys(s):
     bought(s, acc, shop, shares="200")  # manual, 1% stop at ~99.05
     pos = s.scalars(select(Position).where(Position.account_id == acc.id)).one()
     pos.stop_price = Decimal(50)  # keep it open
-    feed = Feed(s, acc, [shop, ry], {st.id: {ry.id}})
+    feed = Feed(s, acc, [shop, ry], {ry.id})
     feed.until("10:30", "10:35", {shop: 97.0, ry: 100.0})  # open P&L -610 < -500
     limit = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "LIMIT"))]
     assert limit == ["Daily loss limit reached (C$610 of C$500): no new buys today"]
@@ -273,7 +280,7 @@ def test_daily_loss_also_sell_sells_everything_next_bar(s):
     p2 = bought(s, acc, ry, at="10:02", fill="10:03", shares="100")
     for p in (p1, p2):
         p.stop_price = Decimal(50)
-    feed = Feed(s, acc, [shop, ry], {})
+    feed = Feed(s, acc, [shop, ry], set())
     feed.minute("10:30", {shop: 97.0, ry: 97.0})  # -305 each = -610
     sells = list(s.scalars(select(DayOrder).where(DayOrder.side == "SELL")))
     assert sorted(o.position_id for o in sells) == sorted([p1.id, p2.id])
@@ -292,7 +299,7 @@ def test_no_buy_on_the_last_minute(s):
     st = day_strategy(s, "Above 50", entry=("09:35", "15:59"))
     acc = auto_account(s, [st], no_buys_after="16:00")
     sym = symbol(s, "SHOP")
-    Feed(s, acc, [sym], {st.id: {sym.id}}).minute("15:59", {sym: 100.0})
+    Feed(s, acc, [sym], {sym.id}).minute("15:59", {sym: 100.0})
     assert buys(s, acc) == []
 
 
@@ -316,7 +323,7 @@ def test_no_rate_blocks_buys_with_one_data_event_and_exits_still_run(s):
     s.add(CashEntry(account_id=acc.id, date=MON, currency="USD", amount=Decimal(25000),
                     kind="DEPOSIT"))  # USD held, no USD/CAD rate stored
     s.flush()
-    feed = Feed(s, acc, [sym], {st.id: {sym.id}})
+    feed = Feed(s, acc, [sym], {sym.id})
     feed.until("10:00", "10:03", {sym: 100.0})
     data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA"))]
     assert data == ["No USD/CAD rate yet: the daily loss can't be checked, no new buys"]
@@ -332,7 +339,7 @@ def test_loss_limit_cancels_pending_buys(s):
     pos.stop_price = Decimal(50)
     pending = place_bracket(s, acc.id, bracket(ry, shares="1"), at=utc("10:29"))
     assert pending.fill_after == utc("10:30")
-    Feed(s, acc, [shop], {}).minute("10:30", {shop: 97.0})  # RY has no bar this minute
+    Feed(s, acc, [shop], set()).minute("10:30", {shop: 97.0})  # RY has no bar this minute
     assert (pending.status, pending.note) == ("CANCELLED", "daily loss limit reached")
     assert "Cancelled RY buy 1: daily loss limit reached" in events(s, acc)
 
@@ -342,6 +349,6 @@ def test_usd_account_without_rate_runs_a_minute_without_error(s):
     st = day_strategy(s, "Above 50")
     acc = auto_account(s, [st], usd=25000)
     sym = symbol(s, "SHOP")
-    events_ = Feed(s, acc, [sym], {st.id: {sym.id}}).minute("10:00", {sym: 100.0})
+    events_ = Feed(s, acc, [sym], {sym.id}).minute("10:00", {sym: 100.0})
     assert [e.kind for e in events_] == ["DATA"]
     assert buys(s, acc) == []

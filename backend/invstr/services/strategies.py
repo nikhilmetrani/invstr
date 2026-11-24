@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
+from invstr.account_stocks import watchlist_symbols
 from invstr.accounts import (
     create_account,
     set_account_strategies,
@@ -45,19 +46,26 @@ def _trades(s, *where) -> list[Trade]:
                           .where(*where).order_by(Trade.id)))
 
 
+def _account_stocks(s, acc: Account) -> dict:
+    """An account the strategy is assigned to, with the stocks it may buy: its watchlist stocks
+    (`stocks`) and whether its morning scan adds picks (`scan_on`, up to `scan_top_n` a
+    market)."""
+    return {"id": acc.id, "name": acc.name, "stocks": len(watchlist_symbols(s, acc)),
+            "scan_on": acc.scan_on, "scan_top_n": acc.scan_top_n}
+
+
 def strategy_row(s, st: Strategy, today: date) -> dict:
-    accounts = s.execute(
-        select(Account.id, Account.name).join(AccountStrategy, AccountStrategy.account_id == Account.id)
+    accounts = s.scalars(
+        select(Account).join(AccountStrategy, AccountStrategy.account_id == Account.id)
         .where(AccountStrategy.strategy_id == st.id, Account.kind != "REPLAY")
         .order_by(Account.id)).all()
     live = Position.account_id.in_(select(Account.id).where(Account.kind != "REPLAY"))
     open_pos = list(s.scalars(select(Position).where(
         Position.strategy_id == st.id, Position.status == "OPEN", live)))
     row = {"id": st.id, "name": st.name, "kind": st.kind, "definition": st.definition,
-            "watchlist_ids": [],  # interim until Task 2 drops it
             "active": st.active, "archived": st.archived,
             "locked": is_locked(s, st.id), "created_by": st.created_by, "reason": st.reason,
-            "accounts": [{"id": i, "name": n} for i, n in accounts],
+            "accounts": [_account_stocks(s, acc) for acc in accounts],
             "stats": trade_stats(_trades(s, Position.strategy_id == st.id, live)),
             "open_value_cad": _open_value_cad(s, open_pos, today)}
     if st.kind == "DAY":

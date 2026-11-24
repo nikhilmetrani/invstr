@@ -2,6 +2,8 @@ from datetime import date, datetime
 
 import pytest
 
+from invstr.account_stocks import stocks_for
+from invstr.accounts import update_account
 from invstr.calendar import TORONTO
 from invstr.engine.signals import (
     NO_ROOM,
@@ -11,7 +13,7 @@ from invstr.engine.signals import (
     suggest,
     visible_signals,
 )
-from invstr.models import Account, AccountStrategy, Signal, Watchlist, WatchlistItem
+from invstr.models import Account, AccountStrategy, DayScan, Signal, Watchlist, WatchlistItem
 from invstr.money import D
 from invstr.paper.cash import deposit
 from invstr.paper.orders import OrderRequest, place_order
@@ -26,14 +28,13 @@ RISE = [50 + i for i in range(40)]
 
 @pytest.fixture(autouse=True)
 def account_one(s):
-    s.add(Account(id=1, name="Paper account"))
+    s.add(Account(id=1, name="Paper account", watchlists_all=True))
     s.flush()
 
 
-def mk(s, name, *, stop=None, lists=(), active=True, archived=False):
+def mk(s, name, *, stop=None, active=True, archived=False):
     st = strategy(s, name)
     st.definition = {**SEED_RSI_DEF, **({"stop_pct": stop} if stop else {})}
-    st.watchlist_ids = list(lists)
     st.active, st.archived = active, archived
     s.flush()
     assign(s, st)  # unassigned strategies generate no buys
@@ -177,3 +178,26 @@ def test_unassigned_strategy_generates_no_buys(s):
     st = strategy(s, "nobody uses me")  # not assigned to any account
     _, d = stock(s, "AAA", [100 - i for i in range(40)], wl)
     assert [x for x in generate_signals(s, d, late=False) if x.strategy_id == st.id] == []
+
+
+def test_buy_candidates_are_the_union_of_the_assigned_accounts_stocks(s):
+    a_list, b_list, unused = wlist(s, "A"), wlist(s, "B"), wlist(s, "Unused")
+    a_sym, d = stock(s, "AAA", FALL, a_list)
+    b_sym, _ = stock(s, "BBB", FALL, b_list)
+    stock(s, "UUU", FALL, unused)  # on no assigned account's lists
+    pick = symbol(s, "PIK")  # a morning scan pick of the second account, on no watchlist
+    load_bars(s, pick, make_bars(START, FALL))
+    s.add(DayScan(date=d, market="CA", symbol_id=pick.id, rank=1, source="ibkr"))
+    s.add(Account(id=2, name="Second"))
+    replay = Account(id=3, name="Replay", kind="REPLAY", watchlists_all=True)
+    s.add(replay)
+    s.flush()
+    update_account(s, 1, watchlists_all=False, watchlist_ids=[a_list.id])
+    update_account(s, 2, watchlist_ids=[b_list.id], scan_on=True, scan_markets=["CA"])
+    st = mk(s, "both")
+    s.add(AccountStrategy(account_id=2, strategy_id=st.id))
+    s.add(AccountStrategy(account_id=3, strategy_id=st.id))  # a replay's isn't live use
+    s.flush()
+    assert stocks_for(s, s.get(Account, 2), d) == {b_sym.id, pick.id}
+    buys = {g.symbol_id for g in generate_signals(s, d, late=False) if g.side == "BUY"}
+    assert buys == {a_sym.id, b_sym.id, pick.id}

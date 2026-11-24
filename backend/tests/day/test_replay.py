@@ -24,7 +24,6 @@ from invstr.day.replay import (
     replay_day,
     replay_result,
     run_replay,
-    start_replay,
 )
 from invstr.day.scan import previous_sessions
 from invstr.db import make_session_factory
@@ -92,23 +91,41 @@ def rates(s):
     s.flush()
 
 
-def day_strategy(s, wl, *, use_scan=False, markets=("CA", "US"), top_n=20, name="Above 101",
+SCANS: dict[int, int] = {}  # strategy id -> top N, for the strategies made here to scan
+
+
+@pytest.fixture(autouse=True)
+def _forget_scans():
+    SCANS.clear()
+
+
+def start_replay(s, strategy_id, **kw):
+    """`replay.start_replay`, scanning (with its top N) only for the strategies `day_strategy`
+    made with `scan`: the replay's account holds the scan choice, not the strategy."""
+    kw.setdefault("scan_on", strategy_id in SCANS)
+    if strategy_id in SCANS:
+        kw.setdefault("scan_top_n", SCANS[strategy_id])
+    return replay.start_replay(s, strategy_id, **kw)
+
+
+def day_strategy(s, *, scan=False, markets=("CA", "US"), top_n=20, name="Above 101",
                  entry_from="09:35"):
-    defn = {"markets": list(markets), "use_scan": use_scan, "top_n": top_n,
-            "entry_from": entry_from,
+    defn = {"markets": list(markets), "entry_from": entry_from,
             "buy_all": [{"left": {"kind": "indicator", "indicator": "close"}, "op": "above",
                          "right": {"kind": "number", "value": 101}}],
             "stop": {"kind": "PCT", "pct": 1}, "target": {"kind": "PCT", "pct": 1.5}}
-    return create_strategy(s, name=name, definition=defn,
-                           watchlist_ids=[wl.id] if wl else [], kind="DAY")
+    st = create_strategy(s, name=name, definition=defn, kind="DAY")
+    if scan:
+        SCANS[st.id] = top_n
+    return st
 
 
 def setup(sf):
     with sf() as s:
         rates(s)
         shop, aapl = symbol(s, "SHOP", "CAD"), symbol(s, "AAPL", "USD")
-        wl = watchlist(s, "Day", [shop, aapl])
-        st = day_strategy(s, wl)
+        watchlist(s, "Day", [shop, aapl])  # replays buy from every watchlist by default
+        st = day_strategy(s)
         s.commit()
         return st.id
 
@@ -222,7 +239,7 @@ def test_second_replay_refused_while_one_is_queued_or_running(sf):
 def test_bad_requests_refused(sf):
     st_id = setup(sf)
     with sf() as s:
-        invest = create_strategy(s, name="Invest", watchlist_ids=[], definition=SEED_RSI_DEF)
+        invest = create_strategy(s, name="Invest", definition=SEED_RSI_DEF)
         with pytest.raises(ValueError, match="day-trading"):
             start_replay(s, invest.id, today=TODAY)
         for days in (0, 61):
@@ -368,10 +385,10 @@ def scan_setup(sf, top_n=1, entry_from="09:35"):
             store_daily(s, sym, history(d) + [today_row])
             syms[t] = sym.id
         on_wl = symbol(s, "ON_WL", "USD")
-        wl = watchlist(s, "WL", [on_wl])
+        watchlist(s, "WL", [on_wl])
         s.add(DayScan(date=date(2026, 11, 2), market="US", symbol_id=syms["GAP"], rank=1,
                       source="ibkr", reason="x"))
-        st = day_strategy(s, wl, use_scan=True, markets=("US",), top_n=top_n, name="Scan",
+        st = day_strategy(s, scan=True, markets=("US",), top_n=top_n, name="Scan",
                           entry_from=entry_from)
         s.commit()
         return st.id, syms
@@ -692,7 +709,7 @@ def test_app_start_fails_a_replay_left_running(tmp_path):
     app = create_app(config, sources=[], start_jobs=False, clock=lambda: OUTSIDE_HOURS)
     sf = app.state.session_factory
     with sf() as s:
-        st = day_strategy(s, None, name="Any")
+        st = day_strategy(s, name="Any")
         rep = start_replay(s, st.id, days=3, today=TODAY)
         rep.status = "RUNNING"
         s.commit()
@@ -828,7 +845,8 @@ def test_bad_strategy_marks_the_replay_failed(sf):
 def test_missing_rate_fails_the_replay(sf):
     with sf() as s:
         shop = symbol(s, "SHOP", "CAD")
-        st = day_strategy(s, watchlist(s, "Day", [shop]))
+        watchlist(s, "Day", [shop])
+        st = day_strategy(s)
         rep = start_replay(s, st.id, days=3, today=TODAY)
         s.commit()
         rep_id = rep.id
@@ -916,7 +934,7 @@ def test_a_replay_does_not_lock_the_rules_and_the_strategy_can_be_replayed_again
         assert trades_of(s, acc)  # the replay traded
         assert not is_locked(s, st_id)
         defn = dict(s.get(replay.Strategy, st_id).definition)
-        defn["top_n"] = 5
+        defn["entry_until"] = "15:00"
         update_strategy(s, st_id, definition=defn)  # tweak...
         rep2 = start_replay(s, st_id, days=3, today=TODAY, sources=[src])  # ...and replay
         s.commit()
@@ -1018,7 +1036,7 @@ def test_scan_replay_with_the_strategys_stocks_ranks_only_those(sf, monkeypatch)
 def test_default_stock_list(sf):
     st_id = setup(sf)
     with sf() as s:
-        scan_st = day_strategy(s, None, use_scan=True, name="Scanner")
+        scan_st = day_strategy(s, scan=True, name="Scanner")
         rep = start_replay(s, scan_st.id, days=3, today=TODAY)
         assert (rep.kind, rep.stocks) == ("DAY", "BROADER")
         rep.status = "DONE"
@@ -1051,3 +1069,30 @@ def test_non_scan_broader_watches_the_starter_list(sf, monkeypatch):
         # the starter stock is never added to a watchlist
         newco = s.scalar(select(Symbol.id).where(Symbol.ticker == "NEWCO"))
         assert s.scalar(select(WatchlistItem).where(WatchlistItem.symbol_id == newco)) is None
+
+
+def test_the_replay_account_holds_the_stock_choice(sf):
+    with sf() as s:
+        st = day_strategy(s, markets=("US",))
+        wl = watchlist(s, "Picked", [])
+        src = create_account(s, "Source", kind="DAY")
+        update_account(s, src.id, watchlists_all=False, watchlist_ids=[wl.id], scan_on=False,
+                       scan_top_n=7)
+        choice = ("watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n")
+        rep = replay.start_replay(s, st.id, days=3, today=TODAY, account_id=src.id)
+        acc = s.get(Account, rep.account_id)
+        assert [getattr(acc, k) for k in choice] == [False, [wl.id], False, ["US"], 7]
+        assert rep.stocks == "STRATEGY"  # no scan
+        rep.status = "DONE"
+        rep = replay.start_replay(s, st.id, days=3, today=TODAY)  # no settings account
+        acc = s.get(Account, rep.account_id)
+        assert [getattr(acc, k) for k in choice] == [True, [], True, ["US"], 20]
+        assert rep.stocks == "BROADER"
+        rep.status = "DONE"
+        rep = replay.start_replay(s, st.id, days=3, today=TODAY, account_id=src.id,
+                                  scan_on=True, scan_top_n=3)
+        acc = s.get(Account, rep.account_id)
+        assert (acc.scan_on, acc.scan_top_n) == (True, 3)
+        rep.status = "DONE"
+        with pytest.raises(ValueError, match="scan_top_n"):
+            replay.start_replay(s, st.id, days=3, today=TODAY, scan_top_n=0)

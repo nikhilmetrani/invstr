@@ -23,9 +23,8 @@ def sf(engine):
     return make_session_factory(engine)
 
 
-def invest_strategy(s, wl_ids=(), name="Close above"):
-    return create_strategy(s, name=name, definition=SEED_RSI_DEF,
-                           watchlist_ids=list(wl_ids))
+def invest_strategy(s, name="Close above"):
+    return create_strategy(s, name=name, definition=SEED_RSI_DEF)
 
 
 def queued(s, st, **kw):
@@ -70,7 +69,7 @@ def test_make_replay_account_settings_must_match_the_kind(s):
 
 
 def test_make_replay_account_copies_day_settings(s):
-    st = create_strategy(s, name="D", kind="DAY", watchlist_ids=[], definition={
+    st = create_strategy(s, name="D", kind="DAY", definition={
         "markets": ["US"], "buy_all": [{"left": {"kind": "indicator", "indicator": "close"},
                                         "op": "above", "right": {"kind": "number", "value": 1}}],
         "stop": {"kind": "PCT", "pct": 1}, "target": {"kind": "PCT", "pct": 1.5}})
@@ -85,9 +84,10 @@ def test_strategy_and_starter_stocks(s, monkeypatch):
     monkeypatch.setattr(common, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ"),
                                                  ("NEWCA", "CAD", "TSE")])
     a, b = symbol(s, "AAA", "USD"), symbol(s, "BBB", "CAD")
-    wl = watchlist(s, "One", [a])
+    watchlist(s, "One", [a])
     watchlist(s, "Two", [b])
-    assert common.strategy_stocks(s, invest_strategy(s, [wl.id])) == {a.id, b.id}  # interim: all
+    # until replays choose their stocks: every watchlist's
+    assert common.strategy_stocks(s, invest_strategy(s)) == {a.id, b.id}
     ids = common.starter_stocks(s, {"USD"})
     newco = s.scalar(select(Symbol).where(Symbol.ticker == "NEWCO"))
     assert ids == {newco.id}

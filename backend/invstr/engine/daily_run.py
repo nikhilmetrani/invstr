@@ -27,11 +27,13 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from invstr.account_stocks import scan_stored, scan_symbols
 from invstr.accounts import list_accounts
-from invstr.calendar import is_run_day, latest_completed_session, run_days
+from invstr.calendar import exchange_open, is_run_day, latest_completed_session, run_days
 from invstr.data.breaker import ibkr_tripped, with_ibkr_breaker
 from invstr.data.store import ensure_bars, ensure_fx, last_close_on_or_before
 from invstr.data.types import BarSource
+from invstr.day.scan import MARKET_CURRENCY, scanning_accounts
 from invstr.engine.signals import generate_signals, universe
 from invstr.models import Account, Bar, Order, Position, Run, Symbol
 from invstr.paper.autotrade import auto_trade
@@ -79,9 +81,32 @@ def _utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def _day_symbols(s: Session) -> list[Symbol]:
-    """Universe (watchlists) + symbols of open positions + symbols of pending orders."""
+def _scan_accounts(s: Session) -> list[Account]:
+    """Investing accounts using a morning scan (their picks join the day's stocks)."""
+    return [acc for acc in scanning_accounts(s) if acc.kind == "INVESTING"]
+
+
+def _scan_picks(s: Session, d: date) -> set[int]:
+    """The stored morning scan picks of `d` that investing accounts with the scan on use."""
+    return set().union(*(scan_symbols(s, acc, d) for acc in _scan_accounts(s)))
+
+
+def _no_scan_note(s: Session, d: date) -> str | None:
+    """The run note when an investing account scans a market open on `d` and no morning scan
+    of `d` is stored for its markets: that day it buys from its watchlists only."""
+    for acc in _scan_accounts(s):
+        markets = [m for m in acc.scan_markets if exchange_open(MARKET_CURRENCY[m], d)]
+        if markets and not scan_stored(s, d, markets):
+            return f"No morning scan stored for {d.isoformat()}; watchlists only"
+    return None
+
+
+def _day_symbols(s: Session, d: date | None = None) -> list[Symbol]:
+    """Universe (watchlists) + symbols of open positions + symbols of pending orders, and with
+    `d` that day's scan picks of investing accounts with the scan on."""
     ids = {sym.id for sym in universe(s)}
+    if d is not None:
+        ids |= _scan_picks(s, d)
     live = select(Account.id).where(Account.kind != "REPLAY")  # replays fetch their own
     ids |= set(s.scalars(select(Position.symbol_id).where(
         Position.status == "OPEN", Position.account_id.in_(live))))
@@ -162,7 +187,17 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
         missing: list[str] = []
         flagged = _flagged_earlier(s, d)
         changed: list[Symbol] = []
-        for sym in _day_symbols(s):
+        # Scan picks nothing else needs: fetched without making the day PARTIAL, and those
+        # with no stored bar yet through the backfill (full history) after the others.
+        base = {sym.id for sym in _day_symbols(s)}
+        symbols = _day_symbols(s, d)
+        pick_ids = {sym.id for sym in symbols} - base
+        new_picks = [sym for sym in symbols if sym.id in pick_ids and s.scalar(
+            select(Bar.date).where(Bar.symbol_id == sym.id).limit(1)) is None]
+        no_price: list[str] = []
+        for sym in symbols:
+            if sym in new_picks:
+                continue
             r = ensure_bars(s, sym, d, sources)
             entry = {"symbol": sym.ticker,
                      "source": r.source or (None if r.missing else "cache")}
@@ -175,7 +210,14 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             s.commit()  # bars and any split adjustment of positions together
             used.append(entry)
             if r.missing:
-                missing.append(sym.ticker)
+                (no_price if sym.id in pick_ids else missing).append(sym.ticker)
+        if new_picks:
+            no_price += backfill_bars(s, new_picks, d, sources)
+            s.commit()
+        if no_price:
+            notes.append(f"no prices for scan picks: {', '.join(no_price)}")
+        if (note := _no_scan_note(s, d)) is not None:
+            notes.append(note)
 
         if ibkr_tripped(sources):
             notes.append(IBKR_FALLBACK_NOTE)

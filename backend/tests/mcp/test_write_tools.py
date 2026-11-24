@@ -235,11 +235,25 @@ def test_locked_strategy_rule_edit_refused_in_preview(app, wserver):
     assert "rename to \"Renamed\"" in p["summary"]
 
 
+def test_strategy_tools_ignore_watchlists(app, wserver):
+    """Strategies have no watchlists; a stale `watchlist_ids` is dropped by the SDK (unknown
+    arguments are ignored), so the change is the same as without it."""
+    args = {"name": "Deep dips", "definition": NEW_DEF, "reason": "buy deeper dips"}
+    assert (preview(wserver, "create_strategy", watchlist_ids=[99], **args)["summary"]
+            == preview(wserver, "create_strategy", **args)["summary"])
+    with app.state.session_factory() as s:
+        sid = s.scalar(select(Strategy.id).order_by(Strategy.id))
+    err, msg = call(wserver, "update_strategy", strategy_id=sid, watchlist_ids=[1],
+                    reason="narrow")
+    assert err and msg.endswith("nothing would change")
+
+
 def test_create_strategy_attributed(app, wserver):
     args = {"name": "Deep dips", "definition": NEW_DEF, "reason": "buy deeper dips"}
     p = preview(wserver, "create_strategy", **args)
     assert p["summary"] == ('Create strategy "Deep dips": Buy when RSI 14 < 25 · Sell when '
-                            'RSI 14 > 75 · Stop 8%; scans all watchlists · rules editable (it has not traded).')
+                            'RSI 14 > 75 · Stop 8%; buys the stocks of the accounts it is assigned to · '
+                            'rules editable (it has not traded).')
     assert count(app, Strategy, Strategy.name == "Deep dips") == 0
     err, out = confirm_call(wserver, "create_strategy", p, **args)
     assert not err and out["applied"]

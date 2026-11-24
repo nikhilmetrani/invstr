@@ -276,10 +276,13 @@ def test_strategy_listing_by_kind(client):
 def test_create_day_strategy_through_the_api(client):
     src = client.get("/api/strategies?kind=DAY").json()[0]
     r = client.post("/api/strategies", json={"name": "Mine", "kind": "DAY",
-                                             "definition": src["definition"],
-                                             "watchlist_ids": []})
+                                             "definition": src["definition"]})
     assert r.status_code == 201, r.text
     assert r.json()["kind"] == "DAY" and r.json()["rules_text"]
+    assert "use_scan" not in r.json()["definition"] and "top_n" not in r.json()["definition"]
+    old = {**src["definition"], "use_scan": False, "top_n": 5}  # old keys are dropped
+    r = client.post("/api/strategies", json={"name": "Old", "kind": "DAY", "definition": old})
+    assert r.status_code == 201 and r.json()["definition"] == src["definition"]
     bad = client.post("/api/strategies", json={"name": "Bad", "kind": "DAY",
                                                "definition": {"buy_all": []}})
     assert bad.status_code == 422

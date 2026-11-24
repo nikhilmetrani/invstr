@@ -18,8 +18,6 @@ from invstr.models import (
     Signal,
     SignalAction,
     Strategy,
-    Watchlist,
-    WatchlistItem,
 )
 from invstr.strategy.rules import StrategyDef
 
@@ -86,31 +84,14 @@ def _normalized(definition: dict, kind: str = "INVESTING") -> dict:
         return definition
 
 
-def _clean_watchlists(s: Session, ids) -> list[int]:
-    ids = list(dict.fromkeys(int(i) for i in ids))
-    if ids:
-        known = set(s.scalars(select(Watchlist.id).where(Watchlist.id.in_(ids))))
-        missing = [i for i in ids if i not in known]
-        if missing:
-            raise ValueError(f"unknown watchlist ids: {missing}")
-    return ids
-
-
-def scanned_symbol_ids(s: Session, st: Strategy) -> set[int]:
-    """Interim until accounts' stocks drive signals: every watchlist's symbols."""
-    return set(s.scalars(select(WatchlistItem.symbol_id)))
-
-
 def _clean_reason(reason: str | None) -> str | None:
     if reason is not None and len(reason) > MAX_REASON:
         raise ValueError(f"reason can be at most {MAX_REASON} characters")
     return reason
 
 
-def create_strategy(s: Session, *, name: str, definition: dict,
-                    watchlist_ids: list[int], created_by: str | None = None,
+def create_strategy(s: Session, *, name: str, definition: dict, created_by: str | None = None,
                     reason: str | None = None, kind: str = "INVESTING") -> Strategy:
-    _clean_watchlists(s, watchlist_ids)  # interim: still validated, no longer stored
     st = Strategy(name=_clean_name(s, name), definition=clean_definition(definition, kind),
                   kind=kind, active=True, archived=False,
                   created_by=created_by, reason=_clean_reason(reason))
@@ -120,8 +101,7 @@ def create_strategy(s: Session, *, name: str, definition: dict,
 
 
 def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
-                    definition: dict | None = None, watchlist_ids: list[int] | None = None,
-                    active: bool | None = None) -> Strategy:
+                    definition: dict | None = None, active: bool | None = None) -> Strategy:
     st = get_strategy(s, strategy_id)
     if active and st.archived:
         raise ValueError("this strategy is archived; restore it first")
@@ -134,8 +114,6 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
                 raise StrategyLocked("this strategy has traded; duplicate it to change its rules")
         else:
             new_def = None
-    if watchlist_ids is not None:  # interim: still validated, no longer stored
-        _clean_watchlists(s, watchlist_ids)
     if new_name is not None:
         st.name = new_name
     if new_def is not None:

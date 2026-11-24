@@ -111,10 +111,10 @@ def test_claude_position_manual_sell(s):
 
 
 def test_strategy_attribution(s):
-    st = create_strategy(s, name="C", definition=_defn(), watchlist_ids=[],
+    st = create_strategy(s, name="C", definition=_defn(),
                          created_by="claude", reason="idea")
     assert (st.created_by, st.reason) == ("claude", "idea")
-    plain = create_strategy(s, name="P", definition=_defn(), watchlist_ids=[])
+    plain = create_strategy(s, name="P", definition=_defn())
     assert (plain.created_by, plain.reason) == (None, None)
     dup = duplicate_strategy(s, plain.id, created_by="claude", reason="copy")
     assert (dup.created_by, dup.reason) == ("claude", "copy")

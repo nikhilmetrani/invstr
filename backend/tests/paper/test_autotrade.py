@@ -3,7 +3,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from invstr.accounts import set_account_strategies, update_account
-from invstr.models import Order, Signal
+from invstr.models import Order, Signal, Watchlist, WatchlistItem
 from invstr.money import D
 from invstr.paper.autotrade import auto_trade
 from invstr.paper.orders import DuplicateOrder
@@ -14,14 +14,23 @@ def _world(s, auto=True, cad="100000"):
     st = strategy(s, "S")
     st.definition = {**st.definition, "stop_pct": 5}
     set_account_strategies(s, 1, [st.id])
-    update_account(s, 1, auto_trade=auto)
+    update_account(s, 1, auto_trade=auto, watchlists_all=True)
     cash_entry(s, "CAD", cad, kind="DEPOSIT")
     return st
 
 
-def _stock(s, ticker, price=50, currency="CAD"):
+def _stock(s, ticker, price=50, currency="CAD", listed=True):
+    """A stock with a bar on FRI, on the "Mine" watchlist unless `listed` is false."""
     sym = symbol(s, ticker, currency)
     load_bars(s, sym, [bar(FRI, price)])
+    if listed:
+        wl = s.scalar(select(Watchlist).where(Watchlist.name == "Mine"))
+        if wl is None:
+            wl = Watchlist(name="Mine")
+            s.add(wl)
+            s.flush()
+        s.add(WatchlistItem(watchlist_id=wl.id, symbol_id=sym.id))
+        s.flush()
     return sym
 
 
@@ -145,3 +154,24 @@ def test_orders_are_rolled_back_with_the_caller(s):
     assert len(_orders(s)) == 1
     s.rollback()
     assert _orders(s) == []
+
+
+def test_buys_only_the_accounts_stocks_and_still_sells_its_holdings(s):
+    st = _world(s)
+    listed, other = _stock(s, "AAA"), _stock(s, "OUT", listed=False)
+    held = _stock(s, "HHH", listed=False)  # bought earlier, no longer one of its stocks
+    pos = hold(s, held, 10, "50", strategy_id=st.id)
+    _sig(s, st, listed, rank=0.2)
+    _sig(s, st, other, rank=0.9)  # stronger, but not one of the account's stocks
+    _sig(s, st, held, side="SELL", position_id=pos.id)
+    assert auto_trade(s, FRI, account_id=1) == []
+    assert [(o.side, o.symbol_id) for o in _orders(s)] == [("SELL", held.id), ("BUY", listed.id)]
+
+
+def test_an_explicit_stock_set_replaces_the_accounts(s):
+    st = _world(s)
+    listed, other = _stock(s, "AAA"), _stock(s, "OUT", listed=False)
+    _sig(s, st, listed)
+    _sig(s, st, other)
+    auto_trade(s, FRI, account_id=1, allowed={other.id})
+    assert [o.symbol_id for o in _orders(s)] == [other.id]

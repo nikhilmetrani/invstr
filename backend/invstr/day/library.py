@@ -25,7 +25,7 @@ DAY_LIBRARY: list[tuple[str, dict]] = [
     # Owner's pick. Break of the 5-minute opening range high while above VWAP; stop at the range
     # low; target 2x the risk.
     ("ORB + VWAP", {
-        "markets": ["US", "CA"], "top_n": 20, "bar_minutes": 1,
+        "markets": ["US", "CA"], "bar_minutes": 1,
         "entry_from": "09:35", "entry_until": "11:30",
         "buy_all": [_rule(_ind("close"), "crosses_above", _ind("or_high", 5)),
                     _rule(_ind("close"), "above", _ind("vwap"))],
@@ -36,7 +36,7 @@ DAY_LIBRARY: list[tuple[str, dict]] = [
     # Uptrend (above VWAP, 20-bar EMA rising) dips to within 0.2% of VWAP without breaking the
     # last 10 bars' low, and closes back above on above-average volume. Stop 0.3% under VWAP.
     ("VWAP pullback", {
-        "markets": ["US", "CA"], "top_n": 20, "bar_minutes": 5,
+        "markets": ["US", "CA"], "bar_minutes": 5,
         "entry_from": "10:00", "entry_until": "15:00",
         "buy_all": [_rule(_ind("close"), "above", _ind("vwap")),
                     _rule(_ind("ema", 20), "rising", None, 3),
@@ -50,7 +50,7 @@ DAY_LIBRARY: list[tuple[str, dict]] = [
     # Gap above 3% on over 2x the usual volume so far (14 days); buy the break of the first
     # 5-minute high, only 09:35-10:00 (the first 30 minutes).
     ("Gap and go", {
-        "markets": ["US", "CA"], "top_n": 20, "bar_minutes": 1,
+        "markets": ["US", "CA"], "bar_minutes": 1,
         "entry_from": "09:35", "entry_until": "10:00",
         "buy_all": [_rule(_ind("close"), "crosses_above", _ind("or_high", 5)),
                     _rule(_ind("gap_pct"), "above", _num(3)),
@@ -62,7 +62,7 @@ DAY_LIBRARY: list[tuple[str, dict]] = [
     # Below VWAP three bars ago, crosses back above on volume over 2x the 20-bar average.
     # Stop under the day's low so far (0.2% buffer).
     ("VWAP reclaim", {
-        "markets": ["US", "CA"], "top_n": 20, "bar_minutes": 5,
+        "markets": ["US", "CA"], "bar_minutes": 5,
         "entry_from": "10:00", "entry_until": "11:30",
         "buy_all": [_rule(_ind("close"), "crosses_above", _ind("vwap")),
                     _rule(_ind("close", bars_ago=3), "below", _ind("vwap", bars_ago=3)),
@@ -73,7 +73,7 @@ DAY_LIBRARY: list[tuple[str, dict]] = [
     }),
     # Mean reversion: 2% below VWAP and RSI 3 under 10. Target VWAP; tight 1.5% stop.
     ("Stretched below VWAP", {
-        "markets": ["US", "CA"], "top_n": 20, "bar_minutes": 1,
+        "markets": ["US", "CA"], "bar_minutes": 1,
         "entry_from": "10:00", "entry_until": "15:00",
         "buy_all": [_rule(_ind("close"), "below", _ind("vwap", scale=0.98)),
                     _rule(_ind("rsi", 3), "below", _num(10))],

@@ -324,7 +324,7 @@ def test_level_or_minutes_from_strategy_rules(s):
         {**c, "right": {**c["right"], "params": {"minutes": 15}}}
         if (c.get("right") or {}).get("indicator") == "or_high" else c
         for c in defn["buy_all"]]}
-    st = create_strategy(s, name="ORB15", definition=defn, watchlist_ids=[], kind="DAY")
+    st = create_strategy(s, name="ORB15", definition=defn, kind="DAY")
     stop = StopSpec(kind="LEVEL", level="or_low")
     order = place_bracket(s, acc.id, bracket(sym, stop=stop, strategy_id=st.id),
                           at=utc("10:00"))
@@ -374,7 +374,7 @@ def test_strategy_buy_is_signal(s):
 
     acc = day_account(s)
     sym = symbol(s, "SHOP")
-    st = create_strategy(s, name="ORB", definition=DAY_LIBRARY[0][1], watchlist_ids=[],
+    st = create_strategy(s, name="ORB", definition=DAY_LIBRARY[0][1],
                          kind="DAY")
     order = place_bracket(s, acc.id, bracket(sym, strategy_id=st.id), at=utc("10:00"))
     run(s, acc, sym, mb("10:01", 100.0))

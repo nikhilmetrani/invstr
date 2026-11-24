@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select
 
-from invstr.accounts import create_account
+from invstr.accounts import create_account, update_account
 from invstr.calendar import TORONTO, is_run_day
 from invstr.db import make_session_factory
 from invstr.engine import daily_run
@@ -13,6 +13,7 @@ from invstr.models import (
     AccountSnapshot,
     Bar,
     CashEntry,
+    DayScan,
     Order,
     Position,
     Run,
@@ -616,3 +617,53 @@ def test_plan_notes_go_in_the_message_and_old_day_skips_plans(s, monkeypatch):
     assert calls == []
     run = run_day(s, D_LAST, [src], late=False)
     assert calls == [D_LAST] and run.status == "OK" and "plan (Main)" in run.message
+
+
+# --- the account's stocks: watchlists and morning scan picks ---------------------------------
+
+
+def _scan_only(s, *, auto=True):
+    """Account 1 buys only its morning scan picks (CA, top 10), auto trading `auto`."""
+    update_account(s, 1, watchlists_all=False, watchlist_ids=[], scan_on=True,
+                   scan_markets=["CA"], auto_trade=auto)
+    s.commit()
+
+
+def test_a_scan_pick_without_bars_is_fetched_first_then_signalled_and_bought(s):
+    _, src = _world(s)  # AAA, on the Main watchlist
+    pick = Symbol(ticker="PIK", currency="CAD", exchange="TSE", name="")
+    s.add(pick)
+    s.flush()
+    s.add(DayScan(date=D_LAST, market="CA", symbol_id=pick.id, rank=1, source="ibkr"))
+    src.bars["PIK"] = make_bars(START, FALL)
+    _scan_only(s)
+    run = run_day(s, D_LAST, [src], late=False)
+    assert run.status == "OK" and run.message == ""
+    # the whole history was fetched (the backfill), so the rules could be checked that day
+    assert s.scalar(select(func.min(Bar.date)).where(Bar.symbol_id == pick.id)) == START
+    buys = {g.symbol_id for g in s.scalars(select(Signal).where(Signal.side == "BUY"))}
+    assert buys == {pick.id}  # AAA isn't one of the account's stocks any more
+    [order] = s.scalars(select(Order)).all()
+    assert (order.symbol_id, order.side, order.status) == (pick.id, "BUY", "PENDING")
+
+
+def test_a_scan_pick_with_no_prices_is_noted_without_a_partial_run(s):
+    _, src = _world(s)
+    pick = Symbol(ticker="NOPE", currency="CAD", exchange="TSE", name="")
+    s.add(pick)
+    s.flush()
+    s.add(DayScan(date=D_LAST, market="CA", symbol_id=pick.id, rank=1, source="ibkr"))
+    _scan_only(s)
+    run = run_day(s, D_LAST, [src], late=False)
+    assert run.status == "OK" and run.message == "no prices for scan picks: NOPE"
+
+
+def test_no_stored_scan_buys_from_the_watchlists_only_and_says_so(s):
+    sym, src = _world(s)
+    update_account(s, 1, scan_on=True, scan_markets=["CA"], auto_trade=True)
+    s.commit()
+    run = run_day(s, D_LAST, [src], late=False)
+    assert run.status == "OK"
+    assert run.message == f"No morning scan stored for {D_LAST.isoformat()}; watchlists only"
+    [order] = s.scalars(select(Order)).all()
+    assert order.symbol_id == sym.id
