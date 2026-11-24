@@ -355,7 +355,7 @@ export interface TradeStats {
   realized_cad: string | null;
 }
 export interface StrategyRow extends Attribution {
-  id: number; name: string; definition: StrategyDef; watchlist_ids: number[];
+  id: number; name: string; kind?: StrategyKind; definition: StrategyDef; watchlist_ids: number[];
   active: boolean; archived: boolean; locked: boolean; accounts: { id: number; name: string }[];
   stats: TradeStats; open_value_cad: string | null;
 }
@@ -432,9 +432,10 @@ export interface ReplayRow {
   return_pct: string | null; largest_drop_pct: string | null; win_rate: string | null;
   avg_win_pct: string | null; avg_loss_pct: string | null; closed_trades: number;
   trades_per_day: string | null; days: ReplayDay[];
-  /** Investment replays only. */
+  /** Investment replays only. The lines (`series`, buy-and-hold's) come only from getReplay, not
+   * list rows; list rows' buy_and_hold is null until the replay finishes. */
   series?: ReplayPoint[];
-  buy_and_hold?: { return_pct: string | null; largest_drop_pct: string | null; series: ReplayPoint[] };
+  buy_and_hold?: { return_pct: string | null; largest_drop_pct: string | null; series?: ReplayPoint[] } | null;
   trades_per_month?: string | null; months_rows?: ReplayMonth[];
 }
 export interface ReplayTrade {

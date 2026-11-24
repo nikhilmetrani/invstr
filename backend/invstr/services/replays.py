@@ -17,11 +17,12 @@ __all__ = ["replay_day", "replay_detail", "replay_month", "replay_rows", "start_
 
 
 def replay_rows(s: Session, kind: str | None = None) -> list[dict]:
-    """Every replay (of `kind`, when given), newest first, with its results."""
+    """Every replay (of `kind`, when given), newest first, with its results, without the
+    lines (`series`, buy-and-hold's) that GET /api/replays/{id} gives."""
     q = select(DayReplay.id).order_by(DayReplay.id.desc())
     if kind is not None:
         q = q.where(DayReplay.kind == kind)
-    return [replay_result(s, i) for i in list(s.scalars(q))]
+    return [replay_result(s, i, full=False) for i in list(s.scalars(q))]
 
 
 def replay_detail(s: Session, replay_id: int) -> dict:

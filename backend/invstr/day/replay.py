@@ -555,15 +555,16 @@ def run_replay(session_factory: Callable[[], Session], replay_id: int,
 # --- results ------------------------------------------------------------------------------
 
 
-def replay_result(s: Session, replay_id: int) -> dict:
+def replay_result(s: Session, replay_id: int, *, full: bool = True) -> dict:
     """A replay's status and results (an investment replay's from `paper.replay`): return %
     (first snapshot to last), largest drop, win rate, average win/loss %, trades (buys) per
     replayed day, and per day its buys and P&L (CAD, the change in value). Decimals as
-    strings."""
+    strings. Without `full` (list rows) an investment replay leaves out its value line and
+    buy-and-hold's line, and buy-and-hold is only read back, never computed."""
     rep = get_replay(s, replay_id)
     if rep.kind == "INVESTING":
         from invstr.paper.replay import invest_result  # it imports the shared replay code
-        return invest_result(s, rep)
+        return invest_result(s, rep, full=full)
     snaps = common.snapshots(s, rep.account_id)
     trades = common.replay_trades(s, rep.account_id)
     buys: dict[date, int] = defaultdict(int)

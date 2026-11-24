@@ -156,6 +156,9 @@ def test_investment_replay_defaults_and_validation(client):
     assert client.post("/api/replays", json={"strategy_id": sid, "months": 37}).status_code == 422
     assert client.post("/api/replays", json={"strategy_id": sid, "stocks": "ALL"}).status_code == 422
     assert client.post("/api/replays", json={"strategy_id": sid, "cash_cad": "-1"}).status_code == 422
+    for big in ("1e400", "1000000001"):  # was a 500 (InvalidOperation) for 1e400
+        for key in ("cash_cad", "cash_usd"):
+            assert client.post("/api/replays", json={"strategy_id": sid, key: big}).status_code == 422
     assert client.launched == []
     r = client.post("/api/replays", json={"strategy_id": sid})
     assert r.status_code == 201 and r.json()["months"] == 6

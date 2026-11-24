@@ -267,3 +267,13 @@ def test_read_tools_list_both_kinds_and_month_trades(app, wserver, launched):
     assert got["kind"] == "INVESTING" and got["month_trades"] == []
     err, text = call(server, "get_replay", replay_id=inv["replay_id"], month="bad")
     assert err and "YYYY-MM" in text
+
+
+def test_start_replay_refuses_huge_starting_cash(app, wserver, launched):
+    sid = invest_strategy_id(app)
+    for key in ("cash_cad", "cash_usd"):
+        err, text = call(wserver, "start_replay", strategy_id=sid, months=1, reason=REASON,
+                         **{key: "1e400"})
+        assert err and "1000000000" in text.replace(",", ""), text
+    with app.state.session_factory() as s:
+        assert s.scalar(select(func.count()).select_from(DayReplay)) == 0

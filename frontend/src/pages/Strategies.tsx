@@ -517,8 +517,8 @@ export default function Strategies() {
       )}
       {replaying && (
         <Drawer title={`Replay ${replaying.name}`} onClose={() => setReplaying(null)}>
-          <ReplayPanel strategyId={replaying.id} kind={isDay ? "DAY" : "INVESTING"}
-            useScan={isDay && (replaying as DayStrategyRow).definition.use_scan} />
+          <ReplayPanel strategyId={replaying.id} kind={replaying.kind === "DAY" ? "DAY" : "INVESTING"}
+            useScan={replaying.kind === "DAY" && (replaying as DayStrategyRow).definition.use_scan} />
         </Drawer>
       )}
     </div>

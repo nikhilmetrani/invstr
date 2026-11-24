@@ -29,6 +29,8 @@ from invstr.paper.orders import OrderRequest
 
 Pct = Annotated[Decimal, Field(gt=0, le=100, allow_inf_nan=False)]
 Positive = Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+# A replay's starting cash in one currency (paper.replay.MAX_CASH; huge values overflow cash())
+StartCash = Annotated[Decimal, Field(ge=0, le=10**9, allow_inf_nan=False)]
 
 
 def money(v: Decimal) -> Decimal:
@@ -426,8 +428,8 @@ class ReplayBody(BaseModel):
     days: int | None = None  # DAY strategies; default DEFAULT_DAYS
     months: int | None = None  # INVESTING strategies; default DEFAULT_MONTHS
     stocks: Literal["STRATEGY", "BROADER"] | None = None
-    cash_cad: Decimal | None = None
-    cash_usd: Decimal | None = None
+    cash_cad: StartCash | None = None
+    cash_usd: StartCash | None = None
     account_id: int | None = None  # copy this account's settings
 
 

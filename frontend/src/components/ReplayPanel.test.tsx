@@ -98,13 +98,18 @@ describe("ReplayPanel", () => {
   });
 });
 
+/** A list row: no lines (they come from GET /api/replays/1). */
 const invDone = {
   ...base, kind: "INVESTING", months: 6, id: 1, status: "DONE", progress: 100, message: "Replayed 6 months",
   start: "2026-05-20", end: "2026-11-20", return_pct: "8.40", largest_drop_pct: "-4.00", closed_trades: 5,
+  buy_and_hold: { return_pct: "5.10", largest_drop_pct: "-9.30" },
+  trades_per_month: "1.50", months_rows: [{ month: "2026-10", trades: 2, pnl_cad: "310.00" }],
+};
+const invDetail = {
+  ...invDone,
   series: [{ date: "2026-05-20", return_pct: "0.00" }, { date: "2026-11-20", return_pct: "8.40" }],
   buy_and_hold: { return_pct: "5.10", largest_drop_pct: "-9.30",
     series: [{ date: "2026-05-20", return_pct: "0.00" }, { date: "2026-11-20", return_pct: "5.10" }] },
-  trades_per_month: "1.50", months_rows: [{ month: "2026-10", trades: 2, pnl_cad: "310.00" }],
 };
 
 describe("ReplayPanel for investing", () => {
@@ -121,10 +126,11 @@ describe("ReplayPanel for investing", () => {
   });
 
   it("shows return against buy and hold, both lines, and a month's trades", async () => {
-    const calls = setup([[invDone]], { kind: "INVESTING" });
+    const calls = setup([[invDone]], { kind: "INVESTING" }, { "/api/replays/1": invDetail });
     expect(await screen.findByText(/Buy and hold \+5.1/)).toBeInTheDocument();
     expect(screen.getByText(/Dividends are left out of both/)).toBeInTheDocument();
-    const legend = screen.getByRole("button", { name: "Buy and hold" });
+    const legend = await screen.findByRole("button", { name: "Buy and hold" });
+    expect(calls.some((c) => c.url === "/api/replays/1" && !c.method)).toBe(true);
     expect(legend).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Replay months" })).toBeInTheDocument();
@@ -136,7 +142,8 @@ describe("ReplayPanel for investing", () => {
   });
 
   it("shows no chart for a replay with too few points", async () => {
-    setup([[{ ...invDone, series: [], buy_and_hold: { return_pct: null, largest_drop_pct: null, series: [] } }]], { kind: "INVESTING" });
+    setup([[invDone]], { kind: "INVESTING" },
+      { "/api/replays/1": { ...invDetail, series: [], buy_and_hold: { return_pct: null, largest_drop_pct: null, series: [] } } });
     expect(await screen.findByText("No chart yet.")).toBeInTheDocument();
   });
 

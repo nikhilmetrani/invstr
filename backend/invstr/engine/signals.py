@@ -167,7 +167,10 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
         select(Position).join(Account, Account.id == Position.account_id)
         .where(Position.status == "OPEN", Account.kind != "REPLAY").order_by(Position.id)))
     assigned: dict[int, set[int]] = {}
-    for acct, sid in s.execute(select(AccountStrategy.account_id, AccountStrategy.strategy_id)):
+    for acct, sid in s.execute(  # live accounts only: a replay's assignment is not live use
+            select(AccountStrategy.account_id, AccountStrategy.strategy_id)
+            .join(Account, Account.id == AccountStrategy.account_id)
+            .where(Account.kind != "REPLAY")):
         assigned.setdefault(acct, set()).add(sid)
     in_use = {sid for ids in assigned.values() for sid in ids}
 

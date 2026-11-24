@@ -29,6 +29,7 @@ from invstr.models import (
 from invstr.paper import replay as invest
 from invstr.paper.replay import replay_month, run_invest_replay, start_invest_replay
 from invstr.replays import common
+from invstr.services.strategies import strategy_row
 from invstr.strategies import create_strategy, is_locked
 from tests.day.test_scan import watchlist
 from tests.fakes import FakeSource
@@ -221,6 +222,42 @@ def test_buy_and_hold_converts_usd_at_each_days_rate(sf):
         assert [p["date"] for p in bh["series"]] == [p["date"] for p in result["series"]]
 
 
+def test_buy_and_hold_is_stored_at_the_finish_and_list_rows_stay_light(sf, monkeypatch):
+    from invstr.services.replays import replay_detail, replay_rows
+    st_id = setup(sf)
+    rep_id = run(sf, st_id)
+    calls = []
+    real = invest.buy_and_hold
+    monkeypatch.setattr(invest, "buy_and_hold", lambda *a: calls.append(1) or real(*a))
+    with sf() as s:
+        assert invest.BUY_AND_HOLD in s.get(DayReplay, rep_id).definition
+        (row,) = replay_rows(s, "INVESTING")
+        assert "series" not in row and set(row["buy_and_hold"]) == {"return_pct",
+                                                                    "largest_drop_pct"}
+        detail = replay_detail(s, rep_id)
+        assert detail["series"] and detail["buy_and_hold"]["series"]
+        assert detail["buy_and_hold"]["return_pct"] == row["buy_and_hold"]["return_pct"]
+    assert calls == []  # read back, never recomputed
+
+
+def test_buy_and_hold_is_stored_when_stopped_with_days(sf, monkeypatch):
+    st_id = setup(sf)
+    real, n = invest.fill_orders_for, []
+
+    def fill(s, d, fx, *, account_id):
+        n.append(d)
+        if len(n) == 3:
+            s.execute(update(DayReplay).values(stop_requested=True))
+        return real(s, d, fx, account_id=account_id)
+
+    monkeypatch.setattr(invest, "fill_orders_for", fill)
+    rep_id = run(sf, st_id)
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "STOPPED"
+        assert len(rep.definition[invest.BUY_AND_HOLD]["series"]) == 4  # start + 3 days
+
+
 class BatchSource(FakeSource):
     def __init__(self, name, bars):
         super().__init__(name, bars=bars)
@@ -269,6 +306,97 @@ def test_stale_stock_is_brought_up_to_date_and_missing_rates_fetched(sf):
         assert s.scalar(select(func.max(Bar.date)).where(Bar.symbol_id == aaa)) == END
         assert ("FX", START - timedelta(days=10), END) in src.calls
         assert [t[:3] for t in trades(s, rep.account_id)] == [("AAA", "BUY", DAYS[4])]
+
+
+def test_last_session_is_per_exchange():
+    canada_day = date(2026, 7, 1)  # a Wednesday: TSX closed, NYSE open
+    assert invest.last_session("CAD", canada_day) == date(2026, 6, 30)
+    assert invest.last_session("USD", canada_day) == canada_day
+    assert invest.last_session("USD", date(2026, 11, 22)) == date(2026, 11, 20)  # Sunday
+
+
+def _cut(sf, ticker, after):
+    with sf() as s:
+        sid = s.scalar(select(Symbol.id).where(Symbol.ticker == ticker))
+        s.execute(Bar.__table__.delete().where(Bar.symbol_id == sid, Bar.date > after))
+        s.commit()
+        return sid
+
+
+def test_a_stock_one_session_behind_is_stale(sf):
+    """Within a few days of the end is not enough: missing sessions are fetched."""
+    st_id = setup(sf)
+    aaa = _cut(sf, "AAA", DAYS[-3])
+    src = BatchSource("yahoo", {"AAA": history(step(DAYS[3]))})
+    rep_id = run(sf, st_id, [src])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+        assert s.scalar(select(func.max(Bar.date)).where(Bar.symbol_id == aaa)) == END
+    assert src.batches == [["AAA"]]  # BBB has its last session: not fetched
+
+
+def test_stale_stocks_are_refreshed_in_batches(sf, monkeypatch):
+    monkeypatch.setattr(invest, "HISTORY_BATCH", 2)
+    st_id = setup(sf, extra=[("CCC", "CAD")])
+    with sf() as s:
+        ccc = s.scalar(select(Symbol).where(Symbol.ticker == "CCC"))
+        store_history(s, ccc, history(lambda d: 70.0), "fake")
+        s.commit()
+    cut = {t: _cut(sf, t, DAYS[5]) for t in ("AAA", "BBB", "CCC")}
+    src = BatchSource("yahoo", {"AAA": history(step(DAYS[3])), "BBB": history(lambda d: 95.0),
+                                "CCC": history(lambda d: 70.0)})
+    rep_id = run(sf, st_id, [src])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+        for sid in cut.values():
+            got = list(s.scalars(select(Bar.date).where(Bar.symbol_id == sid,
+                                                        Bar.date >= START).order_by(Bar.date)))
+            assert got == DAYS
+    assert src.batches == [["AAA", "BBB"], ["CCC"]] and src.calls == []
+
+
+def test_a_refetch_that_disagrees_with_stored_history_goes_through_ensure_bars(sf):
+    st_id = setup(sf, aaa=lambda d: 100.0)
+    aaa = _cut(sf, "AAA", DAYS[-3])
+    halved = [DataBar(b.date, b.open, b.high, b.low, b.close, b.adj_close / 2, b.volume)
+              for b in history(lambda d: 100.0)]  # a dividend-style readjustment
+    src = BatchSource("yahoo", {"AAA": halved})
+    rep_id = run(sf, st_id, [src])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+        adj = set(s.scalars(select(Bar.adj_close).where(Bar.symbol_id == aaa)))
+        assert adj == {50.0}  # history replaced, not just appended
+        assert s.scalar(select(func.max(Bar.date)).where(Bar.symbol_id == aaa)) == END
+    assert src.batches == [["AAA"]] and src.calls  # ensure_bars fetched it on its own
+
+
+def test_rate_for_the_starting_snapshot_is_fetched(sf):
+    """Rates from the first day on are not enough: the day before needs one too."""
+    st_id = setup(sf)
+    with sf() as s:
+        s.execute(FxRate.__table__.delete().where(FxRate.date < START))
+        s.commit()
+    fx = {START - timedelta(days=12) + timedelta(days=i): Decimal("1.40") for i in range(45)}
+    src = FakeSource("yahoo", fx=fx)
+    rep_id = run(sf, st_id, [src])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE", s.get(DayReplay, rep_id).message
+    assert ("FX", START - timedelta(days=10), END) in src.calls
+
+
+def test_fetched_rates_never_overwrite_stored_ones(sf):
+    st_id = setup(sf)
+    keep = DAYS[5]
+    with sf() as s:
+        s.execute(FxRate.__table__.delete().where(FxRate.date > DAYS[1], FxRate.date != keep))
+        s.commit()
+    fx = {START - timedelta(days=12) + timedelta(days=i): Decimal("1.50") for i in range(45)}
+    rep_id = run(sf, st_id, [FakeSource("yahoo", fx=fx)])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+        assert s.get(FxRate, keep).usd_cad == Decimal("1.40")  # the daily run's rate stays
+        assert s.get(FxRate, DAYS[1]).usd_cad == Decimal("1.40")
+        assert s.get(FxRate, END).usd_cad == Decimal("1.50")
 
 
 def test_stock_without_prices_is_dropped_and_noted(sf):
@@ -320,6 +448,7 @@ def test_live_data_untouched(sf):
         s.commit()
         visible = [g.id for g in visible_signals(s, account_id=1, today=END)]
         assert before and visible
+        row_before = strategy_row(s, s.get(Strategy, st_id), END)
     rep_id = run(sf, st_id)
     with sf() as s:
         assert s.get(DayReplay, rep_id).status == "DONE"
@@ -330,6 +459,17 @@ def test_live_data_untouched(sf):
         assert not is_locked(s, st_id)
         assert s.scalar(select(func.count()).select_from(Signal).where(
             Signal.replay_id.is_(None))) == len(before)
+        # The replay left positions and trades, but the strategy card counts live ones only.
+        rep_acc = s.get(DayReplay, rep_id).account_id
+        pos = s.scalar(select(Position).where(Position.account_id == rep_acc).limit(1))
+        assert pos is not None
+        s.add(Trade(position_id=pos.id, side="SELL", shares=Decimal(1), price=Decimal(120),
+                    currency="CAD", fill_date=END, reason="SIGNAL", realized_pnl=Decimal(5),
+                    avg_cost=Decimal(115)))  # a closed replay trade
+        s.flush()
+        row_after = strategy_row(s, s.get(Strategy, st_id), END)
+        assert row_after["stats"] == row_before["stats"]
+        assert row_after["open_value_cad"] == row_before["open_value_cad"]
 
 
 def test_validation(sf):
@@ -350,6 +490,9 @@ def test_validation(sf):
         with pytest.raises(ValueError, match="cash"):
             start_invest_replay(s, st_id, cash_cad=Decimal(0), cash_usd=Decimal(0),
                                 today=TODAY)
+        for big in (Decimal("1e400"), Decimal(10**9 + 1)):
+            with pytest.raises(ValueError, match="at most 1,000,000,000"):
+                start_invest_replay(s, st_id, cash_usd=big, today=TODAY)
         with pytest.raises(ValueError, match="stocks"):
             start_invest_replay(s, st_id, stocks="ALL", today=TODAY)
         day_acc = create_account(s, "Day acc", kind="DAY")

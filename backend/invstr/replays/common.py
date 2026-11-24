@@ -134,11 +134,13 @@ def stop_replay(s: Session, replay_id: int) -> DayReplay:
 
 
 def run_replay_job(session_factory: Callable[[], Session], replay_id: int,
-                   body: Callable[[Session, DayReplay, JobProgress], None]) -> None:
+                   body: Callable[[Session, DayReplay, JobProgress], None], *,
+                   on_stopped: Callable[[Session, DayReplay], None] | None = None) -> None:
     """Run a QUEUED replay: RUNNING, then `body(s, rep, progress)`, which does the work and
     marks the replay DONE (keeping `progress.days_done` up to date). A stop asked before the
-    start makes it STOPPED without running; `Stopped` from the body makes it STOPPED, any
-    other error FAILED with the error's text (what the body committed stays)."""
+    start makes it STOPPED without running; `Stopped` from the body makes it STOPPED (after
+    days were replayed, `on_stopped(s, rep)` runs before that commit), any other error
+    FAILED with the error's text (what the body committed stays)."""
     with session_factory() as s:
         rep = s.get(DayReplay, replay_id)
         if rep is None or rep.status != "QUEUED":
@@ -159,6 +161,8 @@ def run_replay_job(session_factory: Callable[[], Session], replay_id: int,
             rep.status, rep.finished_at = "STOPPED", utcnow()
             rep.message = (f"Stopped after {done} replayed days; {KEPT}" if done
                            else f"Stopped while getting prices; {KEPT}")
+            if done and on_stopped is not None:
+                on_stopped(s, rep)
             s.commit()
         except Exception as e:
             logger.exception("replay %s failed", replay_id)
@@ -220,7 +224,9 @@ def make_replay_account(s: Session, *, strategy: Strategy, start: date, name: st
         raise ValueError("the strategy's kind doesn't match the replay's kind")
     acc = create_account(s, name, kind="REPLAY", day_settings=settings)
     if kind == "INVESTING" and not fields:
-        template = s.get(Account, 1)  # a REPLAY account starts with the day test's risk %
+        # create_account copied account 1's settings but set the day accounts' 0.5% risk;
+        # an investment replay takes account 1's risk %, as a new INVESTING account does.
+        template = s.get(Account, 1)
         if template is not None:
             fields = {"risk_pct": template.risk_pct}
     on = start - timedelta(days=1)

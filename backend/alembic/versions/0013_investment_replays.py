@@ -24,6 +24,9 @@ def upgrade() -> None:
         b.add_column(sa.Column("months", sa.Integer(), nullable=True))
         b.add_column(sa.Column("cash_cad", sa.String(), nullable=True))
         b.add_column(sa.Column("cash_usd", sa.String(), nullable=True))
+    # Day replays of a strategy that uses the scan ran over the broader list.
+    op.execute("UPDATE day_replays SET stocks = 'BROADER' WHERE strategy_id IN"
+               " (SELECT id FROM strategies WHERE json_extract(definition, '$.use_scan'))")
     op.drop_index("uq_signals_buy", "signals")
     op.drop_index("uq_signals_sell", "signals")
     with op.batch_alter_table("signals") as b:

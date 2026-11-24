@@ -45,6 +45,20 @@ def test_live_signals_ignore_replay_account_positions(s):
     assert [g for g in generate_signals(s, d, late=False) if g.side == "SELL"] == []
 
 
+def test_live_buys_ignore_replay_account_assignments(s):
+    """A strategy assigned only to a REPLAY account emits no live BUY signal."""
+    from invstr.models import AccountStrategy
+    from tests.engine.test_signals_strategies import FALL
+    w = wlist(s, "w")
+    _, d = stock(s, "AAA", FALL, w)
+    st = mk(s, "replayed-only")
+    s.query(AccountStrategy).filter_by(account_id=1, strategy_id=st.id).delete()
+    rep_acc = create_account(s, "Replay", kind="REPLAY")
+    s.add(AccountStrategy(account_id=rep_acc.id, strategy_id=st.id))
+    s.flush()
+    assert generate_signals(s, d, late=False) == []
+
+
 def test_daily_fetch_list_ignores_replay_accounts(s):
     sym_open = symbol(s, "OPENR")
     sym_pend = symbol(s, "PENDR")

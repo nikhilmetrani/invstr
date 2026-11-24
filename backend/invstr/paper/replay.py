@@ -6,11 +6,14 @@ account, through the daily run's own per-account steps: fill pending orders and 
 day's signals (replay-scoped, never the live `signals` rows), automatic trading, snapshot.
 
 Two phases. Getting prices: full daily history into `bars` for the replay's stocks without
-any (batched, `fetch_history_many`), stale ones brought up to date (`ensure_bars`, with any
-clean split applied to positions as the daily run does), then USD/CAD rates if any replayed
-day lacks one. Every write of bars or rates happens under RUN_LOCK (waited for, up to
-RUN_LOCK_WAIT seconds), and network calls happen with nothing uncommitted, so the daily run
-never races the replay for the same rows. Stocks still without a price are left out and
+any, and the missing days of stale ones (last bar before their own exchange's last session
+on or before the end), both batched (`fetch_history_many`), then USD/CAD rates (only the
+missing dates) if any replayed day lacks one. Batch and rate requests happen with nothing
+uncommitted; their results are stored under RUN_LOCK (waited for, up to RUN_LOCK_WAIT
+seconds), so the daily run never races the replay for the same rows. The exception is a
+stale stock whose refetch disagrees with its stored adjusted closes: it goes through
+`ensure_bars` under RUN_LOCK, as in the daily run, which fetches with its writes pending
+(full history replaced, any clean split applied to positions). Stocks still without a price are left out and
 named in `source_note`. Replaying: day by day from stored data only, committed once per day,
 with stop checks between days and between price batches.
 
@@ -33,10 +36,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from invstr.accounts import unique_account_name
-from invstr.calendar import is_run_day, run_days
+from invstr.calendar import exchange_open, is_run_day, run_days
 from invstr.data.store import (
     HISTORY_DAYS,
+    OVERLAP_DAYS,
     _ref,
+    append_bars,
     ensure_bars,
     fetch_history_many,
     get_frame,
@@ -59,9 +64,9 @@ from invstr.strategies import get_strategy
 from invstr.strategy.rules import StrategyDef
 
 DEFAULT_MONTHS, MAX_MONTHS = 6, 36
+MAX_CASH = 10**9  # starting cash per currency, at most
 STOCKS = ("STRATEGY", "BROADER")
 HISTORY_BATCH = 100  # stocks per history request (one Yahoo batch download)
-COVERED_DAYS = 5  # bars this close to the last day count as up to date
 FX_GAP_DAYS = 5  # a replayed day needs a rate at most this many days old
 FX_LOOKBACK = timedelta(days=10)
 LOOKBACK = 400  # sessions of history before the first day for the indicators
@@ -70,6 +75,8 @@ RUN_BUSY = "daily run busy"
 # Overall progress % each step fills: daily prices, USD/CAD rates, replaying.
 HISTORY_SPAN, FX_SPAN, REPLAY_SPAN = (0, 30), (30, 35), (35, 100)
 STOCK_IDS = "replay_stock_ids"  # key in DayReplay.definition: the stocks chosen at start
+BUY_AND_HOLD = "replay_buy_and_hold"  # key in DayReplay.definition: stored once it finishes
+RESERVED = (STOCK_IDS, BUY_AND_HOLD)
 
 
 def _months_before(d: date, months: int) -> date:
@@ -97,7 +104,7 @@ def replay_period(today: date, months: int) -> tuple[date, date]:
 
 def _definition(rep: DayReplay) -> StrategyDef:
     return StrategyDef.model_validate(
-        {k: v for k, v in rep.definition.items() if k != STOCK_IDS})
+        {k: v for k, v in rep.definition.items() if k not in RESERVED})
 
 
 def start_invest_replay(s: Session, strategy_id: int, *, months: int = DEFAULT_MONTHS,
@@ -118,7 +125,10 @@ def start_invest_replay(s: Session, strategy_id: int, *, months: int = DEFAULT_M
         raise ValueError(f"months must be between 1 and {MAX_MONTHS}")
     if stocks not in STOCKS:
         raise ValueError("stocks must be STRATEGY or BROADER")
-    cash_cad, cash_usd = cash(D(cash_cad)), cash(D(cash_usd))
+    cash_cad, cash_usd = D(cash_cad), D(cash_usd)
+    if not (cash_cad.is_finite() and cash_usd.is_finite()) or max(cash_cad, cash_usd) > MAX_CASH:
+        raise ValueError(f"starting cash can be at most {MAX_CASH:,} in each currency")
+    cash_cad, cash_usd = cash(cash_cad), cash(cash_usd)
     if cash_cad < 0 or cash_usd < 0:
         raise ValueError("starting cash can't be negative")
     if cash_cad == 0 and cash_usd == 0:
@@ -165,37 +175,68 @@ def _take_run_lock(ctx: _Run) -> None:
         waited += common.POLL
 
 
+def last_session(currency: str, end: date) -> date:
+    """The stock's own exchange's last session on or before `end`."""
+    d = end
+    while not exchange_open(currency, d):
+        d -= timedelta(days=1)
+    return d
+
+
+def _store_batch(s: Session, ctx: _Run, got: dict, refs: dict, store) -> None:
+    """Store a fetched batch under one RUN_LOCK; commits."""
+    _take_run_lock(ctx)
+    try:
+        for ref, (bars, src) in got.items():
+            store(refs[ref], bars, src)
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        RUN_LOCK.release()
+
+
 def _bars(s: Session, ctx: _Run, rep: DayReplay, syms: list[Symbol]) -> None:
-    """Full history for the stocks without bars, in batches of HISTORY_BATCH; stale
-    stocks brought up to date one by one. Commits per batch / stock."""
+    """Full history for the stocks without bars and the missing days of stale ones (last
+    bar before their exchange's last session on or before the end), both in batches of
+    HISTORY_BATCH fetched with nothing uncommitted and stored under one RUN_LOCK per batch.
+    A stale stock whose refetch disagrees with stored adjusted closes is refreshed with
+    `ensure_bars` instead (with any clean split applied to positions, as the daily run).
+    Commits per batch / stock."""
     last = dict(s.execute(select(Bar.symbol_id, func.max(Bar.date))
                           .where(Bar.symbol_id.in_([x.id for x in syms]))
                           .group_by(Bar.symbol_id)).all())
-    fresh_from = rep.end - timedelta(days=COVERED_DAYS)
     missing = [x for x in syms if x.id not in last]
-    stale = [x for x in syms if x.id in last and last[x.id] < fresh_from]
+    stale = [x for x in syms
+             if x.id in last and last[x.id] < last_session(x.currency, rep.end)]
     common.begin(s, rep, "Getting prices: daily prices", len(missing) + len(stale),
                  HISTORY_SPAN, "stocks")
     done = 0
-    for i in range(0, len(missing), HISTORY_BATCH):
-        common.check_stop(s, rep.id)
-        chunk = missing[i:i + HISTORY_BATCH]
-        common.give_way(ctx.clock, ctx.sleep)
-        refs = {_ref(x): x for x in chunk}
-        got = fetch_history_many(ctx.sources, list(refs), rep.end - timedelta(days=HISTORY_DAYS),
-                                 rep.end)
-        _take_run_lock(ctx)
-        try:
-            for ref, (bars, src) in got.items():
-                sym = refs[ref]
-                if s.scalar(select(Bar.date).where(Bar.symbol_id == sym.id).limit(1)) is None:
-                    store_history(s, sym, bars, src)  # else the daily run got there first
-            s.commit()
-        finally:
-            RUN_LOCK.release()
-        done += len(chunk)
-        common.advance(s, rep, done)
-    for sym in stale:
+
+    def full(sym: Symbol, bars, src) -> None:
+        if s.scalar(select(Bar.date).where(Bar.symbol_id == sym.id).limit(1)) is None:
+            store_history(s, sym, bars, src)  # else the daily run got there first
+
+    readjusted: list[Symbol] = []
+
+    def tail(sym: Symbol, bars, src) -> None:
+        if append_bars(s, sym, bars, src, rep.end) is None:
+            readjusted.append(sym)
+
+    for todo, store in ((missing, full), (stale, tail)):
+        for i in range(0, len(todo), HISTORY_BATCH):
+            common.check_stop(s, rep.id)
+            chunk = todo[i:i + HISTORY_BATCH]
+            common.give_way(ctx.clock, ctx.sleep)
+            refs = {_ref(x): x for x in chunk}
+            since = (rep.end - timedelta(days=HISTORY_DAYS) if store is full
+                     else min(last[x.id] for x in chunk) - timedelta(days=OVERLAP_DAYS))
+            got = fetch_history_many(ctx.sources, list(refs), since, rep.end)
+            _store_batch(s, ctx, got, refs, store)
+            done += len(chunk)
+            common.advance(s, rep, done)
+    for sym in readjusted:  # stored history is stale: ensure_bars replaces it
         common.check_stop(s, rep.id)
         common.give_way(ctx.clock, ctx.sleep)
         _take_run_lock(ctx)
@@ -209,17 +250,18 @@ def _bars(s: Session, ctx: _Run, rep: DayReplay, syms: list[Symbol]) -> None:
             raise
         finally:
             RUN_LOCK.release()
-        done += 1
-        common.advance(s, rep, done)
 
 
 def _fx_needed(s: Session, days: list[date]) -> bool:
-    if fx_on_or_before(s, days[0]) is None:
+    """Whether the starting snapshot (the day before the first day) or a replayed day lacks
+    a rate at most FX_GAP_DAYS old."""
+    first = days[0] - timedelta(days=1)
+    if fx_on_or_before(s, first) is None:
         return True
     known = sorted(s.scalars(select(FxRate.date).where(
-        FxRate.date >= days[0] - timedelta(days=FX_GAP_DAYS), FxRate.date <= days[-1])))
+        FxRate.date >= first - timedelta(days=FX_GAP_DAYS), FxRate.date <= days[-1])))
     j, latest = 0, None
-    for d in days:
+    for d in [first, *days]:
         while j < len(known) and known[j] <= d:
             latest = known[j]
             j += 1
@@ -229,8 +271,9 @@ def _fx_needed(s: Session, days: list[date]) -> bool:
 
 
 def _fx(s: Session, ctx: _Run, rep: DayReplay, days: list[date]) -> None:
-    """USD/CAD rates from FX_LOOKBACK before the first day, if any replayed day lacks a
-    recent one, stored as the daily run stores them. Commits."""
+    """USD/CAD rates from FX_LOOKBACK before the first day, if any replayed day (or the
+    starting snapshot) lacks a recent one; only dates without a stored rate are added.
+    Commits."""
     need = _fx_needed(s, days)
     common.begin(s, rep, "Getting prices: USD/CAD rates", 1 if need else 0, FX_SPAN,
                  "requests")
@@ -251,8 +294,10 @@ def _fx(s: Session, ctx: _Run, rep: DayReplay, days: list[date]) -> None:
     if rates:
         _take_run_lock(ctx)
         try:
+            stored = set(s.scalars(select(FxRate.date).where(FxRate.date.in_(rates))))
             for d, r in rates.items():
-                s.merge(FxRate(date=d, usd_cad=r, source=name))
+                if d not in stored:  # never overwrite a rate the daily run stored
+                    s.add(FxRate(date=d, usd_cad=r, source=name))
             s.commit()
         finally:
             RUN_LOCK.release()
@@ -324,6 +369,7 @@ def _run(s: Session, ctx: _Run, rep: DayReplay) -> None:
         notes.append(f"{len(pending)} orders still pending at the end were cancelled")
     rep.status, rep.progress, rep.finished_at = "DONE", 100, utcnow()
     rep.message = "; ".join(notes)
+    store_buy_and_hold(s, rep)
     s.commit()
 
 
@@ -339,7 +385,7 @@ def run_invest_replay(session_factory: Callable[[], Session], replay_id: int, *,
     def body(s: Session, rep: DayReplay, progress: JobProgress) -> None:
         _run(s, _Run(list(daily_sources), clock, sleep, progress), rep)
 
-    common.run_replay_job(session_factory, replay_id, body)
+    common.run_replay_job(session_factory, replay_id, body, on_stopped=store_buy_and_hold)
 
 
 # --- results ------------------------------------------------------------------------------
@@ -391,11 +437,27 @@ def buy_and_hold(s: Session, rep: DayReplay, dates: list[date]) -> dict:
             "series": [{"date": x.isoformat(), "return_pct": str(pct(r))} for x, r in series]}
 
 
-def invest_result(s: Session, rep: DayReplay) -> dict:
-    """An investment replay's results: the common fields, its value line, buy-and-hold, and
-    per month its buys and P&L (CAD, the change in value)."""
+def store_buy_and_hold(s: Session, rep: DayReplay) -> None:
+    """Compute buy-and-hold over the replay's snapshot days once, as it finishes (DONE, or
+    STOPPED with days replayed), and keep it in the definition. The caller commits."""
+    dates = [d for d, _ in common.value_series(common.snapshots(s, rep.account_id))]
+    if len(dates) < 2:
+        return
+    rep.definition = {**rep.definition, BUY_AND_HOLD: buy_and_hold(s, rep, dates)}
+
+
+def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
+    """An investment replay's results: the common fields, buy-and-hold, and per month its
+    buys and P&L (CAD, the change in value). `full` adds the value line and buy-and-hold's
+    line, computing buy-and-hold if it wasn't stored at the finish; without it (list rows)
+    only the stored buy-and-hold figures are given, None until the replay finishes."""
     snaps = common.snapshots(s, rep.account_id)
     series = common.value_series(snaps)
+    stored = (rep.definition or {}).get(BUY_AND_HOLD)
+    if full:
+        bh = stored or buy_and_hold(s, rep, [d for d, _ in series])
+    else:
+        bh = None if stored is None else {k: v for k, v in stored.items() if k != "series"}
     trades = common.replay_trades(s, rep.account_id)
     buys: dict[str, int] = defaultdict(int)
     for t, _ in trades:
@@ -407,15 +469,17 @@ def invest_result(s: Session, rep: DayReplay) -> dict:
         pnl[key] = pnl.get(key, Decimal(0)) + x
     rows = [{"month": m, "trades": buys.get(m, 0), "pnl_cad": str(cash(v))}
             for m, v in sorted(pnl.items())]
-    return {
+    out = {
         **common.result_fields(s, rep, series, trades),
         "months": rep.months,
-        "series": [{"date": d.isoformat(), "return_pct": str(pct(r))} for d, r in series],
-        "buy_and_hold": buy_and_hold(s, rep, [d for d, _ in series]),
+        "buy_and_hold": bh,
         "trades_per_month": (str((Decimal(sum(buys.values())) / len(rows)).quantize(TWO))
                              if rows else None),
         "months_rows": rows,
     }
+    if full:
+        out["series"] = [{"date": d.isoformat(), "return_pct": str(pct(r))} for d, r in series]
+    return out
 
 
 def replay_month(s: Session, replay_id: int, month: str) -> list[dict]:

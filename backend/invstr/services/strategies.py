@@ -50,13 +50,14 @@ def strategy_row(s, st: Strategy, today: date) -> dict:
         select(Account.id, Account.name).join(AccountStrategy, AccountStrategy.account_id == Account.id)
         .where(AccountStrategy.strategy_id == st.id, Account.kind != "REPLAY")
         .order_by(Account.id)).all()
+    live = Position.account_id.in_(select(Account.id).where(Account.kind != "REPLAY"))
     open_pos = list(s.scalars(select(Position).where(
-        Position.strategy_id == st.id, Position.status == "OPEN")))
+        Position.strategy_id == st.id, Position.status == "OPEN", live)))
     row = {"id": st.id, "name": st.name, "kind": st.kind, "definition": st.definition,
             "watchlist_ids": st.watchlist_ids, "active": st.active, "archived": st.archived,
             "locked": is_locked(s, st.id), "created_by": st.created_by, "reason": st.reason,
             "accounts": [{"id": i, "name": n} for i, n in accounts],
-            "stats": trade_stats(_trades(s, Position.strategy_id == st.id)),
+            "stats": trade_stats(_trades(s, Position.strategy_id == st.id, live)),
             "open_value_cad": _open_value_cad(s, open_pos, today)}
     if st.kind == "DAY":
         row["rules_text"] = describe_day_strategy(st.definition)

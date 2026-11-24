@@ -23,7 +23,7 @@ from sqlalchemy import select
 from invstr import strategies
 from invstr.accounts import day_settings, get_account
 from invstr.api.routes_replays import _START_LOCK, launch_replay
-from invstr.api.schemas import SymbolBody, jsonable
+from invstr.api.schemas import StartCash, SymbolBody, jsonable
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.day.replay import definition as day_definition
 from invstr.day.replay import replay_days
@@ -540,8 +540,8 @@ def register_write_tools(server: MCPServer, state) -> None:
           "runs at a time. A replay is an estimate.",
           name="start_replay")
     def start_replay_tool(strategy_id: int, reason: str, days: int = 20, months: int = 6,
-                          stocks: str | None = None, cash_cad: Decimal | None = None,
-                          cash_usd: Decimal | None = None, account_id: int | None = None,
+                          stocks: str | None = None, cash_cad: StartCash | None = None,
+                          cash_usd: StartCash | None = None, account_id: int | None = None,
                           token: str | None = None, summary: str | None = None) -> dict:
         args = {"strategy_id": strategy_id, "days": days, "months": months, "stocks": stocks,
                 "cash_cad": str(cash_cad) if cash_cad is not None else None,

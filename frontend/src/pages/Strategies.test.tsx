@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -186,6 +186,17 @@ describe("Strategies page", () => {
     expect(within(table).getByText("+5.1%")).toBeInTheDocument();
     await userEvent.click(a.getByRole("button", { name: "Replay" }));
     expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
+  });
+
+  it("the replay drawer follows the strategy's kind, not the tab", async () => {
+    setup();
+    const a = await card("RSI swing");
+    await userEvent.click(a.getByRole("button", { name: "Replay" }));
+    expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Day trading", hidden: true }));
+    expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Trading days to replay")).not.toBeInTheDocument();
+    localStorage.removeItem("strategies.tab");  // the tab is remembered; leave it as found
   });
 
   it("pause switch sends active", async () => {

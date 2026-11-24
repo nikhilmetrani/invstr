@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteReplay, getAccounts, getReplayDay, getReplayMonth, getReplays, startReplay, stopReplay, type CompareRow, type ReplayRow, type ReplayStocks } from "../api";
+import { deleteReplay, getAccounts, getReplay, getReplayDay, getReplayMonth, getReplays, startReplay, stopReplay, type CompareRow, type ReplayRow, type ReplayStocks } from "../api";
 import CompareChart from "./CompareChart";
 import { day, gain, pctPoints, price, qty } from "../format";
 import { DrawerActions } from "./Drawer";
@@ -57,11 +57,15 @@ function Trades({ replayId, when, label }: { replayId: number; when: string; lab
   );
 }
 
-/** The replay's value line and its buy-and-hold line, drawn by the chart Compare uses. */
+/** The replay's value line and its buy-and-hold line, drawn by the chart Compare uses. List rows
+ * leave the lines out, so they come from the single replay. */
 function ReplayChart({ r }: { r: ReplayRow }) {
+  const q = useQuery({ queryKey: ["replays", "one", r.id, r.status, r.finished_at], queryFn: () => getReplay(r.id) });
+  if (q.isPending) return <p className="muted small">Loading chart…</p>;
+  if (q.isError) return <p className="error" role="alert">Could not load the chart: {q.error.message}</p>;
   const line = (account_id: number, name: string, series: { date: string; return_pct: string }[]) =>
     ({ account_id, name, series, strategies: [], auto_trade: true, return_pct: null, max_drawdown_pct: null, invested_pct: null } as unknown as CompareRow);
-  const rows = [line(1, "Replay", r.series ?? []), line(2, "Buy and hold", r.buy_and_hold?.series ?? [])];
+  const rows = [line(1, "Replay", q.data.series ?? []), line(2, "Buy and hold", q.data.buy_and_hold?.series ?? [])];
   if (rows.every((x) => x.series.length < 2)) return <p className="muted small">No chart yet.</p>;
   return <CompareChart rows={rows} range="ALL" label="Replay and buy and hold, cumulative return" />;
 }

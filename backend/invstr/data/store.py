@@ -188,6 +188,28 @@ def store_history(s: Session, symbol: Symbol, bars: list[DataBar], source: str) 
     return len(rows)
 
 
+def append_bars(s: Session, symbol: Symbol, bars: list[DataBar], source: str,
+                through: date) -> int | None:
+    """Append the fetched `bars` dated after the symbol's newest stored bar, through `through`
+    (the incremental branch of `ensure_bars`, for bars fetched beforehand). None, storing
+    nothing, when an overlapping adjusted close disagrees with stored history: a split or
+    dividend adjustment that `ensure_bars` must handle. Returns the rows stored. Flushes."""
+    bars = [b for b in bars if _finite(b)]
+    if not bars:
+        return 0
+    first = min(b.date for b in bars)
+    stored = dict(s.execute(select(Bar.date, Bar.adj_close).where(
+        Bar.symbol_id == symbol.id, Bar.date >= first)).all())
+    if _adjusted(stored, bars):
+        return None
+    last = s.execute(select(func.max(Bar.date)).where(Bar.symbol_id == symbol.id)).scalar()
+    rows = [_to_row(symbol.id, b, source) for b in bars
+            if (last is None or b.date > last) and b.date <= through]
+    s.add_all(rows)
+    s.flush()
+    return len(rows)
+
+
 def fetch_history_many(sources: list[BarSource], refs: list[SymbolRef], start: date, end: date
                        ) -> dict[SymbolRef, tuple[list[DataBar], str]]:
     """Daily bars per stock with the source's name, from the first source that has it: a
