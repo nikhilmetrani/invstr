@@ -8,7 +8,7 @@ const mk = (id: number, over: Partial<ReplayRow> = {}): ReplayRow => ({
   start: "2026-05-24", end: "2026-11-24", status: "DONE", progress: 100, message: "", source_note: "", created_by: null, reason: null,
   started_at: null, finished_at: null, step_done: null, step_total: null, step_started_at: null, stop_requested: false,
   return_pct: "5", largest_drop_pct: null, win_rate: null, avg_win_pct: null, avg_loss_pct: null, closed_trades: 0,
-  trades_per_day: null, days: [], spark: [], end_value_cad: null, cash_cad: "25000", cash_usd: "25000", stock_count: 10,
+  trades_per_day: null, days: [], spark: [], end_value_cad: null, start_value_cad: null, gain_cad: null, cash_cad: "25000", cash_usd: "25000", stock_count: 10,
   settings: null, strategy_kind: "INVESTING", rules_changed: false, rules: null,
   series: [pt("2026-05-24", "0", "50000"), pt("2026-05-25", "2", "51000")],
   buy_and_hold: { return_pct: "3", largest_drop_pct: null, series: [pt("2026-05-24", "0", "50000"), pt("2026-05-25", "1", "50500")] },

@@ -50,9 +50,10 @@ export default function RunHeadline({ replay: r, side, onSide }: { replay: Repla
       )}
       <div style={{ display: "flex", gap: 32, flexWrap: "wrap", marginTop: 8 }}>
         <Big label="Replay" value={run.big} toneOf={run.tone} under={run.under} />
-        {invest && side === "COMBINED" && (
-          <div><div className="big">{dash(bh?.return_pct, pctPoints)}</div><div className="small muted">{bhLabel}</div></div>
-        )}
+        {invest && side === "COMBINED" && (bh?.gain_cad != null
+          ? <Big label={bhLabel} value={gainIn(bh.gain_cad, "CAD")} toneOf={bh.gain_cad}
+              under={`${dash(bh.return_pct, pctPoints)} · → ${bh.end_value_cad == null ? "—" : endText(bh.end_value_cad, "CAD")}`} />
+          : <div><div className="big">{dash(bh?.return_pct, pctPoints)}</div><div className="small muted">{bhLabel}</div></div>)}
         {invest && s && (sideBh
           ? <Big label={bhLabel} value={gainIn(sideBh.gain, ccy)} toneOf={sideBh.gain} under={dash(sideBh.pct, pctPoints)} />
           : <div><div className="big">—</div><div className="small muted">{bhLabel}</div></div>)}

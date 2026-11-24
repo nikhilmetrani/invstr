@@ -439,7 +439,7 @@ export interface ReplayRow {
   /** Up to 60 return % points for a sparkline; [] with fewer than 2 snapshots. */
   spark: string[]; end_value_cad: string | null;
   /** First snapshot's value and the gain with deposits taken out (C$); null before any snapshot. */
-  start_value_cad?: string | null; gain_cad?: string | null; cash_cad: string; cash_usd: string;
+  start_value_cad: string | null; gain_cad: string | null; cash_cad: string; cash_usd: string;
   /** Investment replays: the stocks chosen at the start; null for day replays. */
   stock_count: number | null; settings: ReplaySettings | null; strategy_kind: "DAY" | "INVESTING" | null;
   /** Investment replays: the rules it ran with, and whether the strategy's rules differ now (null: day
@@ -448,7 +448,7 @@ export interface ReplayRow {
   /** The lines (`series`, buy-and-hold's) come only from getReplay, not
    * list rows; list rows' buy_and_hold is null until the replay finishes. */
   series?: ReplayPoint[]; // detail only, both kinds
-  buy_and_hold?: { return_pct: string | null; largest_drop_pct: string | null; series?: ReplayPoint[] } | null;
+  buy_and_hold?: { return_pct: string | null; largest_drop_pct: string | null; gain_cad?: string; end_value_cad?: string; series?: ReplayPoint[] } | null;
   trades_per_month?: string | null; months_rows?: ReplayMonth[];
   /** Returns by currency side (detail only; null while queued or running). */
   sides?: ReplaySides | null;

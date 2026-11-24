@@ -60,7 +60,8 @@ export function gain(value: string, ccy?: Ccy): string {
 /** Whole dollars in the currency's own style: "1138" -> "$1,138" (CAD) or "US$1,138" (USD). */
 export function wholeIn(value: string, ccy: Ccy): string {
   const [sign, n] = split(value);
-  return `${sign}${ccy === "USD" ? "US$" : "$"}${whole.format(n)}`;
+  const text = whole.format(n);
+  return `${text === "0" ? "" : sign}${ccy === "USD" ? "US$" : "$"}${text}`;
 }
 
 /** Signed whole-dollar gain in the currency's own style: "+$1,138" / "-US$60". */

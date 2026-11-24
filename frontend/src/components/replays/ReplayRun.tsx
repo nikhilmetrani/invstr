@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, deleteReplay, getDayStrategies, getReplay, type ReplayPoint, type ReplayRow, type StrategyDef } from "../../api";
-import { cadWhole, day, pctPoints } from "../../format";
+import { cadWhole, day, pctPoints, wholeIn } from "../../format";
 import { describeDayStrategy } from "../../dayStrategyText";
 import { describeStrategy } from "../../strategyText";
 import Icon from "../Icon";
@@ -47,7 +47,7 @@ function Graph({ r, side }: { r: ReplayRow; side: Side }) {
       lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: pts(r.buy_and_hold.series) });
     }
   }
-  const valueFormat = usd ? (v: number) => `${v < 0 ? "-" : ""}US$${Math.round(Math.abs(v)).toLocaleString("en-US")}` : cadWhole;
+  const valueFormat = usd ? (v: number) => wholeIn(String(v), "USD") : cadWhole;
   return (
     <>
       <Mode mode={mode} onMode={setMode} valueLabel={usd ? "US$ value" : "C$ value"} />

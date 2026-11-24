@@ -206,6 +206,7 @@ def test_buy_and_hold_line(sf):
         assert bh["series"][0]["return_pct"] == "0.00"
         assert bh["series"][-1] == {"date": END.isoformat(), "return_pct": "10.00",
                                     "value_cad": "66000.00"}
+        assert (bh["gain_cad"], bh["end_value_cad"]) == ("6000.00", "66000.00")
 
 
 def test_buy_and_hold_converts_usd_at_each_days_rate(sf):
@@ -233,8 +234,8 @@ def test_buy_and_hold_is_stored_at_the_finish_and_list_rows_stay_light(sf, monke
     with sf() as s:
         assert invest.BUY_AND_HOLD in s.get(DayReplay, rep_id).definition
         (row,) = replay_rows(s, "INVESTING")
-        assert "series" not in row and set(row["buy_and_hold"]) == {"return_pct",
-                                                                    "largest_drop_pct"}
+        assert "series" not in row and set(row["buy_and_hold"]) == {
+            "return_pct", "largest_drop_pct", "gain_cad", "end_value_cad"}
         detail = replay_detail(s, rep_id)
         assert detail["series"] and detail["buy_and_hold"]["series"]
         assert detail["buy_and_hold"]["return_pct"] == row["buy_and_hold"]["return_pct"]

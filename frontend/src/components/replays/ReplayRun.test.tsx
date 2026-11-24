@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ReplayRun from "./ReplayRun";
@@ -53,6 +53,8 @@ function setup(rows: object[], handler?: (url: string, init?: RequestInit) => Re
 }
 
 describe("ReplayRun", () => {
+  beforeEach(() => localStorage.clear());
+
   it("done investment run shows numbers, graph and both tables", async () => {
     setup([invest]);
     expect(await screen.findAllByText("+12.4%")).not.toHaveLength(0);
@@ -88,6 +90,19 @@ describe("ReplayRun", () => {
     svg.focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(await screen.findByText(/US\$/, { selector: "[aria-live]" })).toBeInTheDocument();
+  });
+
+  it("remembers the currency across a remount", async () => {
+    localStorage.clear();
+    const usd = { used: true, currency: "USD", start_value: "25000.00", end_value: "26000.00", flows: "0.00", gain: "1000.00", pct: "4.0", series: [], buy_and_hold: null };
+    const row = { ...invest, start_value_cad: "50000.00", gain_cad: "6200.00", sides: { CAD: { ...usd, currency: "CAD" }, USD: usd } };
+    const first = setup([row]);
+    await userEvent.click(await screen.findByRole("button", { name: "USD" }));
+    expect(first).toBeTruthy();
+    cleanup();
+    setup([row]);
+    expect(await screen.findByRole("button", { name: "USD" })).toHaveAttribute("aria-pressed", "true");
+    localStorage.clear();
   });
 
   it("finishes while open", async () => {

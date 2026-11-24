@@ -493,6 +493,10 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
         # computed on read for replays finished before sides were stored; never written here
         sides = (None if rep.status in ("QUEUED", "RUNNING")
                  else (rep.definition or {}).get(SIDES) or side_lines(s, rep))
+    if bh and snaps and bh.get("return_pct") is not None:
+        gain_cad = snaps[0].total_cad * Decimal(bh["return_pct"]) / 100
+        bh = {**bh, "gain_cad": str(cash(gain_cad)),
+              "end_value_cad": str(cash(snaps[0].total_cad + gain_cad))}
     if full and bh and snaps:
         first = snaps[0].total_cad
         bh = {**bh, "series": [
