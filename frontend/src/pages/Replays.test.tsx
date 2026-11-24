@@ -80,7 +80,7 @@ describe("Replays page", () => {
   it("opens the newest finished replay by default", async () => {
     setup([golden, ema, running, dayRow]);
     await screen.findByText("EMA crossover 12/26");
-    expect(await screen.findByText(/^Replay 2$/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "EMA crossover 12/26" })).toBeInTheDocument();
     expect(screen.getByTestId("where")).toHaveTextContent("/replays/2");
   });
 

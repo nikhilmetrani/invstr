@@ -1,10 +1,11 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteReplay, getAccounts, getReplay, getReplayDay, getReplayMonth, getReplays, startReplay, stopReplay, type CompareRow, type ReplayRow, type ReplayStocks } from "../api";
+import { deleteReplay, getAccounts, getReplay, getReplays, startReplay, stopReplay, type CompareRow, type ReplayRow, type ReplayStocks } from "../api";
 import CompareChart from "./CompareChart";
-import { day, gain, pctPoints, price, qty } from "../format";
+import { day, pctPoints } from "../format";
 import { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
+import ReplayTrades from "./replays/ReplayTrades";
 import { BUSY, STATUS_TEXT, timing } from "./replays/replayText";
 
 const MAX_DAYS = 60;
@@ -13,26 +14,6 @@ const STOCK_CHOICES: { value: ReplayStocks; label: string }[] = [
   { value: "STRATEGY", label: "The strategy's stocks" }, { value: "BROADER", label: "A broader list (S&P 500 + TSX 60)" },
 ];
 const dash = (v: string | null | undefined, f: (v: string) => string) => (v == null ? "—" : f(v));
-
-function Trades({ replayId, when, label }: { replayId: number; when: string; label: "day" | "month" }) {
-  const q = useQuery({
-    queryKey: ["replay-trades", label, replayId, when],
-    queryFn: () => (label === "day" ? getReplayDay(replayId, when) : getReplayMonth(replayId, when)),
-  });
-  if (q.isPending) return <p className="muted small">Loading…</p>;
-  if (q.isError) return <p className="error" role="alert">{q.error.message}</p>;
-  if (q.data.length === 0) return <p className="muted small">No trades this {label}.</p>;
-  return (
-    <ul className="plain small" aria-label={label === "month" ? `Trades in ${when}` : `Trades on ${when}`}>
-      {q.data.map((t) => (
-        <li key={t.id}>
-          {label === "month" && t.date ? `${day(t.date)} ` : ""}{t.time ?? (label === "month" ? "" : "—")} {t.side === "BUY" ? "Bought" : "Sold"} {t.ticker} {qty(t.shares)} at {price(t.price, t.currency)}
-          {t.pnl != null && ` · ${gain(t.pnl, t.currency)}`}{t.reason && ` · ${t.reason}`}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /** The replay's value line and its buy-and-hold line, drawn by the chart Compare uses. List rows
  * leave the lines out, so they come from the single replay. */
@@ -48,7 +29,6 @@ function ReplayChart({ r }: { r: ReplayRow }) {
 }
 
 function Result({ r }: { r: ReplayRow }) {
-  const [open, setOpen] = useState<string | null>(null);
   const invest = r.kind === "INVESTING";
   const bh = r.buy_and_hold;
   return (
@@ -76,23 +56,7 @@ function Result({ r }: { r: ReplayRow }) {
             · Avg loss {dash(r.avg_loss_pct, pctPoints)} · {dash(r.trades_per_month, (v) => `${v} trades a month`)}
           </p>
           <ReplayChart r={r} />
-          <div className="cmp-table-wrap">
-            <table className="cmp-table" aria-label="Replay months">
-              <thead><tr><th scope="col">Month</th><th scope="col">Buys</th><th scope="col">Result (CAD)</th><th scope="col"><span className="sr-only">Open</span></th></tr></thead>
-              <tbody>
-                {(r.months_rows ?? []).flatMap((m) => [
-                  <tr key={m.month}>
-                    <td>{m.month}</td><td>{m.trades}</td><td>{gain(m.pnl_cad)}</td>
-                    <td>
-                      <button type="button" className="link" aria-expanded={open === m.month} aria-label={`Trades in ${m.month}`}
-                        onClick={() => setOpen(open === m.month ? null : m.month)}><Icon name="chevron" />{open === m.month ? "Hide" : "Trades"}</button>
-                    </td>
-                  </tr>,
-                  open === m.month && <tr key={`${m.month}-t`}><td colSpan={4}><Trades replayId={r.id} when={m.month} label="month" /></td></tr>,
-                ])}
-              </tbody>
-            </table>
-          </div>
+          <ReplayTrades r={r} />
           <p className="note">Estimate. Dividends are left out of both.</p>
         </>
       )}
@@ -103,23 +67,7 @@ function Result({ r }: { r: ReplayRow }) {
             · Win rate {dash(r.win_rate, (v) => `${Math.round(Number(v))}%`)} · Avg win {dash(r.avg_win_pct, pctPoints)}
             · Avg loss {dash(r.avg_loss_pct, pctPoints)} · {dash(r.trades_per_day, (v) => `${v} trades a day`)}
           </p>
-          <div className="cmp-table-wrap">
-            <table className="cmp-table" aria-label="Replay days">
-              <thead><tr><th scope="col">Day</th><th scope="col">Trades</th><th scope="col">Result (CAD)</th><th scope="col"><span className="sr-only">Open</span></th></tr></thead>
-              <tbody>
-                {r.days.flatMap((d) => [
-                  <tr key={d.date}>
-                    <td>{day(d.date)}</td><td>{d.trades}</td><td>{gain(d.pnl_cad)}</td>
-                    <td>
-                      <button type="button" className="link" aria-expanded={open === d.date} aria-label={`Trades on ${d.date}`}
-                        onClick={() => setOpen(open === d.date ? null : d.date)}><Icon name="chevron" />{open === d.date ? "Hide" : "Trades"}</button>
-                    </td>
-                  </tr>,
-                  open === d.date && <tr key={`${d.date}-t`}><td colSpan={4}><Trades replayId={r.id} when={d.date} label="day" /></td></tr>,
-                ])}
-              </tbody>
-            </table>
-          </div>
+          <ReplayTrades r={r} />
         </>
       )}
     </section>

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ApiError, getReplay, getReplays, stopReplay } from "../api";
+import { getReplays, stopReplay } from "../api";
 import PageHeader from "../components/PageHeader";
+import ReplayRun from "../components/replays/ReplayRun";
 import ReplayList, { sortRows } from "../components/replays/ReplayList";
 import { BUSY } from "../components/replays/replayText";
 
@@ -12,18 +13,6 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 const MAX_COMPARE = 6;
 const onPhone = () => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 699.98px)").matches;
-
-/** Until the detail pane (Task 5) lands. */
-function OpenReplay({ id }: { id: number }) {
-  const q = useQuery({ queryKey: ["replays", "one", id], queryFn: () => getReplay(id), retry: false });
-  if (q.isPending) return <p className="muted">Loading…</p>;
-  if (q.isError) {
-    return q.error instanceof ApiError && q.error.status === 404
-      ? <p className="muted">This replay no longer exists.</p>
-      : <p className="error" role="alert">Could not load the replay: {q.error.message}</p>;
-  }
-  return <p className="muted">Replay {q.data.id}</p>;
-}
 
 export default function Replays() {
   const { replayId } = useParams();
@@ -62,7 +51,8 @@ export default function Replays() {
   let pane;
   if (isNew) pane = <p className="muted">New replay</p>;
   else if (ticked.length > 0) pane = <p className="muted">Comparing {ticked.length} replays</p>;
-  else if (openId != null) pane = <OpenReplay id={openId} />;
+  else if (openId != null) pane = <ReplayRun key={openId} id={openId} onDeleted={() => navigate("/replays")}
+    onRunAgain={(r) => navigate(`/replays?new=1&strategy=${r.strategy_id}&again=${r.id}`)} />;
   else pane = <p className="muted">Pick a replay from the list.</p>;
 
   return (

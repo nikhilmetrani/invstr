@@ -1,0 +1,130 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import ReplayRun from "./ReplayRun";
+
+const ind = { kind: "indicator", indicator: "rsi", params: { period: 14 } };
+const num = (value: number) => ({ kind: "number", value, params: {} });
+const rules = { buy_all: [{ left: ind, op: "below", right: num(30) }], sell_any: [{ left: ind, op: "above", right: num(70) }], stop_pct: 10 };
+const series = [
+  { date: "2026-06-01", return_pct: "0", value_cad: "50000" },
+  { date: "2026-06-02", return_pct: "5", value_cad: "52500" },
+  { date: "2026-06-03", return_pct: "12.4", value_cad: "56200" },
+];
+const invest = {
+  id: 1, kind: "INVESTING", stocks: "BROADER", months: 6, strategy_id: 4, strategy: "Golden cross", account_id: 30, days_requested: 0,
+  start: "2026-06-01", end: "2026-11-20", status: "DONE", progress: 100, message: "", source_note: "Prices came from Yahoo.",
+  created_by: null, reason: null, started_at: "2026-11-24T10:00:00", finished_at: "2026-11-24T10:04:00", step_done: null, step_total: null,
+  step_started_at: null, stop_requested: false, return_pct: "12.4", largest_drop_pct: "-4.0", win_rate: "60", avg_win_pct: "5", avg_loss_pct: "-2",
+  closed_trades: 5, trades_per_day: null, days: [], spark: [], end_value_cad: "56200", cash_cad: "25000", cash_usd: "25000",
+  stock_count: 521, settings: { risk_pct: "1", concentration_pct: "20", stop_pct: "10", commission_per_trade: "1", fx_fee_kind: "PCT", fx_fee_value: "1.5" },
+  strategy_kind: "INVESTING", rules_changed: false, rules, series, trades_per_month: "2.5",
+  months_rows: [{ month: "2026-10", trades: 2, pnl_cad: "100" }],
+  buy_and_hold: { return_pct: "11.0", largest_drop_pct: "-5", series: series.map((p) => ({ ...p, return_pct: "11" })) },
+};
+const dayRun = {
+  ...invest, id: 2, kind: "DAY", months: null, stocks: "STRATEGY", stock_count: null, strategy_kind: "DAY", rules: null, rules_changed: null,
+  settings: null, buy_and_hold: null, trades_per_month: undefined, months_rows: undefined, trades_per_day: "0.5",
+  days: [{ date: "2026-11-03", trades: 2, pnl_cad: "120.50" }],
+};
+
+function setup(rows: object[], handler?: (url: string, init?: RequestInit) => Response | undefined) {
+  let n = 0;
+  const calls: { url: string; method?: string }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method });
+    const h = handler?.(url, init);
+    if (h) return h;
+    if (url.startsWith("/api/replays/") && (init?.method ?? "GET") === "GET" && url.split("/").length === 4) {
+      return new Response(JSON.stringify(rows[Math.min(n++, rows.length - 1)]), { status: 200 });
+    }
+    if (init?.method === "DELETE") return new Response(null, { status: 204 });
+    return new Response("[]", { status: 200 });
+  }));
+  const onDeleted = vi.fn();
+  const onRunAgain = vi.fn();
+  const id = (rows[0] as { id: number }).id;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ReplayRun id={id} onDeleted={onDeleted} onRunAgain={onRunAgain} />
+    </QueryClientProvider>,
+  );
+  return { calls, onDeleted, onRunAgain };
+}
+
+describe("ReplayRun", () => {
+  it("done investment run shows numbers, graph and both tables", async () => {
+    setup([invest]);
+    expect(await screen.findAllByText("+12.4%")).not.toHaveLength(0);
+    expect(screen.getByText("+11.0%")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Replay and buy-and-hold" })).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "End value" })).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "Trades a month" })).toBeInTheDocument();
+    expect(screen.getByText("Broader list · 521", { selector: "td" })).toBeInTheDocument();
+    expect(screen.getByText("C$25,000 + US$25,000")).toBeInTheDocument();
+    expect(screen.getByText(/Dividends are left out of both sides/)).toBeInTheDocument();
+  });
+
+  it("C$ switch plots values", async () => {
+    setup([invest]);
+    await userEvent.click(await screen.findByRole("button", { name: "C$ value" }));
+    const svg = screen.getByRole("img", { name: "Replay and buy-and-hold" });
+    svg.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(await screen.findByText(/C\$/, { selector: "[aria-live]" })).toBeInTheDocument();
+  });
+
+  it("finishes while open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      setup([{ ...invest, status: "RUNNING", progress: 40, message: "Replaying", return_pct: null }, invest]);
+      expect(await screen.findByRole("progressbar", { name: "Replay progress" })).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(await screen.findAllByText("+12.4%")).not.toHaveLength(0);
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("too few days", async () => {
+    setup([{ ...invest, series: series.slice(0, 1), buy_and_hold: { return_pct: "1", largest_drop_pct: "0", series: [] } }]);
+    expect(await screen.findByText("Not enough days to draw a graph.")).toBeInTheDocument();
+  });
+
+  it("deleted strategy disables Run again", async () => {
+    setup([{ ...invest, strategy: null }]);
+    expect(await screen.findByRole("button", { name: "Run again" })).toBeDisabled();
+    expect(screen.getByText("The strategy was deleted.")).toBeInTheDocument();
+  });
+
+  it("rules changed note, and Run again hands over the run", async () => {
+    const { onRunAgain } = setup([{ ...invest, rules_changed: true }]);
+    expect(await screen.findByText("The strategy's rules changed since this run; Run again uses the current rules.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+    expect(onRunAgain).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+  });
+
+  it("delete", async () => {
+    const { calls, onDeleted } = setup([invest]);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete…" }));
+    expect(screen.getByText("Delete this replay? Its results and trades are removed for good.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Delete replay" }));
+    await vi.waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/replays/1")).toBe(true);
+  });
+
+  it("day run shows trades by day", async () => {
+    setup([dayRun], (url) => {
+      if (url === "/api/replays/2/days/2026-11-03") {
+        return new Response(JSON.stringify([{ id: 1, time: "09:41", ticker: "AMD", currency: "USD", side: "BUY", shares: "10", price: "152.10", reason: "SIGNAL", pnl: null }]), { status: 200 });
+      }
+    });
+    expect(await screen.findByRole("rowheader", { name: "Trades a day" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Trades on 2026-11-03" }));
+    expect(await screen.findByText(/Bought AMD 10 at \$152.10 USD/)).toBeInTheDocument();
+  });
+
+  it("failed run shows the error", async () => {
+    setup([{ ...invest, status: "FAILED", message: "No prices" }]);
+    expect(await screen.findByText("No prices")).toBeInTheDocument();
+  });
+});
