@@ -23,6 +23,11 @@ export function money(value: string, ccy: Ccy): string {
   return `${sign}$${whole.format(n)} ${ccy}`;
 }
 
+/** Whole-dollar CAD for chart labels: 52000 -> "C$52,000". */
+export function cadWhole(n: number): string {
+  return `${n < 0 ? "-" : ""}C$${whole.format(Math.abs(n))}`;
+}
+
 /** Share price with cents: "118.4" -> "$118.40". */
 export function price(value: string, ccy?: Ccy): string {
   const [sign, n] = split(value);
