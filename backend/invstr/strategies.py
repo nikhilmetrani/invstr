@@ -149,7 +149,7 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
         s.flush()
         scanned = scanned_symbol_ids(s, st)
         stale = select(Signal).where(Signal.strategy_id == st.id, Signal.side == "BUY",
-                                     Signal.status == "NEW")
+                                     Signal.status == "NEW", Signal.replay_id.is_(None))
         for sig in s.scalars(stale):
             if sig.symbol_id not in scanned:
                 sig.status = "SUPERSEDED"
@@ -198,13 +198,13 @@ def delete_strategy(s: Session, strategy_id: int) -> None:
     replays = list(s.scalars(select(DayReplay).where(DayReplay.strategy_id == st.id)))
     if any(r.status in ("QUEUED", "RUNNING") for r in replays):
         raise StrategyInUse("a replay of this strategy is running; delete it when it's done")
-    for account_id in {r.account_id for r in replays}:
-        delete_account(s, account_id)
     sig_ids = list(s.scalars(select(Signal.id).where(Signal.strategy_id == st.id)))
-    if sig_ids:
+    if sig_ids:  # before the replays go: replay signals reference them
         s.execute(delete(SignalAction).where(SignalAction.signal_id.in_(sig_ids)))
         s.execute(update(Order).where(Order.signal_id.in_(sig_ids)).values(signal_id=None))
         s.execute(delete(Signal).where(Signal.id.in_(sig_ids)))
+    for account_id in {r.account_id for r in replays}:
+        delete_account(s, account_id)
     for model in (Order, DayOrder, DayEvent):
         s.execute(update(model).where(model.strategy_id == st.id).values(strategy_id=None))
     s.execute(delete(AccountStrategy).where(AccountStrategy.strategy_id == st.id))

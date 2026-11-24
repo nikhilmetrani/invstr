@@ -42,7 +42,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from invstr.accounts import (
@@ -88,7 +88,10 @@ from invstr.models import (
     DayDailyBar,
     DayReplay,
     DayScan,
+    Order,
     Position,
+    Signal,
+    SignalAction,
     Strategy,
     Symbol,
     Trade,
@@ -240,6 +243,10 @@ def delete_replay(s: Session, replay_id: int) -> None:
     rep = _replay(s, replay_id)
     if rep.status in BUSY:
         raise ValueError("a running replay can't be deleted")
+    sig_ids = select(Signal.id).where(Signal.replay_id == rep.id)
+    s.execute(delete(SignalAction).where(SignalAction.signal_id.in_(sig_ids)))
+    s.execute(update(Order).where(Order.signal_id.in_(sig_ids)).values(signal_id=None))
+    s.execute(delete(Signal).where(Signal.replay_id == rep.id))  # they reference the replay
     delete_account(s, rep.account_id)
 
 

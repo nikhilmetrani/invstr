@@ -33,7 +33,7 @@ from invstr.data.breaker import ibkr_tripped, with_ibkr_breaker
 from invstr.data.store import ensure_bars, ensure_fx, last_close_on_or_before
 from invstr.data.types import BarSource
 from invstr.engine.signals import generate_signals, universe
-from invstr.models import Bar, Order, Position, Run, Symbol
+from invstr.models import Account, Bar, Order, Position, Run, Symbol
 from invstr.paper.autotrade import auto_trade
 from invstr.paper.orders import fill_orders_for
 from invstr.paper.plans import evaluate_plans
@@ -82,8 +82,11 @@ def _utcnow() -> datetime:
 def _day_symbols(s: Session) -> list[Symbol]:
     """Universe (watchlists) + symbols of open positions + symbols of pending orders."""
     ids = {sym.id for sym in universe(s)}
-    ids |= set(s.scalars(select(Position.symbol_id).where(Position.status == "OPEN")))
-    ids |= set(s.scalars(select(Order.symbol_id).where(Order.status == "PENDING")))
+    live = select(Account.id).where(Account.kind != "REPLAY")  # replays fetch their own
+    ids |= set(s.scalars(select(Position.symbol_id).where(
+        Position.status == "OPEN", Position.account_id.in_(live))))
+    ids |= set(s.scalars(select(Order.symbol_id).where(
+        Order.status == "PENDING", Order.account_id.in_(live))))
     if not ids:
         return []
     return list(s.scalars(select(Symbol).where(Symbol.id.in_(ids)).order_by(Symbol.id)))

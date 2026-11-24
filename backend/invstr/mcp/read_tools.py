@@ -226,7 +226,8 @@ def register_read_tools(server: MCPServer, state) -> None:
         already held, ...)."""
         def go(s):
             d = today(state)
-            where = [Signal.run_date >= d - timedelta(days=_clamp(days, 0, 400))]
+            where = [Signal.replay_id.is_(None),
+                     Signal.run_date >= d - timedelta(days=_clamp(days, 0, 400))]
             if strategy_id is not None:
                 where.append(Signal.strategy_id == strategy_id)
             total = s.scalar(select(func.count()).select_from(Signal).where(*where))

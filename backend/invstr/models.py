@@ -192,9 +192,13 @@ class Signal(Base):
     __tablename__ = "signals"
     __table_args__ = (
         Index("uq_signals_buy", "run_date", "strategy_id", "symbol_id",
-              unique=True, sqlite_where=text("side = 'BUY'")),
+              unique=True, sqlite_where=text("side = 'BUY' AND replay_id IS NULL")),
         Index("uq_signals_sell", "run_date", "strategy_id", "position_id",
-              unique=True, sqlite_where=text("side = 'SELL'")),
+              unique=True, sqlite_where=text("side = 'SELL' AND replay_id IS NULL")),
+        Index("uq_replay_signals_buy", "replay_id", "run_date", "strategy_id", "symbol_id",
+              unique=True, sqlite_where=text("side = 'BUY' AND replay_id IS NOT NULL")),
+        Index("uq_replay_signals_sell", "replay_id", "run_date", "strategy_id", "position_id",
+              unique=True, sqlite_where=text("side = 'SELL' AND replay_id IS NOT NULL")),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     run_date: Mapped[date] = mapped_column(Date)
@@ -207,6 +211,8 @@ class Signal(Base):
     late: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String, default="NEW")  # NEW|SUPERSEDED
     position_id: Mapped[int | None] = mapped_column(ForeignKey("positions.id"), nullable=True)
+    # Set on signals a replay wrote; live code only reads replay_id IS NULL.
+    replay_id: Mapped[int | None] = mapped_column(ForeignKey("day_replays.id"), nullable=True)
 
 
 class SignalAction(Base):
@@ -442,6 +448,13 @@ class DayReplay(Base):
     step_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
     step_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     stop_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    kind: Mapped[str] = mapped_column(String, default="DAY", server_default="DAY")  # DAY|INVESTING
+    stocks: Mapped[str] = mapped_column(String, default="STRATEGY",
+                                        server_default="STRATEGY")  # STRATEGY|BROADER
+    definition: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # the strategy's, at start
+    months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cash_cad: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
+    cash_usd: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     source_note: Mapped[str] = mapped_column(String, default="")
     created_by: Mapped[str | None] = mapped_column(String, nullable=True)
     reason: Mapped[str | None] = mapped_column(String, nullable=True)

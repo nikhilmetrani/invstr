@@ -14,6 +14,7 @@ from invstr.accounts import account_settings, account_strategy_ids
 from invstr.data.store import get_frame
 from invstr.fees import cad_needed_for_usd, fx_fee_of
 from invstr.models import (
+    Account,
     AccountStrategy,
     Order,
     Position,
@@ -52,14 +53,16 @@ def strategy_stop_pct(s: Session, strategy_id: int) -> Decimal:
 
 def _upsert(s: Session, d: date, strategy_id: int, symbol_id: int, side: str, *, close: Decimal,
             indicator_value: float | None, rank_score: float, late: bool,
-            position_id: int | None) -> Signal:
-    """BUY is keyed by (strategy, symbol), SELL by (strategy, position)."""
-    key = [Signal.strategy_id == strategy_id, Signal.side == side]
+            position_id: int | None, replay_id: int | None = None) -> Signal:
+    """BUY is keyed by (strategy, symbol), SELL by (strategy, position), within live
+    signals (`replay_id` None) or one replay's."""
+    key = [Signal.strategy_id == strategy_id, Signal.side == side,
+           Signal.replay_id.is_(None) if replay_id is None else Signal.replay_id == replay_id]
     key.append(Signal.symbol_id == symbol_id if side == "BUY" else Signal.position_id == position_id)
     sig = s.scalar(select(Signal).where(Signal.run_date == d, *key))
     if sig is None:
         sig = Signal(run_date=d, strategy_id=strategy_id, symbol_id=symbol_id, side=side,
-                     status="NEW", position_id=position_id)
+                     status="NEW", position_id=position_id, replay_id=replay_id)
         s.add(sig)
     # A rerun refreshes the numbers but never changes who acted on it (SignalAction).
     sig.close = close
@@ -94,8 +97,9 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
     symbols = {sym.id: sym for sym in universe(s)}
     pending_sell_pos = set(s.scalars(select(Order.position_id).where(
         Order.status == "PENDING", Order.side == "SELL", Order.position_id.is_not(None))))
-    open_positions = list(s.scalars(select(Position).where(Position.status == "OPEN")
-                                    .order_by(Position.id)))
+    open_positions = list(s.scalars(
+        select(Position).join(Account, Account.id == Position.account_id)
+        .where(Position.status == "OPEN", Account.kind != "REPLAY").order_by(Position.id)))
     assigned: dict[int, set[int]] = {}
     for acct, sid in s.execute(select(AccountStrategy.account_id, AccountStrategy.strategy_id)):
         assigned.setdefault(acct, set()).add(sid)
@@ -137,8 +141,11 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
     return out
 
 
-def visible_signals(s: Session, *, account_id: int, today: date) -> list[Signal]:
-    """NEW signals this account can act on, strongest first.
+def visible_signals(s: Session, *, account_id: int, today: date,
+                    replay_id: int | None = None) -> list[Signal]:
+    """NEW signals this account can act on, strongest first. Live signals only, or with
+    `replay_id` only that replay's (its BUYs skip the active and assigned checks: the replay
+    runs the strategy as it was at the start).
 
     BUYs need an active, assigned strategy. A SELL of a position the strategy opened needs
     nothing more (it closes what it opened, even once paused, archived or unassigned); a SELL
@@ -149,7 +156,8 @@ def visible_signals(s: Session, *, account_id: int, today: date) -> list[Signal]
     active = {st.id for st in s.scalars(select(Strategy).where(Strategy.active.is_(True)))}
     sigs = s.scalars(
         select(Signal)
-        .where(Signal.status == "NEW", Signal.id.not_in(acted))
+        .where(Signal.status == "NEW", Signal.id.not_in(acted),
+               Signal.replay_id.is_(None) if replay_id is None else Signal.replay_id == replay_id)
         .order_by(Signal.rank_score.desc(), Signal.id)
     )
     positions = {p.id: p for p in s.scalars(select(Position).where(
@@ -168,11 +176,12 @@ def visible_signals(s: Session, *, account_id: int, today: date) -> list[Signal]
             pos = positions.get(sig.position_id)
             if pos is None or pos.status != "OPEN" or pos.id in pending_sell_pos:
                 continue
-            if pos.strategy_id != sig.strategy_id and not (
+            if replay_id is None and pos.strategy_id != sig.strategy_id and not (
                     sig.strategy_id in active and sig.strategy_id in assigned):
                 continue
-        elif (sig.strategy_id not in active or sig.strategy_id not in assigned or (sig.strategy_id, sig.symbol_id) in held
-              or sig.id in pending_buys):
+        elif ((replay_id is None and (sig.strategy_id not in active
+                                      or sig.strategy_id not in assigned))
+              or (sig.strategy_id, sig.symbol_id) in held or sig.id in pending_buys):
             continue
         out.append(sig)
     return out
