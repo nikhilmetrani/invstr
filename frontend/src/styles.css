@@ -350,3 +350,18 @@ td.wrap { white-space: normal; min-width: 180px; }
 .menu-label { padding: 4px 10px 2px; }
 .cond input.mini { width: 48px; }
 .inline-confirm { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Shared line chart (components/LineChart.tsx) */
+.lchart { position: relative; width: 100%; }
+.lchart svg { display: block; max-width: 100%; touch-action: pan-y; outline-offset: 2px; }
+.lchart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 12px; }
+.lchart-legend button { background: none; border: 0; padding: 2px 0; font-size: 12px; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
+.lchart-legend button.off { color: var(--mute); text-decoration: line-through; }
+.lchart-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.lchart-legend button.off i { opacity: .35; }
+.lchart-readout { position: absolute; top: 8px; z-index: 2; pointer-events: none; min-width: 120px; padding: 8px 10px; font-size: 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, .08); }
+.lchart-readout-date { color: var(--mute); margin-bottom: 4px; }
+.lchart-readout-row { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; }
+.lchart-readout-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lchart-readout-row small { color: var(--mute); font-size: 11px; }

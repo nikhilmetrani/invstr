@@ -1,0 +1,168 @@
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
+
+export interface ChartPoint { x: number; y: number; note?: string }
+export interface ChartLine { id: string; label: string; color: string; dashed?: boolean; points: ChartPoint[] }
+export interface LineChartProps {
+  lines: ChartLine[];
+  xKind: "date" | "index";
+  yFormat: (v: number) => string;
+  label: string;
+  height?: number;
+  zeroLine?: boolean;
+  area?: boolean;
+  legend?: boolean;
+  empty?: string;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAY_MS = 86_400_000;
+const PAD_L = 6, PAD_R = 52, PAD_T = 8, PAD_B = 22;
+
+const monthDay = (ms: number) => { const t = new Date(ms); return `${MONTHS[t.getUTCMonth()]} ${t.getUTCDate()}`; };
+
+/** Round tick values covering lo..hi, about `count` intervals, steps of 1, 2, 5 times a power of ten. */
+export function niceTicks(lo: number, hi: number, count = 4): number[] {
+  if (hi < lo) [lo, hi] = [hi, lo];
+  if (hi === lo) { const pad = Math.abs(lo) * 0.1 || 1; lo -= pad; hi += pad; }
+  const raw = (hi - lo) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const f = raw / mag;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag;
+  const first = Math.floor(lo / step + 1e-9);
+  const last = Math.ceil(hi / step - 1e-9);
+  const out: number[] = [];
+  for (let k = first; k <= last; k++) out.push(Number((k * step).toPrecision(12)));
+  return out;
+}
+
+/** Evenly spaced x labels: months (or dates under 45 days) on a date axis, "Day 0" then numbers on an index axis. */
+function xTicks(kind: "date" | "index", lo: number, hi: number): { v: number; text: string }[] {
+  if (kind === "index") {
+    return niceTicks(lo, hi, 5).filter((v) => v >= lo && v <= hi)
+      .map((v, i) => ({ v, text: i === 0 ? `Day ${v}` : String(v) }));
+  }
+  if (hi - lo < 45 * DAY_MS) {
+    return niceTicks(0, 4, 4).map((k) => lo + (k / 4) * (hi - lo)).map((v) => ({ v, text: monthDay(v) }));
+  }
+  const months: number[] = [];
+  const start = new Date(lo);
+  for (let t = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1); t <= hi; ) {
+    months.push(t);
+    const n = new Date(t);
+    t = Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1);
+  }
+  const every = Math.ceil(months.length / 6) || 1;
+  return months.filter((_, i) => i % every === 0).map((v) => ({ v, text: MONTHS[new Date(v).getUTCMonth()] }));
+}
+
+export default function LineChart({ lines, xKind, yFormat, label, height = 240, zeroLine, area, legend, empty = "Not enough days to draw a graph." }: LineChartProps) {
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [cursor, setCursor] = useState<number | null>(null);   // x value of the crosshair
+  const [width, setWidth] = useState(600);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => { const w = el.clientWidth; if (w > 0) setWidth(w); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const shown = lines.filter((l) => !hidden.has(l.id) && l.points.length > 0);
+  const total = lines.reduce((n, l) => n + l.points.length, 0);
+  const xs = [...new Set(shown.flatMap((l) => l.points.map((p) => p.x)))].sort((a, b) => a - b);
+
+  if (total < 2) return <p className="muted">{empty}</p>;
+
+  const showLegend = legend ?? lines.length > 1;
+  const x0 = xs[0] ?? 0;
+  const x1 = xs.at(-1) ?? 1;
+  const ys = shown.flatMap((l) => l.points.map((p) => p.y)).concat(zeroLine ? [0] : []);
+  const ticks = niceTicks(ys.length ? Math.min(...ys) : 0, ys.length ? Math.max(...ys) : 1);
+  const yLo = ticks[0], yHi = ticks.at(-1)!;
+  const plotW = width - PAD_L - PAD_R, plotH = height - PAD_T - PAD_B;
+  const sx = (v: number) => PAD_L + ((v - x0) / (x1 - x0 || 1)) * plotW;
+  const sy = (v: number) => PAD_T + (1 - (v - yLo) / (yHi - yLo || 1)) * plotH;
+  const pts = (l: ChartLine) => l.points.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ");
+  const xLabel = (v: number) => (xKind === "date" ? monthDay(v) : `Day ${v}`);
+
+  const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
+  const nearest = (v: number) => xs.reduce((best, c) => (Math.abs(c - v) < Math.abs(best - v) ? c : best), xs[0]);
+  const onPointer = (e: PointerEvent<SVGSVGElement>) => {
+    if (xs.length === 0) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = r.width > 0 ? ((e.clientX - r.left) / r.width) * width : e.clientX;
+    setCursor(nearest(x0 + ((px - PAD_L) / (plotW || 1)) * (x1 - x0)));
+  };
+  const onKey = (e: KeyboardEvent<SVGSVGElement>) => {
+    if (e.key === "Escape") { setCursor(null); return; }
+    if ((e.key !== "ArrowRight" && e.key !== "ArrowLeft") || xs.length === 0) return;
+    e.preventDefault();
+    const i = cursor === null ? -1 : xs.indexOf(cursor);
+    const next = e.key === "ArrowRight" ? Math.min(i + 1, xs.length - 1) : Math.max((i < 0 ? xs.length : i) - 1, 0);
+    setCursor(xs[next]);
+  };
+
+  const rows = cursor === null ? [] : shown.flatMap((l) => {
+    const p = l.points.find((q) => q.x === cursor);
+    return p ? [{ l, p }] : [];
+  });
+  const readoutText = cursor === null ? "" : `${xLabel(cursor)}. ${rows.map(({ l, p }) => `${l.label} ${yFormat(p.y)}${p.note ? ` ${p.note}` : ""}`).join(". ")}`;
+  const cx = cursor === null ? 0 : sx(cursor);
+
+  return (
+    <div className="lchart" ref={box}>
+      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={label} tabIndex={0}
+        onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={() => setCursor(null)} onKeyDown={onKey}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={PAD_L} x2={width - PAD_R} y1={sy(t)} y2={sy(t)} stroke="var(--line)" strokeWidth={1} />
+            <text x={width - PAD_R + 6} y={sy(t)} dy="0.32em" fill="var(--mute)" fontSize={12}>{yFormat(t)}</text>
+          </g>
+        ))}
+        {zeroLine && <line x1={PAD_L} x2={width - PAD_R} y1={sy(0)} y2={sy(0)} stroke="var(--mute)" strokeWidth={1} strokeDasharray="4 4" />}
+        {xTicks(xKind, x0, x1).map((t) => (
+          <text key={t.v} x={sx(t.v)} y={height - 6} fill="var(--mute)" fontSize={12}
+            textAnchor={sx(t.v) < PAD_L + 24 ? "start" : sx(t.v) > width - PAD_R - 24 ? "end" : "middle"}>{t.text}</text>
+        ))}
+        {area && shown.length === 1 && shown[0].points.length > 1 && (
+          <path fill={shown[0].color} opacity={0.08} stroke="none"
+            d={`M${pts(shown[0]).replaceAll(" ", " L")} L${sx(shown[0].points.at(-1)!.x).toFixed(1)},${sy(yLo)} L${sx(shown[0].points[0].x).toFixed(1)},${sy(yLo)} Z`} />
+        )}
+        {shown.map((l) => (
+          <polyline key={l.id} fill="none" stroke={l.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+            strokeDasharray={l.dashed ? "6 4" : undefined} points={pts(l)} />
+        ))}
+        {cursor !== null && (
+          <g pointerEvents="none">
+            <line x1={cx} x2={cx} y1={PAD_T} y2={height - PAD_B} stroke="var(--mute)" strokeWidth={1} />
+            {rows.map(({ l, p }) => <circle key={l.id} cx={cx} cy={sy(p.y)} r={3.5} fill={l.color} stroke="var(--panel)" strokeWidth={1.5} />)}
+          </g>
+        )}
+      </svg>
+      {cursor !== null && (
+        <div className="lchart-readout" aria-hidden="true" style={cx > width / 2 ? { right: width - cx + 10 } : { left: cx + 10 }}>
+          <div className="lchart-readout-date">{xLabel(cursor)}</div>
+          {rows.map(({ l, p }) => (
+            <div key={l.id} className="lchart-readout-row" style={{ color: l.color }}>
+              <span>{l.label}</span><b>{yFormat(p.y)}</b>{p.note && <small>{p.note}</small>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="sr-only" aria-live="polite">{readoutText}</div>
+      {showLegend && (
+        <div className="lchart-legend">
+          {lines.map((l) => (
+            <button key={l.id} type="button" aria-pressed={!hidden.has(l.id)}
+              className={hidden.has(l.id) ? "off" : undefined} onClick={() => toggle(l.id)}>
+              <i aria-hidden="true" style={{ background: l.color }} />{l.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

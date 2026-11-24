@@ -1,0 +1,75 @@
+import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import LineChart, { niceTicks, type ChartLine } from "./LineChart";
+
+const d = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+const A: ChartLine = { id: "a", label: "A", color: "var(--series-1)", points: [
+  { x: d("2026-09-01"), y: 0 }, { x: d("2026-09-22"), y: 5 }, { x: d("2026-10-30"), y: 12 }] };
+const B: ChartLine = { id: "b", label: "B", color: "var(--series-2)", dashed: true, points: [
+  { x: d("2026-09-01"), y: 1, note: "bought" }, { x: d("2026-09-22"), y: 3 }, { x: d("2026-10-30"), y: 4 }] };
+const fmt = (v: number) => `${v.toFixed(1)}%`;
+
+describe("LineChart", () => {
+  it("draws one path per line, dashed lines dashed", () => {
+    const { container } = render(<LineChart lines={[A, B]} xKind="date" yFormat={fmt} label="chart" />);
+    const lines = container.querySelectorAll("svg polyline");
+    expect(lines).toHaveLength(2);
+    expect(container.querySelectorAll('polyline[stroke-dasharray="6 4"]')).toHaveLength(1);
+  });
+
+  it("never stretches text", () => {
+    const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" />);
+    expect(container.querySelector("svg")!.getAttribute("preserveAspectRatio")).not.toBe("none");
+  });
+
+  it("legend toggles a line", async () => {
+    const { container } = render(<LineChart lines={[A, B]} xKind="date" yFormat={fmt} label="chart" />);
+    await userEvent.click(screen.getByRole("button", { name: "B" }));
+    expect(screen.getByRole("button", { name: "B" })).toHaveAttribute("aria-pressed", "false");
+    expect(container.querySelectorAll("svg polyline")).toHaveLength(1);
+  });
+
+  it("keyboard readout", () => {
+    const { container } = render(<LineChart lines={[A, B]} xKind="date" yFormat={fmt} label="chart" />);
+    const svg = container.querySelector("svg")!;
+    svg.focus();
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    const live = container.querySelector('[aria-live="polite"]')!;
+    expect(live.textContent).toContain("Sep 1");
+    expect(live.textContent).toContain("0.0%");
+    expect(live.textContent).toContain("1.0%");
+    expect(live.textContent).toContain("bought");
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    expect(live.textContent).toContain("Sep 22");
+    fireEvent.keyDown(svg, { key: "Escape" });
+    expect(live.textContent).toBe("");
+  });
+
+  it("index axis labels", () => {
+    const line: ChartLine = { id: "i", label: "I", color: "var(--series-1)",
+      points: [0, 25, 50, 75, 100].map((x) => ({ x, y: x / 10 })) };
+    render(<LineChart lines={[line]} xKind="index" yFormat={fmt} label="chart" />);
+    expect(screen.getByText("Day 0")).toBeInTheDocument();
+  });
+
+  it("empty state", () => {
+    const one: ChartLine = { ...A, points: [A.points[0]] };
+    const { container } = render(<LineChart lines={[one]} xKind="date" yFormat={fmt} label="chart" />);
+    expect(screen.getByText("Not enough days to draw a graph.")).toBeInTheDocument();
+    expect(container.querySelector("svg")).toBeNull();
+  });
+});
+
+describe("niceTicks", () => {
+  it("returns round steps covering the range", () => {
+    const t = niceTicks(0, 13);
+    const step = t[1] - t[0];
+    expect(t.every((v) => Math.abs(v / step - Math.round(v / step)) < 1e-9)).toBe(true);
+    expect(t[0]).toBeLessThanOrEqual(0);
+    expect(t.at(-1)!).toBeGreaterThanOrEqual(13);
+    expect(t).toEqual([0, 5, 10, 15]);
+  });
+  it("handles a flat range", () => {
+    expect(niceTicks(3, 3).length).toBeGreaterThan(1);
+  });
+});
