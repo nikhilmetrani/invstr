@@ -25,6 +25,8 @@ the stored close and each day's rate, no fees, no dividends (as the replay itsel
 from __future__ import annotations
 
 import copy
+import logging
+import threading
 import time as time_mod
 from collections import defaultdict
 from collections.abc import Callable
@@ -62,9 +64,11 @@ from invstr.paper.stops import process_stops
 from invstr.paper.valuation import fx_on_or_before, snapshot
 from invstr.replays import common
 from invstr.replays.common import ALREADY_RUNNING, JobProgress, ReplayError, get_replay, utcnow
-from invstr.replays.sides import side_lines
+from invstr.replays.sides import closes_between, side_lines
 from invstr.strategies import get_strategy
 from invstr.strategy.rules import StrategyDef
+
+log = logging.getLogger(__name__)
 
 DEFAULT_MONTHS, MAX_MONTHS = 6, 36
 MAX_CASH = 10**9  # starting cash per currency, at most
@@ -426,28 +430,48 @@ def buy_and_hold_holdings(s: Session, rep: DayReplay) -> BuyAndHoldHoldings | No
     return BuyAndHoldHoldings(shares, first, usd, total, fx0)
 
 
-def buy_and_hold(s: Session, rep: DayReplay, dates: list[date]) -> dict:
+class BuyAndHoldData(NamedTuple):
+    """Buy-and-hold's holdings and their stored closes (date, symbol id, close) from the
+    first day through the last, by date: loaded once for the combined line and the sides."""
+
+    held: BuyAndHoldHoldings
+    closes: list[tuple[date, int, Decimal]]
+
+
+def buy_and_hold_data(s: Session, rep: DayReplay, last: date) -> BuyAndHoldData | None:
+    held = buy_and_hold_holdings(s, rep)
+    if held is None:
+        return None
+    return BuyAndHoldData(held, closes_between(s, "INVESTING", set(held.first), rep.start, last))
+
+
+def buy_and_hold(s: Session, rep: DayReplay, dates: list[date], start_cad: Decimal | None,
+                 data: BuyAndHoldData | None = None) -> dict:
     """The replay's starting cash (CAD at the first day's rate) spread evenly across its
     stocks with a bar on the first day, at that close; valued on `dates` (CAD, stored close,
-    each day's rate; 0 before the first day). No fees, no dividends."""
-    empty = {"return_pct": None, "largest_drop_pct": None, "series": []}
-    held = buy_and_hold_holdings(s, rep)
-    if held is None or not dates:
+    each day's rate; 0 before the first day). No fees, no dividends. With `start_cad` (the
+    replay's first value) its dollars on that base, from the unrounded return: each point's
+    `value_cad`, `gain_cad` and `end_value_cad`. `data` is reused when the caller loaded it."""
+    empty = {"return_pct": None, "largest_drop_pct": None, "gain_cad": None,
+             "end_value_cad": None, "series": []}
+    if not dates:
         return empty
-    shares, first, usd, total, fx0 = held
+    data = data or buy_and_hold_data(s, rep, dates[-1])
+    if data is None:
+        return empty
+    shares, first, usd, total, fx0 = data.held
     last = dates[-1]
     closes: dict[date, list[tuple[int, Decimal]]] = defaultdict(list)
-    for sid, d, c in s.execute(select(Bar.symbol_id, Bar.date, Bar.close).where(
-            Bar.symbol_id.in_(first), Bar.date >= rep.start, Bar.date <= last)):
-        closes[d].append((sid, px(D(str(c)))))
+    for d, sid, c in data.closes:
+        closes[d].append((sid, c))
     rates = dict(s.execute(select(FxRate.date, FxRate.usd_cad).where(
         FxRate.date > fx0.rate_date, FxRate.date <= last)).all())
     price, rate = dict(first), fx0.rate
-    series: list[tuple[date, Decimal]] = []
+    series: list[tuple[date, Decimal]] = []  # value over the starting cash
     d, i = rep.start, 0
     while i < len(dates):
         if dates[i] < rep.start:
-            series.append((dates[i], Decimal(0)))
+            series.append((dates[i], Decimal(1)))
             i += 1
             continue
         while d <= dates[i]:  # carry closes and rates forward day by day
@@ -456,22 +480,88 @@ def buy_and_hold(s: Session, rep: DayReplay, dates: list[date]) -> dict:
             d += timedelta(days=1)
         value = sum((shares[sid] * price[sid] * (rate if sid in usd else 1)
                      for sid in shares), Decimal(0))
-        series.append((dates[i], (value / total - 1) * 100))
+        series.append((dates[i], value / total))
         i += 1
-    return {"return_pct": str(pct(series[-1][1])),
-            "largest_drop_pct": str(max_drawdown(series)),
-            "series": [{"date": x.isoformat(), "return_pct": str(pct(r))} for x, r in series]}
+    returns = [(x, (r - 1) * 100) for x, r in series]
+    out = {"return_pct": str(pct(returns[-1][1])),
+           "largest_drop_pct": str(max_drawdown(returns)),
+           "gain_cad": None, "end_value_cad": None,
+           "series": [{"date": x.isoformat(), "return_pct": str(pct(r))} for x, r in returns]}
+    if start_cad is not None:
+        out["gain_cad"] = str(cash(start_cad * series[-1][1] - start_cad))
+        out["end_value_cad"] = str(cash(start_cad * series[-1][1]))
+        for pt, (_, r) in zip(out["series"], series, strict=True):
+            pt["value_cad"] = str(cash(start_cad * r))
+    return out
+
+
+def _finished_results(s: Session, rep: DayReplay, snaps: list[AccountSnapshot]) -> dict:
+    """Buy-and-hold and the returns by currency side, loading buy-and-hold's prices once."""
+    dates = [d for d, _ in common.value_series(snaps)]
+    data = buy_and_hold_data(s, rep, dates[-1]) if dates else None
+    start_cad = snaps[0].total_cad if snaps else None
+    return {BUY_AND_HOLD: buy_and_hold(s, rep, dates, start_cad, data),
+            SIDES: side_lines(s, rep, data)}
 
 
 def store_buy_and_hold(s: Session, rep: DayReplay) -> None:
     """Compute buy-and-hold and the returns by currency side over the replay's snapshot days
     once, as it finishes (DONE, or STOPPED with days replayed), and keep them in the
     definition. The caller commits."""
-    dates = [d for d, _ in common.value_series(common.snapshots(s, rep.account_id))]
-    if len(dates) < 2:
+    snaps = common.snapshots(s, rep.account_id)
+    if len(snaps) < 2:
         return
-    rep.definition = {**rep.definition, BUY_AND_HOLD: buy_and_hold(s, rep, dates),
-                      SIDES: side_lines(s, rep)}
+    rep.definition = {**rep.definition, **_finished_results(s, rep, snaps)}
+
+
+FINISHED = ("DONE", "STOPPED")
+
+
+def _needs_results(definition: dict | None) -> bool:
+    """Whether a finished replay lacks today's stored buy-and-hold or sides (it finished
+    before they were stored, or before a field was added)."""
+    d = definition or {}
+    bh, sides = d.get(BUY_AND_HOLD), d.get(SIDES)
+    return (not isinstance(bh, dict) or "gain_cad" not in bh
+            or not isinstance(sides, dict) or "moved_in" not in (sides.get("CAD") or {}))
+
+
+def backfill_finished_results(session_factory: Callable[[], Session]) -> int:
+    """Store buy-and-hold and the sides of investment replays that finished before they were
+    stored, so opening one stops recomputing them: one short transaction per replay, busy
+    replays skipped, failures logged. Safe to run again. Returns how many were stored."""
+    with session_factory() as s:
+        ids = [r.id for r in s.scalars(select(DayReplay).where(
+            DayReplay.kind == "INVESTING", DayReplay.status.in_(FINISHED)).order_by(DayReplay.id))
+            if _needs_results(r.definition)]
+    stored = 0
+    for rid in ids:
+        try:
+            with session_factory() as s:
+                rep = s.get(DayReplay, rid)
+                if (rep is None or rep.status in common.BUSY or rep.status not in FINISHED
+                        or not _needs_results(rep.definition)):
+                    continue
+                store_buy_and_hold(s, rep)
+                if not _needs_results(rep.definition):
+                    s.commit()
+                    stored += 1
+        except Exception:
+            log.exception("Could not store the results of replay %s", rid)
+    return stored
+
+
+def start_result_backfill(session_factory: Callable[[], Session]) -> threading.Thread:
+    """Run `backfill_finished_results` in a background thread (app start: never blocks it)."""
+    def go() -> None:
+        try:
+            backfill_finished_results(session_factory)
+        except Exception:
+            log.exception("Replay results backfill failed")
+
+    thread = threading.Thread(target=go, name="replay-results-backfill", daemon=True)
+    thread.start()
+    return thread
 
 
 def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
@@ -483,21 +573,25 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
     snaps = common.snapshots(s, rep.account_id)
     series = common.value_series(snaps)
     stored = (rep.definition or {}).get(BUY_AND_HOLD)
+    sides = None
     if full:
         # A queued or running replay is polled every 2 s: don't recompute until it has finished.
-        bh = stored or (None if rep.status in ("QUEUED", "RUNNING")
-                        else buy_and_hold(s, rep, [d for d, _ in series]))
+        # Replays finished before these were stored compute them on read (never written here;
+        # the start-up backfill stores them).
+        busy = rep.status in common.BUSY
+        stored_sides = (rep.definition or {}).get(SIDES)
+        computed = (None if busy or (stored and stored_sides)
+                    else _finished_results(s, rep, snaps))
+        bh = stored or (computed or {}).get(BUY_AND_HOLD)
+        sides = None if busy else stored_sides or computed[SIDES]
     else:
         bh = None if stored is None else {k: v for k, v in stored.items() if k != "series"}
-    if full:
-        # computed on read for replays finished before sides were stored; never written here
-        sides = (None if rep.status in ("QUEUED", "RUNNING")
-                 else (rep.definition or {}).get(SIDES) or side_lines(s, rep))
-    if bh and snaps and bh.get("return_pct") is not None:
+    if bh and snaps and bh.get("return_pct") is not None and bh.get("gain_cad") is None:
+        # stored before the unrounded dollars were: from the 2-dp return
         gain_cad = snaps[0].total_cad * Decimal(bh["return_pct"]) / 100
         bh = {**bh, "gain_cad": str(cash(gain_cad)),
               "end_value_cad": str(cash(snaps[0].total_cad + gain_cad))}
-    if full and bh and snaps:
+    if full and bh and snaps and bh["series"] and "value_cad" not in bh["series"][0]:
         first = snaps[0].total_cad
         bh = {**bh, "series": [
             {**pt, "value_cad": str(cash(first * (1 + Decimal(pt["return_pct"]) / 100)))}

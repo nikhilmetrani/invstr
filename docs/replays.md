@@ -30,6 +30,23 @@ and **Rules** sit in a panel on the right; fold it with the › button to a thin
 again). The choice is remembered in this browser. On a phone the panel is a collapsed section
 "Measures and settings" after Trades.
 
+## Returns by currency
+
+The switch **Combined C$ · CAD · USD** at the top right of the run heading picks what the headline
+and graph show. Combined is everything in C$ (the replay's return and end value). CAD is the CAD
+cash and Canadian stocks in C$; USD is the USD cash and US stocks in US$, with no exchange-rate
+effect. A side the replay never used is greyed out.
+
+Money moved between the sides (a currency conversion, both legs) is not a gain. A side's % is its
+gain over its start value plus the money moved in, so the headline says so when money came in, for
+example "+8.1% of US$42,269 put in · US$25,000 + US$17,269 converted in → US$45,711", and names
+money that left, for example "· $17,269 moved to USD". A side's graph uses that simple running
+basis, not the time-weighted return of the Combined line. Buy and hold by side is its CAD stocks in
+C$ and its USD stocks in US$, each from its own first-day value.
+
+These figures are worked out once when a replay finishes and kept with it. Replays finished before
+that are filled in once in the background when the app starts.
+
 ## Trades
 
 Under the graph, **Trades** lists every position the replay opened, in three tabs:

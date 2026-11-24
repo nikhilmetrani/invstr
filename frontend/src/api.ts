@@ -458,6 +458,8 @@ export interface ReplaySide {
   /** Any cash entry or trade in this currency. */
   used: boolean; currency: Currency;
   start_value: string; end_value: string; flows: string; gain: string;
+  /** Gross money moved into / out of the side after the first day (absent on results stored before they were added). */
+  moved_in?: string; moved_out?: string;
   /** Gain over start value plus money moved in; null when that base is 0. */
   pct: string | null;
   series: { date: string; pct: string | null; value: string }[];

@@ -14,8 +14,8 @@ const replay = {
   settings: { risk_pct: "1", concentration_pct: "20", stop_pct: "10", commission_per_trade: "1", fx_fee_kind: "PCT", fx_fee_value: "1.5" },
 } as unknown as ReplayRow;
 
-const show = (open: boolean, onToggle = vi.fn()) => {
-  render(<QueryClientProvider client={new QueryClient()}><RunSidePanel replay={replay} open={open} onToggle={onToggle} /></QueryClientProvider>);
+const show = (open: boolean, onToggle = vi.fn(), hasResult = true) => {
+  render(<QueryClientProvider client={new QueryClient()}><RunSidePanel replay={replay} hasResult={hasResult} open={open} onToggle={onToggle} /></QueryClientProvider>);
   return onToggle;
 };
 
@@ -32,6 +32,14 @@ describe("RunSidePanel", () => {
     expect(screen.getByText(/^Sell when/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Hide measures and settings" }));
     expect(onToggle).toHaveBeenCalled();
+  });
+
+  it("no measures until the replay has a result; settings still show", () => {
+    show(true, vi.fn(), false);
+    expect(screen.queryByRole("heading", { name: "Measures" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Win rate", { selector: "dt" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByText("Risk per trade", { selector: "dt" })).toBeInTheDocument();
   });
 
   it("fold shows the rail and the button to reopen", async () => {

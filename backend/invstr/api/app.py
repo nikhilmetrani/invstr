@@ -39,6 +39,7 @@ from invstr.day.live import DayLive
 from invstr.db import init_db, make_engine, make_session_factory
 from invstr.gateway import GatewayMonitor
 from invstr.mcp.server import build_mcp
+from invstr.paper.replay import start_result_backfill
 from invstr.replays.common import fail_interrupted
 from invstr.scheduler import start_scheduler
 from invstr.seed import seed, starting_deposit_date
@@ -105,6 +106,9 @@ def create_app(
         if start_jobs:
             scheduler = start_scheduler(config, session_factory, sources, monitor, clock=clock,
                                         day_live=app.state.day_live.tick)
+            # replays finished before their results were stored: store them once, off the
+            # start-up path
+            app.state.result_backfill = start_result_backfill(session_factory)
         try:
             async with AsyncExitStack() as stack:
                 if config.mcp != "off":

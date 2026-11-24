@@ -182,6 +182,29 @@ def test_get_replay_positions_and_sides(app, wserver, launched):
         s.commit()
     done = preview(server, "get_replay", replay_id=rid)
     assert set(done["sides"]) >= {"CAD", "USD"}
+    # headline figures only: no daily lines for Claude (the REST detail keeps them)
+    assert all("series" not in side for side in done["sides"].values())
+    assert {"gain", "pct", "start_value", "end_value", "moved_in", "moved_out"} <= set(
+        done["sides"]["CAD"])
+    assert "series" in app_client_detail(app, rid)["sides"]["CAD"]
+
+
+def app_client_detail(app, rid):
+    from invstr.services.replays import replay_detail
+    with app.state.session_factory() as s:
+        return replay_detail(s, rid)
+
+
+def test_headline_sides_drop_buy_and_hold_lines():
+    from invstr.mcp.read_tools import _headline_sides
+    side = {"gain": "1.00", "series": [{"date": "2026-06-01"}],
+            "buy_and_hold": {"gain": "2.00", "pct": "1.00", "series": [{"date": "2026-06-01"}]}}
+    out = _headline_sides({"id": 1, "series": [1], "sides": {"CAD": side,
+                                                            "USD": {**side, "buy_and_hold": None}}})
+    assert out["sides"]["CAD"] == {"gain": "1.00", "buy_and_hold": {"gain": "2.00", "pct": "1.00"}}
+    assert out["sides"]["USD"] == {"gain": "1.00", "buy_and_hold": None}
+    assert out["series"] == [1]  # the combined line is unchanged
+    assert _headline_sides({"sides": None}) == {"sides": None}
 
 
 def test_read_tools_hide_replay_accounts_and_filter_kind(app, wserver, launched):

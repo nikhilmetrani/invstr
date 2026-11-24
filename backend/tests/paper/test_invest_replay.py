@@ -230,7 +230,7 @@ def test_buy_and_hold_is_stored_at_the_finish_and_list_rows_stay_light(sf, monke
     rep_id = run(sf, st_id)
     calls = []
     real = invest.buy_and_hold
-    monkeypatch.setattr(invest, "buy_and_hold", lambda *a: calls.append(1) or real(*a))
+    monkeypatch.setattr(invest, "buy_and_hold", lambda *a, **k: calls.append(1) or real(*a, **k))
     with sf() as s:
         assert invest.BUY_AND_HOLD in s.get(DayReplay, rep_id).definition
         (row,) = replay_rows(s, "INVESTING")
@@ -252,7 +252,7 @@ def test_running_replay_detail_does_not_compute_buy_and_hold(sf, monkeypatch):
         rep.definition = {k: v for k, v in rep.definition.items() if k != invest.BUY_AND_HOLD}
         s.commit()
     calls = []
-    monkeypatch.setattr(invest, "buy_and_hold", lambda *a: calls.append(1))
+    monkeypatch.setattr(invest, "buy_and_hold", lambda *a, **k: calls.append(1))
     with sf() as s:
         assert replay_detail(s, rep_id)["buy_and_hold"] is None
     assert calls == []
@@ -274,6 +274,78 @@ def test_buy_and_hold_is_stored_when_stopped_with_days(sf, monkeypatch):
         rep = s.get(DayReplay, rep_id)
         assert rep.status == "STOPPED"
         assert len(rep.definition[invest.BUY_AND_HOLD]["series"]) == 4  # start + 3 days
+
+
+def _as_old(sf, rep_id, status=None):
+    """Make a finished replay look like one from before results were stored."""
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        rep.definition = {k: v for k, v in rep.definition.items()
+                          if k not in (invest.BUY_AND_HOLD, invest.SIDES)}
+        if status:
+            rep.status = status
+        s.commit()
+
+
+def test_backfill_stores_results_of_old_finished_replays(sf, monkeypatch):
+    st_id = setup(sf)
+    old = run(sf, st_id)
+    busy = run(sf, st_id)
+    _as_old(sf, old)
+    _as_old(sf, busy, status="RUNNING")
+    assert invest.backfill_finished_results(sf) == 1
+    with sf() as s:
+        d = s.get(DayReplay, old).definition
+        assert d[invest.BUY_AND_HOLD]["gain_cad"] is not None
+        assert "moved_in" in d[invest.SIDES]["CAD"]
+        assert invest.SIDES not in s.get(DayReplay, busy).definition
+    calls = []
+    monkeypatch.setattr(invest, "store_buy_and_hold", lambda *a: calls.append(1))
+    assert invest.backfill_finished_results(sf) == 0 and calls == []  # nothing left to do
+
+
+def test_backfill_logs_a_failure_and_goes_on(sf, monkeypatch, caplog):
+    st_id = setup(sf)
+    first, second = run(sf, st_id), run(sf, st_id)
+    _as_old(sf, first)
+    _as_old(sf, second)
+    real = invest.store_buy_and_hold
+
+    def store(s, rep):
+        if rep.id == first:
+            raise RuntimeError("boom")
+        real(s, rep)
+
+    monkeypatch.setattr(invest, "store_buy_and_hold", store)
+    assert invest.backfill_finished_results(sf) == 1
+    assert "Could not store the results of replay" in caplog.text
+
+
+def test_app_start_runs_the_backfill_in_a_thread(tmp_path, monkeypatch):
+    import threading
+
+    from fastapi.testclient import TestClient
+
+    from invstr.api import app as app_mod
+    from invstr.config import Config
+    release, ran, started = threading.Event(), threading.Event(), []
+
+    def slow(_sf):
+        started.append(threading.current_thread().name)
+        ran.set()
+        release.wait(5)
+        return 0
+
+    monkeypatch.setattr(invest, "backfill_finished_results", slow)
+    monkeypatch.setattr(app_mod, "start_scheduler", lambda *a, **k: None)
+    app = app_mod.create_app(Config(db_path=str(tmp_path / "a.db"), data_sources=["yahoo"]),
+                             sources=[], start_jobs=True)
+    with TestClient(app) as c:  # start-up returns while the backfill is still running
+        assert c.get("/api/replays").status_code == 200
+        thread = app.state.result_backfill
+        assert ran.wait(5) and thread.is_alive() and started == ["replay-results-backfill"]
+        release.set()
+        thread.join(5)
 
 
 class BatchSource(FakeSource):

@@ -81,6 +81,21 @@ def _kind(kind: str | None, *, allow_none: bool = False) -> str | None:
     return kind
 
 
+def _headline_sides(detail: dict) -> dict:
+    """A replay's detail with each currency side cut to its headline figures (no daily
+    lines), to keep Claude's context small; the REST detail keeps them."""
+    sides = detail.get("sides")
+    if not sides:
+        return detail
+    short = {}
+    for ccy, side in sides.items():
+        bh = side.get("buy_and_hold")
+        short[ccy] = {**{k: v for k, v in side.items() if k not in ("series", "buy_and_hold")},
+                      "buy_and_hold": None if bh is None
+                      else {k: v for k, v in bh.items() if k != "series"}}
+    return {**detail, "sides": short}
+
+
 def register_read_tools(server: MCPServer, state) -> None:
     def run(fn):
         return with_session(state, fn)
@@ -348,12 +363,13 @@ def register_read_tools(server: MCPServer, state) -> None:
     @server.tool(annotations=READ_ONLY)
     def get_replay(replay_id: int, day: date | None = None, month: str | None = None,
                    positions: bool = False) -> dict:
-        """One replay's results, including `sides` (returns by CAD and USD side, once the
-        replay has finished); with `day`, that day's trades as well, with `month` (YYYY-MM,
+        """One replay's results, including `sides` (each currency side's headline figures:
+        start and end value, gain, %, money moved in and out, buy-and-hold's gain and %; once
+        the replay has finished); with `day`, that day's trades as well, with `month` (YYYY-MM,
         investment replays), that month's trades, with `positions` true, its positions
         (each buy paired with its sells)."""
         def go(s):
-            out = jsonable(replay_detail(s, replay_id))
+            out = _headline_sides(jsonable(replay_detail(s, replay_id)))
             if day is not None:
                 out["day_trades"] = jsonable(replay_day(s, replay_id, day))
             if month is not None:

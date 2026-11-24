@@ -30,8 +30,8 @@ export function usePhone(): boolean {
   return phone;
 }
 
-/** Measures, Settings and Rules as lists. Return is in the headline, Stocks in the subtitle. */
-export function RunLists({ replay: r }: { replay: ReplayRow }) {
+/** Measures (once the replay has a result), Settings and Rules as lists. Return is in the headline, Stocks in the subtitle. */
+export function RunLists({ replay: r, hasResult }: { replay: ReplayRow; hasResult: boolean }) {
   const rules = useRulesText(r);
   const measures = measureRows(r).filter(([k]) => k !== "Return");
   const settings = settingRows(r).filter(([k]) => k !== "Stocks");
@@ -39,8 +39,12 @@ export function RunLists({ replay: r }: { replay: ReplayRow }) {
   const lines = (k: string, v: string) => (k === "Starting cash" ? v.split(" + ").map((l) => <span key={l} style={{ display: "block" }}>{l}</span>) : v);
   return (
     <>
-      <h3>Measures</h3>
-      <dl className="run-dl">{measures.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {hasResult && (
+        <>
+          <h3>Measures</h3>
+          <dl className="run-dl">{measures.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        </>
+      )}
       <h3>Settings</h3>
       <dl className="run-dl">{settings.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{lines(k, v)}</dd></div>)}</dl>
       <h3>Rules</h3>
@@ -49,10 +53,10 @@ export function RunLists({ replay: r }: { replay: ReplayRow }) {
   );
 }
 
-interface Props { replay: ReplayRow; open: boolean; onToggle(): void }
+interface Props { replay: ReplayRow; hasResult: boolean; open: boolean; onToggle(): void }
 
 /** The right-hand panel of the open replay: open, or folded to a thin rail. */
-export default function RunSidePanel({ replay, open, onToggle }: Props) {
+export default function RunSidePanel({ replay, hasResult, open, onToggle }: Props) {
   if (!open) {
     return (
       <aside className="run-side folded" aria-label="Measures and settings">
@@ -64,7 +68,7 @@ export default function RunSidePanel({ replay, open, onToggle }: Props) {
   return (
     <aside className="run-side" aria-label="Measures and settings">
       <button type="button" className="link run-fold" aria-label="Hide measures and settings" onClick={onToggle}>›</button>
-      <RunLists replay={replay} />
+      <RunLists replay={replay} hasResult={hasResult} />
     </aside>
   );
 }

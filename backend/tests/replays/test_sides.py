@@ -119,6 +119,9 @@ def test_conversion_is_a_flow_not_a_gain(s):
     assert (usd["start_value"], usd["flows"], usd["gain"], usd["pct"]) == (
         "0.00", "500.00", "50.00", "10.00")
     assert [p["pct"] for p in usd["series"]] == [None, None, "0.00", "10.00"]
+    # gross money moved after the first day (the D0 deposit is in the start value)
+    assert (cad["moved_in"], cad["moved_out"]) == ("0.00", "700.00")
+    assert (usd["moved_in"], usd["moved_out"]) == ("500.00", "0.00")
     combined = Decimal(2120) - Decimal(2000)  # total change minus deposits (none)
     assert Decimal(cad["gain"]) + Decimal(usd["gain"]) * Decimal("1.40") == combined
 
@@ -163,6 +166,32 @@ def test_buy_and_hold_by_side(s):
     assert (cad_bh["gain"], cad_bh["pct"]) == ("50.00", "10.00")
     assert (usd_bh["gain"], usd_bh["pct"]) == ("-40.00", "-10.00")
     assert [p["pct"] for p in usd_bh["series"]] == ["0.00", "0.00", "-10.00"]
+
+
+def test_moved_in_and_out_are_gross(s):
+    rep = replay(s)
+    entry(s, rep, D0, "USD", "1000", "DEPOSIT")
+    entry(s, rep, D1, "USD", "300", "FX_CONVERT")
+    entry(s, rep, D2, "USD", "-100", "FX_CONVERT")
+    entry(s, rep, D2, "USD", "-50", "BUY")  # not a flow
+    snaps(s, rep, [(D0, "1400"), (D1, "1820"), (D2, "1610")])
+    usd = side_lines(s, rep)["USD"]
+    assert (usd["moved_in"], usd["moved_out"], usd["flows"]) == ("300.00", "100.00", "200.00")
+
+
+def test_buy_and_hold_dollars_from_the_unrounded_return(s):
+    from invstr.paper.replay import buy_and_hold
+    rep = replay(s)
+    rep.cash_cad, rep.cash_usd = Decimal(1000), Decimal(0)
+    sym = symbol(s, "AAA")
+    rep.definition = {**rep.definition, STOCK_IDS: [sym.id]}
+    s.add(FxRate(date=D1, usd_cad=Decimal("1.25"), source="t"))
+    close(s, sym, D1, Decimal(30))
+    close(s, sym, D2, Decimal("30.01"))  # +0.0333...%
+    bh = buy_and_hold(s, rep, [D1, D2], Decimal(1000))
+    assert bh["return_pct"] == "0.03"
+    assert (bh["gain_cad"], bh["end_value_cad"]) == ("0.33", "1000.33")  # not 0.30 from 0.03 %
+    assert bh["series"][-1]["value_cad"] == "1000.33"
 
 
 def test_finish_stores_sides(s):

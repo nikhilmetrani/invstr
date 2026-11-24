@@ -6,7 +6,7 @@ import Icon from "../Icon";
 import LineChart, { type ChartLine } from "../LineChart";
 import ReplayTradesSection from "./trades/ReplayTradesSection";
 import RunSidePanel, { RunLists, usePhone, useRulesText } from "./RunSidePanel";
-import RunHeadline, { sideUsable } from "./RunHeadline";
+import RunHeadline, { SideSwitch, sideUsable } from "./RunHeadline";
 import { BUSY, loadRunPrefs, saveRunPrefs, type Side, STATUS_TEXT, stocksText, timing } from "./replayText";
 
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
@@ -99,8 +99,13 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
   const side = sideUsable(r, prefs.side) ? prefs.side : "COMBINED";
   return (
     <section aria-label={`Replay ${r.start} to ${r.end}`}>
-      <h2>{r.strategy ?? "Deleted strategy"}</h2>
-      <p className="small muted">{day(r.start)} to {day(r.end)} · {stocksText(r)}{r.status !== "DONE" && ` · ${STATUS_TEXT[r.status] ?? r.status}`}</p>
+      <div className="run-head">
+        <div>
+          <h2>{r.strategy ?? "Deleted strategy"}</h2>
+          <p className="small muted">{day(r.start)} to {day(r.end)} · {stocksText(r)}{r.status !== "DONE" && ` · ${STATUS_TEXT[r.status] ?? r.status}`}</p>
+        </div>
+        {hasResult && <SideSwitch replay={r} side={side} onSide={chooseSide} />}
+      </div>
       {busy && (
         <div style={{ minHeight: "4.5em" }}>
           <progress max={100} value={r.progress} aria-label="Replay progress" style={{ width: "100%" }} />
@@ -110,14 +115,14 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       )}
       {r.status === "FAILED" && <p className="error" role="alert">{r.message || "The replay failed."}</p>}
       {r.status === "STOPPED" && <p className="note">{r.message}</p>}
-      {hasResult && <RunHeadline replay={r} side={side} onSide={chooseSide} />}
+      {hasResult && <RunHeadline replay={r} side={side} />}
       <div className={`run-grid${!phone && prefs.panel === "closed" ? " folded" : ""}`}>
         <div className="run-main">
           {hasResult && <Graph key={r.id} r={r} side={side} />}
           {hasResult && <ReplayTradesSection replay={r} />}
-          {phone && <details className="run-details"><summary>Measures and settings</summary><RunLists replay={r} /></details>}
+          {phone && <details className="run-details"><summary>Measures and settings</summary><RunLists replay={r} hasResult={hasResult} /></details>}
         </div>
-        {!phone && <RunSidePanel replay={r} open={prefs.panel === "open"} onToggle={togglePanel} />}
+        {!phone && <RunSidePanel replay={r} hasResult={hasResult} open={prefs.panel === "open"} onToggle={togglePanel} />}
       </div>
       {r.source_note && <p className="note">{r.source_note}</p>}
       {invest && r.stocks === "BROADER" && <p className="note">The broader list is today's index members, so it still favours stocks that survived.</p>}

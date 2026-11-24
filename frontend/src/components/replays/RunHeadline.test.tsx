@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReplayRow } from "../../api";
-import RunHeadline from "./RunHeadline";
+import RunHeadline, { SideSwitch } from "./RunHeadline";
 import { loadRunPrefs, saveRunPrefs, type Side } from "./replayText";
 import { useState } from "react";
 
@@ -16,7 +16,12 @@ const base = {
 
 function Harness({ replay }: { replay: ReplayRow }) {
   const [s, setS] = useState<Side>(loadRunPrefs().side);
-  return <RunHeadline replay={replay} side={s} onSide={(v) => { setS(v); saveRunPrefs({ ...loadRunPrefs(), side: v }); }} />;
+  return (
+    <>
+      <SideSwitch replay={replay} side={s} onSide={(v) => { setS(v); saveRunPrefs({ ...loadRunPrefs(), side: v }); }} />
+      <RunHeadline replay={replay} side={s} />
+    </>
+  );
 }
 
 beforeEach(() => localStorage.clear());
@@ -27,7 +32,7 @@ describe("RunHeadline", () => {
     expect(screen.getByText("+$1,138")).toHaveClass("big", "up");
     expect(screen.getByText("+1.9% · $59,928 → $61,066 CAD")).toBeInTheDocument();
     expect(screen.getByText("+$599")).toHaveClass("big", "up");
-    expect(screen.getByText("+1.0% · → $60,527 CAD")).toBeInTheDocument();
+    expect(screen.getByText("+1.0% · $59,928 → $60,527 CAD")).toBeInTheDocument();
     expect(screen.getByText("Buy-and-hold")).toBeInTheDocument();
   });
 
@@ -42,6 +47,22 @@ describe("RunHeadline", () => {
     expect(screen.getByText("-US$1,000")).toHaveClass("dn");
     expect(screen.getByText("-5.0% · US$20,000 → US$19,000")).toBeInTheDocument();
     expect(screen.getByText("Buy-and-hold · USD stocks")).toBeInTheDocument();
+  });
+
+  it("money converted into a side shows what was put in", async () => {
+    const usd = side("USD", { start_value: "25000.00", moved_in: "17269.00", moved_out: "0.00", end_value: "45711.00", gain: "3442.00", pct: "8.1" });
+    render(<Harness replay={{ ...base, sides: { ...base.sides!, USD: usd } }} />);
+    await userEvent.click(screen.getByRole("button", { name: "USD" }));
+    expect(screen.getByText("+8.1% of US$42,269 put in · US$25,000 + US$17,269 converted in → US$45,711")).toBeInTheDocument();
+  });
+
+  it("money moved out of a side is named; no flow part without flows", async () => {
+    const cad = side("CAD", { start_value: "25000.00", moved_in: "0.00", moved_out: "17269.00", end_value: "8100.00", gain: "369.00", pct: "1.5" });
+    render(<Harness replay={{ ...base, sides: { CAD: cad, USD: side("USD", { moved_in: "0.00", moved_out: "0.00" }) } }} />);
+    await userEvent.click(screen.getByRole("button", { name: "CAD" }));
+    expect(screen.getByText("+1.5% · $25,000 · $17,269 moved to USD → $8,100 CAD")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "USD" }));
+    expect(screen.getByText("+4.0% · US$25,000 → US$26,000")).toBeInTheDocument();
   });
 
   it("unused side is disabled", () => {

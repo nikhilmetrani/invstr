@@ -67,6 +67,21 @@ describe("ReplayRun", () => {
     expect(screen.getByText(/Dividends are left out of both sides/)).toBeInTheDocument();
   });
 
+  it("currency switch sits in the run heading, above the numbers", async () => {
+    setup([invest]);
+    const sw = await screen.findByRole("group", { name: "Show returns in" });
+    const head = screen.getByRole("heading", { name: "Golden cross", level: 2 }).closest(".run-head")!;
+    expect(head).toContainElement(sw);
+    expect(sw.compareDocumentPosition(screen.getByText(/^\+12\.4% ·/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("running replay: settings in the panel, no measures yet", async () => {
+    setup([{ ...invest, status: "RUNNING", progress: 40, months_rows: [], sides: null }]);
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Measures" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Show returns in" })).not.toBeInTheDocument();
+  });
+
   it("Trades comes right after the graph, before the panel", async () => {
     setup([invest]);
     const graph = await screen.findByRole("img", { name: "Replay and buy-and-hold" });
