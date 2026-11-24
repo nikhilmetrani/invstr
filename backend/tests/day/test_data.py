@@ -146,3 +146,46 @@ def test_store_minutes_keeps_the_last_of_duplicate_minutes_in_one_batch(s):
                   "yahoo")
     rows = s.scalars(select(IntradayBar).where(IntradayBar.symbol_id == sym.id)).all()
     assert [(r.close, r.volume) for r in rows] == [(2, 20)]
+
+
+def test_day_chunks_group_days_within_the_span():
+    from invstr.day.data import day_chunks
+
+    d = [date(2026, 11, x) for x in (20, 16, 17, 23, 24, 30)]
+    assert day_chunks(d, 7) == [[date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 20)],
+                                [date(2026, 11, 23), date(2026, 11, 24)], [date(2026, 11, 30)]]
+    assert day_chunks([], 7) == []
+
+
+def test_fetch_minute_days_takes_each_day_from_the_first_source_with_it():
+    from invstr.day.data import fetch_minute_days
+
+    d1, d2 = date(2026, 11, 16), date(2026, 11, 17)
+    ref = SymbolRef("AAPL", "USD")
+
+    class Many:
+        name = "ibkr"
+
+        def fetch_minutes_days(self, wants):
+            return {r: {d1: [bar(9, 30, 1, 1, 1, 1)], d2: []} for r in wants}
+
+    class Single:
+        name = "yahoo"
+
+        def __init__(self):
+            self.asked = []
+
+        def fetch_minutes(self, r, d, bar_minutes=1):
+            self.asked.append(d)
+            return [bar(9, 30, 2, 2, 2, 2)]
+
+    class Down:
+        name = "ibkr"
+
+        def fetch_minutes_days(self, wants):
+            raise SourceUnavailable("ibkr: refused")
+
+    single = Single()
+    got = fetch_minute_days([Down(), Many(), single], {ref: [d1, d2]})
+    assert {d: src for d, (_, src) in got[ref].items()} == {d1: "ibkr", d2: "yahoo"}
+    assert single.asked == [d2]

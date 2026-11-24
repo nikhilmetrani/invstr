@@ -33,7 +33,7 @@ from invstr.data.ibkr import IbkrPortfolio, IbkrSource
 from invstr.data.types import BarSource, SymbolRef
 from invstr.data.yahoo import YahooSource
 from invstr.data.yahoo import search_symbols as yahoo_search_symbols
-from invstr.day.data import intraday_sources, replay_sources
+from invstr.day.data import intraday_sources, replay_daily_sources, replay_sources
 from invstr.day.live import DayLive
 from invstr.day.replay import fail_interrupted
 from invstr.db import init_db, make_engine, make_session_factory
@@ -121,6 +121,7 @@ def create_app(
     app.state.sources = sources
     app.state.intraday_sources = intraday_sources(config)
     app.state.replay_sources = replay_sources(config)
+    app.state.replay_daily_sources = replay_daily_sources(config)
     app.state.day_live = DayLive(session_factory, app.state.intraday_sources, clock=clock)
     app.state.clock = clock
     app.state.monitor = monitor

@@ -34,6 +34,7 @@ from invstr.models import (
     AccountSnapshot,
     Bar,
     CashEntry,
+    DayDailyBar,
     DayEvent,
     DayOrder,
     DayReplay,
@@ -393,42 +394,75 @@ def test_universe_fetches_minutes_only_for_pass_one_survivors(sf, monkeypatch):
         assert s.scalar(select(Symbol).where(Symbol.ticker == "NEWCO")) is not None
 
 
-def test_daily_backfill_waits_for_the_daily_run_then_gives_up(sf, monkeypatch):
+def test_daily_prices_for_ranking_go_to_day_daily_bars_never_bars(sf, monkeypatch):
     monkeypatch.setattr(replay, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ")])
     st_id, _ = scan_setup(sf)
+    src = FakeSource("fake", bars={"NEWCO": make_bars(date(2026, 10, 12), [100.0] * 30)})
     with sf() as s:
         rep_id = start_replay(s, st_id, days=1, today=DAYS[1]).id
         s.commit()
-    slept = []
-    assert RUN_LOCK.acquire()
+    assert RUN_LOCK.acquire()  # a daily run in progress doesn't hold the replay up
     try:
-        run(sf, rep_id, [FakeIntraday()], sleep=slept.append)
+        run(sf, rep_id, [FakeIntraday()], daily_sources=[src])
     finally:
         RUN_LOCK.release()
-    assert sum(slept) == 600
+    # stocks with enough stored bars aren't fetched; the watchlist stock without any is
+    assert [c[0] for c in src.calls] == ["ON_WL", "NEWCO"]
     with sf() as s:
-        rep = s.get(DayReplay, rep_id)
-        assert (rep.status, rep.message) == ("FAILED", "daily run busy")
+        newco = s.scalar(select(Symbol.id).where(Symbol.ticker == "NEWCO"))
+        assert s.scalar(select(Bar.date).where(Bar.symbol_id == newco).limit(1)) is None
+        assert s.scalar(select(DayDailyBar.date).where(DayDailyBar.symbol_id == newco)
+                        .limit(1)) is not None
+        assert s.get(DayReplay, rep_id).status == "DONE"
 
 
-def test_daily_backfill_proceeds_once_the_daily_run_is_done(sf, monkeypatch):
+def test_stored_daily_prices_are_not_fetched_again(sf, monkeypatch):
     monkeypatch.setattr(replay, "STARTER_LIST", [("NEWCO", "USD", "NASDAQ")])
     st_id, _ = scan_setup(sf)
+    bars = {t: make_bars(date(2026, 10, 12), [100.0] * 30) for t in ("NEWCO", "ON_WL")}
     with sf() as s:
         rep_id = start_replay(s, st_id, days=1, today=DAYS[1]).id
         s.commit()
-    slept = []
-
-    def sleep(secs):
-        slept.append(secs)
-        if len(slept) == 3:
-            RUN_LOCK.release()
-
-    assert RUN_LOCK.acquire()
-    run(sf, rep_id, [FakeIntraday()], sleep=sleep)
-    assert not RUN_LOCK.locked() and len(slept) == 3
+    run(sf, rep_id, [FakeIntraday()], daily_sources=[FakeSource("fake", bars=bars)])
+    again = FakeSource("fake", bars=bars)
     with sf() as s:
-        assert s.get(DayReplay, rep_id).status == "DONE"
+        rep2 = start_replay(s, st_id, days=1, today=DAYS[1]).id
+        s.commit()
+    run(sf, rep2, [FakeIntraday()], daily_sources=[again])
+    assert again.calls == []
+
+
+class BatchDaily:
+    """A daily source serving many stocks per call, like Yahoo's batch download."""
+
+    name = "yahoo"
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.batches: list[list[str]] = []
+
+    def fetch_daily_many(self, refs, start, end):
+        self.batches.append([r.ticker for r in refs])
+        return {r: [x for x in self.rows.get(r.ticker, []) if start <= x[0] <= end] for r in refs}
+
+
+def test_daily_prices_come_in_batches_and_fall_back_per_stock(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STARTER_LIST", [(t, "USD", "NYSE") for t in ("NA", "NB", "NC")])
+    monkeypatch.setattr(replay, "DAILY_BATCH", 2)
+    st_id, _ = scan_setup(sf)
+    rows = [(date(2026, 10, 12) + timedelta(days=i), 100.0, 100.0, 1000) for i in range(40)]
+    batch = BatchDaily({"NA": rows, "NB": rows})
+    single = FakeSource("fake", bars={"NC": make_bars(date(2026, 10, 12), [100.0] * 30)})
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=1, today=DAYS[1]).id
+        s.commit()
+    run(sf, rep_id, [FakeIntraday()], daily_sources=[batch, single])
+    assert batch.batches == [["ON_WL", "NA"], ["NB", "NC"]]
+    assert [c[0] for c in single.calls] == ["ON_WL", "NC"]  # only what the batch source lacked
+    with sf() as s:
+        sources = dict(s.execute(select(Symbol.ticker, DayDailyBar.source).join(
+            Symbol, Symbol.id == DayDailyBar.symbol_id)).all())
+        assert sources == {"NA": "yahoo", "NB": "yahoo", "NC": "fake"}
 
 
 def test_gives_way_to_the_live_loop_during_market_hours(sf):
@@ -460,7 +494,7 @@ def test_progress_and_message_per_day(sf, monkeypatch):
 
     def spy(s, ctx, day, *args, **kw):
         rep = s.get(DayReplay, ctx.replay_id)
-        seen.append((rep.progress, rep.message))
+        seen.append((rep.progress, rep.message, rep.step_done, rep.step_total))
         return real(s, ctx, day, *args, **kw)
 
     monkeypatch.setattr(replay, "_trade_day", spy)
@@ -468,8 +502,166 @@ def test_progress_and_message_per_day(sf, monkeypatch):
         rep_id = start_replay(s, st_id, days=3, today=TODAY).id
         s.commit()
     run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
-    assert seen == [(0, "Day 1 of 3 · trading"), (33, "Day 2 of 3 · trading"),
-                    (67, "Day 3 of 3 · trading")]
+    assert seen == [(70, "Replaying (0 of 3 days)", 0, 3), (80, "Replaying (1 of 3 days)", 1, 3),
+                    (90, "Replaying (2 of 3 days)", 2, 3)]
+
+
+def test_all_prices_are_fetched_before_replaying_with_counts(sf, monkeypatch):
+    st_id = setup(sf)
+    src = FakeIntraday(bars=fixture_bars())
+    seen = []
+    src.on_fetch = lambda: seen.append("fetch")
+    real = replay._trade_day
+    monkeypatch.setattr(replay, "_trade_day",
+                        lambda *a, **kw: (seen.append("trade"), real(*a, **kw))[1])
+    counts = []
+    real_advance = replay._advance
+    monkeypatch.setattr(replay, "_advance", lambda s, rep, done: (
+        real_advance(s, rep, done), counts.append(rep.message))[0])
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    run(sf, rep_id, [src])
+    assert seen.index("trade") > max(i for i, x in enumerate(seen) if x == "fetch")
+    assert "Getting prices: 1-minute prices (0 of 6 stock-days)" in counts
+    assert "Getting prices: 1-minute prices (6 of 6 stock-days)" in counts
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.progress) == ("DONE", 100)
+
+
+class MultiDay(FakeIntraday):
+    """A source that serves several stocks' days per call, like IBKR and Yahoo now do."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.calls: list[dict] = []
+
+    def fetch_minutes_days(self, wants):
+        self.calls.append({r.ticker: list(d) for r, d in wants.items()})
+        return {r: {d: self.bars.get((r.ticker, d), []) for d in days} for r, days in wants.items()}
+
+
+def test_minutes_are_fetched_several_stocks_and_days_per_call(sf, monkeypatch):
+    st_id = setup(sf)
+    src = MultiDay(bars=fixture_bars())
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    run(sf, rep_id, [src])
+    assert src.calls == [{"SHOP": DAYS, "AAPL": DAYS}]
+    assert src.fetches == []  # never day by day
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE"
+
+
+def test_a_source_falls_back_to_the_next_for_the_days_it_lacks(sf):
+    st_id = setup(sf)
+    bars = fixture_bars()
+    first = MultiDay(bars={k: v for k, v in bars.items() if k[1] != DAYS[2]})
+    second = FakeIntraday(name="yahoo", bars=bars)
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    run(sf, rep_id, [first, second])
+    assert sorted(second.fetches) == [("AAPL", DAYS[2]), ("SHOP", DAYS[2])]
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "DONE" and "Yahoo" in rep.source_note
+
+
+# --- stopping ------------------------------------------------------------------------------
+
+
+def test_stop_while_getting_prices_keeps_the_prices_fetched(sf, monkeypatch):
+    monkeypatch.setattr(replay, "MINUTE_BATCH", 1)
+    st_id = setup(sf)
+    src = FakeIntraday(bars=fixture_bars())
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+
+    def ask_stop():
+        with sf() as other:
+            replay.stop_replay(other, rep_id)
+            other.commit()
+
+    src.on_fetch = ask_stop
+    run(sf, rep_id, [src])
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.message) == (
+            "STOPPED", "Stopped while getting prices; prices fetched so far are kept")
+        assert rep.finished_at is not None
+        assert len({t for t, _ in src.fetches}) == 1  # the first batch only
+        assert s.scalar(select(IntradayBar.ts).limit(1)) is not None
+        assert replay_result(s, rep_id)["days"] == []
+
+
+def test_stop_between_days_keeps_the_replayed_days(sf, monkeypatch):
+    st_id = setup(sf)
+    real = replay._trade_day
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+
+    def stop_after_first(s, ctx, day, *a, **kw):
+        if day == DAYS[1]:  # asked as day 2 starts; noticed within its first 30 minutes
+            with sf() as other:
+                replay.stop_replay(other, rep_id)
+                other.commit()
+        real(s, ctx, day, *a, **kw)
+
+    monkeypatch.setattr(replay, "_trade_day", stop_after_first)
+    run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.message) == (
+            "STOPPED", "Stopped after 1 replayed days; prices fetched so far are kept")
+        assert [d["date"] for d in replay_result(s, rep_id)["days"]] == [DAYS[0].isoformat()]
+
+
+def test_stop_in_the_middle_of_a_day(sf, monkeypatch):
+    monkeypatch.setattr(replay, "STOP_CHECK_MINUTES", 10)
+    st_id = setup(sf)
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        s.commit()
+    calls = []
+    real = replay.run_minute
+
+    def minute(s, *a, **kw):
+        calls.append(1)
+        if len(calls) == 5:
+            with sf() as other:
+                replay.stop_replay(other, rep_id)
+                other.commit()
+        return real(s, *a, **kw)
+
+    monkeypatch.setattr(replay, "run_minute", minute)
+    run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
+    assert len(calls) == 10
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "STOPPED"
+
+
+def test_stop_before_it_starts_and_only_while_busy(sf):
+    st_id = setup(sf)
+    with sf() as s:
+        rep_id = start_replay(s, st_id, days=3, today=TODAY).id
+        replay.stop_replay(s, rep_id)
+        s.commit()
+    src = FakeIntraday(bars=fixture_bars())
+    run(sf, rep_id, [src])
+    assert src.fetches == []
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert (rep.status, rep.message) == ("STOPPED", "Stopped before it started")
+        with pytest.raises(ValueError, match="isn't running"):
+            replay.stop_replay(s, rep_id)
+        with pytest.raises(LookupError):
+            replay.stop_replay(s, 999)
+        replay.delete_replay(s, rep_id)  # a stopped replay can be deleted
 
 
 def test_bars_stored_for_reuse(sf):
@@ -524,8 +716,8 @@ def test_a_paused_strategy_can_be_replayed(sf):
 
 
 class CommitCheckingSource(FakeSource):
-    """Daily bars; on each fetch, checks from a fresh session that the bars of every stock
-    fetched before are already committed (no write waits on the network)."""
+    """Daily bars; on each fetch, checks from a fresh session that the daily prices of every
+    stock fetched before are already committed (no write waits on the network)."""
 
     def __init__(self, sf, bars):
         super().__init__("fake", bars=bars)
@@ -536,14 +728,16 @@ class CommitCheckingSource(FakeSource):
         with self.sf() as fresh:
             for ticker, _, _ in self.calls:
                 sid = fresh.scalar(select(Symbol.id).where(Symbol.ticker == ticker))
-                visible = fresh.scalar(select(Bar.date).where(Bar.symbol_id == sid).limit(1))
+                visible = fresh.scalar(select(DayDailyBar.date)
+                                       .where(DayDailyBar.symbol_id == sid).limit(1))
                 self.seen_committed.append((ticker, visible is not None))
         return super().fetch_bars(ref, start, end)
 
 
-def test_daily_bars_commit_after_each_stock(sf, monkeypatch):
+def test_daily_prices_commit_after_each_batch(sf, monkeypatch):
     monkeypatch.setattr(replay, "STARTER_LIST", [("NEWA", "USD", "NYSE"), ("NEWB", "USD", "NYSE"),
                                                  ("NEWC", "USD", "NYSE")])
+    monkeypatch.setattr(replay, "DAILY_BATCH", 1)
     st_id, _ = scan_setup(sf)
     closes = [100.0] * 30
     src = CommitCheckingSource(sf, {t: make_bars(date(2026, 10, 12), closes)
@@ -551,9 +745,11 @@ def test_daily_bars_commit_after_each_stock(sf, monkeypatch):
     with sf() as s:
         rep_id = start_replay(s, st_id, days=1, today=DAYS[1]).id
         s.commit()
-    run(sf, rep_id, [FakeIntraday()], bar_sources=[src])
-    assert [c[0] for c in src.calls] == ["NEWA", "NEWB", "NEWC"]
-    assert src.seen_committed == [("NEWA", True), ("NEWA", True), ("NEWB", True)]
+    run(sf, rep_id, [FakeIntraday()], daily_sources=[src])
+    assert [c[0] for c in src.calls] == ["ON_WL", "NEWA", "NEWB", "NEWC"]
+    # ON_WL has no daily prices anywhere, so nothing of it is ever visible
+    assert [x for x in src.seen_committed if x[0] != "ON_WL"] == [
+        ("NEWA", True), ("NEWA", True), ("NEWB", True)]
     with sf() as s:
         assert s.get(DayReplay, rep_id).status == "DONE"
 
@@ -576,7 +772,7 @@ def test_daily_bars_give_way_to_the_live_loop(sf, monkeypatch):
         s.commit()
     assert DAY_LOCK.acquire()
     market_hours = datetime(2026, 11, 23, 10, 0, tzinfo=TORONTO)
-    run(sf, rep_id, [FakeIntraday()], bar_sources=[src], clock=lambda: market_hours,
+    run(sf, rep_id, [FakeIntraday()], daily_sources=[src], clock=lambda: market_hours,
         sleep=sleep)
     assert order[:2] == [("sleep", 1), ("fetch", False)]
 
@@ -640,23 +836,24 @@ def test_missing_rate_fails_the_replay(sf):
             "FAILED", "no USD/CAD rate on or before 2026-11-17")
 
 
-def test_failure_on_a_later_day_keeps_the_earlier_days(sf):
+def test_failure_on_a_later_day_keeps_the_earlier_days(sf, monkeypatch):
     st_id = setup(sf)
-    src = FakeIntraday(bars=fixture_bars())
+    real = replay.run_minute
 
-    def boom_on_day_three():
-        if src.fetches[-1][1] == DAYS[2]:
-            raise RuntimeError("source broke")
+    def boom_on_day_three(s, account_id, *, minute, **kw):
+        if minute.date() == DAYS[2]:
+            raise RuntimeError("engine broke")
+        return real(s, account_id, minute=minute, **kw)
 
-    src.on_fetch = boom_on_day_three
+    monkeypatch.setattr(replay, "run_minute", boom_on_day_three)
     with sf() as s:
         rep = start_replay(s, st_id, days=3, today=TODAY)
         s.commit()
         rep_id, acc = rep.id, rep.account_id
-    run(sf, rep_id, [src])
+    run(sf, rep_id, [FakeIntraday(bars=fixture_bars())])
     with sf() as s:
         rep = s.get(DayReplay, rep_id)
-        assert (rep.status, rep.message, rep.progress) == ("FAILED", "source broke", 67)
+        assert (rep.status, rep.message, rep.progress) == ("FAILED", "engine broke", 90)
         assert [x.date for x in s.scalars(select(AccountSnapshot).where(
             AccountSnapshot.account_id == acc).order_by(AccountSnapshot.date))] == [
             DEPOSIT_DAY, DAYS[0], DAYS[1]]

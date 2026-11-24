@@ -417,12 +417,14 @@ export interface DayStrategyDef {
 export interface DayStrategyRow extends Omit<StrategyRow, "definition"> {
   kind: "DAY"; definition: DayStrategyDef; rules_text?: string;
 }
-export type ReplayStatus = "QUEUED" | "RUNNING" | "DONE" | "FAILED";
+export type ReplayStatus = "QUEUED" | "RUNNING" | "DONE" | "FAILED" | "STOPPED";
 export interface ReplayDay { date: string; trades: number; pnl_cad: string }
 export interface ReplayRow {
   id: number; strategy_id: number; strategy: string | null; account_id: number; days_requested: number;
   start: string; end: string; status: ReplayStatus; progress: number; message: string; source_note: string;
   created_by: string | null; reason: string | null; started_at: string | null; finished_at: string | null;
+  /** The current step's count (e.g. stock-days fetched) and when the step began (UTC, no zone). */
+  step_done: number | null; step_total: number | null; step_started_at: string | null; stop_requested: boolean;
   return_pct: string | null; largest_drop_pct: string | null; win_rate: string | null;
   avg_win_pct: string | null; avg_loss_pct: string | null; closed_trades: number;
   trades_per_day: string | null; days: ReplayDay[];
@@ -437,6 +439,7 @@ export const startReplay = (strategy_id: number, days: number) =>
   request<ReplayRow>("/api/day/replays", json("POST", { strategy_id, days }));
 export const getReplayDay = (id: number, date: string) =>
   request<ReplayTrade[]>(`/api/day/replays/${id}/days/${date}`);
+export const stopReplay = (id: number) => request<ReplayRow>(`/api/day/replays/${id}/stop`, { method: "POST" });
 export const deleteReplay = (id: number) => request<void>(`/api/day/replays/${id}`, { method: "DELETE" });
 
 // --- holding plans ---

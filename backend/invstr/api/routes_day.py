@@ -19,6 +19,7 @@ from invstr.day.replay import (
     replay_day,
     run_replay,
     start_replay,
+    stop_replay,
 )
 from invstr.models import DayReplay, Symbol
 from invstr.services.day import (
@@ -142,7 +143,7 @@ def launch_replay(state, replay_id: int) -> None:
     def work():
         try:
             run_replay(state.session_factory, replay_id, state.replay_sources,
-                       bar_sources=state.sources, clock=state.clock)
+                       daily_sources=state.replay_daily_sources, clock=state.clock)
         except Exception as e:  # run_replay records its own failures; this covers the rest
             logger.exception("replay %s thread failed", replay_id)
             _mark_failed(state.session_factory, replay_id, e)
@@ -166,6 +167,21 @@ def new_replay(body: DayReplayBody, request: Request, s: SessionDep):
         s.commit()
     launch_replay(request.app.state, rep.id)
     return jsonable(replay_detail(s, rep.id))
+
+
+@router.post("/replays/{replay_id}/stop")
+def stop(replay_id: int, s: SessionDep):
+    """Ask a running replay to stop; prices it fetched are kept."""
+    try:
+        stop_replay(s, replay_id)
+    except LookupError as e:
+        s.rollback()
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:  # not running
+        s.rollback()
+        raise HTTPException(409, str(e)) from e
+    s.commit()
+    return jsonable(replay_detail(s, replay_id))
 
 
 @router.get("/replays/{replay_id}")

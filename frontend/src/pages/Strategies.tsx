@@ -383,7 +383,7 @@ function DayCompare() {
   );
 }
 
-const REPLAY_STATUS: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed" };
+const REPLAY_STATUS: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed", STOPPED: "Stopped" };
 
 /** Replays are estimates from past prices, so they sit apart from live results. */
 function ReplayList() {

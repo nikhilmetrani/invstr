@@ -20,5 +20,11 @@ estimates: real fills depend on the order book, which minute bars do not show.
 - **Replays are estimates.** They use the stored 1-minute prices (Yahoo keeps about 7 days; IBKR
   more, with market data subscriptions), the morning scan as it can be rebuilt from daily prices
   and the starter list, and no news. A replay starts with C$25,000 and US$25,000.
+- **How a replay runs.** First it gets every price it needs and stores it: daily prices to rank
+  the stocks in play (Yahoo in batches, IBKR for any Yahoo lacks), then 1-minute prices, several
+  stocks and up to a week per request. Then it replays from the stored prices only. The panel
+  shows the step, a count and the time left; a second replay over the same days skips straight
+  to replaying. **Stop** ends a running replay; the prices fetched and the days already replayed
+  are kept.
 - **Yahoo stand-in.** Without IBKR intraday data, Yahoo prices are delayed and cover fewer days; the
   Day page and replay notes say so.

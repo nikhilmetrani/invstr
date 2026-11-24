@@ -79,3 +79,21 @@ def test_quotes_to_hits_dedupes_and_filters_price():
     assert hits[0].rel_volume == 3.0 and hits[0].exchange == "NASDAQ"
     assert hits[0].currency == "USD" and "gainer" in hits[0].reason
     assert len(quotes_to_hits([("x", gainers + active)], 1)) == 1
+
+
+def test_fetch_minutes_days_chunks_and_skips_days_too_old(monkeypatch):
+    from datetime import timedelta
+
+    from invstr.data.types import SymbolRef
+    from invstr.day.yahoo_intraday import YahooIntraday
+
+    asked = []
+    src = YahooIntraday()
+    monkeypatch.setattr(src, "_span", lambda ref, days: (asked.append((ref.ticker, list(days))),
+                                                         {d: ["bar"] for d in days})[1])
+    today = date.today()
+    days = [today - timedelta(days=n) for n in (20, 6, 5, 1)]
+    refs = [SymbolRef("A", "USD"), SymbolRef("B", "USD")]
+    got = src.fetch_minutes_days({r: days for r in refs})
+    assert sorted(asked) == [("A", days[1:3]), ("A", days[3:]), ("B", days[1:3]), ("B", days[3:])]
+    assert set(got[refs[0]]) == set(days[1:])  # 20 days back is beyond Yahoo's 7

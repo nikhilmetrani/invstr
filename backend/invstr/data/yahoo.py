@@ -80,8 +80,53 @@ def _num(v) -> float | None:
     return None if math.isnan(f) else round(f, 4)  # strip float32 noise
 
 
+DailyRow = tuple[date, float, float, int]  # (date, open, close, volume)
+
+
+def _daily_rows(df) -> list[DailyRow]:
+    out: list[DailyRow] = []
+    for idx, row in df.iterrows():
+        o, c, v = _num(row.get("Open")), _num(row.get("Close")), _num(row.get("Volume"))
+        if o is None or c is None:
+            continue
+        out.append((idx.date() if hasattr(idx, "date") else idx, o, c, int(v or 0)))
+    return out
+
+
 class YahooSource:
     name = "yahoo"
+
+    def fetch_daily_many(self, refs: list[SymbolRef], start: date, end: date
+                         ) -> dict[SymbolRef, list[DailyRow]]:
+        """Unadjusted daily open, close and volume of many stocks in one batch download
+        (rows with no price dropped; stocks Yahoo lacks are left out)."""
+        import yfinance as yf
+
+        if not refs:
+            return {}
+        tickers = {yahoo_symbol(r): r for r in refs}
+        try:
+            df = yf.download(list(tickers), start=start.isoformat(),
+                             end=(end + timedelta(days=1)).isoformat(), interval="1d",
+                             auto_adjust=False, actions=False, group_by="ticker",
+                             threads=True, progress=False)
+        except Exception as e:  # network, parsing, rate limit
+            raise SourceUnavailable(f"yahoo: {e}") from e
+        if df is None or len(df) == 0:
+            return {}
+        out: dict[SymbolRef, list[DailyRow]] = {}
+        level0 = set(df.columns.get_level_values(0)) if df.columns.nlevels > 1 else set()
+        for ticker, ref in tickers.items():
+            if df.columns.nlevels > 1:
+                if ticker not in level0:
+                    continue
+                sub = df[ticker]
+            else:
+                sub = df
+            rows = [r for r in _daily_rows(sub) if start <= r[0] <= end]
+            if rows:
+                out[ref] = rows
+        return out
 
     def fetch_bars(self, ref: SymbolRef, start: date, end: date) -> list[Bar]:
         df = _history(yahoo_symbol(ref), start, end)

@@ -367,6 +367,18 @@ class IntradayBar(Base):
     source: Mapped[str] = mapped_column(String)
 
 
+class DayDailyBar(Base):
+    """Daily prices fetched by replays to rank stocks in play (open, close, volume only),
+    kept apart from `bars` so a stock never gets a short investing history."""
+    __tablename__ = "day_daily_bars"
+    symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    open: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String)
+
+
 class DayOrder(Base):
     __tablename__ = "day_orders"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -423,9 +435,13 @@ class DayReplay(Base):
     days: Mapped[int] = mapped_column(Integer)
     start: Mapped[date] = mapped_column(Date)
     end: Mapped[date] = mapped_column(Date)
-    status: Mapped[str] = mapped_column(String, default="QUEUED")  # QUEUED|RUNNING|DONE|FAILED
-    progress: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String, default="QUEUED")  # QUEUED|RUNNING|DONE|FAILED|STOPPED
+    progress: Mapped[int] = mapped_column(Integer, default=0)  # overall %, all phases
     message: Mapped[str] = mapped_column(String, default="")
+    step_done: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the current step's count
+    step_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    step_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    stop_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     source_note: Mapped[str] = mapped_column(String, default="")
     created_by: Mapped[str | None] = mapped_column(String, nullable=True)
     reason: Mapped[str | None] = mapped_column(String, nullable=True)

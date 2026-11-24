@@ -8,10 +8,12 @@ from typing import Literal
 
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.data.yahoo import _SEARCH_EXCHANGES, yahoo_symbol
-from invstr.day.data import MinuteBar, ScanHit, in_regular_hours, local_date
+from invstr.day.data import MinuteBar, ScanHit, day_chunks, in_regular_hours, local_date
 
 MIN_PRICE = 5.0
 _HISTORY_DAYS = {1: 7, 5: 60}
+SPAN_DAYS = 5  # requested days per call: with a day either side Yahoo's 8-day limit holds
+WORKERS = 8
 _SCREENS = (("day_gainers", "Yahoo day gainer"), ("most_actives", "Yahoo most active"))
 
 
@@ -98,6 +100,39 @@ class YahooIntraday:
         if df is None or len(df) == 0:
             return []
         return parse_history(df, day)
+
+    def _span(self, ref: SymbolRef, days: list[date]) -> dict[date, list[MinuteBar]]:
+        import yfinance as yf
+
+        try:
+            df = yf.Ticker(yahoo_symbol(ref)).history(
+                start=(days[0] - timedelta(days=1)).isoformat(),
+                end=(days[-1] + timedelta(days=2)).isoformat(),
+                interval="1m", auto_adjust=False, actions=False, prepost=False,
+            )
+        except Exception:  # noqa: BLE001 -- network, parsing, rate limit: this stock is skipped
+            return {}
+        if df is None or len(df) == 0:
+            return {}
+        return {d: bars for d in days if (bars := parse_history(df, d))}
+
+    def fetch_minutes_days(self, wants: dict[SymbolRef, list[date]]
+                           ) -> dict[SymbolRef, dict[date, list[MinuteBar]]]:
+        """Several stocks' days of 1-minute bars, stocks fetched in parallel, up to SPAN_DAYS
+        per request; days older than Yahoo keeps are left out."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        oldest = date.today() - timedelta(days=self.max_history_days(1))
+
+        def one(item):
+            ref, days = item
+            got: dict[date, list[MinuteBar]] = {}
+            for chunk in day_chunks([d for d in days if d >= oldest], SPAN_DAYS):
+                got.update(self._span(ref, chunk))
+            return ref, got
+
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            return dict(pool.map(one, wants.items()))
 
     def scan(self, market: Literal["US", "CA"], limit: int) -> list[ScanHit]:
         if market != "US":

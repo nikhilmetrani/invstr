@@ -287,6 +287,18 @@ def test_replay_start_409_detail_delete(client):
         assert d.get(DayReplay, rep["id"]) is None and d.get(Account, acc_id) is None
 
 
+def test_stop_a_running_replay(client):
+    r = client.post("/api/day/replays", json={"strategy_id": day_strategy_id(client), "days": 2})
+    rid = r.json()["id"]
+    stopped = client.post(f"/api/day/replays/{rid}/stop")
+    assert stopped.status_code == 200 and stopped.json()["stop_requested"] is True
+    with db(client) as d:
+        d.get(DayReplay, rid).status = "STOPPED"
+        d.commit()
+    assert client.post(f"/api/day/replays/{rid}/stop").status_code == 409
+    assert client.post("/api/day/replays/999/stop").status_code == 404
+
+
 def test_replay_validation(client):
     sid = day_strategy_id(client)
     assert client.post("/api/day/replays", json={"strategy_id": sid, "days": 0}).status_code == 422

@@ -83,6 +83,59 @@ def fetch_with_fallback(
     raise SourceUnavailable("; ".join(errors) or "no intraday sources")
 
 
+DayBars = dict[date, tuple[list[MinuteBar], str]]
+
+
+def day_chunks(days: list[date], span: int) -> list[list[date]]:
+    """`days` sorted and grouped so each group covers at most `span` calendar days (one
+    request each)."""
+    chunks: list[list[date]] = []
+    for d in sorted(set(days)):
+        if chunks and (d - chunks[-1][0]).days < span:
+            chunks[-1].append(d)
+        else:
+            chunks.append([d])
+    return chunks
+
+
+def _days_from(src, todo: dict[SymbolRef, list[date]]) -> dict[SymbolRef, dict[date, list[MinuteBar]]]:
+    many = getattr(src, "fetch_minutes_days", None)
+    if many is not None:
+        return many(todo)
+    out: dict[SymbolRef, dict[date, list[MinuteBar]]] = {}
+    for ref, days in todo.items():
+        out[ref] = {}
+        for d in days:
+            try:
+                out[ref][d] = src.fetch_minutes(ref, d)
+            except SourceUnavailable:
+                continue
+    return out
+
+
+def fetch_minute_days(sources: list[IntradaySource], wants: dict[SymbolRef, list[date]]
+                      ) -> dict[SymbolRef, DayBars]:
+    """Several stocks' days of 1-minute bars, each (stock, day) from the first source that
+    has it. A source with `fetch_minutes_days` serves the whole batch at once (one
+    connection, several days per request); others are asked day by day. Days no source
+    serves are left out; a source that can't connect is skipped."""
+    out: dict[SymbolRef, DayBars] = {ref: {} for ref in wants}
+    for src in sources:
+        todo = {ref: [d for d in days if d not in out[ref]] for ref, days in wants.items()}
+        todo = {ref: days for ref, days in todo.items() if days}
+        if not todo:
+            break
+        try:
+            got = _days_from(src, todo)
+        except SourceUnavailable:
+            continue
+        for ref, by_day in got.items():
+            for d, bars in by_day.items():
+                if bars and d in todo.get(ref, ()):
+                    out[ref][d] = (bars, src.name)
+    return out
+
+
 def store_minutes(s: Session, symbol_id: int, bars: list[MinuteBar], source: str) -> None:
     """Upsert by (symbol_id, ts); of duplicate minutes in `bars` the last wins. A yahoo bar
     never overwrites an ibkr one. Caller commits."""
@@ -171,3 +224,15 @@ def intraday_sources(config) -> list[IntradaySource]:
 def replay_sources(config) -> list[IntradaySource]:
     """Replay history: its own IBKR client id (+5) so it never collides with the live feed."""
     return _sources_for(config, 5)
+
+
+def replay_daily_sources(config) -> list:
+    """Daily prices for ranking a replay's stocks in play: Yahoo first (one batch download
+    for many stocks), then IBKR on the replay's client id (+5) for the stocks Yahoo lacks."""
+    from invstr.data.ibkr import IbkrSource
+    from invstr.data.yahoo import YahooSource
+
+    out: list = [YahooSource()]
+    if "ibkr" in config.data_sources:
+        out.append(IbkrSource(config.ib_host, config.ib_port, config.ib_client_id + 5))
+    return out

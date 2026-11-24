@@ -130,6 +130,28 @@ class IbkrSource:
 
         return self._run(work)
 
+    def fetch_daily_many(self, refs: list[SymbolRef], start: date, end: date
+                         ) -> dict[SymbolRef, list[tuple[date, float, float, int]]]:
+        """Unadjusted daily (date, open, close, volume) of several stocks over ONE
+        connection; a stock whose request fails is left out."""
+        if not refs:
+            return {}
+
+        async def work(ib) -> dict[SymbolRef, list[tuple[date, float, float, int]]]:
+            out = {}
+            for ref in refs:
+                try:
+                    raw = await self._hist(ib, self._contract(ref), start, end, "TRADES")
+                except Exception:  # noqa: BLE001, S112 -- this stock's request failed; others go on
+                    continue
+                rows = [(_to_date(b.date), float(b.open), float(b.close), int(max(b.volume or 0, 0)))
+                        for b in raw or [] if start <= _to_date(b.date) <= end]
+                if rows:
+                    out[ref] = rows
+            return out
+
+        return self._run(work)
+
     def fetch_usd_cad(self, start: date, end: date) -> dict[date, Decimal]:
         from ib_async import Forex
 

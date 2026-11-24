@@ -8,12 +8,21 @@ from typing import Literal
 
 from invstr.data.ibkr import IbkrSource
 from invstr.data.types import SourceUnavailable, SymbolRef
-from invstr.day.data import CLOSE, TORONTO, UTC, MinuteBar, ScanHit, in_regular_hours
+from invstr.day.data import (
+    CLOSE,
+    TORONTO,
+    UTC,
+    MinuteBar,
+    ScanHit,
+    day_chunks,
+    in_regular_hours,
+)
 
 _BAR_SIZES = {1: "1 min", 5: "5 mins"}
 _LOCATIONS = {"US": "STK.US.MAJOR", "CA": "STK.CA"}
 _SCAN_CODES = (("TOP_PERC_GAIN", "IBKR top % gainer"), ("HOT_BY_VOLUME", "IBKR most active"))
 DELAYED, LIVE = 3, 1
+SPAN_DAYS = 7  # calendar days of 1-minute bars per request (IBKR allows up to a week)
 
 
 def parse_bars(raw, day: date) -> list[MinuteBar]:
@@ -110,6 +119,45 @@ class IbkrIntraday(IbkrSource):
                     out[ref] = await self._minutes(ib, ref, day, size)
                 except Exception as e:  # noqa: BLE001 -- API error for this stock, reported in the result
                     out[ref] = SourceUnavailable(f"ibkr: {type(e).__name__}: {e}")
+            return out
+
+        return self._run(work)
+
+    async def _span(self, ib, ref: SymbolRef, days: list[date]) -> dict[date, list[MinuteBar]]:
+        """1-minute bars of several days within SPAN_DAYS in one request (ending at the last
+        day's close); days IBKR returns nothing for are left out."""
+        contract = self._contract(ref)
+        end = datetime.combine(days[-1], CLOSE, tzinfo=TORONTO)
+        duration = f"{(days[-1] - days[0]).days + 1} D"
+        for mdt in (DELAYED, LIVE):
+            ib.reqMarketDataType(mdt)
+            raw = await ib.reqHistoricalDataAsync(
+                contract, endDateTime=end, durationStr=duration, barSizeSetting="1 min",
+                whatToShow="TRADES", useRTH=True, formatDate=2,
+            )
+            got = {d: bars for d in days if (bars := parse_bars(raw, d))}
+            if got:
+                self.last_market_data_type = mdt
+                return got
+        return {}
+
+    def fetch_minutes_days(self, wants: dict[SymbolRef, list[date]]
+                           ) -> dict[SymbolRef, dict[date, list[MinuteBar]]]:
+        """Several stocks' days of 1-minute bars over ONE gateway connection, a week per
+        request. A stock whose request fails is left out (another source can try); a failed
+        connection raises SourceUnavailable."""
+        if not wants:
+            return {}
+
+        async def work(ib) -> dict[SymbolRef, dict[date, list[MinuteBar]]]:
+            out: dict[SymbolRef, dict[date, list[MinuteBar]]] = {}
+            for ref, days in wants.items():
+                out[ref] = {}
+                for chunk in day_chunks(days, SPAN_DAYS):
+                    try:
+                        out[ref].update(await self._span(ib, ref, chunk))
+                    except Exception:  # noqa: BLE001, S112 -- this stock's request failed; others go on
+                        continue
             return out
 
         return self._run(work)

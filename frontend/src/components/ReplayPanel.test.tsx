@@ -2,12 +2,13 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Drawer from "./Drawer";
-import ReplayPanel from "./ReplayPanel";
+import ReplayPanel, { duration, timing } from "./ReplayPanel";
 
 const base = {
   strategy_id: 4, strategy: "ORB + VWAP", account_id: 30, days_requested: 20, start: "2026-11-02", end: "2026-11-20",
   progress: 0, message: "", source_note: "Prices came from Yahoo; 1-minute history reaches back about 7 days.",
-  created_by: null, reason: null, started_at: null, finished_at: null, return_pct: null, largest_drop_pct: null,
+  created_by: null, reason: null, started_at: null, finished_at: null, step_done: null, step_total: null,
+  step_started_at: null, stop_requested: false, return_pct: null, largest_drop_pct: null,
   win_rate: null, avg_win_pct: null, avg_loss_pct: null, closed_trades: 0, trades_per_day: null, days: [],
 };
 const running = { ...base, id: 1, status: "RUNNING", progress: 40, message: "Day 8 of 20 · trading" };
@@ -29,6 +30,7 @@ function setup(sequence: object[][]) {
       return ok([{ id: 1, time: "09:41", ticker: "AMD", currency: "USD", side: "BUY", shares: "10", price: "152.10", reason: "SIGNAL", pnl: null },
         { id: 2, time: "10:20", ticker: "AMD", currency: "USD", side: "SELL", shares: "10", price: "154.70", reason: "TARGET", pnl: "26.00" }]);
     }
+    if (url === "/api/day/replays/1/stop" && init?.method === "POST") return ok({ ...running, stop_requested: true });
     if (url === "/api/day/replays/1" && init?.method === "DELETE") return new Response(null, { status: 204 });
     return ok({}, 404);
   }));
@@ -77,5 +79,33 @@ describe("ReplayPanel", () => {
   it("shows why a replay failed", async () => {
     setup([[{ ...base, id: 1, status: "FAILED", message: "interrupted by a restart" }]]);
     expect(await screen.findByRole("alert")).toHaveTextContent("interrupted by a restart");
+  });
+
+  it("stops a running replay and shows what was kept", async () => {
+    const stopped = { ...base, id: 1, status: "STOPPED", message: "Stopped after 1 replayed days; prices fetched so far are kept",
+      days: [{ date: "2026-11-03", trades: 2, pnl_cad: "120.50" }] };
+    const calls = setup([[running], [{ ...running, stop_requested: true }], [stopped]]);
+    await userEvent.click(await screen.findByRole("button", { name: "Stop replay" }));
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual(["/api/day/replays/1/stop"]));
+    expect(await screen.findByRole("button", { name: "Stopping…" })).toBeDisabled();
+    expect(await screen.findByText(/prices fetched so far are kept/, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Replay days" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop replay" })).not.toBeInTheDocument();
+  });
+});
+
+describe("replay timing", () => {
+  it("words durations", () => {
+    expect(duration(20_000)).toBe("under a minute");
+    expect(duration(4 * 60_000)).toBe("4 min");
+    expect(duration(65 * 60_000)).toBe("1 h 5 min");
+  });
+
+  it("shows time running and the step's time left from its count", () => {
+    const now = Date.parse("2026-11-24T03:10:00Z");
+    const r = { ...base, id: 1, status: "RUNNING", started_at: "2026-11-24T03:00:00", step_started_at: "2026-11-24T03:06:00",
+      step_done: 40, step_total: 100 } as any;
+    expect(timing(r, now)).toBe("Running for 10 min · about 6 min left in this step");
+    expect(timing({ ...r, step_done: 0 }, now)).toBe("Running for 10 min");
   });
 });

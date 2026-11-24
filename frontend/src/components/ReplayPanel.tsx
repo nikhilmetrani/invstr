@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteReplay, getReplayDay, getReplays, startReplay, type ReplayRow } from "../api";
+import { deleteReplay, getReplayDay, getReplays, startReplay, stopReplay, type ReplayRow } from "../api";
 import { day, gain, pctPoints, price, qty } from "../format";
 import { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
@@ -8,7 +8,29 @@ import Icon from "./Icon";
 const BUSY = new Set(["QUEUED", "RUNNING"]);
 const MAX_DAYS = 60;
 const dash = (v: string | null | undefined, f: (v: string) => string) => (v == null ? "—" : f(v));
-const STATUS_TEXT: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed" };
+const STATUS_TEXT: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed", STOPPED: "Stopped" };
+
+/** The API's timestamps are UTC without a zone. */
+const utcMs = (iso: string) => Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);
+
+/** "under a minute", "4 min", "1 h 5 min". */
+export function duration(ms: number): string {
+  const min = Math.round(ms / 60000);
+  if (min < 1) return "under a minute";
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+
+/** Time running so far and, once the current step has counted something, its time left. */
+export function timing(r: ReplayRow, now: number): string {
+  const parts: string[] = [];
+  if (r.started_at) parts.push(`running for ${duration(now - utcMs(r.started_at))}`);
+  const { step_done: done, step_total: total, step_started_at: since } = r;
+  if (done && total && since && done < total) {
+    parts.push(`about ${duration(((now - utcMs(since)) / done) * (total - done))} left in this step`);
+  }
+  const text = parts.join(" · ");
+  return text && text[0].toUpperCase() + text.slice(1);
+}
 
 function DayTrades({ replayId, date }: { replayId: number; date: string }) {
   const q = useQuery({ queryKey: ["replay-day", replayId, date], queryFn: () => getReplayDay(replayId, date) });
@@ -35,13 +57,15 @@ function Result({ r }: { r: ReplayRow }) {
       {r.source_note && <p className="note">{r.source_note}</p>}
       {/* Fixed-height status area so nothing jumps while the replay moves from running to done. */}
       {BUSY.has(r.status) && (
-        <div style={{ minHeight: "3em" }}>
+        <div style={{ minHeight: "4.5em" }}>
           <progress max={100} value={r.progress} aria-label="Replay progress" style={{ width: "100%" }} />
-          <p className="muted small" role="status">{r.progress}% · {r.message}</p>
+          <p className="muted small" role="status">{r.progress}% · {r.stop_requested ? "Stopping…" : r.message}</p>
+          <p className="muted small">{timing(r, Date.now())}</p>
         </div>
       )}
       {r.status === "FAILED" && <p className="error" role="alert">{r.message || "The replay failed."}</p>}
-      {r.status === "DONE" && (
+      {r.status === "STOPPED" && <p className="note">{r.message}</p>}
+      {(r.status === "DONE" || (r.status === "STOPPED" && r.days.length > 0)) && (
         <>
           <p className="strat-meta">
             Return {dash(r.return_pct, pctPoints)} · Largest drop {dash(r.largest_drop_pct, pctPoints)} · {r.closed_trades} closed
@@ -80,7 +104,7 @@ export default function ReplayPanel({ strategyId }: { strategyId: number }) {
   const daysId = useId();
   const q = useQuery({
     queryKey: ["replays"], queryFn: getReplays,
-    refetchInterval: (query) => ((query.state.data ?? []).some((r) => BUSY.has(r.status)) ? 5000 : false),
+    refetchInterval: (query) => ((query.state.data ?? []).some((r) => BUSY.has(r.status)) ? 2000 : false),
   });
   const all = q.data ?? [];
   const mine = all.filter((r) => r.strategy_id === strategyId);
@@ -91,6 +115,10 @@ export default function ReplayPanel({ strategyId }: { strategyId: number }) {
   const start = useMutation({
     mutationFn: () => startReplay(strategyId, n),
     onSuccess: async (r) => { setPicked(r.id); await qc.invalidateQueries({ queryKey: ["replays"] }); },
+  });
+  const stop = useMutation({
+    mutationFn: (id: number) => stopReplay(id),
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["replays"] }); },
   });
   const del = useMutation({
     mutationFn: (id: number) => deleteReplay(id),
@@ -109,6 +137,10 @@ export default function ReplayPanel({ strategyId }: { strategyId: number }) {
           <>
             <button type="button" className="primary" disabled={!daysOk || anyBusy || start.isPending} onClick={() => start.mutate()}>
               <Icon name="play" />Start replay</button>
+            {shown && BUSY.has(shown.status) && (
+              <button type="button" disabled={shown.stop_requested || stop.isPending} onClick={() => stop.mutate(shown.id)}>
+                <Icon name="stop" />{shown.stop_requested ? "Stopping…" : "Stop replay"}</button>
+            )}
             {shown && !BUSY.has(shown.status) && (
               <button type="button" className="danger-link" onClick={() => setAsking(true)}><Icon name="trash" />Delete replay…</button>
             )}
@@ -117,12 +149,13 @@ export default function ReplayPanel({ strategyId }: { strategyId: number }) {
       </DrawerActions>
       {start.isError && <p className="error" role="alert">{start.error.message}</p>}
       {del.isError && <p className="error" role="alert">{del.error.message}</p>}
+      {stop.isError && <p className="error" role="alert">{stop.error.message}</p>}
       <label className="fld" htmlFor={daysId}>Trading days to replay
         <input id={daysId} type="number" min="1" max={MAX_DAYS} value={days} onChange={(e) => setDays(e.target.value)} /></label>
       <p className="note" style={{ minHeight: "2.6em" }}>
         {!daysOk ? `Choose 1 to ${MAX_DAYS} days.`
           : anyBusy ? "A replay is already running; one runs at a time."
-          : "Replays use stored and fetched prices and are estimates, not what live trading would have done."}
+          : "A replay gets its prices first, then replays them; prices already stored are reused. Results are estimates, not what live trading would have done."}
       </p>
       {q.isPending ? <p className="muted">Loading…</p>
         : q.isError ? <p className="error" role="alert">Could not load replays: {q.error.message}</p>

@@ -107,3 +107,29 @@ def test_fetch_minutes_many_raises_when_the_gateway_is_down(fake_ib):
         IbkrIntraday("h", 1, 21).fetch_minutes_many([SymbolRef("AAA", "USD")],
                                                     date(2026, 11, 16))
     assert fake_ib.connections == 1
+
+
+def test_fetch_minutes_days_asks_a_week_per_request_over_one_connection(fake_ib, monkeypatch):
+    from invstr.data.types import SymbolRef
+
+    def bar(day, m):
+        return SimpleNamespace(date=datetime(2026, 11, day, 14, 30 + m, tzinfo=UTC), open=10.0,
+                               high=11.0, low=9.0, close=10.5, volume=5)
+
+    asked = []
+    real = FakeIB.reqHistoricalDataAsync
+
+    async def spy(self, contract, **kw):
+        asked.append((contract.symbol, kw["durationStr"], kw["endDateTime"].date()))
+        return await real(self, contract, **kw)
+
+    monkeypatch.setattr(FakeIB, "reqHistoricalDataAsync", spy)
+    fake_ib.bars = {"AAA": [bar(16, 0), bar(17, 0), bar(17, 1), bar(26, 0)]}
+    days = [date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 26)]
+    refs = [SymbolRef("AAA", "USD"), SymbolRef("BAD", "USD")]
+    got = IbkrIntraday("h", 1, 21).fetch_minutes_days({r: days for r in refs})
+    assert fake_ib.connections == 1
+    assert {d: len(b) for d, b in got[refs[0]].items()} == {
+        date(2026, 11, 16): 1, date(2026, 11, 17): 2, date(2026, 11, 26): 1}
+    assert got[refs[1]] == {}  # its requests failed; another source can try
+    assert asked[:2] == [("AAA", "2 D", date(2026, 11, 17)), ("AAA", "1 D", date(2026, 11, 26))]
