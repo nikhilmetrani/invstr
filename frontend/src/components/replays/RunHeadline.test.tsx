@@ -1,0 +1,60 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReplayRow } from "../../api";
+import RunHeadline from "./RunHeadline";
+import { loadRunPrefs, saveRunPrefs, type Side } from "./replayText";
+import { useState } from "react";
+
+const side = (ccy: "CAD" | "USD", over = {}) => ({
+  used: true, currency: ccy, start_value: "25000.00", end_value: "26000.00", flows: "0.00", gain: "1000.00", pct: "4.0",
+  series: [], buy_and_hold: { gain: "500.00", pct: "2.0", series: [] }, ...over,
+});
+const base = {
+  kind: "INVESTING", status: "DONE", return_pct: "1.9", end_value_cad: "61066.00", start_value_cad: "59928.00", gain_cad: "1138.00",
+  buy_and_hold: { return_pct: "1.1", largest_drop_pct: "-2" }, sides: { CAD: side("CAD"), USD: side("USD", { start_value: "20000.00", end_value: "19000.00", gain: "-1000.00", pct: "-5.0" }) },
+} as unknown as ReplayRow;
+
+function Harness({ replay }: { replay: ReplayRow }) {
+  const [s, setS] = useState<Side>(loadRunPrefs().side);
+  return <RunHeadline replay={replay} side={s} onSide={(v) => { setS(v); saveRunPrefs({ ...loadRunPrefs(), side: v }); }} />;
+}
+
+beforeEach(() => localStorage.clear());
+
+describe("RunHeadline", () => {
+  it("shows dollars big and % with start → end under it", () => {
+    render(<Harness replay={base} />);
+    expect(screen.getByText("+$1,138")).toHaveClass("big", "up");
+    expect(screen.getByText("+1.9% · $59,928 → $61,066 CAD")).toBeInTheDocument();
+    expect(screen.getByText("Buy-and-hold")).toBeInTheDocument();
+  });
+
+  it("USD switch shows US$ figures", async () => {
+    render(<Harness replay={base} />);
+    await userEvent.click(screen.getByRole("button", { name: "USD" }));
+    expect(screen.getByText("-US$1,000")).toHaveClass("dn");
+    expect(screen.getByText("-5.0% · US$20,000 → US$19,000")).toBeInTheDocument();
+    expect(screen.getByText("Buy-and-hold · USD stocks")).toBeInTheDocument();
+  });
+
+  it("unused side is disabled", () => {
+    render(<Harness replay={{ ...base, sides: { ...base.sides!, USD: side("USD", { used: false }) } }} />);
+    const b = screen.getByRole("button", { name: "USD" });
+    expect(b).toBeDisabled();
+    expect(b).toHaveAttribute("title", "Not used in this replay");
+    expect(screen.getByRole("button", { name: "Combined C$" })).toBeEnabled();
+  });
+
+  it("choice is remembered", async () => {
+    const { unmount } = render(<Harness replay={base} />);
+    await userEvent.click(screen.getByRole("button", { name: "USD" }));
+    unmount();
+    render(<Harness replay={base} />);
+    expect(screen.getByRole("button", { name: "USD" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("no switch while running", () => {
+    render(<Harness replay={{ ...base, status: "RUNNING", sides: null }} />);
+    expect(screen.queryByRole("button", { name: "USD" })).not.toBeInTheDocument();
+  });
+});

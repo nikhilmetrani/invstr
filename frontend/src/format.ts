@@ -57,6 +57,18 @@ export function gain(value: string, ccy?: Ccy): string {
   return `${sign || "+"}$${whole.format(n)}${ccy ? ` ${ccy}` : ""}`;
 }
 
+/** Whole dollars in the currency's own style: "1138" -> "$1,138" (CAD) or "US$1,138" (USD). */
+export function wholeIn(value: string, ccy: Ccy): string {
+  const [sign, n] = split(value);
+  return `${sign}${ccy === "USD" ? "US$" : "$"}${whole.format(n)}`;
+}
+
+/** Signed whole-dollar gain in the currency's own style: "+$1,138" / "-US$60". */
+export function gainIn(value: string, ccy: Ccy): string {
+  const w = wholeIn(value, ccy);
+  return w.startsWith("-") ? w : `+${w}`;
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 

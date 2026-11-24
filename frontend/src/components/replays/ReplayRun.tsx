@@ -7,35 +7,52 @@ import { describeStrategy } from "../../strategyText";
 import Icon from "../Icon";
 import LineChart, { type ChartLine } from "../LineChart";
 import ReplayTradesSection from "./trades/ReplayTradesSection";
-import { BUSY, dash, duration, measureRows, settingRows, STATUS_TEXT, stocksText, timing, tone, utcMs } from "./replayText";
+import RunHeadline, { sideUsable } from "./RunHeadline";
+import { BUSY, duration, loadRunPrefs, measureRows, saveRunPrefs, settingRows, type Side, STATUS_TEXT, stocksText, timing, utcMs } from "./replayText";
 
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
 
-function Mode({ mode, onMode }: { mode: "pct" | "cad"; onMode(m: "pct" | "cad"): void }) {
+function Mode({ mode, onMode, valueLabel }: { mode: "pct" | "cad"; onMode(m: "pct" | "cad"): void; valueLabel: string }) {
   return (
     <div className="seg inline" role="group" aria-label="Graph shows">
       <button type="button" aria-pressed={mode === "pct"} className={mode === "pct" ? "on" : undefined} onClick={() => onMode("pct")}>% return</button>
-      <button type="button" aria-pressed={mode === "cad"} className={mode === "cad" ? "on" : undefined} onClick={() => onMode("cad")}>C$ value</button>
+      <button type="button" aria-pressed={mode === "cad"} className={mode === "cad" ? "on" : undefined} onClick={() => onMode("cad")}>{valueLabel}</button>
     </div>
   );
 }
 
-function Graph({ r }: { r: ReplayRow }) {
+function Graph({ r, side }: { r: ReplayRow; side: Side }) {
   const [mode, setMode] = useState<"pct" | "cad">("pct");
   const invest = r.kind === "INVESTING";
-  const pts = (series: ReplayPoint[] | undefined) => (series ?? []).flatMap((p) => {
-    const y = mode === "pct" ? p.return_pct : p.value_cad;
-    return y == null ? [] : [{ x: x(p.date), y: Number(y) }];
-  });
-  const lines: ChartLine[] = [{ id: "run", label: "Replay", color: "var(--series-1)", points: pts(r.series) }];
-  if (invest && r.buy_and_hold?.series) {
-    lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: pts(r.buy_and_hold.series) });
+  const s = side === "COMBINED" ? null : r.sides?.[side] ?? null;
+  const usd = side === "USD";
+  const lines: ChartLine[] = [];
+  if (s) {
+    const pts = s.series.flatMap((p) => {
+      const y = mode === "pct" ? p.pct : p.value;
+      return y == null ? [] : [{ x: x(p.date), y: Number(y) }];
+    });
+    lines.push({ id: "run", label: "Replay", color: "var(--series-1)", points: pts });
+    if (invest && mode === "pct" && s.buy_and_hold) {
+      const bhPts = s.buy_and_hold.series.flatMap((p) => (p.pct == null ? [] : [{ x: x(p.date), y: Number(p.pct) }]));
+      lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: bhPts });
+    }
+  } else {
+    const pts = (series: ReplayPoint[] | undefined) => (series ?? []).flatMap((p) => {
+      const y = mode === "pct" ? p.return_pct : p.value_cad;
+      return y == null ? [] : [{ x: x(p.date), y: Number(y) }];
+    });
+    lines.push({ id: "run", label: "Replay", color: "var(--series-1)", points: pts(r.series) });
+    if (invest && r.buy_and_hold?.series) {
+      lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: pts(r.buy_and_hold.series) });
+    }
   }
+  const valueFormat = usd ? (v: number) => `${v < 0 ? "-" : ""}US$${Math.round(Math.abs(v)).toLocaleString("en-US")}` : cadWhole;
   return (
     <>
-      <Mode mode={mode} onMode={setMode} />
+      <Mode mode={mode} onMode={setMode} valueLabel={usd ? "US$ value" : "C$ value"} />
       <LineChart lines={lines} xKind="date" zeroLine={mode === "pct"}
-        yFormat={mode === "pct" ? (v) => pctPoints(String(v)) : cadWhole}
+        yFormat={mode === "pct" ? (v) => pctPoints(String(v)) : valueFormat}
         label={invest ? "Replay and buy-and-hold" : "Replay"} />
     </>
   );
@@ -73,6 +90,8 @@ interface Props { id: number; onDeleted(): void; onRunAgain(r: ReplayRow): void 
 export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
+  const [prefs, setPrefs] = useState(loadRunPrefs);
+  const chooseSide = (s: Side) => { const p = { ...prefs, side: s }; setPrefs(p); saveRunPrefs(p); };
   const q = useQuery({
     queryKey: ["replays", "one", id], queryFn: () => getReplay(id), retry: false,
     refetchInterval: (query) => (query.state.data && BUSY.has(query.state.data.status) ? 2000 : false),
@@ -98,7 +117,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
   const invest = r.kind === "INVESTING";
   const busy = BUSY.has(r.status);
   const hasResult = r.status === "DONE" || (r.status === "STOPPED" && (invest ? (r.months_rows ?? []).length > 0 : r.days.length > 0));
-  const bh = r.buy_and_hold;
+  const side = sideUsable(r, prefs.side) ? prefs.side : "COMBINED";
   return (
     <section aria-label={`Replay ${r.start} to ${r.end}`}>
       <h2>{r.strategy ?? "Deleted strategy"}</h2>
@@ -114,11 +133,8 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       {r.status === "STOPPED" && <p className="note">{r.message}</p>}
       {hasResult && (
         <>
-          <div style={{ display: "flex", gap: 32, flexWrap: "wrap", margin: "8px 0" }}>
-            <div><div className={`big ${tone(r.return_pct)}`}>{dash(r.return_pct, pctPoints)}</div><div className="small muted">Replay return</div></div>
-            {invest && <div><div className="big">{dash(bh?.return_pct, pctPoints)}</div><div className="small muted">Buy-and-hold</div></div>}
-          </div>
-          <Graph key={r.id} r={r} />
+          <RunHeadline replay={r} side={side} onSide={chooseSide} />
+          <Graph key={r.id} r={r} side={side} />
           <h3>Measures</h3>
           <Measures r={r} />
         </>

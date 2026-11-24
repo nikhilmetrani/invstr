@@ -76,6 +76,20 @@ describe("ReplayRun", () => {
     expect(await screen.findByText(/C\$/, { selector: "[aria-live]" })).toBeInTheDocument();
   });
 
+  it("USD switch plots the side and the readout follows", async () => {
+    const usd = { used: true, currency: "USD", start_value: "25000.00", end_value: "26000.00", flows: "0.00", gain: "1000.00", pct: "4.0",
+      series: [{ date: "2026-06-01", pct: "0", value: "25000.00" }, { date: "2026-06-02", pct: "4.0", value: "26000.00" }],
+      buy_and_hold: null };
+    setup([{ ...invest, start_value_cad: "50000.00", gain_cad: "6200.00", sides: { CAD: { ...usd, used: false, currency: "CAD" }, USD: usd } }]);
+    await userEvent.click(await screen.findByRole("button", { name: "USD" }));
+    expect(screen.getByText("+US$1,000")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "US$ value" }));
+    const svg = screen.getByRole("img", { name: "Replay and buy-and-hold" });
+    svg.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(await screen.findByText(/US\$/, { selector: "[aria-live]" })).toBeInTheDocument();
+  });
+
   it("finishes while open", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

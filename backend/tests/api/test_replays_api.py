@@ -219,7 +219,7 @@ def test_old_day_replay_paths_are_gone(client):
     assert not (got.status_code < 300 and got.headers["content-type"].startswith("application/json"))
 
 
-PAGE_KEYS = {"spark", "end_value_cad", "cash_cad", "cash_usd", "stock_count", "settings",
+PAGE_KEYS = {"spark", "end_value_cad", "start_value_cad", "gain_cad", "cash_cad", "cash_usd", "stock_count", "settings",
              "strategy_kind", "rules_changed", "rules"}
 
 
@@ -245,6 +245,7 @@ def test_list_rows_carry_page_fields(client):
     for row in rows.values():
         assert PAGE_KEYS <= row.keys() and "series" not in row
         assert row["spark"] == [] and row["end_value_cad"] is None
+        assert row["start_value_cad"] is None and row["gain_cad"] is None
         assert set(row["settings"]) == {"risk_pct", "concentration_pct", "stop_pct",
                                         "commission_per_trade", "fx_fee_kind", "fx_fee_value"}
     i, dy = rows[inv["id"]], rows[day["id"]]
@@ -265,6 +266,19 @@ def test_day_detail_has_series_with_values(client):
     assert body["end_value_cad"] == "52500.00" and len(body["spark"]) == 3
     row = client.get("/api/replays").json()[0]
     assert "series" not in row and row["end_value_cad"] == "52500.00"
+
+
+def test_combined_start_value_and_gain_leave_out_deposits(client):
+    rid = client.post("/api/replays", json={"strategy_id": day_strategy_id(client), "days": 2}).json()["id"]
+    with db(client) as d:
+        acc = d.get(DayReplay, rid).account_id
+        for i, (total, net) in enumerate([("50000", "50000"), ("51000", "50000"), ("53500", "51000")]):
+            d.add(AccountSnapshot(account_id=acc, date=date(2026, 11, 16) + timedelta(days=i),
+                                  total_cad=Decimal(total), net_deposits_cad=Decimal(net),
+                                  usd_cad=Decimal("1.4")))
+        d.commit()
+    body = client.get(f"/api/replays/{rid}").json()
+    assert body["start_value_cad"] == "50000.00" and body["gain_cad"] == "2500.00"
 
 
 def test_rules_changed_after_edit(client):

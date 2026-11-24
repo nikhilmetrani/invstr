@@ -77,3 +77,22 @@ export function settingRows(r: ReplayRow): [string, string][] {
   }
   return rows;
 }
+
+export type Side = "COMBINED" | "CAD" | "USD";
+export interface RunPrefs { panel: "open" | "closed"; side: Side }
+const PREFS_KEY = "invstr.replayRun";
+
+/** The open replay's remembered panel and currency switch; open and Combined when nothing is stored. */
+export function loadRunPrefs(): RunPrefs {
+  const prefs: RunPrefs = { panel: "open", side: "COMBINED" };
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<RunPrefs>;
+    if (raw.panel === "closed") prefs.panel = "closed";
+    if (raw.side === "CAD" || raw.side === "USD") prefs.side = raw.side;
+  } catch { /* storage blocked or not JSON: use the defaults */ }
+  return prefs;
+}
+
+export function saveRunPrefs(p: RunPrefs): void {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* storage blocked */ }
+}

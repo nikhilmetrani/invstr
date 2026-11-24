@@ -505,6 +505,9 @@ def replay_extras(s: Session, rep: DayReplay, snaps: list[AccountSnapshot]) -> d
     return {
         "spark": spark(value_series(snaps)),
         "end_value_cad": str(cash(snaps[-1].total_cad)) if snaps else None,
+        "start_value_cad": str(cash(snaps[0].total_cad)) if snaps else None,
+        "gain_cad": str(cash(snaps[-1].total_cad - snaps[0].total_cad
+                             - (snaps[-1].net_deposits_cad - snaps[0].net_deposits_cad))) if snaps else None,
         "cash_cad": str(cash(rep.cash_cad if rep.cash_cad is not None else start_cash["CAD"])),
         "cash_usd": str(cash(rep.cash_usd if rep.cash_usd is not None else start_cash["USD"])),
         "stock_count": len((rep.definition or {}).get(STOCK_IDS, [])) if invest else None,

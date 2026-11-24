@@ -437,7 +437,9 @@ export interface ReplayRow {
   avg_win_pct: string | null; avg_loss_pct: string | null; closed_trades: number;
   trades_per_day: string | null; days: ReplayDay[];
   /** Up to 60 return % points for a sparkline; [] with fewer than 2 snapshots. */
-  spark: string[]; end_value_cad: string | null; cash_cad: string; cash_usd: string;
+  spark: string[]; end_value_cad: string | null;
+  /** First snapshot's value and the gain with deposits taken out (C$); null before any snapshot. */
+  start_value_cad?: string | null; gain_cad?: string | null; cash_cad: string; cash_usd: string;
   /** Investment replays: the stocks chosen at the start; null for day replays. */
   stock_count: number | null; settings: ReplaySettings | null; strategy_kind: "DAY" | "INVESTING" | null;
   /** Investment replays: the rules it ran with, and whether the strategy's rules differ now (null: day
