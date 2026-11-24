@@ -23,9 +23,16 @@ Replays page also lists every run, opens one, and compares up to six of one kind
 The result shows the return and largest drop, the same figures for buy and hold, a chart with a
 "Replay" and a "Buy and hold" line, and a table by month whose trades you can open.
 
+## Layout of an open replay
+
+The headline and graph come first, then **Trades** straight under the graph. **Measures**, **Settings**
+and **Rules** sit in a panel on the right; fold it with the › button to a thin rail (‹ opens it
+again). The choice is remembered in this browser. On a phone the panel is a collapsed section
+"Measures and settings" after Trades.
+
 ## Trades
 
-Under the result, **Trades** lists every position the replay opened, in three tabs:
+Under the graph, **Trades** lists every position the replay opened, in three tabs:
 
 - **Summary:** closed trades, winners, losers, average hold, ended by stop and still open, the
   result by stock (click a stock to open it in the table), and the best and worst trades.

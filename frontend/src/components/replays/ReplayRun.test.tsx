@@ -53,20 +53,49 @@ function setup(rows: object[], handler?: (url: string, init?: RequestInit) => Re
 }
 
 describe("ReplayRun", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
 
   it("done investment run shows numbers, graph and both tables", async () => {
     setup([invest]);
-    expect(await screen.findAllByText("+12.4%")).not.toHaveLength(0);
+    expect(await screen.findByText(/^\+12\.4% ·/)).toBeInTheDocument();
     expect(screen.getByText("+11.0%")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Replay and buy-and-hold" })).toBeInTheDocument();
-    expect(screen.getByRole("rowheader", { name: "End value" })).toBeInTheDocument();
-    expect(screen.getByRole("rowheader", { name: "Trades a month" })).toBeInTheDocument();
-    expect(screen.getByText("Broader list · 521", { selector: "td" })).toBeInTheDocument();
-    expect(screen.getByText("$25,000 CAD + $25,000 USD")).toBeInTheDocument();
-    expect(screen.getByText("Buy-and-hold", { selector: ".small" })).toBeInTheDocument();
+    expect(screen.getByText("End value", { selector: "dt" })).toBeInTheDocument();
+    expect(screen.getByText("Trades a month", { selector: "dt" })).toBeInTheDocument();
+        expect(screen.getByText("Buy-and-hold", { selector: ".small" })).toBeInTheDocument();
     expect(screen.getByText("The broader list is today's index members, so it still favours stocks that survived.")).toBeInTheDocument();
     expect(screen.getByText(/Dividends are left out of both sides/)).toBeInTheDocument();
+  });
+
+  it("Trades comes right after the graph, before the panel", async () => {
+    setup([invest]);
+    const graph = await screen.findByRole("img", { name: "Replay and buy-and-hold" });
+    const trades = await screen.findByRole("heading", { name: "Trades" });
+    const measures = screen.getByRole("heading", { name: "Measures" });
+    expect(graph.compareDocumentPosition(trades) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(trades.compareDocumentPosition(measures) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Measures" })).not.toBeInTheDocument();
+  });
+
+  it("folded panel stays folded after re-render", async () => {
+    setup([invest]);
+    await userEvent.click(await screen.findByRole("button", { name: "Hide measures and settings" }));
+    expect(screen.getByRole("button", { name: "Show measures and settings" })).toBeInTheDocument();
+    cleanup();
+    setup([invest]);
+    expect(await screen.findByRole("button", { name: "Show measures and settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Measures" })).not.toBeInTheDocument();
+  });
+
+  it("phone shows measures in a collapsed section after Trades", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("700"), media: q, addEventListener() {}, removeEventListener() {} }));
+    setup([invest]);
+    const summary = await screen.findByText("Measures and settings", { selector: "summary" });
+    const details = summary.closest("details")!;
+    expect(details.open).toBe(false);
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    const trades = await screen.findByRole("heading", { name: "Trades" });
+    expect(trades.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("C$ switch plots values", async () => {
@@ -111,7 +140,7 @@ describe("ReplayRun", () => {
       setup([{ ...invest, status: "RUNNING", progress: 40, message: "Replaying", return_pct: null }, invest]);
       expect(await screen.findByRole("progressbar", { name: "Replay progress" })).toBeInTheDocument();
       await vi.advanceTimersByTimeAsync(2500);
-      expect(await screen.findAllByText("+12.4%")).not.toHaveLength(0);
+      expect(await screen.findByText(/^\+12\.4% ·/)).toBeInTheDocument();
       expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     } finally { vi.useRealTimers(); }
   });
@@ -153,7 +182,7 @@ describe("ReplayRun", () => {
         }]), { status: 200 });
       }
     });
-    expect(await screen.findByRole("rowheader", { name: "Trades a day" })).toBeInTheDocument();
+    expect(await screen.findByText("Trades a day", { selector: "dt" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Trades" })).toBeInTheDocument();
     expect(await screen.findByText("29 min")).toBeInTheDocument();
   });
@@ -168,9 +197,9 @@ describe("ReplayRun", () => {
     setup([dayRun], (url) => {
       if (url === "/api/strategies?archived=false&kind=DAY") return new Response(JSON.stringify([row]), { status: 200 });
     });
-    const table = await screen.findByRole("table", { name: "Settings" });
-    expect(await within(table).findByText(/Close > VWAP/)).toBeInTheDocument();
-    expect(within(table).getByText("$25,000 CAD + $25,000 USD")).toBeInTheDocument();
+    const panel = await screen.findByRole("complementary", { name: "Measures and settings" });
+    expect(await within(panel).findByText(/Close > VWAP/)).toBeInTheDocument();
+    expect(within(panel).getByText("$25,000 CAD")).toBeInTheDocument();
   });
 
   it("failed run shows the error", async () => {

@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, deleteReplay, getDayStrategies, getReplay, type ReplayPoint, type ReplayRow, type StrategyDef } from "../../api";
+import { ApiError, deleteReplay, getReplay, type ReplayPoint, type ReplayRow } from "../../api";
 import { cadWhole, day, pctPoints, wholeIn } from "../../format";
-import { describeDayStrategy } from "../../dayStrategyText";
-import { describeStrategy } from "../../strategyText";
 import Icon from "../Icon";
 import LineChart, { type ChartLine } from "../LineChart";
 import ReplayTradesSection from "./trades/ReplayTradesSection";
+import RunSidePanel, { RunLists, usePhone, useRulesText } from "./RunSidePanel";
 import RunHeadline, { sideUsable } from "./RunHeadline";
-import { BUSY, duration, loadRunPrefs, measureRows, saveRunPrefs, settingRows, type Side, STATUS_TEXT, stocksText, timing, utcMs } from "./replayText";
+import { BUSY, loadRunPrefs, saveRunPrefs, type Side, STATUS_TEXT, stocksText, timing } from "./replayText";
 
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
 
@@ -59,29 +58,7 @@ function Graph({ r, side }: { r: ReplayRow; side: Side }) {
 }
 
 export function Rules({ r }: { r: ReplayRow }) {
-  const dayActive = useQuery({ queryKey: ["strategies", "day", "active"], queryFn: () => getDayStrategies(false), enabled: r.kind === "DAY" });
-  const dayArchived = useQuery({ queryKey: ["strategies", "day", "archived"], queryFn: () => getDayStrategies(true), enabled: r.kind === "DAY" });
-  if (r.kind === "INVESTING") return <>{r.rules ? describeStrategy(r.rules as unknown as StrategyDef) : "—"}</>;
-  const s = [...(dayActive.data ?? []), ...(dayArchived.data ?? [])].find((d) => d.id === r.strategy_id);
-  return <>{s ? describeDayStrategy(s.definition) : "—"}</>;
-}
-
-function Measures({ r }: { r: ReplayRow }) {
-  return (
-    <table className="cmp-table" aria-label="Measures">
-      <tbody>{measureRows(r).map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody>
-    </table>
-  );
-}
-
-function Settings({ r }: { r: ReplayRow }) {
-  const rows: [string, React.ReactNode][] = [...settingRows(r), ["Rules", <Rules key="rules" r={r} />]];
-  if (r.started_at && r.finished_at) rows.push(["Took", duration(utcMs(r.finished_at) - utcMs(r.started_at))]);
-  return (
-    <table className="cmp-table" aria-label="Settings">
-      <tbody>{rows.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td style={{ whiteSpace: "normal" }}>{v}</td></tr>)}</tbody>
-    </table>
-  );
+  return <>{useRulesText(r)}</>;
 }
 
 interface Props { id: number; onDeleted(): void; onRunAgain(r: ReplayRow): void }
@@ -91,6 +68,8 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [prefs, setPrefs] = useState(loadRunPrefs);
+  const phone = usePhone();
+  const togglePanel = () => { const p = { ...prefs, panel: prefs.panel === "open" ? "closed" as const : "open" as const }; setPrefs(p); saveRunPrefs(p); };
   const chooseSide = (s: Side) => { const p = { ...prefs, side: s }; setPrefs(p); saveRunPrefs(p); };
   const q = useQuery({
     queryKey: ["replays", "one", id], queryFn: () => getReplay(id), retry: false,
@@ -131,17 +110,15 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       )}
       {r.status === "FAILED" && <p className="error" role="alert">{r.message || "The replay failed."}</p>}
       {r.status === "STOPPED" && <p className="note">{r.message}</p>}
-      {hasResult && (
-        <>
-          <RunHeadline replay={r} side={side} onSide={chooseSide} />
-          <Graph key={r.id} r={r} side={side} />
-          <h3>Measures</h3>
-          <Measures r={r} />
-        </>
-      )}
-      <h3>Settings</h3>
-      <Settings r={r} />
-      {hasResult && <ReplayTradesSection replay={r} />}
+      {hasResult && <RunHeadline replay={r} side={side} onSide={chooseSide} />}
+      <div className={`run-grid${!phone && prefs.panel === "closed" ? " folded" : ""}`}>
+        <div className="run-main">
+          {hasResult && <Graph key={r.id} r={r} side={side} />}
+          {hasResult && <ReplayTradesSection replay={r} />}
+          {phone && <details className="run-details"><summary>Measures and settings</summary><RunLists replay={r} /></details>}
+        </div>
+        {!phone && <RunSidePanel replay={r} open={prefs.panel === "open"} onToggle={togglePanel} />}
+      </div>
       {r.source_note && <p className="note">{r.source_note}</p>}
       {invest && r.stocks === "BROADER" && <p className="note">The broader list is today's index members, so it still favours stocks that survived.</p>}
       {hasResult && <p className="note">Estimate.{invest && " Dividends are left out of both sides."}</p>}

@@ -411,3 +411,20 @@ td.wrap { white-space: normal; min-width: 180px; }
 .tl-bar { cursor: pointer; }
 .tl-bar:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
 .tl > button.link { margin-top: 6px; }
+
+/* ---- open replay: main column and the right-hand panel ---- */
+.run-grid { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 20px; align-items: start; }
+.run-grid.folded { grid-template-columns: minmax(0, 1fr) 34px; }
+.run-main { min-width: 0; }
+.run-side { min-width: 0; position: relative; font-size: 13px; }
+.run-side h3 { margin: 12px 0 6px; font-size: 13px; }
+.run-fold { position: absolute; top: 0; right: 0; }
+.run-side.folded { display: flex; flex-direction: column; align-items: center; gap: 10px; background: var(--soft); border-radius: 10px; padding: 8px 0; }
+.run-rail { writing-mode: vertical-rl; color: var(--mute); font-size: 12px; white-space: nowrap; }
+.run-dl { margin: 0; }
+.run-dl > div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.run-dl dt { color: var(--mute); }
+.run-dl dd { margin: 0; text-align: right; }
+.run-details { margin: 12px 0; }
+.run-details summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 700px) { .run-grid, .run-grid.folded { grid-template-columns: minmax(0, 1fr); } }
