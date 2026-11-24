@@ -1079,6 +1079,10 @@ def test_default_stock_choice_and_the_old_stock_lists(sf):
             start(stocks="ALL")
         with pytest.raises(ValueError, match="no stocks to buy"):
             start(watchlists_all=False, scan_on=False)
+        # the scan only in a market the strategy doesn't trade, and nothing else: nothing to buy
+        with pytest.raises(ValueError, match="no stocks to buy.*markets the strategy trades"):
+            start(watchlists_all=False, scan_markets=["CA"])
+        assert start(scan_markets=["CA"])[1] == "STRATEGY"  # the watchlists still count
 
 
 def test_non_scan_broader_watches_the_starter_list(sf, monkeypatch):

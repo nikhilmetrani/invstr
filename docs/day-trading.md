@@ -30,8 +30,11 @@ estimates: real fills depend on the order book, which minute bars do not show.
   are kept. Which stocks a replay watches (watchlists, the morning scan, the broader list) is explained in
   [replays.md](replays.md); a day replay starts with all watchlists and the morning scan on in the strategy's markets.
 - **Which stocks a day account watches.** The account chooses them, not the strategy: the stocks on its
-  ticked watchlists plus, with the morning scan on, each day's top picks (markets and picks a day per market),
-  and always its open positions and pending orders. Strategies on one account share its picks; each strategy's
+  ticked watchlists plus, with the morning scan on, each day's top picks (markets and picks a day per market,
+  so two markets give twice the picks), and always its open positions and pending orders. Accounts from
+  before this change had a top N across markets; it was split between their markets (rounded up), so the
+  total stayed about the same. "Run it live" on a day strategy opens an account scanning the markets
+  the strategy trades, with no watchlists. Strategies on one account share its picks; each strategy's
   markets still decide which picks it trades. Set it on the account under "Stocks it can buy".
 - **Yahoo stand-in.** Without IBKR intraday data, Yahoo prices are delayed and cover fewer days; the
   Day page and replay notes say so.

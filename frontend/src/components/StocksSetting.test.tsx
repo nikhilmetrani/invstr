@@ -1,8 +1,10 @@
+/// <reference types="vite/client" />
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import StocksSetting, { pickedToday, type StocksValue } from "./StocksSetting";
 import type { ScanRow, Watchlist } from "../api";
+import css from "../styles.css?raw";
 
 const sym = (id: number, ticker: string) => ({ id, ticker, currency: "USD" as const, exchange: "SMART", con_id: null, name: ticker });
 const lists: Watchlist[] = [
@@ -17,6 +19,20 @@ function Harness({ start }: { start: StocksValue }) {
 }
 
 describe("StocksSetting", () => {
+  it("the cards fit their container (auto-fit), not the viewport, so they stack in the settings drawer", () => {
+    const rule = css.match(/\.stocks-cards \{[^}]*\}/)?.[0] ?? "";
+    expect(rule).toContain("repeat(auto-fit, minmax(220px, 1fr))");
+    expect(css).not.toMatch(/@media[^{]*\{[^}]*\.stocks-cards/);
+  });
+
+  it("a replay counts scan picks only in the markets its strategy trades", () => {
+    const { rerender } = render(<StocksSetting kind="replay" lists={lists} value={base} onChange={() => {}} traded={["US"]} />);
+    expect(screen.getByTestId("stocks-summary")).toHaveTextContent("+ up to 10 scan picks a day");
+    rerender(<StocksSetting kind="replay" lists={lists} value={{ ...base, watchlist_ids: [], scan_markets: ["CA"] }}
+      onChange={() => {}} traded={["US"]} />);
+    expect(screen.getByText("The replay has no stocks to buy.")).toBeInTheDocument();
+  });
+
   it("summarises with stocks counted once across lists", () => {
     render(<Harness start={base} />);
     expect(screen.getByTestId("stocks-summary")).toHaveTextContent(

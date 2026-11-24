@@ -433,8 +433,8 @@ td.wrap { white-space: normal; min-width: 180px; }
 
 /* ---- stocks setting (accounts, replays) ---- */
 .stocks { margin: 14px 0; }
-.stocks-cards { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 8px; }
-@media (min-width: 720px) { .stocks-cards { grid-template-columns: 1fr 1fr; } .stocks-cards.three { grid-template-columns: repeat(3, 1fr); } }
+/* auto-fit, not a viewport query: the cards also stack in narrow containers (the settings drawer) */
+.stocks-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 8px; }
 .scard { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel); }
 .scard.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .scard .t { font-weight: 600; display: flex; align-items: center; gap: 8px; }

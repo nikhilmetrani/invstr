@@ -22,7 +22,9 @@ def _day_choice(stocks: str, acc: tuple, defn: dict) -> dict:
     """An old day replay's choice. A replay started since 0014 copied its choice onto its
     REPLAY account (every watchlist or some, and the scan); an older one left the account's
     defaults (no watchlist, no scan), and then BROADER marks a scanning replay (0013 set it
-    for strategies that used the scan; a scan's pool was the broader one)."""
+    for strategies that used the scan; a scan's pool was the broader one). An older one
+    watched its strategy's watchlists (none picked: none), which 0014 dropped, so it gets no
+    watchlists: a scanning one is scan-only, as it ran."""
     wl_all, wl_ids, scan_on, markets, top_n = acc
     if wl_all or wl_ids or scan_on:
         choice = {"watchlists_all": bool(wl_all), "watchlist_ids": wl_ids,
@@ -30,7 +32,7 @@ def _day_choice(stocks: str, acc: tuple, defn: dict) -> dict:
     else:
         scanned = stocks == "BROADER"
         own = [m for m in _MARKETS if m in (defn.get("markets") or _MARKETS)] or _MARKETS
-        choice = {"watchlists_all": True, "watchlist_ids": [], "scan_on": scanned,
+        choice = {"watchlists_all": False, "watchlist_ids": [], "scan_on": scanned,
                   "scan_markets": own if scanned else _MARKETS,
                   "scan_top_n": _DAY_TOP_N if scanned else 10}
     # BROADER with the scan was the scan's pool, which every scan now uses; without it, the

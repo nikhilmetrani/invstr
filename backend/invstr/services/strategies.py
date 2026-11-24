@@ -16,6 +16,7 @@ from invstr.accounts import (
 )
 from invstr.api.schemas import jsonable
 from invstr.app_settings import get_app_settings
+from invstr.day.scan import definition as day_definition
 from invstr.day.text import describe_day_strategy
 from invstr.models import (
     Account,
@@ -169,7 +170,8 @@ def start_strategy_test(s, strategy_id: int, *, name: str | None = None,
 def start_day_test(s, strategy_id: int, *, name: str | None = None, today: date
                    ) -> tuple[Account, bool]:
     """"Run it live": a new DAY account (C$25,000 and US$25,000, the day settings defaults)
-    running only this DAY strategy, auto trading on. A paused strategy is activated (the
+    running only this DAY strategy, auto trading on, with the morning scan in the strategy's
+    markets (and no watchlists). A paused strategy is activated (the
     click is explicit intent); returns (account, activated). LookupError for an unknown
     strategy, StrategyNotRunnable for an archived one or one that is not a DAY strategy.
     Flushes."""
@@ -185,5 +187,5 @@ def start_day_test(s, strategy_id: int, *, name: str | None = None, today: date
     for ccy, amount in START_CASH:
         deposit(s, amount, today, "Starting paper cash", account_id=acc.id, currency=ccy)
     set_account_strategies(s, acc.id, [st.id])
-    update_account(s, acc.id, auto_trade=True)
+    update_account(s, acc.id, auto_trade=True, scan_markets=list(day_definition(st).markets))
     return acc, activated

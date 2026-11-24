@@ -4,7 +4,7 @@ import WatchlistPicker from "./WatchlistPicker";
 
 /** The stock choice of an account or a replay (`broader` only for a replay). */
 export type StocksValue = StockSetting & { broader?: boolean };
-type Market = "US" | "CA";
+export type Market = "US" | "CA";
 const MARKETS: { id: Market; label: string }[] = [{ id: "US", label: "US" }, { id: "CA", label: "Canada" }];
 const PREVIEW = 5;
 
@@ -30,10 +30,11 @@ function Box({ on }: { on: boolean }) {
 }
 
 /** "Stocks it can buy" (an account) or "Stocks to replay" (a replay): a Watchlists card, a Morning scan
- * card and, for a replay, a Broader list card, with a summary line of counts. */
-export default function StocksSetting({ value, onChange, lists, todayPicks, showBroader = false, kind }: {
+ * card and, for a replay, a Broader list card, with a summary line of counts. `traded` (a day replay):
+ * the markets its strategy trades; scan picks in other markets aren't counted. */
+export default function StocksSetting({ value, onChange, lists, todayPicks, showBroader = false, kind, traded }: {
   value: StocksValue; onChange: (v: StocksValue) => void; lists: Watchlist[]; todayPicks?: string[];
-  showBroader?: boolean; kind: "account" | "replay";
+  showBroader?: boolean; kind: "account" | "replay"; traded?: Market[];
 }) {
   const [picksText, setPicksText] = useState<string | null>(null); // what is typed while it is not a valid count
   const known = new Set(lists.map((w) => w.id));
@@ -44,16 +45,18 @@ export default function StocksSetting({ value, onChange, lists, todayPicks, show
     const has = value.scan_markets.includes(m);
     set({ scan_markets: MARKETS.map((x) => x.id).filter((x) => (x === m ? !has : value.scan_markets.includes(x))) });
   };
-  const scanPicks = value.scan_on ? value.scan_top_n * value.scan_markets.length : 0;
+  const scanned = value.scan_markets.filter((m) => !traded || traded.includes(m));
+  const scanOn = value.scan_on && scanned.length > 0;
+  const scanPicks = scanOn ? value.scan_top_n * scanned.length : 0;
   const subject = kind === "account" ? "This account" : "The replay";
-  const empty = !listsOn && !value.scan_on && !value.broader;
+  const empty = !listsOn && !scanOn && !value.broader;
   return (
     <section className="stocks" aria-label={kind === "account" ? "Stocks it can buy" : "Stocks to replay"}>
       <h4>{kind === "account" ? "Stocks it can buy" : "Stocks to replay"}</h4>
       <p className="muted small">{kind === "account"
         ? "Its strategies look for buys only in these stocks. Holdings are always sold by the rules, whatever is ticked here."
         : "Starts from the account in “Settings from”, or from all watchlists."}</p>
-      <div className={`stocks-cards${showBroader ? " three" : ""}`}>
+      <div className="stocks-cards">
         <div className={`scard${listsOn ? " on" : ""}`}>
           <div className="t">
             <button type="button" role="checkbox" aria-checked={listsOn} aria-label="Use watchlists" className="box-btn"
@@ -119,7 +122,7 @@ export default function StocksSetting({ value, onChange, lists, todayPicks, show
         ? <p className="note" role="status">{subject} has no stocks to buy.</p>
         : (
           <p className="stocks-sum" data-testid="stocks-summary">
-            {subject} can buy from {value.broader ? "about 580 stocks" : `${stocks.length} watchlist stocks`}{value.scan_on ? ` + up to ${scanPicks} scan picks a day` : ""}
+            {subject} can buy from {value.broader ? "about 580 stocks" : `${stocks.length} watchlist stocks`}{scanOn ? ` + up to ${scanPicks} scan picks a day` : ""}
           </p>
         )}
     </section>

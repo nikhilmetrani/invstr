@@ -88,6 +88,12 @@ def test_replay_validation(client):
     assert client.post("/api/replays", json={"strategy_id": 999}).status_code == 404
     assert client.post("/api/replays", json={"strategy_id": sid, "account_id": 1}
                        ).status_code == 422  # settings come from a day account
+    src = client.get("/api/strategies?kind=DAY").json()[0]
+    us = client.post("/api/strategies", json={"name": "US only", "kind": "DAY", "definition": {
+        **src["definition"], "markets": ["US"]}}).json()["id"]
+    r = client.post("/api/replays", json={"strategy_id": us, "watchlists_all": False,
+                                          "scan_on": True, "scan_markets": ["CA"]})
+    assert r.status_code == 422 and "no stocks to buy" in r.json()["detail"]
     assert client.launched == []
 
 

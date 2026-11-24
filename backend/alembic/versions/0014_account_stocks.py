@@ -4,6 +4,7 @@ Revision ID: 0014
 Revises: 0013
 """
 import json
+import math
 
 import sqlalchemy as sa
 
@@ -45,10 +46,12 @@ def _day(strategies) -> dict:
     day = [(ids, d) for kind, ids, d in strategies if kind == "DAY"]
     scanning = [d for _, d in day if d.get("use_scan", True)]
     markets = {m for d in scanning for m in d.get("markets", _MARKETS)}
+    scan_markets = [m for m in _MARKETS if m in markets] or _MARKETS
+    # top_n was across markets; scan_top_n is per market, so split it to keep the total
+    top_n = max((d.get("top_n", _DAY_TOP_N) for d in scanning), default=10)
     return {"watchlists_all": False, "watchlist_ids": _union(ids for ids, _ in day),
-            "scan_on": bool(scanning),
-            "scan_markets": [m for m in _MARKETS if m in markets] or _MARKETS,
-            "scan_top_n": max((d.get("top_n", _DAY_TOP_N) for d in scanning), default=10)}
+            "scan_on": bool(scanning), "scan_markets": scan_markets,
+            "scan_top_n": max(1, math.ceil(top_n / len(scan_markets)))}
 
 
 def upgrade() -> None:
@@ -83,15 +86,18 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Best effort: strategies get their column back empty, and day definitions get use_scan and
-    top_n from the DAY accounts they are assigned to (any account scanning; the largest top N)."""
+    top_n from the DAY accounts they are assigned to (any account scanning; the largest total,
+    picks per market times markets)."""
     with op.batch_alter_table("strategies") as b:
         b.add_column(sa.Column("watchlist_ids", sa.JSON(), nullable=False, server_default="[]"))
     conn = op.get_bind()
     scans: dict[int, list[tuple[bool, int]]] = {}
-    for sid, on, top_n in conn.execute(sa.text(
-            "SELECT a.strategy_id, c.scan_on, c.scan_top_n FROM account_strategies a"
+    for sid, on, top_n, markets in conn.execute(sa.text(
+            "SELECT a.strategy_id, c.scan_on, c.scan_top_n, c.scan_markets"
+            " FROM account_strategies a"
             " JOIN accounts c ON c.id = a.account_id WHERE c.kind = 'DAY'")):
-        scans.setdefault(sid, []).append((bool(on), top_n))
+        scans.setdefault(sid, []).append(
+            (bool(on), top_n * max(1, len(json.loads(markets or "[]")))))
     for sid, defn in conn.execute(sa.text(
             "SELECT id, definition FROM strategies WHERE kind = 'DAY'")).all():
         mine = scans.get(sid, [])

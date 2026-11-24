@@ -64,7 +64,9 @@ export default function ReplayForm({ strategyId, again, onStarted, onCancel }: {
     scan_markets: fromSettings.data.scan_markets, scan_top_n: fromSettings.data.scan_top_n, broader: false,
   } : null;
   const choice: StocksValue | null = strategy == null ? null : edited ?? fromChoice ?? defaultChoice(strategy);
-  const noStocks = choice != null && !choice.watchlists_all && choice.watchlist_ids.length === 0 && !choice.scan_on && !choice.broader;
+  // a day replay's scan picks only in the markets its strategy trades
+  const scansTraded = choice != null && choice.scan_on && (!isDay || choice.scan_markets.some((x) => strategy.markets.includes(x)));
+  const noStocks = choice != null && !choice.watchlists_all && choice.watchlist_ids.length === 0 && !scansTraded && !choice.broader;
   const list = useQuery({ queryKey: ["replays", "all"], queryFn: () => getReplays() });
   const anyBusy = (list.data ?? []).some((r) => BUSY.has(r.status));
 
@@ -114,7 +116,8 @@ export default function ReplayForm({ strategyId, again, onStarted, onCancel }: {
           <input id={daysId} type="number" min="1" max={MAX_DAYS} value={days} onChange={(e) => setDays(e.target.value)} /></label>
       )}
       {choice && (
-        <StocksSetting kind="replay" showBroader value={choice} onChange={setEdited} lists={lists.data ?? []} />
+        <StocksSetting kind="replay" showBroader value={choice} onChange={setEdited} lists={lists.data ?? []}
+          traded={isDay ? strategy.markets : undefined} />
       )}
       <p className="note" style={{ minHeight: "2.6em" }}>
         {choice == null ? "" : isDay && choice.broader ? "Watching about 580 stocks minute by minute takes much longer."
@@ -124,6 +127,7 @@ export default function ReplayForm({ strategyId, again, onStarted, onCancel }: {
       </p>
       <p className="note" style={{ minHeight: "2.6em" }}>
         {strategy == null ? "Choose a strategy to replay."
+          : noStocks && choice?.scan_on ? "The strategy doesn't trade in the markets scanned: scan its markets, or tick watchlists or the broader list."
           : noStocks ? "Tick watchlists, the morning scan or the broader list."
           : invest && !valid ? `Choose 1 to ${MAX_MONTHS} months and some starting cash.`
           : isDay && !daysOk ? `Choose 1 to ${MAX_DAYS} days.`

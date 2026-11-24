@@ -312,6 +312,17 @@ def test_run_it_live_creates_a_day_account_and_activates(client):
     assert client.post(f"/api/strategies/{sid}/test").status_code == 409
 
 
+def test_run_it_live_scans_the_strategys_markets(client):
+    src = client.get("/api/strategies?kind=DAY").json()[0]
+    for name, markets in (("CA only", ["CA"]), ("Both", ["US", "CA"])):
+        sid = client.post("/api/strategies", json={
+            "name": name, "kind": "DAY", "definition": {**src["definition"], "markets": markets},
+        }).json()["id"]
+        aid = client.post(f"/api/strategies/{sid}/test").json()["account_id"]
+        got = client.get(f"/api/accounts/{aid}/settings").json()
+        assert (got["scan_on"], got["scan_markets"], got["watchlists_all"]) == (True, markets, False)
+
+
 def test_investing_test_unchanged(client):
     r = client.post("/api/strategies/1/test")
     assert r.status_code == 201 and set(r.json()) == {"account_id", "name"}

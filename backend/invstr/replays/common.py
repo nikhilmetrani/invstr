@@ -252,6 +252,9 @@ STOCKS = ("STRATEGY", "BROADER")  # the old stock lists, still accepted when sta
 CHOICE = ("watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n")
 DAY_TOP_N = 20  # scan picks a day per market for a day replay without a settings account
 NO_STOCKS = "the replay has no stocks to buy: pick watchlists, the morning scan or the broader list"
+NO_STOCKS_SCANNED = ("the replay has no stocks to buy: the morning scan is on only in markets the"
+                     " strategy doesn't trade; scan the markets the strategy trades, or pick"
+                     " watchlists or the broader list")
 
 
 def stock_choice(s: Session, *, kind: str, settings_account_id: int | None,

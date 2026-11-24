@@ -300,6 +300,18 @@ def test_start_replay_investment_options_and_errors(app, wserver, launched):
     assert launched == []
 
 
+def test_start_replay_refuses_a_scan_only_outside_the_strategys_markets(app, wserver, launched):
+    sid = day_strategy_id(app)
+    with app.state.session_factory() as s:
+        st = s.get(Strategy, sid)
+        st.definition = {**st.definition, "markets": ["US"]}
+        s.commit()
+    err, text = call(wserver, "start_replay", strategy_id=sid, watchlists_all=False,
+                     scan_on=True, scan_markets=["CA"], reason=REASON)
+    assert err and "no stocks to buy" in text
+    assert launched == []
+
+
 def test_start_replay_preview_lists_the_stock_choice(app, wserver, launched):
     with app.state.session_factory() as s:
         wl = Watchlist(name="Tech")

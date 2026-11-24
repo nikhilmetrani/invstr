@@ -53,6 +53,10 @@ def _seeded(tmp_path):
         _account(c, 5, "DAY")  # a scan strategy plus one on list 3 without the scan
         _assign(c, 5, 3)
         _assign(c, 5, 4)
+        _strategy(c, 5, "DAY", [], {"markets": ["US", "CA"], "use_scan": True, "top_n": 15,
+                                    "bar_minutes": 1})
+        _account(c, 6, "DAY")  # a scan over two markets: top_n 15 in all
+        _assign(c, 6, 5)
     return eng
 
 
@@ -73,6 +77,7 @@ def test_0014_moves_stock_choice_from_strategies_to_accounts(tmp_path):
     assert got[3] == (True, [], False, ["US", "CA"], 10)
     assert got[4] == (False, [], True, ["US"], 15)
     assert got[5] == (False, [3], True, ["US"], 15)
+    assert got[6] == (False, [], True, ["US", "CA"], 8)  # per market: ceil(15 / 2), about 15 in all
     assert "watchlist_ids" not in _cols(eng, "strategies")
     with eng.connect() as c:
         defs = {i: json.loads(d) for i, d in c.execute(text(
@@ -96,6 +101,7 @@ def test_0014_downgrade_restores_strategy_column_and_day_keys(tmp_path):
     assert lists == {"[]"}
     assert defs[3]["use_scan"] is True and defs[3]["top_n"] == 15
     assert defs[4]["use_scan"] is True and defs[4]["top_n"] == 15  # best effort: from account 5
+    assert defs[5]["top_n"] == 16  # 8 a day in each of two markets
     upgrade_to(eng)  # and up again
     assert STOCKS <= _cols(eng, "accounts")
     eng.dispose()

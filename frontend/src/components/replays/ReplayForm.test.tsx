@@ -94,6 +94,18 @@ describe("ReplayForm", () => {
     expect(screen.getByRole("button", { name: "Start replay" })).toBeDisabled();
   });
 
+  it("a day replay counts scan picks only in its strategy's markets; scanning only others blocks Start", async () => {
+    setup([], null, { strategyId: 7 }); // trades US only
+    await screen.findByLabelText("Trading days to replay");
+    await userEvent.click(screen.getByRole("button", { name: "Canada" })); // scan US + CA
+    expect(screen.getByTestId("stocks-summary")).toHaveTextContent("+ up to 20 scan picks a day");
+    await userEvent.click(screen.getByRole("button", { name: "US" })); // scan CA only
+    await userEvent.click(screen.getByRole("checkbox", { name: "Use watchlists" }));
+    expect(screen.getByText("The replay has no stocks to buy.")).toBeInTheDocument();
+    expect(screen.getByText(/doesn't trade in the markets scanned/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start replay" })).toBeDisabled();
+  });
+
   it("prefills from the settings-from account", async () => {
     setup([], null, { strategyId: 1 });
     await userEvent.selectOptions(await screen.findByLabelText("Copy settings from (optional)"), "1");

@@ -264,8 +264,9 @@ def create_account(s: Session, name: str, platform: str = "",
     """New account with account 1's settings and the RSI strategy; optional starting deposit.
 
     A DAY or REPLAY account gets day settings (defaults, then `day_settings`) and no RSI
-    strategy; a DAY account's risk per trade starts at 0.5%. Every account starts with all
-    watchlists ticked; a DAY account also starts with the US morning scan on."""
+    strategy; a DAY account's risk per trade starts at 0.5%. Stocks: an INVESTING account starts
+    with every watchlist and the scan off; a DAY account with no watchlists and the morning scan
+    on in the US (callers creating one for a day strategy set the strategy's markets)."""
     if kind not in ("INVESTING", "DAY", "REPLAY"):
         raise ValueError("kind must be INVESTING, DAY or REPLAY")
     if kind == "INVESTING" and day_settings:

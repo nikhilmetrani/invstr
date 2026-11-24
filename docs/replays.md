@@ -21,7 +21,10 @@ Replays page also lists every run, opens one, and compares up to six of one kind
   next open). **Broader list**: the S&P 500 + TSX 60 plus your watchlists. The form starts from the
   "Copy settings from" account's choice, else all watchlists (investing, scan off) or all watchlists with
   the scan on (day). The scan and the broader list fetch many prices, so the replay takes longer; a
-  summary line shows how many stocks it can buy. Nothing ticked is refused.
+  summary line shows how many stocks it can buy. Nothing ticked is refused, and so is a day replay
+  whose only stocks would be the scan in markets its strategy doesn't trade (the summary counts scan
+  picks only in the markets the strategy trades). Day replays from before watchlists moved to
+  accounts show no watchlists: their strategy's lists are gone, and a scanning one ran on the scan.
 - **Prices.** The replay first fetches any daily prices it lacks, then replays day by day from the
   stored prices. **Stop** keeps what was fetched and the days already replayed.
 
@@ -82,5 +85,9 @@ beat it, simply holding those stocks would have done as well or better.
   still favours stocks that survived and did well enough to stay in the index. Treat a broader
   replay of a long period as optimistic.
 - No news, and no price a stock did not have (a stock with no bar on a day is skipped that day).
+- **Splits in the scan.** The morning scan's ranking (gap at the open and volume, in both kinds of
+  replay) uses unadjusted daily open and close prices, so a stock that split overnight can look
+  like a big gap and be picked by mistake. A false pick only adds a stock to the day's list; the
+  strategy's rules still decide whether to buy it.
 
 For day trading replays (1-minute prices, the morning scan) see [day-trading.md](day-trading.md).

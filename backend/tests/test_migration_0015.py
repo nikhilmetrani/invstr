@@ -57,13 +57,15 @@ def test_0015_maps_old_replays_to_a_stock_choice(tmp_path):
     got = _choices(eng)
     assert got[1] == (True, [], False, ["US", "CA"], 10, False)
     assert got[2] == (True, [], False, ["US", "CA"], 10, True)  # BROADER -> broader list
-    assert got[3] == (True, [], True, ["CA"], 20, False)  # scanned in its strategy's markets
-    assert got[4] == (True, [], False, ["US", "CA"], 10, False)
+    # pre-0014 day replays: no watchlists (their strategy's lists are gone; none picked was none)
+    assert got[3] == (False, [], True, ["CA"], 20, False)  # scan-only, in its strategy's markets
+    assert got[4] == (False, [], False, ["US", "CA"], 10, False)
     assert got[5] == (False, [3], True, ["US"], 7, False)  # from its account
     with Session(eng) as s:  # an old BROADER row still opens
         row = replay_result(s, 2, full=False)
         assert (row["stocks"], row["broader"], row["watchlists_all"]) == ("BROADER", True, True)
-        assert replay_result(s, 3)["scan_on"] is True
+        three = replay_result(s, 3)
+        assert (three["scan_on"], three["watchlists_all"]) == (True, False)
     eng.dispose()
 
 

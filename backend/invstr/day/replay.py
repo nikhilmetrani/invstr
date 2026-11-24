@@ -170,7 +170,8 @@ def start_replay(s: Session, strategy_id: int, *, days: int = DEFAULT_DAYS,
     scan_markets, scan_top_n and broader over `account_id`'s choice, else every watchlist
     with the scan on in the strategy's markets; the old `stocks` is mapped): the watchlists'
     stocks, with `broader` the starter list, and with the scan each day's stocks in play,
-    rebuilt per market. Kept on the replay and its account. Flushes."""
+    rebuilt per market (only in the markets the strategy trades: a scan elsewhere and nothing
+    else is a ValueError). Kept on the replay and its account. Flushes."""
     st = get_strategy(s, strategy_id)
     if st.kind != "DAY":
         raise ValueError("only day-trading strategies can be replayed")
@@ -183,6 +184,10 @@ def start_replay(s: Session, strategy_id: int, *, days: int = DEFAULT_DAYS,
     choice = common.stock_choice(s, kind="DAY", settings_account_id=account_id,
                                  strategy_markets=list(defn.markets), given=given,
                                  stocks=stocks)
+    traded = [m for m in defn.markets if m in choice["scan_markets"]]
+    if not (choice["watchlists_all"] or choice["watchlist_ids"] or choice["broader"]
+            or (choice["scan_on"] and traded)):
+        raise ValueError(common.NO_STOCKS_SCANNED)
     if common.busy(s):
         raise ValueError(ALREADY_RUNNING)
     n, note = _cut(sources or [], days)
