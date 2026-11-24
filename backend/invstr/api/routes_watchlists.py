@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from invstr.api.deps import SessionDep
 from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
 from invstr.data.types import SourceUnavailable
-from invstr.models import Strategy, Symbol, Watchlist, WatchlistItem
+from invstr.models import Account, Symbol, Watchlist, WatchlistItem
 from invstr.services.watchlists import (
     add_to_watchlist,
     find_or_create_symbol,
@@ -65,14 +65,9 @@ def create_watchlist(body: WatchlistBody, s: SessionDep):
 @router.delete("/watchlists/{watchlist_id}", status_code=204)
 def delete_watchlist(watchlist_id: int, s: SessionDep):
     wl = _get(s, watchlist_id)
-    users = [st for st in s.scalars(select(Strategy).order_by(Strategy.id))
-             if wl.id in (st.watchlist_ids or [])]
-    for st in users:
-        if len(st.watchlist_ids) == 1:  # an empty list would mean "all watchlists"
-            raise HTTPException(
-                409, f"used by strategy {st.name}; change its stock lists first")
-    for st in users:
-        st.watchlist_ids = [i for i in st.watchlist_ids if i != wl.id]
+    for acc in s.scalars(select(Account)):  # accounts that ticked it no longer buy from it
+        if wl.id in (acc.watchlist_ids or []):
+            acc.watchlist_ids = [i for i in acc.watchlist_ids if i != wl.id]
     s.execute(delete(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id))
     s.delete(wl)
     s.commit()

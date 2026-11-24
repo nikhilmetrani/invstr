@@ -61,15 +61,6 @@ def assign(s, st):
     s.flush()
 
 
-def test_strategy_scans_only_its_watchlists(s):
-    w1, w2 = wlist(s, "one"), wlist(s, "two")
-    _, d = stock(s, "AAA", FALL, w1)
-    b, _ = stock(s, "BBB", FALL, w2)
-    st = mk(s, "only-two", lists=[w2.id])
-    sigs = generate_signals(s, d, late=False)
-    assert [(g.strategy_id, g.symbol_id) for g in sigs] == [(st.id, b.id)]
-
-
 @pytest.mark.parametrize("archived", [False, True])
 def test_inactive_strategy_only_sells_what_it_owns(s, archived):
     w = wlist(s, "w")

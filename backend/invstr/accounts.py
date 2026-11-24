@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from invstr.account_stocks import clean_stock_setting
 from invstr.calendar import is_run_day
 from invstr.models import (
     Account,
@@ -36,7 +37,8 @@ _ZERO, _HUNDRED = Decimal(0), Decimal(100)
 _DECIMAL_FIELDS = (
     "risk_pct", "concentration_pct", "stop_pct", "commission_per_trade", "fx_fee_value",
 )
-_EDITABLE = {"name", "platform", "fx_fee_kind", "auto_trade", *_DECIMAL_FIELDS}
+_STOCK_FIELDS = ("watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n")
+_EDITABLE = {"name", "platform", "fx_fee_kind", "auto_trade", *_DECIMAL_FIELDS, *_STOCK_FIELDS}
 
 
 class AccountNameTaken(ValueError):
@@ -218,6 +220,7 @@ def update_account(s: Session, account_id: int, **changes) -> Account:
     if "fx_fee_kind" in changes:
         merged["fx_fee_kind"] = changes["fx_fee_kind"]
     _validate(merged)
+    stocks = clean_stock_setting(s, acc, {k: changes[k] for k in _STOCK_FIELDS if k in changes})
     if "name" in changes:
         acc.name = _clean_name(s, changes["name"], exclude_id=acc.id)
     if "platform" in changes:
@@ -226,7 +229,7 @@ def update_account(s: Session, account_id: int, **changes) -> Account:
         if not isinstance(changes["auto_trade"], bool):
             raise ValueError("auto_trade must be true or false")
         acc.auto_trade = changes["auto_trade"]
-    for k, v in merged.items():
+    for k, v in (merged | stocks).items():
         setattr(acc, k, v)
     s.flush()
     return acc
@@ -261,7 +264,8 @@ def create_account(s: Session, name: str, platform: str = "",
     """New account with account 1's settings and the RSI strategy; optional starting deposit.
 
     A DAY or REPLAY account gets day settings (defaults, then `day_settings`) and no RSI
-    strategy; a DAY account's risk per trade starts at 0.5%."""
+    strategy; a DAY account's risk per trade starts at 0.5%. Every account starts with all
+    watchlists ticked; a DAY account also starts with the US morning scan on."""
     if kind not in ("INVESTING", "DAY", "REPLAY"):
         raise ValueError("kind must be INVESTING, DAY or REPLAY")
     if kind == "INVESTING" and day_settings:
@@ -276,7 +280,8 @@ def create_account(s: Session, name: str, platform: str = "",
     }
     if kind != "INVESTING":
         copied["risk_pct"] = Decimal("0.5")
-    acc = Account(name=name, platform=platform, kind=kind, **copied)
+    scan = {"scan_on": True, "scan_markets": ["US"]} if kind == "DAY" else {}
+    acc = Account(name=name, platform=platform, kind=kind, watchlists_all=True, **scan, **copied)
     s.add(acc)
     s.flush()
     if kind != "INVESTING":

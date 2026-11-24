@@ -194,7 +194,7 @@ def test_watch_list_unions_scan_watchlists_positions_and_pending_orders(s):
     other = day_account(s, name="Other")
     us1, us2, us3 = symbol(s, "AAA", "USD"), symbol(s, "BBB", "USD"), symbol(s, "CCC", "USD")
     ry, td, shop = symbol(s, "RY"), symbol(s, "TD"), symbol(s, "SHOP")
-    cad_list = watchlist(s, "Banks", [ry, us3])  # us3 is outside a CA strategy's markets
+    cad_list = watchlist(s, "Banks", [ry])
     scanner = scan_strategy(s, top_n=2)
     banks = scan_strategy(s, name="Banks", markets=("CA",), use_scan=False,
                           watchlist_ids=[cad_list.id])

@@ -150,6 +150,11 @@ class AccountSettingsBody(BaseModel):
     fx_fee_value: _Num | None = None
     strategy_ids: list[int] | None = None
     auto_trade: bool | None = None
+    watchlists_all: bool | None = None
+    watchlist_ids: list[int] | None = None
+    scan_on: bool | None = None
+    scan_markets: list[Literal["US", "CA"]] | None = None
+    scan_top_n: Annotated[int, Field(ge=1, le=50)] | None = None
 
 
 class DepositBody(BaseModel):

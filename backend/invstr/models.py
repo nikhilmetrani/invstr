@@ -69,7 +69,6 @@ class Strategy(Base):
     name: Mapped[str] = mapped_column(String, unique=True)
     definition: Mapped[dict] = mapped_column(JSON)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
-    watchlist_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime | None] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=True)
@@ -116,6 +115,14 @@ class Account(Base):
     auto_trade: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     kind: Mapped[str] = mapped_column(String, default="INVESTING",
                                       server_default="INVESTING")  # INVESTING|DAY|REPLAY
+    # The stocks its strategies may buy: its watchlists (every one, including later ones, when
+    # watchlists_all) plus, with scan_on, the top scan_top_n morning scan picks per market.
+    watchlists_all: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    watchlist_ids: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    scan_on: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    scan_markets: Mapped[list] = mapped_column(JSON, default=lambda: ["US", "CA"],
+                                               server_default='["US","CA"]')
+    scan_top_n: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
 
 
 class AccountStrategy(Base):

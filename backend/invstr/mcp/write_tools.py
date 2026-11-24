@@ -402,7 +402,7 @@ def register_write_tools(server: MCPServer, state) -> None:
                                             kind=kind.upper())
             rules = describe_rules(st.kind, st.definition)
             text = (f'Create strategy "{st.name}": {rules}; '
-                    f"{_watchlists_text(s, st.watchlist_ids)} · {_lock_text(s, st.id)}")
+                    f"{_watchlists_text(s, None)} · {_lock_text(s, st.id)}")  # Task 2 interim
             return Outcome(Preview(text, {"rules": rules, "definition": st.definition}),
                            {"strategy_id": st.id})
 
@@ -420,7 +420,6 @@ def register_write_tools(server: MCPServer, state) -> None:
         def act(s) -> Outcome:
             st = strategies.get_strategy(s, strategy_id)
             old_name, old_rules = st.name, describe_rules(st.kind, st.definition)
-            old_lists = list(st.watchlist_ids or [])
             strategies.update_strategy(s, strategy_id, name=name, definition=definition,
                                        watchlist_ids=watchlist_ids)
             changes = []
@@ -429,8 +428,6 @@ def register_write_tools(server: MCPServer, state) -> None:
             rules = describe_rules(st.kind, st.definition)
             if rules != old_rules:
                 changes.append(f"rules {old_rules} → {rules}")
-            if list(st.watchlist_ids or []) != old_lists:
-                changes.append(_watchlists_text(s, st.watchlist_ids))
             if not changes:
                 raise ValueError("nothing would change")
             text = (f'Edit strategy "{old_name}": ' + "; ".join(changes)

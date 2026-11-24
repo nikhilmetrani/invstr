@@ -54,7 +54,8 @@ def strategy_row(s, st: Strategy, today: date) -> dict:
     open_pos = list(s.scalars(select(Position).where(
         Position.strategy_id == st.id, Position.status == "OPEN", live)))
     row = {"id": st.id, "name": st.name, "kind": st.kind, "definition": st.definition,
-            "watchlist_ids": st.watchlist_ids, "active": st.active, "archived": st.archived,
+            "watchlist_ids": [],  # interim until Task 2 drops it
+            "active": st.active, "archived": st.archived,
             "locked": is_locked(s, st.id), "created_by": st.created_by, "reason": st.reason,
             "accounts": [{"id": i, "name": n} for i, n in accounts],
             "stats": trade_stats(_trades(s, Position.strategy_id == st.id, live)),

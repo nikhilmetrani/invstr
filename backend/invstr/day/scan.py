@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from invstr.account_stocks import watchlist_symbols as account_watchlist_symbols
 from invstr.calendar import exchange_open, session_open_ts
 from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.day.data import (
@@ -36,7 +37,6 @@ from invstr.models import (
     Position,
     Strategy,
     Symbol,
-    WatchlistItem,
 )
 
 MARKET_CURRENCY = {"US": "USD", "CA": "CAD"}
@@ -64,14 +64,15 @@ def day_strategies(s: Session, account_id: int | None = None) -> list[Strategy]:
 
 
 def watchlist_symbols(s: Session, st: Strategy) -> set[int]:
-    """The strategy's watchlist stocks in its markets (no watchlist picked: none)."""
-    if not st.watchlist_ids:
-        return set()
+    """Interim until Task 2 makes the day loop use each account's stocks: the watchlist stocks
+    of the accounts the strategy is assigned to, in its markets."""
     currencies = {MARKET_CURRENCY[m] for m in definition(st).markets}
-    rows = s.execute(select(WatchlistItem.symbol_id, Symbol.currency)
-                     .join(Symbol, Symbol.id == WatchlistItem.symbol_id)
-                     .where(WatchlistItem.watchlist_id.in_(st.watchlist_ids)))
-    return {sid for sid, ccy in rows if ccy in currencies}
+    accounts = s.scalars(select(Account).join(
+        AccountStrategy, AccountStrategy.account_id == Account.id)
+        .where(AccountStrategy.strategy_id == st.id))
+    ids = set().union(*(account_watchlist_symbols(s, acc) for acc in accounts))
+    return {sym.id for sym in s.scalars(select(Symbol).where(Symbol.id.in_(ids)))
+            if sym.currency in currencies}
 
 
 def scan_picks(s: Session, day: date, strategies: list[Strategy] | None = None

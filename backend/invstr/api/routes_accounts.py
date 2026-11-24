@@ -141,6 +141,7 @@ def write_day_settings(account_id: AccountDep, body: DaySettingsBody, request: R
     return _day_settings_view(s, account_id)
 
 
+@router.patch("/{account_id}")
 @router.put("/{account_id}/settings")
 def write_settings(account_id: AccountDep, body: AccountSettingsBody, s: SessionDep):
     changes = body.model_dump(exclude_none=True)

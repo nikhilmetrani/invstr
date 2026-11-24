@@ -30,7 +30,6 @@ def test_upgrade_adds_columns_with_defaults(tmp_path):
     upgrade_to(eng)
     with Session(eng) as s:
         st = s.scalar(select(Strategy))
-        assert st.watchlist_ids == []
         assert st.archived is False
         assert st.created_at is not None
         assert s.scalar(select(Account)).auto_trade is False

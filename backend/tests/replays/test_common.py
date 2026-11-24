@@ -87,8 +87,7 @@ def test_strategy_and_starter_stocks(s, monkeypatch):
     a, b = symbol(s, "AAA", "USD"), symbol(s, "BBB", "CAD")
     wl = watchlist(s, "One", [a])
     watchlist(s, "Two", [b])
-    assert common.strategy_stocks(s, invest_strategy(s, [wl.id])) == {a.id}
-    assert common.strategy_stocks(s, invest_strategy(s, name="All")) == {a.id, b.id}  # none picked: all
+    assert common.strategy_stocks(s, invest_strategy(s, [wl.id])) == {a.id, b.id}  # interim: all
     ids = common.starter_stocks(s, {"USD"})
     newco = s.scalar(select(Symbol).where(Symbol.ticker == "NEWCO"))
     assert ids == {newco.id}

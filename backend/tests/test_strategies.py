@@ -15,8 +15,6 @@ from invstr.models import (
     SignalAction,
     Strategy,
     Symbol,
-    Watchlist,
-    WatchlistItem,
 )
 from invstr.strategies import (
     StrategyInUse,
@@ -27,7 +25,6 @@ from invstr.strategies import (
     duplicate_strategy,
     is_locked,
     restore_strategy,
-    scanned_symbol_ids,
     update_strategy,
 )
 from invstr.strategy.rules import SEED_RSI_DEF
@@ -98,25 +95,6 @@ def test_locked_edits(s, acc):
         update_strategy(s, other.id, name="Renamed")
     update_strategy(s, other.id, definition=new)
     assert other.definition["stop_pct"] == 5
-
-
-def test_narrowing_supersedes(s):
-    for i, tk in ((1, "AAA"), (2, "BBB")):
-        s.add(Symbol(id=i, ticker=tk, currency="USD"))
-    s.add_all([Watchlist(id=1, name="one"), Watchlist(id=2, name="two")])
-    s.flush()
-    s.add_all([WatchlistItem(watchlist_id=1, symbol_id=1), WatchlistItem(watchlist_id=2, symbol_id=2)])
-    st = make(s)
-    assert scanned_symbol_ids(s, st) == {1, 2}
-    sigs = [Signal(run_date=D, strategy_id=st.id, symbol_id=i, side="BUY", close=Decimal(1),
-                   rank_score=1.0) for i in (1, 2)]
-    sell = Signal(run_date=D, strategy_id=st.id, symbol_id=2, side="SELL", close=Decimal(1),
-                  rank_score=1.0)
-    s.add_all([*sigs, sell])
-    s.flush()
-    update_strategy(s, st.id, watchlist_ids=[1])
-    assert scanned_symbol_ids(s, st) == {1}
-    assert [x.status for x in sigs] == ["NEW", "SUPERSEDED"] and sell.status == "NEW"
 
 
 def test_duplicate_and_archive(s):

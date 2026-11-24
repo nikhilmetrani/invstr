@@ -159,7 +159,8 @@ def test_account_settings_get_put(client):
     b = new_account(client)  # copies this account's settings, so create it before editing
     assert s["strategy_ids"] == [1] and set(s) == {
         "name", "platform", "risk_pct", "concentration_pct", "stop_pct",
-        "commission_per_trade", "fx_fee_kind", "fx_fee_value", "strategy_ids", "auto_trade"}
+        "commission_per_trade", "fx_fee_kind", "fx_fee_value", "strategy_ids", "auto_trade",
+        "watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n"}
     r = client.put(f"{A}/settings", json={"risk_pct": "2", "fx_fee_kind": "FIXED",
                                           "fx_fee_value": "9.99", "name": "Main",
                                           "strategy_ids": []})
@@ -181,6 +182,42 @@ def test_account_settings_get_put(client):
 ])
 def test_account_settings_invalid_is_422(client, body):
     assert client.put(f"{A}/settings", json=body).status_code == 422
+
+
+def test_account_stock_setting_patch(client):
+    wl = client.post("/api/watchlists", json={"name": "Tech"}).json()["id"]
+    got = client.get(f"{A}/settings").json()
+    assert (got["watchlists_all"], got["watchlist_ids"], got["scan_on"]) == (True, [], False)
+    assert (got["scan_markets"], got["scan_top_n"]) == (["US", "CA"], 10)
+    r = client.patch(A, json={"watchlists_all": False, "watchlist_ids": [wl], "scan_on": True,
+                              "scan_markets": ["CA"], "scan_top_n": 25})
+    assert r.status_code == 200, r.text
+    assert {k: r.json()[k] for k in ("watchlists_all", "watchlist_ids", "scan_on",
+                                     "scan_markets", "scan_top_n")} == {
+        "watchlists_all": False, "watchlist_ids": [wl], "scan_on": True,
+        "scan_markets": ["CA"], "scan_top_n": 25}
+    assert client.get(f"{A}/settings").json()["scan_markets"] == ["CA"]
+    # the settings PUT takes them too
+    r = client.put(f"{A}/settings", json={"scan_on": False})
+    assert r.status_code == 200 and r.json()["scan_on"] is False
+
+
+@pytest.mark.parametrize("body", [
+    {"watchlist_ids": [999]}, {"scan_on": True, "scan_markets": []},
+    {"scan_markets": ["EU"]}, {"scan_top_n": 0}, {"scan_top_n": 51},
+])
+def test_account_stock_setting_invalid_is_422(client, body):
+    assert client.patch(A, json=body).status_code == 422
+    assert client.get(f"{A}/settings").json()["scan_top_n"] == 10
+
+
+def test_new_accounts_get_stock_defaults_by_kind(client):
+    inv = client.post("/api/accounts", json={"name": "Inv"}).json()["id"]
+    day = client.post("/api/accounts", json={"name": "Day", "kind": "DAY"}).json()["id"]
+    i = client.get(f"/api/accounts/{inv}/settings").json()
+    d = client.get(f"/api/accounts/{day}/settings").json()
+    assert (i["watchlists_all"], i["scan_on"], i["scan_markets"]) == (True, False, ["US", "CA"])
+    assert (d["watchlists_all"], d["scan_on"], d["scan_markets"]) == (True, True, ["US"])
 
 
 def test_account_settings_duplicate_name_is_422(client):

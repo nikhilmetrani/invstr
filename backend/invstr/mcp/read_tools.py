@@ -9,6 +9,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from sqlalchemy import func, select
 
+from invstr.account_stocks import stock_setting
 from invstr.accounts import get_account as get_acc
 from invstr.api.schemas import jsonable, open_position_views, pending_order_views, trade_view
 from invstr.data.store import get_frame
@@ -102,7 +103,10 @@ def register_read_tools(server: MCPServer, state) -> None:
 
     @server.tool(annotations=READ_ONLY)
     def list_accounts() -> dict:
-        """Every paper account with its value, cash and return since it started (percent)."""
+        """Every paper account with its value, cash, return since it started (percent) and the
+        stocks its strategies may buy: `watchlists_all` (every watchlist, including later ones)
+        or `watchlist_ids`, plus with `scan_on` the top `scan_top_n` morning scan picks a day
+        per market in `scan_markets`. The owner changes these in the app."""
         def go(s):
             d = today(state)
             rows = summary_rows(s, d)[:-1]  # the last row is the total
@@ -112,15 +116,17 @@ def register_read_tools(server: MCPServer, state) -> None:
                 out.append({"id": r["account_id"], "name": r["name"], "platform": r["platform"],
                             "kind": r["kind"],
                             "total_cad": r["total_cad"], "change_pct": r["change_pct"],
-                            "cad_cash": bal["CAD"], "usd_cash": bal["USD"]})
+                            "cad_cash": bal["CAD"], "usd_cash": bal["USD"],
+                            **stock_setting(get_acc(s, r["account_id"]))})
             return {"accounts": jsonable(out)}
         return run(go)
 
     @server.tool(annotations=READ_ONLY)
     def get_account(account_id: int) -> dict:
         """One account: its settings (risk %, concentration, stop %, fees, auto trading,
-        assigned strategy ids), cash, open holdings (with stop price, owning strategy, who
-        opened it and the holding plan, if any) and pending orders."""
+        assigned strategy ids, and the stocks it may buy: watchlists and morning scan), cash,
+        open holdings (with stop price, owning strategy, who opened it and the holding plan, if
+        any) and pending orders."""
         def go(s):
             d = today(state)
             get_account_row(s, account_id)

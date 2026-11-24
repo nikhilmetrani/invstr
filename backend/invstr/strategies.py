@@ -97,11 +97,8 @@ def _clean_watchlists(s: Session, ids) -> list[int]:
 
 
 def scanned_symbol_ids(s: Session, st: Strategy) -> set[int]:
-    """Symbols of the strategy's watchlists, or of all watchlists when it has none picked."""
-    q = select(WatchlistItem.symbol_id)
-    if st.watchlist_ids:
-        q = q.where(WatchlistItem.watchlist_id.in_(st.watchlist_ids))
-    return set(s.scalars(q))
+    """Interim until accounts' stocks drive signals: every watchlist's symbols."""
+    return set(s.scalars(select(WatchlistItem.symbol_id)))
 
 
 def _clean_reason(reason: str | None) -> str | None:
@@ -113,9 +110,9 @@ def _clean_reason(reason: str | None) -> str | None:
 def create_strategy(s: Session, *, name: str, definition: dict,
                     watchlist_ids: list[int], created_by: str | None = None,
                     reason: str | None = None, kind: str = "INVESTING") -> Strategy:
+    _clean_watchlists(s, watchlist_ids)  # interim: still validated, no longer stored
     st = Strategy(name=_clean_name(s, name), definition=clean_definition(definition, kind),
-                  kind=kind,
-                  watchlist_ids=_clean_watchlists(s, watchlist_ids), active=True, archived=False,
+                  kind=kind, active=True, archived=False,
                   created_by=created_by, reason=_clean_reason(reason))
     s.add(st)
     s.flush()
@@ -137,22 +134,14 @@ def update_strategy(s: Session, strategy_id: int, *, name: str | None = None,
                 raise StrategyLocked("this strategy has traded; duplicate it to change its rules")
         else:
             new_def = None
-    new_lists = _clean_watchlists(s, watchlist_ids) if watchlist_ids is not None else None
+    if watchlist_ids is not None:  # interim: still validated, no longer stored
+        _clean_watchlists(s, watchlist_ids)
     if new_name is not None:
         st.name = new_name
     if new_def is not None:
         st.definition = new_def
     if active is not None:
         st.active = active
-    if new_lists is not None:
-        st.watchlist_ids = new_lists
-        s.flush()
-        scanned = scanned_symbol_ids(s, st)
-        stale = select(Signal).where(Signal.strategy_id == st.id, Signal.side == "BUY",
-                                     Signal.status == "NEW", Signal.replay_id.is_(None))
-        for sig in s.scalars(stale):
-            if sig.symbol_id not in scanned:
-                sig.status = "SUPERSEDED"
     s.flush()
     return st
 
@@ -168,7 +157,7 @@ def duplicate_strategy(s: Session, strategy_id: int, *, created_by: str | None =
             break
         n += 1
     st = Strategy(name=name, definition=deepcopy(src.definition),
-                  watchlist_ids=list(src.watchlist_ids), active=True, archived=False,
+                  active=True, archived=False,
                   created_by=created_by, reason=_clean_reason(reason), kind=src.kind)
     s.add(st)
     s.flush()

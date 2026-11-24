@@ -34,12 +34,15 @@ def test_list_accounts(server):
     assert a["total_cad"] == "100099.00"  # 99600 cash + 10 shares at 49.90
     assert a["cad_cash"] == "99600.00" and a["usd_cash"] == "0.00"
     assert "change_pct" in a
+    assert (a["watchlists_all"], a["watchlist_ids"], a["scan_on"]) == (True, [], False)
+    assert (a["scan_markets"], a["scan_top_n"]) == (["US", "CA"], 10)
 
 
 def test_get_account_has_settings_holdings_with_plan_link_and_pending_orders(server):
     err, out = call(server, "get_account", account_id=1)
     assert not err
     assert out["settings"]["risk_pct"] == "1.0"
+    assert out["settings"]["watchlists_all"] is True and out["settings"]["scan_on"] is False
     [h] = out["holdings"]
     assert h["ticker"] == "AAA" and h["shares"] == "10"
     assert h["stop_price"] == "36.0000"
