@@ -131,6 +131,6 @@ describe("ReplayTradesSection", () => {
   it("best trade shows bought and sold dates", async () => {
     setup(base);
     const list = await screen.findByRole("list", { name: "Best trades" });
-    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Mon 4 May 2026 → Sun 10 May 2026");
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Mon 4 May → Sun 10 May");
   });
 });
