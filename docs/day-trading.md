@@ -20,10 +20,12 @@ estimates: real fills depend on the order book, which minute bars do not show.
 - **Replays are estimates.** They use the stored 1-minute prices (Yahoo keeps about 7 days; IBKR
   more, with market data subscriptions), the morning scan as it can be rebuilt from daily prices
   and the starter list, and no news. A replay starts with C$25,000 and US$25,000.
+- **Starting a replay.** Open **Replays** and choose **+ New replay**, or choose **Replay recent days**
+  on a day strategy on **Strategies**. Pick the strategy and the number of trading days (1 to 60).
 - **How a replay runs.** First it gets every price it needs and stores it: daily prices to rank
   the stocks in play (Yahoo in batches, IBKR for any Yahoo lacks), then 1-minute prices, several
-  stocks and up to a week per request. Then it replays from the stored prices only. The panel
-  shows the step, a count and the time left; a second replay over the same days skips straight
+  stocks and up to a week per request. Then it replays from the stored prices only. The replay
+  page shows the step, a count and the time left; a second replay over the same days skips straight
   to replaying. **Stop** ends a running replay; the prices fetched and the days already replayed
   are kept. Which stocks a replay watches (the strategy's own, or a broader list) is explained in
   [replays.md](replays.md); a day strategy that uses the morning scan defaults to the broader list.

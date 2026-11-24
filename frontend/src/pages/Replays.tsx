@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { getReplays, stopReplay } from "../api";
+import { getReplay, getReplays, stopReplay } from "../api";
 import PageHeader from "../components/PageHeader";
+import ReplayForm from "../components/replays/ReplayForm";
 import ReplayRun from "../components/replays/ReplayRun";
 import ReplayList, { sortRows } from "../components/replays/ReplayList";
 import ReplayCompare from "../components/replays/ReplayCompare";
@@ -31,6 +32,9 @@ export default function Replays() {
     queryFn: () => getReplays(),
     refetchInterval: (q) => ((q.state.data ?? []).some((r) => BUSY.has(r.status)) ? 2000 : false),
   });
+  const strategyParam = Number(search.get("strategy")) || null;
+  const againId = Number(search.get("again")) || null;
+  const againQ = useQuery({ queryKey: ["replays", "one", againId], queryFn: () => getReplay(againId!), enabled: isNew && againId != null });
   const stop = useMutation({ mutationFn: stopReplay, onSuccess: () => qc.invalidateQueries({ queryKey: ["replays"] }) });
 
   const rows = list.data ?? [];
@@ -57,7 +61,9 @@ export default function Replays() {
   const newReplay = () => { setTicked([]); setNote(null); setSearch({ new: "1" }); };
 
   let pane;
-  if (isNew) pane = <p className="muted">New replay</p>;
+  if (isNew && againId != null && againQ.isPending) pane = <p className="muted">Loading…</p>;
+  else if (isNew) pane = <ReplayForm key={`${strategyParam}-${againId}`} strategyId={strategyParam} again={againQ.data ?? null}
+    onStarted={(r) => navigate(`/replays/${r.id}`)} onCancel={() => navigate("/replays")} />;
   else if (ticked.length > 1) pane = <ReplayCompare ids={ticked} onClear={() => { setTicked([]); setNote(null); }} />;
   else if (ticked.length === 1) pane = <p className="muted">Tick another replay to compare.</p>;
   else if (openId != null) pane = <ReplayRun key={openId} id={openId} onDeleted={() => navigate("/replays")}

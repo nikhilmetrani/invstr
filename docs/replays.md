@@ -7,7 +7,10 @@ investing strategies.
 
 ## Investment replays
 
-Open **Strategies**, then **Replay** on an investing strategy.
+Open **Replays** and choose **+ New replay**, or choose **Replay** on an investing strategy's card
+on **Strategies**, which opens the same form with that strategy picked. The strategy list has both
+kinds, archived ones last. **Run again** on a finished replay opens the form filled in from it. The
+Replays page also lists every run, opens one, and compares up to six of one kind.
 
 - **Months.** 1 to 36, default 6.
 - **Starting cash.** C$25,000 and US$25,000 by default. "Copy settings from" is optional; it copies

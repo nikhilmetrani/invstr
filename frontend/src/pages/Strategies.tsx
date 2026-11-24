@@ -2,13 +2,12 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
-  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getDayCompare, getDayStrategies, getReplays,
+  archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getDayCompare, getDayStrategies,
   getScorecard, type Scorecard, getStrategiesFull, getWatchlists,
   restoreStrategy, testStrategy, updateStrategy,
-  type CompareRow, type DayStrategyRow, type HistoryRange, type PositionsRecord, type ReplayRow, type StrategyDef, type StrategyRow, type Watchlist,
+  type CompareRow, type DayStrategyRow, type HistoryRange, type PositionsRecord, type StrategyDef, type StrategyRow, type Watchlist,
 } from "../api";
 import DayStrategyForm from "../components/DayStrategyForm";
-import ReplayPanel from "../components/ReplayPanel";
 import { describeDayStrategy, describeUniverse } from "../dayStrategyText";
 import ByClaude from "../components/ByClaude";
 import CompareChart from "../components/CompareChart";
@@ -383,67 +382,6 @@ function DayCompare() {
   );
 }
 
-const REPLAY_STATUS: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed", STOPPED: "Stopped" };
-
-/** Replays are estimates from past prices, so they sit apart from live results. */
-function ReplayList({ kind }: { kind: "DAY" | "INVESTING" }) {
-  const q = useQuery({
-    queryKey: ["replays", kind], queryFn: () => getReplays(kind),
-    refetchInterval: (query) => ((query.state.data ?? []).some((r) => r.status === "QUEUED" || r.status === "RUNNING") ? 5000 : false),
-  });
-  const rows: ReplayRow[] = q.data ?? [];
-  const invest = kind === "INVESTING";
-  return (
-    <section aria-label="Replays">
-      <h3>Replays (estimates)</h3>
-      {q.isPending ? <p className="muted">Loading…</p>
-        : q.isError ? <p className="error" role="alert">Could not load replays: {q.error.message}</p>
-        : rows.length === 0 ? <p className="muted">{invest ? "No replays yet. Use Replay on an investing strategy." : "No replays yet. Use Replay recent days on a day strategy."}</p>
-        : (
-          <>
-            <p className="strat-meta">Replays rebuild past days from stored prices. They are estimates and are not included in the live comparison above.</p>
-            <div className="cmp-table-wrap">
-              <table className="cmp-table" aria-label="Replays">
-                <thead><tr>{(invest ? ["Replay (estimate)", "Strategy", "Months", "Stocks", "Status", "Return", "Buy and hold", "Largest drop", "Win rate"]
-                  : ["Replay (estimate)", "Strategy", "Days", "Status", "Return", "Largest drop", "Win rate", "Trades a day"])
-                  .map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.id}>
-                      <td>{day(r.start)} to {day(r.end)}</td>
-                      <td>{r.strategy ?? "—"}</td>
-                      {invest ? (
-                        <>
-                          <td>{r.months}</td>
-                          <td>{r.stocks === "BROADER" ? "Broader list" : "Strategy's stocks"}</td>
-                          <td>{REPLAY_STATUS[r.status] ?? r.status}</td>
-                          <td>{dash(r.return_pct, pctPoints)}</td>
-                          <td>{dash(r.buy_and_hold?.return_pct, pctPoints)}</td>
-                          <td>{dash(r.largest_drop_pct, pctPoints)}</td>
-                          <td>{dash(r.win_rate, (v) => `${Math.round(Number(v))}%`)}</td>
-                        </>
-                      ) : (
-                        <>
-                          <td>{r.days_requested}</td>
-                          <td>{REPLAY_STATUS[r.status] ?? r.status}</td>
-                          <td>{dash(r.return_pct, pctPoints)}</td>
-                          <td>{dash(r.largest_drop_pct, pctPoints)}</td>
-                          <td>{dash(r.win_rate, (v) => `${Math.round(Number(v))}%`)}</td>
-                          <td>{dash(r.trades_per_day, (v) => Number(v).toFixed(1))}</td>
-                        </>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {[...new Set(rows.map((r) => r.source_note).filter(Boolean))].map((n) => <p key={n} className="strat-meta">{n}</p>)}
-          </>
-        )}
-    </section>
-  );
-}
-
 type Tab = "investing" | "day";
 const TAB_KEY = "strategies.tab";
 function readTab(): Tab {
@@ -461,7 +399,6 @@ export default function Strategies() {
   const [editing, setEditing] = useState<StrategyRow | DayStrategyRow | "new" | null>(null);
   const [testing, setTesting] = useState<StrategyRow | null>(null);
   const [live, setLive] = useState<DayStrategyRow | null>(null);
-  const [replaying, setReplaying] = useState<DayStrategyRow | StrategyRow | null>(null);
   const isDay = tab === "day";
   const list = useQuery({
     queryKey: ["strategies", archived ? "archived" : "active"], queryFn: () => getStrategiesFull(archived), enabled: !isDay,
@@ -491,13 +428,13 @@ export default function Strategies() {
           ...(isDay ? (dayList.data ?? []).map((r) => (
             <Card key={r.id} r={r} rules={r.rules_text ?? describeDayStrategy(r.definition)} universe={describeUniverse(r.definition)}
               watchlists={watchlists} onEdit={() => setEditing(r)} onTest={() => setLive(r)} testLabel="Run it live" testIcon="play"
-              extra={<button type="button" className="link" onClick={() => setReplaying(r)}><Icon name="refresh" />Replay recent days</button>} />
+              extra={<button type="button" className="link" onClick={() => navigate(`/replays?new=1&strategy=${r.id}`)}><Icon name="refresh" />Replay recent days</button>} />
           )) : (list.data ?? []).map((r) => (
             <Card key={r.id} r={r} rules={describeStrategy(r.definition)} watchlists={watchlists}
               onEdit={() => setEditing(r)} onTest={() => setTesting(r)}
-              extra={<button type="button" className="link" onClick={() => setReplaying(r)}><Icon name="refresh" />Replay</button>} />
+              extra={<button type="button" className="link" onClick={() => navigate(`/replays?new=1&strategy=${r.id}`)}><Icon name="refresh" />Replay</button>} />
           )))]}
-      {isDay ? <><DayCompare /><ReplayList kind="DAY" /></> : <><Compare /><ReplayList kind="INVESTING" /></>}
+      {isDay ? <DayCompare /> : <Compare />}
       {editing && (
         <Drawer title={editing === "new" ? "New strategy" : "Edit strategy"} onClose={() => setEditing(null)}>
           {isDay
@@ -513,12 +450,6 @@ export default function Strategies() {
       {live && (
         <Drawer title="Run it live" onClose={() => setLive(null)}>
           <TestForm row={live} live onDone={(id) => { setLive(null); navigate(`/day/${id}`); }} />
-        </Drawer>
-      )}
-      {replaying && (
-        <Drawer title={`Replay ${replaying.name}`} onClose={() => setReplaying(null)}>
-          <ReplayPanel strategyId={replaying.id} kind={replaying.kind === "DAY" ? "DAY" : "INVESTING"}
-            useScan={replaying.kind === "DAY" && (replaying as DayStrategyRow).definition.use_scan} />
         </Drawer>
       )}
     </div>

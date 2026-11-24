@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Strategies from "./Strategies";
 
 const rsi = (op: string, n: number, p = 14) => ({
@@ -33,15 +33,14 @@ const noScore = { since: null, positions: {
   claude: { ...stats, open_positions: 0, open_pnl_cad: "0.00" }, owner: { ...stats, open_positions: 0, open_pnl_cad: "0.00" },
 }, strategies: { claude: [], owner: [], mixed: [] } };
 
+function Where() { const l = useLocation(); return <p data-testid="where">{l.pathname}{l.search}</p>; }
+
 function setup(rows: object[] = [seed, locked], compare: unknown[] = [], score: unknown = noScore) {
   const calls: { url: string; method?: string; body?: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.startsWith("/api/compare")) return ok(compare);
-    if (url === "/api/replays?kind=INVESTING") return ok([{ id: 1, kind: "INVESTING", stocks: "STRATEGY", months: 6, strategy_id: 1, strategy: "RSI swing",
-      status: "DONE", start: "2026-05-20", end: "2026-11-20", return_pct: "8.40", largest_drop_pct: "-4.00", win_rate: "60.00", source_note: "",
-      buy_and_hold: { return_pct: "5.10", largest_drop_pct: "-9.30", series: [] }, days: [] }]);
     if (url === "/api/claude/scorecard") return ok(score);
     if (url === "/api/strategies?archived=false") return ok(rows);
     if (url === "/api/strategies?archived=true") return ok([old]);
@@ -54,7 +53,7 @@ function setup(rows: object[] = [seed, locked], compare: unknown[] = [], score: 
     return ok({}, 404);
   }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><MemoryRouter><Strategies /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><MemoryRouter><Routes><Route path="*" element={<><Strategies /><Where /></>} /></Routes></MemoryRouter></QueryClientProvider>);
   return calls;
 }
 
@@ -176,27 +175,18 @@ describe("Strategies page", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("investing cards offer Replay and the tab lists investment replays", async () => {
+  it("Replay goes to the Replays page with the strategy picked", async () => {
     setup();
     const a = await card("RSI swing");
-    expect(a.getByRole("button", { name: "Replay" })).toBeInTheDocument();
-    const table = await screen.findByRole("table", { name: "Replays" });
-    expect(within(table).getByText("Buy and hold")).toBeInTheDocument();
-    expect(within(table).getByText("RSI swing")).toBeInTheDocument();
-    expect(within(table).getByText("+5.1%")).toBeInTheDocument();
     await userEvent.click(a.getByRole("button", { name: "Replay" }));
-    expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/replays?new=1&strategy=1");
   });
 
-  it("the replay drawer follows the strategy's kind, not the tab", async () => {
+  it("no replay list remains on the page", async () => {
     setup();
-    const a = await card("RSI swing");
-    await userEvent.click(a.getByRole("button", { name: "Replay" }));
-    expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Day trading", hidden: true }));
-    expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Trading days to replay")).not.toBeInTheDocument();
-    localStorage.removeItem("strategies.tab");  // the tab is remembered; leave it as found
+    await card("RSI swing");
+    expect(screen.queryByRole("heading", { name: "Replays (estimates)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Replays" })).not.toBeInTheDocument();
   });
 
   it("pause switch sends active", async () => {

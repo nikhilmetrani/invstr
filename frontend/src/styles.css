@@ -213,7 +213,7 @@ h4 { margin: 0 0 6px; font-size: 14px; } h4.gap { margin-top: 16px; }
 .drawer-head h3 { margin: 0; }
 .drawer-x { background: none; border: 0; font-size: 22px; line-height: 1; color: var(--mute); padding: 0 4px; }
 .drawer .fld input[type="text"], .drawer .fld input:not([type]) { width: 170px; }
-.drawer .actions { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+.drawer .actions, .rp-pane .actions { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 .drawer .drawer-sec { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); }
 button.danger-link { background: none; border: 0; color: var(--dn); padding: 0; }
 button.ghost { background: transparent; border: 1px solid var(--line); border-radius: 18px; padding: 6px 14px; }

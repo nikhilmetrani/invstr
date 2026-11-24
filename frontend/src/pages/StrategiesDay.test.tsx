@@ -20,11 +20,8 @@ const invRow = { id: 1, name: "RSI swing", kind: "INVESTING", watchlist_ids: [],
   definition: { buy_all: [{ left: { kind: "indicator", indicator: "rsi", params: { period: 14 } }, op: "below", right: { kind: "number", params: {}, value: 30 } }], sell_any: [], stop_pct: 10 } };
 const dcmp = { account_id: 12, name: "ORB live", strategies: ["ORB + VWAP"], auto_trade: true, series: [], return_pct: "1.50", max_drawdown_pct: "-0.50",
   stats, invested_pct: "10.0", trades_per_day: "1.5" };
-const replay = { id: 3, strategy_id: 7, strategy: "ORB + VWAP", account_id: 40, days_requested: 20, start: "2026-11-02", end: "2026-11-20", status: "DONE",
-  progress: 100, message: "", source_note: "Prices came from Yahoo.", created_by: null, reason: null, started_at: null, finished_at: null,
-  return_pct: "3.20", largest_drop_pct: "-1.10", win_rate: "55.00", avg_win_pct: null, avg_loss_pct: null, closed_trades: 4, trades_per_day: "0.55", days: [] };
 
-function Where() { return <p data-testid="where">{useLocation().pathname}</p>; }
+function Where() { return <p data-testid="where">{useLocation().pathname}{useLocation().search}</p>; }
 
 function setup() {
   const calls: { url: string; method?: string; body?: any }[] = [];
@@ -37,7 +34,6 @@ function setup() {
     if (url === "/api/strategies?archived=false") return ok([invRow]);
     if (url === "/api/strategies?archived=false&kind=DAY") return ok([dayRow]);
     if (url === "/api/watchlists") return ok([]);
-    if (url === "/api/replays?kind=DAY") return ok([replay]);
     if (url === "/api/strategies/7/test") return ok({ account_id: 55, name: "ORB + VWAP", activated: true }, 201);
     return ok({}, 404);
   }));
@@ -65,7 +61,7 @@ describe("Strategies: day trading tab", () => {
     expect(calls.some((c) => c.url === "/api/strategies?archived=false&kind=DAY")).toBe(true);
   });
 
-  it("opens on the remembered tab and shows day compare with trades a day, and replays as estimates", async () => {
+  it("opens on the remembered tab and shows day compare with trades a day", async () => {
     localStorage.setItem("strategies.tab", "day");
     setup();
     await screen.findByRole("article", { name: "ORB + VWAP" });
@@ -73,10 +69,7 @@ describe("Strategies: day trading tab", () => {
     expect((await cmp.findAllByText("ORB live")).length).toBeGreaterThan(0);
     expect(cmp.getByRole("columnheader", { name: "Trades a day" })).toBeInTheDocument();
     expect(cmp.getByText("1.5")).toBeInTheDocument();
-    const rep = within(await screen.findByRole("region", { name: "Replays" }));
-    expect(await rep.findByRole("heading", { name: "Replays (estimates)" })).toBeInTheDocument();
-    expect(rep.getByRole("columnheader", { name: "Replay (estimate)" })).toBeInTheDocument();
-    expect(rep.getByText("Prices came from Yahoo.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Replays (estimates)" })).not.toBeInTheDocument();
   });
 
   it("Run it live starts a day test (no cash field) and goes to the new account's page", async () => {
@@ -92,12 +85,11 @@ describe("Strategies: day trading tab", () => {
     expect(calls.find((c) => c.url === "/api/strategies/7/test")!.body).toEqual({ name: "ORB + VWAP" });
   });
 
-  it("Replay recent days opens the replay panel", async () => {
+  it("Replay recent days goes to the Replays page with the strategy picked", async () => {
     localStorage.setItem("strategies.tab", "day");
     setup();
     const a = within(await screen.findByRole("article", { name: "ORB + VWAP" }));
     await userEvent.click(a.getByRole("button", { name: "Replay recent days" }));
-    const dlg = screen.getByRole("dialog", { name: "Replay ORB + VWAP" });
-    expect(await within(dlg).findByLabelText("Trading days to replay")).toHaveValue(20);
+    expect(screen.getByTestId("where")).toHaveTextContent("/replays?new=1&strategy=7");
   });
 });

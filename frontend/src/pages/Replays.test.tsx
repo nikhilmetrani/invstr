@@ -26,6 +26,8 @@ function setup(rows: object[], path = "/replays") {
     calls.push({ url, method: init?.method });
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     if (url === "/api/replays" && !init?.method) return json(rows);
+    if (url === "/api/strategies?archived=false") return json([{ id: 3, name: "RSI swing", kind: "INVESTING", archived: false, definition: {} }]);
+    if (url.startsWith("/api/strategies")) return json([]);
     if (url === "/api/replays/4/stop" && init?.method === "POST") return json({ ...running, stop_requested: true });
     const one = /^\/api\/replays\/(\d+)$/.exec(url);
     const hit = one && rows.find((r: any) => r.id === Number(one[1]));
@@ -119,5 +121,24 @@ describe("Replays page", () => {
     await screen.findByRole("heading", { name: "Comparing 2 replays" });
     await userEvent.click(screen.getByRole("button", { name: "Day trading" }));
     expect(screen.queryByRole("heading", { name: "Comparing 2 replays" })).toBeNull();
+  });
+
+  it("?new=1&strategy=3 shows the form with that strategy picked", async () => {
+    setup([golden], "/replays?new=1&strategy=3");
+    expect(await screen.findByRole("heading", { name: "New replay" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
+    expect(screen.getByLabelText("Strategy")).toHaveValue("3");
+  });
+
+  it("Cancel drops ?new", async () => {
+    setup([golden], "/replays?new=1&strategy=3");
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("where")).not.toHaveTextContent("new=1");
+  });
+
+  it("again prefills from that run", async () => {
+    setup([{ ...golden, months: 12, cash_cad: "9000.00" }], "/replays?new=1&strategy=3&again=1");
+    expect(await screen.findByLabelText("Months to replay")).toHaveValue(12);
+    expect(screen.getByLabelText("Starting cash (CAD)")).toHaveValue(9000);
   });
 });
