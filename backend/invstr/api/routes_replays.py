@@ -19,6 +19,7 @@ from invstr.services.replays import (
     replay_day,
     replay_detail,
     replay_month,
+    replay_positions_view,
     replay_rows,
     start_any_replay,
 )
@@ -123,6 +124,14 @@ def replay_month_trades(replay_id: int, month: str, s: SessionDep):
         raise HTTPException(404, str(e)) from e
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+
+
+@router.get("/{replay_id}/positions")
+def replay_positions(replay_id: int, s: SessionDep):
+    try:
+        return jsonable(replay_positions_view(s, replay_id))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @router.delete("/{replay_id}", status_code=204)

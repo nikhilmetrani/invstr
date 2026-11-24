@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 from invstr.day.replay import DEFAULT_DAYS, replay_day, replay_result, start_replay
 from invstr.models import DayReplay
 from invstr.paper.replay import DEFAULT_MONTHS, replay_month, start_invest_replay
+from invstr.replays.common import get_replay, replay_positions
 from invstr.strategies import get_strategy
 
-__all__ = ["replay_day", "replay_detail", "replay_month", "replay_rows", "start_any_replay"]
+__all__ = ["replay_day", "replay_detail", "replay_month", "replay_positions_view", "replay_rows", "start_any_replay"]
 
 
 def replay_rows(s: Session, kind: str | None = None) -> list[dict]:
@@ -23,6 +24,11 @@ def replay_rows(s: Session, kind: str | None = None) -> list[dict]:
     if kind is not None:
         q = q.where(DayReplay.kind == kind)
     return [replay_result(s, i, full=False) for i in list(s.scalars(q))]
+
+
+def replay_positions_view(s: Session, replay_id: int) -> list[dict]:
+    """The replay's positions, each buy paired with its sells (LookupError if unknown)."""
+    return replay_positions(s, get_replay(s, replay_id))
 
 
 def replay_detail(s: Session, replay_id: int) -> dict:

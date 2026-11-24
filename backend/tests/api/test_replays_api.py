@@ -282,3 +282,11 @@ def test_rules_changed_after_edit(client):
         d.commit()
     body = client.get(f"/api/replays/{rid}").json()
     assert body["rules_changed"] is None and body["strategy"] is None
+
+
+def test_positions_route(client):
+    sid = day_strategy_id(client)
+    rid = client.post("/api/replays", json={"strategy_id": sid, "days": 3}).json()["id"]
+    r = client.get(f"/api/replays/{rid}/positions")
+    assert r.status_code == 200 and r.json() == []
+    assert client.get("/api/replays/999/positions").status_code == 404

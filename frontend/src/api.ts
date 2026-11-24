@@ -453,6 +453,17 @@ export interface ReplayTrade {
   id: number; date: string; time: string | null; ticker: string; currency: Currency; side: "BUY" | "SELL";
   shares: string; price: string; reason: string; pnl: string | null;
 }
+/** One position of a replay: every buy of it with its sells (GET /api/replays/{id}/positions). */
+export interface ReplayPosition {
+  position_id: number; symbol_id: number; ticker: string; currency: string; open: boolean;
+  bought_at: string; bought_date: string; sold_at: string | null; sold_date: string | null;
+  /** "YYYY-MM" (investment replays) or "YYYY-MM-DD" (day replays). */
+  group: string; held_days: number; held_minutes: number | null;
+  shares: string; buy_price: string; sell_price: string | null; cost_cad: string;
+  result_cad: string | null; result_pct: string | null;
+  /** The last sell's reason (SIGNAL, STOP, RULE, LIMIT, MANUAL, ...), or OPEN. */
+  exit: string;
+}
 export interface ReplayStart {
   strategy_id: number; days?: number; months?: number; stocks?: ReplayStocks;
   cash_cad?: number; cash_usd?: number; account_id?: number;
@@ -462,6 +473,7 @@ export const getReplay = (id: number) => request<ReplayRow>(`/api/replays/${id}`
 export const startReplay = (body: ReplayStart) => request<ReplayRow>("/api/replays", json("POST", body));
 export const getReplayDay = (id: number, date: string) => request<ReplayTrade[]>(`/api/replays/${id}/days/${date}`);
 export const getReplayMonth = (id: number, month: string) => request<ReplayTrade[]>(`/api/replays/${id}/months/${month}`);
+export const getReplayPositions = (id: number) => request<ReplayPosition[]>(`/api/replays/${id}/positions`);
 export const stopReplay = (id: number) => request<ReplayRow>(`/api/replays/${id}/stop`, { method: "POST" });
 export const deleteReplay = (id: number) => request<void>(`/api/replays/${id}`, { method: "DELETE" });
 

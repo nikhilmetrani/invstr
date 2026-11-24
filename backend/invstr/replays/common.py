@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from itertools import pairwise
 
@@ -29,13 +29,16 @@ from invstr.accounts import (
     update_account,
 )
 from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
+from invstr.data.store import last_close_on_or_before
 from invstr.day.live import DAY_LOCK
 from invstr.day.starter_list import STARTER_LIST
 from invstr.models import (
     Account,
     AccountSnapshot,
     AccountStrategy,
+    DayDailyBar,
     DayReplay,
+    IntradayBar,
     Order,
     Position,
     Signal,
@@ -44,9 +47,10 @@ from invstr.models import (
     Symbol,
     Trade,
 )
-from invstr.money import cash, qty_str
+from invstr.money import cash, px, qty_str
 from invstr.paper.cash import deposit
 from invstr.paper.metrics import cumulative_returns, max_drawdown, pct, trade_stats
+from invstr.paper.valuation import fx_on_or_before
 from invstr.strategies import scanned_symbol_ids
 
 logger = logging.getLogger(__name__)
@@ -314,6 +318,100 @@ def trade_row(t: Trade, sym: Symbol) -> dict:
             "symbol_id": sym.id, "ticker": sym.ticker, "currency": sym.currency,
             "side": t.side, "shares": qty_str(t.shares), "price": str(t.price),
             "reason": t.reason, "pnl": dec_str(t.realized_pnl)}
+
+
+def _toronto_iso(t: datetime) -> str:
+    return t.replace(tzinfo=UTC).astimezone(TORONTO).replace(tzinfo=None).isoformat()
+
+
+def _open_mark(s: Session, rep: DayReplay, symbol_id: int) -> tuple[Decimal | None, datetime | None]:
+    """The price of a stock still held after the replay's last day, and when it was struck
+    (day replays, from a minute bar): investment replays take the last daily close on or
+    before `rep.end`; day replays the last minute bar through the end of `rep.end`
+    (Toronto), else the last stored daily close."""
+    if rep.kind != "DAY":
+        bar = last_close_on_or_before(s, symbol_id, rep.end)
+        return (None if bar is None else Decimal(str(bar.close))), None
+    until = datetime.combine(rep.end + timedelta(days=1), time.min, tzinfo=TORONTO)
+    bar = s.scalar(select(IntradayBar).where(
+        IntradayBar.symbol_id == symbol_id,
+        IntradayBar.ts < until.astimezone(UTC).replace(tzinfo=None))
+        .order_by(IntradayBar.ts.desc()).limit(1))
+    if bar is not None:
+        return Decimal(str(bar.close)), bar.ts
+    daily = s.scalar(select(DayDailyBar).where(
+        DayDailyBar.symbol_id == symbol_id, DayDailyBar.date <= rep.end)
+        .order_by(DayDailyBar.date.desc()).limit(1))
+    return (None if daily is None else Decimal(str(daily.close))), None
+
+
+def replay_positions(s: Session, rep: DayReplay) -> list[dict]:
+    """The replay's positions, one row each (every buy of it with its sells), by first buy
+    time then position id. Closed: result is the sells' realized P&L in CAD. Still open after
+    the last day: marked at the last close, plus what partial sells realized. Money in CAD
+    is trade amount times the trade's own FX rate (no commission)."""
+    by_pos: dict[int, list[tuple[Trade, Symbol]]] = {}
+    for t, sym in replay_trades(s, rep.account_id):
+        by_pos.setdefault(t.position_id, []).append((t, sym))
+    day = rep.kind == "DAY"
+    fx = fx_on_or_before(s, rep.end)
+    rows = []
+    for pid, items in by_pos.items():
+        buys = [t for t, _ in items if t.side == "BUY"]
+        sells = [t for t, _ in items if t.side == "SELL"]
+        if not buys:
+            continue
+        sym = items[0][1]
+        first = buys[0]
+        bought = sum((t.shares for t in buys), Decimal(0))
+        cost_ccy = sum((t.shares * t.price for t in buys), Decimal(0))
+        cost_cad = sum((t.shares * t.price * t.fx_rate for t in buys), Decimal(0))
+        sold = sum((t.shares for t in sells), Decimal(0))
+        realized = sum(((t.realized_pnl or Decimal(0)) * t.fx_rate for t in sells), Decimal(0))
+        is_open = bought - sold > 0
+        last = sells[-1] if sells else None
+        result: Decimal | None = realized
+        sold_at = sold_date = sell_price = None
+        marked_at = None
+        if is_open:
+            mark, marked_at = _open_mark(s, rep, sym.id)
+            rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else None)
+            if mark is None or rate is None:
+                result = None
+            else:
+                left = bought - sold
+                result = realized + (mark * left - cost_ccy / bought * left) * rate
+            held_to = rep.end
+        else:
+            held_to = last.fill_date
+            sold_date = last.fill_date.isoformat()
+            sold_at = _toronto_iso(last.filled_at) if day and last.filled_at else sold_date
+            sell_price = str(px(sum((t.shares * t.price for t in sells), Decimal(0)) / sold))
+        end_at = last.filled_at if last else marked_at
+        minutes = None
+        if day and first.filled_at and end_at:
+            minutes = max(0, int((end_at - first.filled_at).total_seconds() // 60))
+        bought_date = first.fill_date
+        rows.append({
+            "position_id": pid, "symbol_id": sym.id, "ticker": sym.ticker,
+            "currency": sym.currency, "open": is_open,
+            "bought_at": (_toronto_iso(first.filled_at) if day and first.filled_at
+                          else bought_date.isoformat()),
+            "bought_date": bought_date.isoformat(), "sold_at": sold_at, "sold_date": sold_date,
+            "group": bought_date.isoformat() if day else bought_date.strftime("%Y-%m"),
+            "held_days": (held_to - bought_date).days, "held_minutes": minutes,
+            "shares": qty_str(bought), "buy_price": str(px(cost_ccy / bought)),
+            "sell_price": sell_price, "cost_cad": str(cash(cost_cad)),
+            "result_cad": None if result is None else str(cash(result)),
+            "result_pct": (None if result is None or not cost_cad
+                           else str((result / cost_cad * 100).quantize(Decimal("0.01")))),
+            "exit": "OPEN" if is_open else last.reason,
+            "_key": (bought_date, first.filled_at or datetime.min, pid),
+        })
+    rows.sort(key=lambda r: r["_key"])
+    for r in rows:
+        del r["_key"]
+    return rows
 
 
 def snapshots(s: Session, account_id: int) -> list[AccountSnapshot]:
