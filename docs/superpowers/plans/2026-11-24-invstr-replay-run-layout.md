@@ -144,3 +144,22 @@ Side = {"used": bool, "currency": "CAD"|"USD",
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
 - [ ] **Step 3:** Implement and update the docs.
 - [ ] **Step 4:** Run the backend suite and ruff, then the frontend tests, `tsc` and `build`. Commit with `feat(replays): side panel for measures and settings; trades under the graph`.
+
+---
+
+### Task 4: Claude can read a replay's positions and currency sides
+
+The owner asked to "expose replays" to Claude Desktop. `list_replays`, `get_replay` and `start_replay` already exist. This task adds what the new views show.
+
+**Files:**
+- Modify: `backend/invstr/mcp/read_tools.py` (`get_replay`)
+- Modify: `docs/claude-desktop.md` (the read tools line)
+- Test: the existing MCP read-tool tests (find the file testing `get_replay`, e.g. `backend/tests/mcp_tools/…`, and extend it)
+
+**Interfaces:**
+- `get_replay(replay_id, day=None, month=None, positions: bool = False)`. Its docstring mentions the `sides` block (CAD/USD returns, from Task 1), which is already in the detail. With `positions=True` the result adds `"positions": replay_positions_view(s, replay_id)`, using the same rows as `GET /api/replays/{id}/positions`.
+
+- [ ] **Step 1: Write failing tests:** `get_replay` with `positions=True` returns a `positions` list, and without it has no `positions` key. The detail includes `sides` for a finished replay.
+- [ ] **Step 2:** Run the tests. Expected: FAIL.
+- [ ] **Step 3:** Implement the change and update `docs/claude-desktop.md`.
+- [ ] **Step 4:** Run the backend suite and ruff. Commit with `feat(mcp): replay positions and currency sides for Claude`.
