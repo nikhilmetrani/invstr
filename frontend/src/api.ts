@@ -448,7 +448,21 @@ export interface ReplayRow {
   series?: ReplayPoint[]; // detail only, both kinds
   buy_and_hold?: { return_pct: string | null; largest_drop_pct: string | null; series?: ReplayPoint[] } | null;
   trades_per_month?: string | null; months_rows?: ReplayMonth[];
+  /** Returns by currency side (detail only; null while queued or running). */
+  sides?: ReplaySides | null;
 }
+/** One currency side of a replay, in its own currency (CAD side in C$, USD side in US$). */
+export interface ReplaySide {
+  /** Any cash entry or trade in this currency. */
+  used: boolean; currency: Currency;
+  start_value: string; end_value: string; flows: string; gain: string;
+  /** Gain over start value plus money moved in; null when that base is 0. */
+  pct: string | null;
+  series: { date: string; pct: string | null; value: string }[];
+  /** Buy-and-hold's stocks of this currency; null for day replays or a side without stocks. */
+  buy_and_hold: { gain: string; pct: string | null; series: { date: string; pct: string | null }[] } | null;
+}
+export interface ReplaySides { CAD: ReplaySide; USD: ReplaySide }
 export interface ReplayTrade {
   id: number; date: string; time: string | null; ticker: string; currency: Currency; side: "BUY" | "SELL";
   shares: string; price: string; reason: string; pnl: string | null;

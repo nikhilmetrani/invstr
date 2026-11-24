@@ -92,6 +92,7 @@ from invstr.replays.common import (
     get_replay,
     utcnow,
 )
+from invstr.replays.sides import side_lines
 from invstr.strategies import get_strategy
 
 DEFAULT_DAYS, MAX_DAYS = 20, 60
@@ -560,7 +561,9 @@ def replay_result(s: Session, replay_id: int, *, full: bool = True) -> dict:
     (first snapshot to last), largest drop, win rate, average win/loss %, trades (buys) per
     replayed day, and per day its buys and P&L (CAD, the change in value). Decimals as
     strings. Without `full` (list rows) an investment replay leaves out its value line and
-    buy-and-hold's line, and buy-and-hold is only read back, never computed."""
+    buy-and-hold's line, and buy-and-hold is only read back, never computed. `full` adds the
+    returns by currency side (`sides`; a day replay's are computed on read, None while queued
+    or running)."""
     rep = get_replay(s, replay_id)
     if rep.kind == "INVESTING":
         from invstr.paper.replay import invest_result  # it imports the shared replay code
@@ -583,6 +586,7 @@ def replay_result(s: Session, replay_id: int, *, full: bool = True) -> dict:
     }
     if full:
         out["series"] = common.value_points(snaps, series)
+        out["sides"] = None if rep.status in common.BUSY else side_lines(s, rep)
     return out
 
 

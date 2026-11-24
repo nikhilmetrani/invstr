@@ -31,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import NamedTuple
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -40,6 +41,7 @@ from invstr.calendar import exchange_open, is_run_day, run_days
 from invstr.data.store import (
     HISTORY_DAYS,
     OVERLAP_DAYS,
+    FxResult,
     _ref,
     append_bars,
     ensure_bars,
@@ -60,6 +62,7 @@ from invstr.paper.stops import process_stops
 from invstr.paper.valuation import fx_on_or_before, snapshot
 from invstr.replays import common
 from invstr.replays.common import ALREADY_RUNNING, JobProgress, ReplayError, get_replay, utcnow
+from invstr.replays.sides import side_lines
 from invstr.strategies import get_strategy
 from invstr.strategy.rules import StrategyDef
 
@@ -76,7 +79,8 @@ RUN_BUSY = "daily run busy"
 HISTORY_SPAN, FX_SPAN, REPLAY_SPAN = (0, 30), (30, 35), (35, 100)
 STOCK_IDS = "replay_stock_ids"  # key in DayReplay.definition: the stocks chosen at start
 BUY_AND_HOLD = "replay_buy_and_hold"  # key in DayReplay.definition: stored once it finishes
-RESERVED = (STOCK_IDS, BUY_AND_HOLD)
+SIDES = "replay_sides"  # key in DayReplay.definition: returns by currency, stored with it
+RESERVED = (STOCK_IDS, BUY_AND_HOLD, SIDES)
 
 
 def _months_before(d: date, months: int) -> date:
@@ -391,24 +395,46 @@ def run_invest_replay(session_factory: Callable[[], Session], replay_id: int, *,
 # --- results ------------------------------------------------------------------------------
 
 
-def buy_and_hold(s: Session, rep: DayReplay, dates: list[date]) -> dict:
-    """The replay's starting cash (CAD at the first day's rate) spread evenly across its
-    stocks with a bar on the first day, at that close; valued on `dates` (CAD, stored close,
-    each day's rate; 0 before the first day). No fees, no dividends."""
-    empty = {"return_pct": None, "largest_drop_pct": None, "series": []}
+class BuyAndHoldHoldings(NamedTuple):
+    """Buy-and-hold's stocks: shares and first-day close per stock id, the USD ones, the
+    starting cash in CAD and the first day's rate."""
+
+    shares: dict[int, Decimal]
+    first: dict[int, Decimal]
+    usd: set[int]
+    total: Decimal
+    fx0: FxResult
+
+
+def buy_and_hold_holdings(s: Session, rep: DayReplay) -> BuyAndHoldHoldings | None:
+    """Buy-and-hold's shares: the starting cash (CAD at the first day's rate) spread evenly
+    across the replay's stocks with a bar on the first day, at that close. None without a
+    first-day rate or any such stock."""
     fx0 = fx_on_or_before(s, rep.start)
     ids = (rep.definition or {}).get(STOCK_IDS, [])
-    if fx0 is None or not ids or not dates:
-        return empty
+    if fx0 is None or not ids:
+        return None
     first = {sid: px(D(str(c))) for sid, c in s.execute(
         select(Bar.symbol_id, Bar.close).where(Bar.symbol_id.in_(ids), Bar.date == rep.start))}
     if not first:
-        return empty
+        return None
     usd = set(s.scalars(select(Symbol.id).where(Symbol.id.in_(first),
                                                 Symbol.currency == "USD")))
     total = (rep.cash_cad or Decimal(0)) + (rep.cash_usd or Decimal(0)) * fx0.rate
     per = total / len(first)
     shares = {sid: per / (c * (fx0.rate if sid in usd else 1)) for sid, c in first.items()}
+    return BuyAndHoldHoldings(shares, first, usd, total, fx0)
+
+
+def buy_and_hold(s: Session, rep: DayReplay, dates: list[date]) -> dict:
+    """The replay's starting cash (CAD at the first day's rate) spread evenly across its
+    stocks with a bar on the first day, at that close; valued on `dates` (CAD, stored close,
+    each day's rate; 0 before the first day). No fees, no dividends."""
+    empty = {"return_pct": None, "largest_drop_pct": None, "series": []}
+    held = buy_and_hold_holdings(s, rep)
+    if held is None or not dates:
+        return empty
+    shares, first, usd, total, fx0 = held
     last = dates[-1]
     closes: dict[date, list[tuple[int, Decimal]]] = defaultdict(list)
     for sid, d, c in s.execute(select(Bar.symbol_id, Bar.date, Bar.close).where(
@@ -438,18 +464,21 @@ def buy_and_hold(s: Session, rep: DayReplay, dates: list[date]) -> dict:
 
 
 def store_buy_and_hold(s: Session, rep: DayReplay) -> None:
-    """Compute buy-and-hold over the replay's snapshot days once, as it finishes (DONE, or
-    STOPPED with days replayed), and keep it in the definition. The caller commits."""
+    """Compute buy-and-hold and the returns by currency side over the replay's snapshot days
+    once, as it finishes (DONE, or STOPPED with days replayed), and keep them in the
+    definition. The caller commits."""
     dates = [d for d, _ in common.value_series(common.snapshots(s, rep.account_id))]
     if len(dates) < 2:
         return
-    rep.definition = {**rep.definition, BUY_AND_HOLD: buy_and_hold(s, rep, dates)}
+    rep.definition = {**rep.definition, BUY_AND_HOLD: buy_and_hold(s, rep, dates),
+                      SIDES: side_lines(s, rep)}
 
 
 def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
     """An investment replay's results: the common fields, buy-and-hold, and per month its
     buys and P&L (CAD, the change in value). `full` adds the value line and buy-and-hold's
-    line, computing buy-and-hold if it wasn't stored at the finish; without it (list rows)
+    line, and the returns by currency side (`sides`, None while queued or running), computing
+    buy-and-hold and the sides if they weren't stored at the finish; without it (list rows)
     only the stored buy-and-hold figures are given, None until the replay finishes."""
     snaps = common.snapshots(s, rep.account_id)
     series = common.value_series(snaps)
@@ -460,6 +489,10 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
                         else buy_and_hold(s, rep, [d for d, _ in series]))
     else:
         bh = None if stored is None else {k: v for k, v in stored.items() if k != "series"}
+    if full:
+        # computed on read for replays finished before sides were stored; never written here
+        sides = (None if rep.status in ("QUEUED", "RUNNING")
+                 else (rep.definition or {}).get(SIDES) or side_lines(s, rep))
     if full and bh and snaps:
         first = snaps[0].total_cad
         bh = {**bh, "series": [
@@ -487,6 +520,7 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
     }
     if full:
         out["series"] = common.value_points(snaps, series)
+        out["sides"] = sides
     return out
 
 
