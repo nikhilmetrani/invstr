@@ -9,6 +9,7 @@ import Activity from "./pages/Activity";
 import DayTrading, { DayRoot } from "./pages/DayTrading";
 import Home from "./pages/Home";
 import Import from "./pages/Import";
+import Replays from "./pages/Replays";
 import Strategies from "./pages/Strategies";
 import Settings from "./pages/Settings";
 import Watchlists from "./pages/Watchlists";
@@ -53,6 +54,8 @@ export default function App() {
       <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />
       <Route path="/watchlists" element={page(<Watchlists />)} />
       <Route path="/strategies" element={page(<Strategies />)} />
+      <Route path="/replays" element={page(<Replays />)} />
+      <Route path="/replays/:replayId" element={page(<Replays />)} />
       <Route path="/settings" element={page(<Settings />)} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

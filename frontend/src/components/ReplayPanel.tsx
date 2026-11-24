@@ -5,37 +5,14 @@ import CompareChart from "./CompareChart";
 import { day, gain, pctPoints, price, qty } from "../format";
 import { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
+import { BUSY, STATUS_TEXT, timing } from "./replays/replayText";
 
-const BUSY = new Set(["QUEUED", "RUNNING"]);
 const MAX_DAYS = 60;
 const MAX_MONTHS = 36;
 const STOCK_CHOICES: { value: ReplayStocks; label: string }[] = [
   { value: "STRATEGY", label: "The strategy's stocks" }, { value: "BROADER", label: "A broader list (S&P 500 + TSX 60)" },
 ];
 const dash = (v: string | null | undefined, f: (v: string) => string) => (v == null ? "—" : f(v));
-const STATUS_TEXT: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed", STOPPED: "Stopped" };
-
-/** The API's timestamps are UTC without a zone. */
-const utcMs = (iso: string) => Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);
-
-/** "under a minute", "4 min", "1 h 5 min". */
-export function duration(ms: number): string {
-  const min = Math.round(ms / 60000);
-  if (min < 1) return "under a minute";
-  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
-}
-
-/** Time running so far and, once the current step has counted something, its time left. */
-export function timing(r: ReplayRow, now: number): string {
-  const parts: string[] = [];
-  if (r.started_at) parts.push(`running for ${duration(now - utcMs(r.started_at))}`);
-  const { step_done: done, step_total: total, step_started_at: since } = r;
-  if (done && total && since && done < total) {
-    parts.push(`about ${duration(((now - utcMs(since)) / done) * (total - done))} left in this step`);
-  }
-  const text = parts.join(" · ");
-  return text && text[0].toUpperCase() + text.slice(1);
-}
 
 function Trades({ replayId, when, label }: { replayId: number; when: string; label: "day" | "month" }) {
   const q = useQuery({

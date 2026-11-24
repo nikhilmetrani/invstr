@@ -94,9 +94,9 @@ describe("Shell", () => {
     const side = screen.getByRole("navigation", { name: "Main" });
     const tabs = screen.getByRole("navigation", { name: "Tabs" });
     expect(within(side).getAllByRole("link").map((a) => a.textContent))
-      .toEqual(["Home", "Activity", "Watchlists", "Strategies", "Accounts", "Settings"]);
+      .toEqual(["Home", "Activity", "Watchlists", "Strategies", "Replays", "Accounts", "Settings"]);
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent))
-      .toEqual(["Home", "Activity", "Lists", "Strategies", "Accounts"]);
+      .toEqual(["Home", "Activity", "Lists", "Strategies", "Replays", "Accounts"]);
   });
 
   it("shows Day trading only when a DAY account exists", async () => {

@@ -72,6 +72,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
     { to: activity, label: "Activity", short: "Activity", end: true },
     { to: "/watchlists", label: "Watchlists", short: "Lists", end: false },
     { to: "/strategies", label: "Strategies", short: "Strategies", end: false },
+    { to: "/replays", label: "Replays", short: "Replays", end: false },
     ...(hasDay ? [{ to: "/day", label: "Day trading", short: "Day", end: false }] : []),
     { to: "/accounts", label: "Accounts", short: "Accounts", end: false },
     // Settings lives in the Accounts page header on phones.
