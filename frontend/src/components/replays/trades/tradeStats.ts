@@ -3,6 +3,7 @@ import type { ReplayPosition } from "../../../api";
 export type Seg = "ALL" | "WIN" | "LOSS" | "OPEN";
 export interface Filter { seg: Seg; symbolId: number | null }
 
+const cents = (n: number) => Math.round(n * 100) / 100;
 const result = (p: ReplayPosition) => Number(p.result_cad ?? 0);
 const isClosed = (p: ReplayPosition) => !p.open && p.result_cad != null;
 const isWin = (p: ReplayPosition) => isClosed(p) && result(p) > 0;
@@ -40,7 +41,7 @@ export function byStock(rows: ReplayPosition[]): { symbolId: number; ticker: str
   const m = new Map<number, { symbolId: number; ticker: string; resultCad: number }>();
   for (const p of rows) {
     const e = m.get(p.symbol_id) ?? { symbolId: p.symbol_id, ticker: p.ticker, resultCad: 0 };
-    e.resultCad += result(p);
+    e.resultCad = cents(e.resultCad + result(p));
     m.set(p.symbol_id, e);
   }
   return [...m.values()].sort((a, b) => b.resultCad - a.resultCad);
@@ -57,5 +58,5 @@ export function groups(rows: ReplayPosition[]): { key: string; rows: ReplayPosit
     m.set(p.group, [...(m.get(p.group) ?? []), p]);
   }
   return [...m.entries()].sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, rs]) => ({ key, rows: rs, resultCad: rs.reduce((s, p) => s + result(p), 0) }));
+    .map(([key, rs]) => ({ key, rows: rs, resultCad: cents(rs.reduce((s, p) => s + result(p), 0)) }));
 }

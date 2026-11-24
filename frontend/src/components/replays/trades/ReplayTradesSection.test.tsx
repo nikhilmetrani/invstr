@@ -115,4 +115,22 @@ describe("ReplayTradesSection", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(calls).toHaveLength(0);
   });
+
+  it("table bars sit either side of the centre and keep their scale when filtered", async () => {
+    setup(base);
+    await openTable();
+    const bars = () => [...document.querySelectorAll(".tr-table .tr-bar")] as HTMLElement[];
+    const win = bars().find((b) => b.style.width === "50%");
+    expect(win).toHaveClass("pos");
+    const loss = bars().find((b) => b.classList.contains("neg"));
+    expect(loss?.style.width).toBe("20%");
+    await userEvent.click(screen.getByRole("button", { name: "Losers 2" }));
+    expect(bars().find((b) => b.classList.contains("neg"))?.style.width).toBe("20%");
+  });
+
+  it("best trade shows bought and sold dates", async () => {
+    setup(base);
+    const list = await screen.findByRole("list", { name: "Best trades" });
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Mon 4 May 2026 → Sun 10 May 2026");
+  });
 });

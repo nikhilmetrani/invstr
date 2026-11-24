@@ -19,7 +19,7 @@ function Best({ title, rows }: { title: string; rows: ReplayPosition[] }) {
         <ul className="plain small tr-best" aria-label={title}>
           {rows.map((p) => (
             <li key={p.position_id}>
-              <b>{p.ticker}</b> <span className="muted">{day(p.bought_date)}</span>
+              <b>{p.ticker}</b> <span className="muted">{day(p.bought_date)} → {p.sold_date ? day(p.sold_date) : "open"}</span>
               {p.exit === "STOP" && <span className="tr-pill dn">Stop</span>}
               <span className={`tr-best-val ${tone(Number(p.result_cad))}`}>{gain(p.result_cad ?? "0", "CAD")}{p.result_pct != null && ` (${pctPoints(p.result_pct)})`}</span>
             </li>

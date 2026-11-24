@@ -406,3 +406,4 @@ td.wrap { white-space: normal; min-width: 180px; }
 .tr-rbar { display: block; height: 8px; border-radius: 2px; }
 .tr-rbar.pos { background: var(--up); } .tr-rbar.neg { background: var(--dn); }
 .tr-rbar.faint { opacity: .35; }
+.tr-bar.faint { opacity: .35; }

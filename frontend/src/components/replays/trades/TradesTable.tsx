@@ -30,7 +30,10 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
         {r == null ? "—" : <>{gain(p.result_cad as string, "CAD")}{p.result_pct != null && <span className="muted"> {pctPoints(p.result_pct)}</span>}</>}
       </td>
       <td className="tr-barcell" aria-hidden="true">
-        {r != null && <span className={`tr-rbar ${r < 0 ? "neg" : "pos"}${p.open ? " faint" : ""}`} style={{ width: `${(Math.abs(r) / max) * 100}%` }} />}
+        <span className="tr-axis">
+          <span className="tr-zero" />
+          {r != null && <span className={`tr-bar ${r < 0 ? "neg" : "pos"}${p.open ? " faint" : ""}`} style={{ width: `${(Math.abs(r) / max) * 50}%` }} />}
+        </span>
       </td>
       <td>{p.exit === "OPEN" ? "—" : <span className={`tr-pill${p.exit === "STOP" ? " dn" : ""}`}>{sentence(p.exit)}</span>}</td>
     </tr>
@@ -43,7 +46,7 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
   const [sort, setSort] = useState<{ col: Col; asc: boolean } | null>(null);
   const c = counts(rows);
   const shown = applyFilter(rows, filter);
-  const max = Math.max(1, ...shown.map((p) => Math.abs(Number(p.result_cad ?? 0))));
+  const max = Math.max(1, ...rows.map((p) => Math.abs(Number(p.result_cad ?? 0))));
   const stocks = [...new Map(rows.map((p) => [p.symbol_id, p.ticker])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const segs: [Seg, string][] = [["ALL", `All ${c.all}`], ["WIN", `Winners ${c.win}`], ["LOSS", `Losers ${c.loss}`], ["OPEN", `Still open ${c.open}`]];
 

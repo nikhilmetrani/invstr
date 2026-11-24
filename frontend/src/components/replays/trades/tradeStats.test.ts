@@ -51,4 +51,9 @@ describe("tradeStats", () => {
     expect(worst[0].result_cad).toBe("-20");
     expect(best.concat(worst).some((p) => p.open)).toBe(false);
   });
+  it("sums are rounded to cents", () => {
+    const f = [pos({ result_cad: "0.1" }), pos({ result_cad: "0.2" })];
+    expect(groups(f)[0].resultCad).toBe(0.3);
+    expect(byStock(f)[0].resultCad).toBe(0.3);
+  });
 });
