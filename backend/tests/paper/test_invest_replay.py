@@ -241,6 +241,22 @@ def test_buy_and_hold_is_stored_at_the_finish_and_list_rows_stay_light(sf, monke
     assert calls == []  # read back, never recomputed
 
 
+def test_running_replay_detail_does_not_compute_buy_and_hold(sf, monkeypatch):
+    from invstr.services.replays import replay_detail
+    st_id = setup(sf)
+    rep_id = run(sf, st_id)
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        rep.status = "RUNNING"
+        rep.definition = {k: v for k, v in rep.definition.items() if k != invest.BUY_AND_HOLD}
+        s.commit()
+    calls = []
+    monkeypatch.setattr(invest, "buy_and_hold", lambda *a: calls.append(1))
+    with sf() as s:
+        assert replay_detail(s, rep_id)["buy_and_hold"] is None
+    assert calls == []
+
+
 def test_buy_and_hold_is_stored_when_stopped_with_days(sf, monkeypatch):
     st_id = setup(sf)
     real, n = invest.fill_orders_for, []

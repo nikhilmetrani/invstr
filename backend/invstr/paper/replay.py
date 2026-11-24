@@ -455,7 +455,9 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
     series = common.value_series(snaps)
     stored = (rep.definition or {}).get(BUY_AND_HOLD)
     if full:
-        bh = stored or buy_and_hold(s, rep, [d for d, _ in series])
+        # A queued or running replay is polled every 2 s: don't recompute until it has finished.
+        bh = stored or (None if rep.status in ("QUEUED", "RUNNING")
+                        else buy_and_hold(s, rep, [d for d, _ in series]))
     else:
         bh = None if stored is None else {k: v for k, v in stored.items() if k != "series"}
     if full and bh and snaps:

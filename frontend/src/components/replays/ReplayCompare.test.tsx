@@ -75,6 +75,27 @@ describe("ReplayCompare", () => {
     expect(within(table).getByRole("row", { name: /^Risk per trade/ })).not.toHaveClass("diff");
   });
 
+  it("different stocks give each run its own buy-and-hold", async () => {
+    const bhB = { ...base.buy_and_hold, return_pct: "3.0", largest_drop_pct: "-9.0" };
+    setup([a, { ...b, stock_count: 20, buy_and_hold: bhB }]);
+    await screen.findAllByText("+8.2%");
+    const cols = within(screen.getByRole("table", { name: "Measures" })).getAllByRole("columnheader").map((c) => c.textContent);
+    expect(cols).toEqual(["Golden cross", "EMA crossover", "Buy-and-hold (Golden cross)", "Buy-and-hold (EMA crossover)"]);
+    const ret = within(screen.getByRole("table", { name: "Measures" })).getByRole("row", { name: /^Return/ });
+    expect(ret).toHaveTextContent("+11.0%");
+    expect(ret).toHaveTextContent("+3.0%");
+    expect(screen.getByText("Buy-and-hold (EMA crossover)", { selector: ".small" })).toBeInTheDocument();
+    expect(screen.getByText("Buy-and-hold (Golden cross)", { selector: ".small" })).toBeInTheDocument();
+  });
+
+  it("a run without settings does not misalign the settings table", async () => {
+    setup([{ ...a, settings: null }, b]);
+    await screen.findAllByText("+12.4%");
+    const row = within(screen.getByRole("table", { name: "Settings" })).getByRole("row", { name: /^Stop/ });
+    const cells = within(row).getAllByRole("cell").map((c) => c.textContent);
+    expect(cells).toEqual(["—", "10%"]);
+  });
+
   it("Clear empties the selection", async () => {
     const onClear = setup([a, b]);
     await userEvent.click(await screen.findByRole("button", { name: "Clear" }));

@@ -39,7 +39,7 @@ export function periodLine(r: ReplayRow): string {
     ? `${r.months} ${r.months === 1 ? "month" : "months"}`
     : `${r.days_requested} ${r.days_requested === 1 ? "day" : "days"}`;
   const stocks = r.stocks === "BROADER" ? (r.kind === "DAY" ? "scan" : "broader list") : "strategy's stocks";
-  const tail = r.status === "DONE" ? shortDate(r.end) : (STATUS_TEXT[r.status] ?? r.status);
+  const tail = r.status === "DONE" ? shortDate(r.started_at ?? r.start) : (STATUS_TEXT[r.status] ?? r.status);
   return `${length} · ${stocks} · ${tail}`;
 }
 
@@ -70,7 +70,7 @@ export function measureRows(r: ReplayRow): [string, string][] {
 export function settingRows(r: ReplayRow): [string, string][] {
   const s = r.settings;
   const rows: [string, string][] = [["Stocks", stocksText(r)]];
-  if (r.kind === "INVESTING") rows.push(["Starting cash", `C$${Number(r.cash_cad).toLocaleString("en-US")} + US$${Number(r.cash_usd).toLocaleString("en-US")}`]);
+  rows.push(["Starting cash", `${money(r.cash_cad, "CAD")} + ${money(r.cash_usd, "USD")}`]);
   if (s) {
     rows.push(["Risk per trade", `${s.risk_pct}%`], ["Stop", `${s.stop_pct}%`], ["Commission", price(s.commission_per_trade)],
       ["FX fee", s.fx_fee_kind === "PCT" ? `${s.fx_fee_value}%` : `${price(s.fx_fee_value)} per conversion`]);

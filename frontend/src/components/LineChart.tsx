@@ -71,10 +71,10 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
   }, []);
 
   const shown = lines.filter((l) => !hidden.has(l.id) && l.points.length > 0);
-  const total = lines.reduce((n, l) => n + l.points.length, 0);
+  const longest = Math.max(0, ...lines.map((l) => l.points.length));
   const xs = [...new Set(shown.flatMap((l) => l.points.map((p) => p.x)))].sort((a, b) => a - b);
 
-  if (total < 2) return <p className="muted">{empty}</p>;
+  if (longest < 2) return <p className="muted">{empty}</p>;
 
   const showLegend = legend ?? lines.length > 1;
   const x0 = xs[0] ?? 0;
@@ -115,7 +115,7 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
   return (
     <div className="lchart" ref={box}>
       <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={label} tabIndex={0}
-        onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={() => setCursor(null)} onKeyDown={onKey}>
+        onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={(e) => { if (e.pointerType === "mouse") setCursor(null); }} onKeyDown={onKey}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={PAD_L} x2={width - PAD_R} y1={sy(t)} y2={sy(t)} stroke="var(--line)" strokeWidth={1} />

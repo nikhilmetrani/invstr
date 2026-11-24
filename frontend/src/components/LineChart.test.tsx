@@ -52,6 +52,13 @@ describe("LineChart", () => {
     expect(screen.getByText("Day 0")).toBeInTheDocument();
   });
 
+  it("two one-point lines are still an empty graph", () => {
+    const a: ChartLine = { ...A, points: [A.points[0]] };
+    const b: ChartLine = { ...A, id: "b", points: [A.points[0]] };
+    render(<LineChart lines={[a, b]} xKind="date" yFormat={fmt} label="chart" />);
+    expect(screen.getByText("Not enough days to draw a graph.")).toBeInTheDocument();
+  });
+
   it("empty state", () => {
     const one: ChartLine = { ...A, points: [A.points[0]] };
     const { container } = render(<LineChart lines={[one]} xKind="date" yFormat={fmt} label="chart" />);

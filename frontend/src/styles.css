@@ -7,7 +7,7 @@ body {
 }
 a { color: inherit; }
 h2 { font-size: 18px; margin: 16px 0 8px; } h3 { font-size: 15px; margin: 22px 0 6px; }
-.muted { color: var(--mute); } .small { font-size: 12px; } .error { color: var(--dn); }
+.muted { color: var(--mute); } .warn { color: var(--warn); } .small { font-size: 12px; } .error { color: var(--dn); }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -279,12 +279,6 @@ a.ghost.phone-only { display: inline-flex; }
 .builder h4 { margin: 16px 0 4px; font-size: 13px; }
 .builder .chk { display: block; margin: 4px 0; }
 
-.cmp-chart svg { width: 100%; height: 150px; display: block; }
-.cmp-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 12px; }
-.cmp-legend button { background: none; border: 0; padding: 2px 0; font-size: 12px; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
-.cmp-legend button.off { color: var(--mute); text-decoration: line-through; }
-.cmp-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.cmp-legend button.off i { opacity: .35; }
 .cmp-table-wrap { overflow-x: auto; }
 .cmp-table { font-size: 12px; }
 .cmp-table th { text-align: left; font-weight: 500; color: var(--mute); padding: 4px 10px 4px 0; white-space: nowrap; }

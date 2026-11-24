@@ -53,7 +53,7 @@ describe("Replays page", () => {
     expect(await screen.findByText("EMA crossover 12/26")).toBeInTheDocument();
     expect(screen.getByText("Morning gap")).toBeInTheDocument();
     expect(screen.getByText("Golden cross 50/200")).toBeInTheDocument();
-    expect(screen.getAllByText("6 months · broader list · Nov 24")).toHaveLength(2);
+    expect(screen.getAllByText("6 months · broader list · May 24")).toHaveLength(2);
     expect(screen.getByText("10 days · scan · Stopped")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Day trading" }));
     const list = screen.getByRole("list", { name: "Replays" });
@@ -128,6 +128,30 @@ describe("Replays page", () => {
     expect(await screen.findByRole("heading", { name: "New replay" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
     expect(screen.getByLabelText("Strategy")).toHaveValue("3");
+  });
+
+  it("the list shows the day the run was started", async () => {
+    setup([{ ...golden, started_at: "2026-11-24T10:00:00" }, { ...ema, start: "2026-03-02" }], "/replays/1");
+    expect(await screen.findByText("6 months · broader list · Nov 24")).toBeInTheDocument();
+    expect(screen.getByText("6 months · broader list · Mar 2")).toBeInTheDocument();
+  });
+
+  it("ticking a row while the form is open shows the compare pane instead", async () => {
+    setup([golden, ema], "/replays?new=1&strategy=3");
+    await screen.findByRole("heading", { name: "New replay" });
+    await userEvent.click(screen.getByRole("checkbox", { name: /Golden cross/ }));
+    expect(screen.getByTestId("where")).not.toHaveTextContent("new=1");
+    expect(screen.queryByRole("heading", { name: "New replay" })).toBeNull();
+    expect(await screen.findByText("Tick another replay to compare.")).toBeInTheDocument();
+  });
+
+  it("the open row is not highlighted while the form shows", async () => {
+    setup([golden, ema], "/replays/1");
+    await screen.findByRole("heading", { name: "Golden cross 50/200" });
+    await userEvent.click(screen.getAllByRole("button", { name: "+ New replay" })[0]);
+    await screen.findByRole("heading", { name: "New replay" });
+    const list = screen.getByRole("list", { name: "Replays" });
+    expect(list.querySelector(".rp-row.on")).toBeNull();
   });
 
   it("Cancel drops ?new", async () => {

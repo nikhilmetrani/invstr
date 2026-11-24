@@ -29,7 +29,7 @@ function Graph({ r }: { r: ReplayRow }) {
   });
   const lines: ChartLine[] = [{ id: "run", label: "Replay", color: "var(--series-1)", points: pts(r.series) }];
   if (invest && r.buy_and_hold?.series) {
-    lines.push({ id: "bh", label: "Buy and hold", color: "var(--mute)", dashed: true, points: pts(r.buy_and_hold.series) });
+    lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: pts(r.buy_and_hold.series) });
   }
   return (
     <>
@@ -42,9 +42,10 @@ function Graph({ r }: { r: ReplayRow }) {
 }
 
 export function Rules({ r }: { r: ReplayRow }) {
-  const dayStrategies = useQuery({ queryKey: ["strategies", "day"], queryFn: () => getDayStrategies(true), enabled: r.kind === "DAY" });
+  const dayActive = useQuery({ queryKey: ["strategies", "day", "active"], queryFn: () => getDayStrategies(false), enabled: r.kind === "DAY" });
+  const dayArchived = useQuery({ queryKey: ["strategies", "day", "archived"], queryFn: () => getDayStrategies(true), enabled: r.kind === "DAY" });
   if (r.kind === "INVESTING") return <>{r.rules ? describeStrategy(r.rules as unknown as StrategyDef) : "—"}</>;
-  const s = (dayStrategies.data ?? []).find((d) => d.id === r.strategy_id);
+  const s = [...(dayActive.data ?? []), ...(dayArchived.data ?? [])].find((d) => d.id === r.strategy_id);
   return <>{s ? describeDayStrategy(s.definition) : "—"}</>;
 }
 
@@ -115,7 +116,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
         <>
           <div style={{ display: "flex", gap: 32, flexWrap: "wrap", margin: "8px 0" }}>
             <div><div className={`big ${tone(r.return_pct)}`}>{dash(r.return_pct, pctPoints)}</div><div className="small muted">Replay return</div></div>
-            {invest && <div><div className="big">{dash(bh?.return_pct, pctPoints)}</div><div className="small muted">Buy and hold</div></div>}
+            {invest && <div><div className="big">{dash(bh?.return_pct, pctPoints)}</div><div className="small muted">Buy-and-hold</div></div>}
           </div>
           <Graph key={r.id} r={r} />
           <h3>Measures</h3>
@@ -126,6 +127,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       <Settings r={r} />
       {hasResult && (<><h3>{invest ? "By month" : "By day"}</h3><ReplayTrades r={r} /></>)}
       {r.source_note && <p className="note">{r.source_note}</p>}
+      {invest && r.stocks === "BROADER" && <p className="note">The broader list is today's index members, so it still favours stocks that survived.</p>}
       {hasResult && <p className="note">Estimate.{invest && " Dividends are left out of both sides."}</p>}
       {r.strategy === null && <p className="note">The strategy was deleted.</p>}
       {r.rules_changed && <p className="note">The strategy's rules changed since this run; Run again uses the current rules.</p>}

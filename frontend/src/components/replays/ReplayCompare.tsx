@@ -4,7 +4,7 @@ import { getReplay, type ReplayRow } from "../../api";
 import { cadWhole, pctPoints } from "../../format";
 import LineChart from "../LineChart";
 import { Rules } from "./ReplayRun";
-import { differences, samePeriod, toLines } from "./compare";
+import { differences, samePeriod, sharedBuyAndHold, toLines } from "./compare";
 import { BUSY, dash, measureRows, settingRows, tone } from "./replayText";
 
 type Measure = "pct" | "cad";
@@ -29,24 +29,25 @@ const swatch = (i: number) => <span className="rp-swatch" aria-hidden="true" sty
 function Measures({ runs }: { runs: ReplayRow[] }) {
   const invest = runs.every((r) => r.kind === "INVESTING");
   const cols = runs.map(measureRows);
-  const bh = invest ? runs[0] : null;
-  const bhValue = (label: string) => {
-    if (label === "Return") return dash(bh?.buy_and_hold?.return_pct, pctPoints);
-    if (label === "Largest drop") return dash(bh?.buy_and_hold?.largest_drop_pct, pctPoints);
+  const shared = sharedBuyAndHold(runs);
+  const bhRuns = !invest ? [] : shared ? [runs[0]] : runs;
+  const bhValue = (label: string, r: ReplayRow) => {
+    if (label === "Return") return dash(r.buy_and_hold?.return_pct, pctPoints);
+    if (label === "Largest drop") return dash(r.buy_and_hold?.largest_drop_pct, pctPoints);
     return "—";
   };
   return (
     <div className="cmp-table-wrap">
       <table className="cmp-table" aria-label="Measures">
         <thead>
-          <tr><td />{runs.map((r, i) => <th key={r.id} scope="col">{swatch(i)}{name(r)}</th>)}{invest && <th scope="col">Buy-and-hold</th>}</tr>
+          <tr><td />{runs.map((r, i) => <th key={r.id} scope="col">{swatch(i)}{name(r)}</th>)}{bhRuns.map((r) => <th key={`bh-${r.id}`} scope="col">{shared ? "Buy-and-hold" : `Buy-and-hold (${name(r)})`}</th>)}</tr>
         </thead>
         <tbody>
           {cols[0].map(([label], row) => (
             <tr key={label}>
               <th scope="row">{label}</th>
               {cols.map((c, i) => <td key={runs[i].id}>{c[row][1]}</td>)}
-              {invest && <td>{bhValue(label)}</td>}
+              {bhRuns.map((r) => <td key={`bh-${r.id}`}>{bhValue(label, r)}</td>)}
             </tr>
           ))}
         </tbody>
@@ -59,7 +60,8 @@ const rulesKey = (r: ReplayRow) => (r.kind === "INVESTING" ? JSON.stringify(r.ru
 
 function Settings({ runs }: { runs: ReplayRow[] }) {
   const cols = runs.map(settingRows);
-  const rows = cols[0].map(([label], i) => ({ label, cells: cols.map((c) => c[i]?.[1] ?? "—"), node: false }));
+  const labels = [...new Set(cols.flatMap((c) => c.map(([label]) => label)))];
+  const rows = labels.map((label) => ({ label, cells: cols.map((c) => c.find(([l]) => l === label)?.[1] ?? "—"), node: false }));
   rows.push({ label: "Rules", cells: runs.map(rulesKey), node: true });
   return (
     <div className="cmp-table-wrap">
@@ -124,12 +126,12 @@ export default function ReplayCompare({ ids, onClear }: Props) {
                   <div className="small muted">{swatch(i)}{name(r)}</div>
                 </div>
               ))}
-              {runs[0].kind === "INVESTING" && (
-                <div>
-                  <div className="big">{dash(runs[0].buy_and_hold?.return_pct, pctPoints)}</div>
-                  <div className="small muted">Buy-and-hold</div>
+              {runs[0].kind === "INVESTING" && (sharedBuyAndHold(runs) ? [runs[0]] : runs).map((r) => (
+                <div key={`bh-${r.id}`}>
+                  <div className="big">{dash(r.buy_and_hold?.return_pct, pctPoints)}</div>
+                  <div className="small muted">{sharedBuyAndHold(runs) ? "Buy-and-hold" : `Buy-and-hold (${name(r)})`}</div>
                 </div>
-              )}
+              ))}
             </div>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <Switch<Measure> label="Graph shows" value={measure} onChange={setMeasure} disabled={cashDiffers ? "cad" : undefined}

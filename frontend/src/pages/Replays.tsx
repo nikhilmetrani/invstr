@@ -50,6 +50,7 @@ export default function Replays() {
 
   const open = (id: number) => { setTicked([]); setNote(null); navigate(`/replays/${id}`); };
   const tick = (id: number) => {
+    if (isNew) setSearch({});
     const row = rows.find((r) => r.id === id);
     if (!row) return;
     const next = tickRow(ticked, row, rows);
@@ -94,7 +95,7 @@ export default function Replays() {
               <div className="rp-list">
                 <p className="small muted rp-count">{shown.length} {shown.length === 1 ? "replay" : "replays"} · tick two or more to compare</p>
                 {note && <p className="small warn" role="status">{note}</p>}
-                <ReplayList rows={shown} openId={openId} ticked={ticked} onOpen={open} onTick={tick}
+                <ReplayList rows={shown} openId={isNew ? null : openId} ticked={ticked} onOpen={open} onTick={tick}
                   onStop={(id) => stop.mutate(id)} stopping={stop.isPending} />
               </div>
               <div className="rp-pane">

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ReplayRun from "./ReplayRun";
@@ -61,7 +61,9 @@ describe("ReplayRun", () => {
     expect(screen.getByRole("rowheader", { name: "End value" })).toBeInTheDocument();
     expect(screen.getByRole("rowheader", { name: "Trades a month" })).toBeInTheDocument();
     expect(screen.getByText("Broader list · 521", { selector: "td" })).toBeInTheDocument();
-    expect(screen.getByText("C$25,000 + US$25,000")).toBeInTheDocument();
+    expect(screen.getByText("$25,000 CAD + $25,000 USD")).toBeInTheDocument();
+    expect(screen.getByText("Buy-and-hold", { selector: ".small" })).toBeInTheDocument();
+    expect(screen.getByText("The broader list is today's index members, so it still favours stocks that survived.")).toBeInTheDocument();
     expect(screen.getByText(/Dividends are left out of both sides/)).toBeInTheDocument();
   });
 
@@ -121,6 +123,21 @@ describe("ReplayRun", () => {
     expect(await screen.findByRole("rowheader", { name: "Trades a day" })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Trades on 2026-11-03" }));
     expect(await screen.findByText(/Bought AMD 10 at \$152.10 USD/)).toBeInTheDocument();
+  });
+
+  it("day run shows the rules of an active strategy and the starting cash", async () => {
+    const def = {
+      markets: ["US"], use_scan: false, top_n: 5, bar_minutes: 1, entry_from: "09:45", entry_until: "11:00",
+      buy_all: [{ left: { kind: "indicator", indicator: "close", params: {} }, op: "above", right: { kind: "indicator", indicator: "vwap", params: {} } }],
+      sell_any: [], stop: { kind: "PCT", pct: 1 }, target: { kind: "PCT", pct: 2 },
+    };
+    const row = { id: dayRun.strategy_id, name: "Morning gap", kind: "DAY", archived: false, definition: def };
+    setup([dayRun], (url) => {
+      if (url === "/api/strategies?archived=false&kind=DAY") return new Response(JSON.stringify([row]), { status: 200 });
+    });
+    const table = await screen.findByRole("table", { name: "Settings" });
+    expect(await within(table).findByText(/Close > VWAP/)).toBeInTheDocument();
+    expect(within(table).getByText("$25,000 CAD + $25,000 USD")).toBeInTheDocument();
   });
 
   it("failed run shows the error", async () => {
