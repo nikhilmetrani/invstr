@@ -42,7 +42,7 @@ def trade_signals(s: Session, d: date, *, account_id: int, signals: list[Signal]
     def place(req: OrderRequest, label: str) -> None:
         sym = s.get(Symbol, req.symbol_id)
         try:  # place_order raises before it adds anything, so a refusal leaves no trace
-            place_order(s, req, account_id=account_id, now=now)
+            place_order(s, req, account_id=account_id, now=now, allow_replay=True)
         except (ValueError, DuplicateOrder) as e:
             notes.append(f"auto ({name}): skipped {sym.ticker if sym else req.symbol_id} {label}: {e}")
 

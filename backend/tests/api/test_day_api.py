@@ -469,3 +469,15 @@ def test_deleting_a_day_account_waits_for_the_live_loop(client):
     assert (r.status_code, r.json()["detail"]) == (
         409, "the day-trading loop is processing a minute, try again shortly")
     assert client.delete(f"/api/accounts/{acc}").status_code == 204
+
+
+def test_owner_order_route_refuses_a_replay_account(client):
+    with db(client) as s:
+        from invstr.accounts import create_account
+        acc = create_account(s, "Replay", kind="REPLAY")
+        s.commit()
+        aid = acc.id
+    sym = stock(client)
+    r = client.post(f"/api/accounts/{aid}/orders", json={
+        "side": "BUY", "symbol_id": sym, "order_type": "MARKET", "tif": "DAY", "shares": "1"})
+    assert r.status_code == 422, r.text

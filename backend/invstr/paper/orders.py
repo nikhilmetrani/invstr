@@ -161,9 +161,21 @@ def _default_stop_pct(s: Session, sig: Signal | None, account_stop_pct: Decimal)
     return strategy_stop_pct(s, sig.strategy_id)
 
 
-def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime) -> Order:
-    """Record a PENDING order to fill from the next session's bar. Only flushes."""
-    if get_account(s, account_id).kind == "DAY":
+def _investing_replay_account(s: Session, account_id: int) -> bool:
+    from invstr.models import DayReplay
+    return s.scalar(select(DayReplay.id).where(
+        DayReplay.account_id == account_id, DayReplay.kind == "INVESTING").limit(1)) is not None
+
+
+def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime,
+                allow_replay: bool = False) -> Order:
+    """Record a PENDING order to fill from the next session's bar. Only flushes.
+
+    Only INVESTING accounts; `allow_replay` (the replay's own trading) also lets in the
+    REPLAY account of an investment replay, never a day replay's."""
+    kind = get_account(s, account_id).kind
+    if kind != "INVESTING" and not (
+            allow_replay and kind == "REPLAY" and _investing_replay_account(s, account_id)):
         raise ValueError("day-trading accounts use bracket orders")
     settings = account_settings(s, account_id)
     sym = s.get(Symbol, req.symbol_id)
