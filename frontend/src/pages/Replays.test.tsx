@@ -100,4 +100,24 @@ describe("Replays page", () => {
     setup([{ ...golden, strategy: null }], "/replays/1");
     expect(await screen.findByText("Deleted strategy")).toBeInTheDocument();
   });
+
+  it("ticking two rows compares them; clicking a name clears the ticks and opens that run", async () => {
+    setup([golden, ema, { ...golden, id: 5, strategy: "Breakout" }], "/replays/1");
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Golden cross/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /EMA crossover/ }));
+    expect(await screen.findByRole("heading", { name: "Comparing 2 replays" })).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Breakout"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/replays/5");
+    expect(screen.queryByRole("heading", { name: "Comparing 2 replays" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /Golden cross/ })).not.toBeChecked();
+  });
+
+  it("changing tab clears the ticks", async () => {
+    setup([golden, ema], "/replays/1");
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Golden cross/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /EMA crossover/ }));
+    await screen.findByRole("heading", { name: "Comparing 2 replays" });
+    await userEvent.click(screen.getByRole("button", { name: "Day trading" }));
+    expect(screen.queryByRole("heading", { name: "Comparing 2 replays" })).toBeNull();
+  });
 });

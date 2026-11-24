@@ -1,23 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, deleteReplay, getDayStrategies, getReplay, type ReplayPoint, type ReplayRow, type StrategyDef } from "../../api";
-import { cadWhole, day, money, pctPoints, price } from "../../format";
+import { cadWhole, day, pctPoints } from "../../format";
 import { describeDayStrategy } from "../../dayStrategyText";
 import { describeStrategy } from "../../strategyText";
 import Icon from "../Icon";
 import LineChart, { type ChartLine } from "../LineChart";
 import ReplayTrades from "./ReplayTrades";
-import { BUSY, duration, STATUS_TEXT, timing, utcMs } from "./replayText";
+import { BUSY, dash, duration, measureRows, settingRows, STATUS_TEXT, stocksText, timing, tone, utcMs } from "./replayText";
 
-const dash = (v: string | null | undefined, f: (v: string) => string) => (v == null ? "—" : f(v));
-const whole = (v: string) => `${Math.round(Number(v))}%`;
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
-const tone = (v: string | null) => (v == null ? "" : Number(v) < 0 ? "dn" : "up");
-
-function stocksText(r: ReplayRow): string {
-  const list = r.stocks === "BROADER" ? (r.kind === "DAY" ? "Morning scan" : "Broader list") : "Strategy's stocks";
-  return r.stock_count != null ? `${list} · ${r.stock_count}` : list;
-}
 
 function Mode({ mode, onMode }: { mode: "pct" | "cad"; onMode(m: "pct" | "cad"): void }) {
   return (
@@ -49,7 +41,7 @@ function Graph({ r }: { r: ReplayRow }) {
   );
 }
 
-function Rules({ r }: { r: ReplayRow }) {
+export function Rules({ r }: { r: ReplayRow }) {
   const dayStrategies = useQuery({ queryKey: ["strategies", "day"], queryFn: () => getDayStrategies(true), enabled: r.kind === "DAY" });
   if (r.kind === "INVESTING") return <>{r.rules ? describeStrategy(r.rules as unknown as StrategyDef) : "—"}</>;
   const s = (dayStrategies.data ?? []).find((d) => d.id === r.strategy_id);
@@ -57,33 +49,15 @@ function Rules({ r }: { r: ReplayRow }) {
 }
 
 function Measures({ r }: { r: ReplayRow }) {
-  const invest = r.kind === "INVESTING";
-  const rows: [string, string][] = [
-    ["Return", dash(r.return_pct, pctPoints)],
-    ["Largest drop", dash(r.largest_drop_pct, pctPoints)],
-    ["Win rate", dash(r.win_rate, whole)],
-    ["Average win", dash(r.avg_win_pct, pctPoints)],
-    ["Average loss", dash(r.avg_loss_pct, pctPoints)],
-    ["Closed trades", String(r.closed_trades)],
-    ["End value", dash(r.end_value_cad, (v) => money(v, "CAD"))],
-    invest ? ["Trades a month", dash(r.trades_per_month, (v) => v)] : ["Trades a day", dash(r.trades_per_day, (v) => v)],
-  ];
   return (
     <table className="cmp-table" aria-label="Measures">
-      <tbody>{rows.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody>
+      <tbody>{measureRows(r).map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody>
     </table>
   );
 }
 
 function Settings({ r }: { r: ReplayRow }) {
-  const s = r.settings;
-  const rows: [string, React.ReactNode][] = [["Stocks", stocksText(r)]];
-  if (r.kind === "INVESTING") rows.push(["Starting cash", `C$${Number(r.cash_cad).toLocaleString("en-US")} + US$${Number(r.cash_usd).toLocaleString("en-US")}`]);
-  if (s) {
-    rows.push(["Risk per trade", `${s.risk_pct}%`], ["Stop", `${s.stop_pct}%`], ["Commission", price(s.commission_per_trade)],
-      ["FX fee", s.fx_fee_kind === "PCT" ? `${s.fx_fee_value}%` : `${price(s.fx_fee_value)} per conversion`]);
-  }
-  rows.push(["Rules", <Rules key="rules" r={r} />]);
+  const rows: [string, React.ReactNode][] = [...settingRows(r), ["Rules", <Rules key="rules" r={r} />]];
   if (r.started_at && r.finished_at) rows.push(["Took", duration(utcMs(r.finished_at) - utcMs(r.started_at))]);
   return (
     <table className="cmp-table" aria-label="Settings">

@@ -385,3 +385,5 @@ td.wrap { white-space: normal; min-width: 180px; }
   .rp-cols.has-pane .rp-list, .rp-cols:not(.has-pane) .rp-pane { display: none; }
   .rp-back { display: inline-block; margin-bottom: 10px; }
 }
+.cmp-table tr.diff th, .cmp-table tr.diff td { background: var(--soft); }
+.rp-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
