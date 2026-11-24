@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from invstr.accounts import get_account
 from invstr.calendar import RUN_TIME, TORONTO
 from invstr.engine.signals import fundable_flags, visible_signals
-from invstr.models import Position, Symbol
+from invstr.models import Position, Signal, Symbol
 from invstr.paper.orders import DuplicateOrder, OrderRequest, place_order
 
 
@@ -26,6 +26,14 @@ def auto_trade(s: Session, d: date, *, account_id: int) -> list[str]:
     """
     if not get_account(s, account_id).auto_trade:
         return []
+    return trade_signals(s, d, account_id=account_id,
+                         signals=visible_signals(s, account_id=account_id, today=d))
+
+
+def trade_signals(s: Session, d: date, *, account_id: int, signals: list[Signal]) -> list[str]:
+    """Place orders for `signals` as of `d`: sells of positions their strategy owns, then the
+    buys `fundable_flags` can fund, strongest first, as MARKET DAY orders. Refusals are
+    notes. Flushes; the caller commits."""
     now = datetime.combine(d, RUN_TIME, tzinfo=TORONTO)
     notes: list[str] = []
 
@@ -38,7 +46,6 @@ def auto_trade(s: Session, d: date, *, account_id: int) -> list[str]:
         except (ValueError, DuplicateOrder) as e:
             notes.append(f"auto ({name}): skipped {sym.ticker if sym else req.symbol_id} {label}: {e}")
 
-    signals = visible_signals(s, account_id=account_id, today=d)
     for sig in signals:
         if sig.side != "SELL":
             continue

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+import pandas as pd
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -82,6 +83,60 @@ def _upsert(s: Session, d: date, strategy_id: int, symbol_id: int, side: str, *,
 def _num(x) -> float | None:
     f = float(x)
     return None if math.isnan(f) else f
+
+
+def strategy_series(sd: StrategyDef, df: pd.DataFrame) -> pd.DataFrame:
+    """`buy`, `sell`, `rank` (NaN when not defined) and `ind` (the first buy operand) for
+    every row of `df`, with the live masks. Indicators are causal, so row d depends only on
+    rows up to d and equals the live check on a frame ending at d."""
+    return pd.DataFrame({
+        "buy": buy_mask(sd, df).astype(bool),
+        "sell": sell_mask(sd, df).astype(bool),
+        "rank": strength(sd, df).astype(float),
+        "ind": operand_series(sd.buy_all[0].left, df).astype(float),
+    }, index=df.index)
+
+
+def replay_signals(s: Session, d: date, *, replay_id: int, strategy_id: int, sd: StrategyDef,
+                   account_id: int, series: dict[int, pd.DataFrame]) -> list[Signal]:
+    """The replay's signals for day `d`, from precomputed `series` (symbol id -> frame):
+    a BUY per stock that buys on `d` with a finite rank, a SELL per OPEN position of the
+    account owned by the strategy (no PENDING sell) whose stock sells on `d`. Flushes."""
+    out: list[Signal] = []
+    bar_close = {}
+
+    def row(sid: int):
+        df = series.get(sid)
+        return df.loc[d] if df is not None and d in df.index else None
+
+    def close_of(sid: int) -> Decimal:
+        if sid not in bar_close:
+            bar_close[sid] = px(D(str(get_frame(s, sid, d, lookback=1).loc[d, "close"])))
+        return bar_close[sid]
+
+    for sid in sorted(series):
+        r = row(sid)
+        if r is None or not bool(r["buy"]):
+            continue
+        rank = _num(r["rank"])
+        if rank is None:
+            continue
+        out.append(_upsert(s, d, strategy_id, sid, "BUY", close=close_of(sid),
+                           indicator_value=_num(r["ind"]), rank_score=rank, late=False,
+                           position_id=None, replay_id=replay_id))
+    pending = set(s.scalars(select(Order.position_id).where(
+        Order.account_id == account_id, Order.status == "PENDING", Order.side == "SELL",
+        Order.position_id.is_not(None))))
+    for pos in s.scalars(select(Position).where(
+            Position.account_id == account_id, Position.status == "OPEN",
+            Position.strategy_id == strategy_id).order_by(Position.id)):
+        r = row(pos.symbol_id)
+        if pos.id in pending or r is None or not bool(r["sell"]):
+            continue
+        out.append(_upsert(s, d, strategy_id, pos.symbol_id, "SELL", close=close_of(pos.symbol_id),
+                           indicator_value=_num(r["ind"]), rank_score=0.0, late=False,
+                           position_id=pos.id, replay_id=replay_id))
+    return out
 
 
 def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:

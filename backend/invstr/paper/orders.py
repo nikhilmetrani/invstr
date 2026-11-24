@@ -163,7 +163,7 @@ def _default_stop_pct(s: Session, sig: Signal | None, account_stop_pct: Decimal)
 
 def place_order(s: Session, req: OrderRequest, *, account_id: int, now: datetime) -> Order:
     """Record a PENDING order to fill from the next session's bar. Only flushes."""
-    if get_account(s, account_id).kind != "INVESTING":
+    if get_account(s, account_id).kind == "DAY":
         raise ValueError("day-trading accounts use bracket orders")
     settings = account_settings(s, account_id)
     sym = s.get(Symbol, req.symbol_id)
