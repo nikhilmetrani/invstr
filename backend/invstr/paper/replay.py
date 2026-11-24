@@ -458,6 +458,11 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
         bh = stored or buy_and_hold(s, rep, [d for d, _ in series])
     else:
         bh = None if stored is None else {k: v for k, v in stored.items() if k != "series"}
+    if full and bh and snaps:
+        first = snaps[0].total_cad
+        bh = {**bh, "series": [
+            {**pt, "value_cad": str(cash(first * (1 + Decimal(pt["return_pct"]) / 100)))}
+            for pt in bh["series"]]}
     trades = common.replay_trades(s, rep.account_id)
     buys: dict[str, int] = defaultdict(int)
     for t, _ in trades:
@@ -471,6 +476,7 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
             for m, v in sorted(pnl.items())]
     out = {
         **common.result_fields(s, rep, series, trades),
+        **common.replay_extras(s, rep, snaps),
         "months": rep.months,
         "buy_and_hold": bh,
         "trades_per_month": (str((Decimal(sum(buys.values())) / len(rows)).quantize(TWO))
@@ -478,7 +484,7 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
         "months_rows": rows,
     }
     if full:
-        out["series"] = [{"date": d.isoformat(), "return_pct": str(pct(r))} for d, r in series]
+        out["series"] = common.value_points(snaps, series)
     return out
 
 

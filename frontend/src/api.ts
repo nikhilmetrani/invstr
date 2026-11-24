@@ -421,7 +421,11 @@ export type ReplayStatus = "QUEUED" | "RUNNING" | "DONE" | "FAILED" | "STOPPED";
 export type ReplayStocks = "STRATEGY" | "BROADER";
 export interface ReplayDay { date: string; trades: number; pnl_cad: string }
 export interface ReplayMonth { month: string; trades: number; pnl_cad: string }
-export interface ReplayPoint { date: string; return_pct: string }
+export interface ReplayPoint { date: string; return_pct: string; value_cad?: string }
+export interface ReplaySettings {
+  risk_pct: string; concentration_pct: string; stop_pct: string; commission_per_trade: string;
+  fx_fee_kind: string; fx_fee_value: string;
+}
 export interface ReplayRow {
   id: number; kind: "DAY" | "INVESTING"; stocks: ReplayStocks; months: number | null;
   strategy_id: number; strategy: string | null; account_id: number; days_requested: number;
@@ -432,9 +436,16 @@ export interface ReplayRow {
   return_pct: string | null; largest_drop_pct: string | null; win_rate: string | null;
   avg_win_pct: string | null; avg_loss_pct: string | null; closed_trades: number;
   trades_per_day: string | null; days: ReplayDay[];
-  /** Investment replays only. The lines (`series`, buy-and-hold's) come only from getReplay, not
+  /** Up to 60 return % points for a sparkline; [] with fewer than 2 snapshots. */
+  spark: string[]; end_value_cad: string | null; cash_cad: string; cash_usd: string;
+  /** Investment replays: the stocks chosen at the start; null for day replays. */
+  stock_count: number | null; settings: ReplaySettings | null; strategy_kind: "DAY" | "INVESTING" | null;
+  /** Investment replays: the rules it ran with, and whether the strategy's rules differ now (null: day
+   * replay or the strategy is gone). */
+  rules_changed: boolean | null; rules: Record<string, unknown> | null;
+  /** The lines (`series`, buy-and-hold's) come only from getReplay, not
    * list rows; list rows' buy_and_hold is null until the replay finishes. */
-  series?: ReplayPoint[];
+  series?: ReplayPoint[]; // detail only, both kinds
   buy_and_hold?: { return_pct: string | null; largest_drop_pct: string | null; series?: ReplayPoint[] } | null;
   trades_per_month?: string | null; months_rows?: ReplayMonth[];
 }

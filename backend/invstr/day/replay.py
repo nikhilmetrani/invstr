@@ -573,12 +573,17 @@ def replay_result(s: Session, replay_id: int, *, full: bool = True) -> dict:
             buys[t.fill_date] += 1
     days = [{"date": d.isoformat(), "trades": buys.get(d, 0), "pnl_cad": str(pnl)}
             for d, pnl in common.daily_pnl(snaps, rep.start)]
-    return {
-        **common.result_fields(s, rep, common.value_series(snaps), trades),
+    series = common.value_series(snaps)
+    out = {
+        **common.result_fields(s, rep, series, trades),
+        **common.replay_extras(s, rep, snaps),
         "trades_per_day": (str((Decimal(sum(buys.values())) / len(days)).quantize(TWO))
                            if days else None),
         "days": days,
     }
+    if full:
+        out["series"] = common.value_points(snaps, series)
+    return out
 
 
 def replay_day(s: Session, replay_id: int, day: date) -> list[dict]:

@@ -167,3 +167,13 @@ def test_make_replay_account_strategy_must_match_the_kind(s):
         common.make_replay_account(s, strategy=invest_strategy(s), start=START, name="k",
                                    cash=common.START_CASH, settings_account_id=None,
                                    kind="DAY")
+
+
+def test_spark_samples_evenly_and_keeps_ends():
+    series = [(date(2026, 1, 1) + timedelta(days=i), Decimal(i)) for i in range(200)]
+    out = common.spark(series)
+    assert len(out) == 60 and out[0] == "0.00" and out[-1] == str(common.pct(Decimal(199)))
+
+
+def test_spark_short_series():
+    assert common.spark([]) == [] and common.spark([(date(2026, 1, 1), Decimal(0))]) == []

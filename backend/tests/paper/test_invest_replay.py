@@ -204,7 +204,8 @@ def test_buy_and_hold_line(sf):
         bh = replay_result(s, rep_id)["buy_and_hold"]
         assert bh["return_pct"] == "10.00" and bh["largest_drop_pct"] == "0.00"
         assert bh["series"][0]["return_pct"] == "0.00"
-        assert bh["series"][-1] == {"date": END.isoformat(), "return_pct": "10.00"}
+        assert bh["series"][-1] == {"date": END.isoformat(), "return_pct": "10.00",
+                                    "value_cad": "66000.00"}
 
 
 def test_buy_and_hold_converts_usd_at_each_days_rate(sf):

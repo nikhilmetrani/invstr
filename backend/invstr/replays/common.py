@@ -357,3 +357,55 @@ def result_fields(s: Session, rep: DayReplay, series: list[tuple[date, Decimal]]
         "win_rate": dec_str(stats.win_rate), "avg_win_pct": dec_str(stats.avg_gain_pct),
         "avg_loss_pct": dec_str(stats.avg_loss_pct), "closed_trades": stats.closed,
     }
+
+
+SPARK_POINTS = 60
+
+
+def spark(series: list[tuple[date, Decimal]], n: int = SPARK_POINTS) -> list[str]:
+    """The return % strings of at most `n` points sampled evenly from `series`, always with
+    the first and last; empty with fewer than 2 points."""
+    if len(series) < 2:
+        return []
+    if len(series) <= n:
+        picks = range(len(series))
+    else:
+        last = len(series) - 1
+        picks = [i * last // (n - 1) for i in range(n)]
+    return [str(pct(series[i][1])) for i in picks]
+
+
+def value_points(snaps: list[AccountSnapshot],
+                 series: list[tuple[date, Decimal]]) -> list[dict]:
+    """The value line: per point its date, return % and the account's value in CAD."""
+    total = {x.date: x.total_cad for x in snaps}
+    return [{"date": d.isoformat(), "return_pct": str(pct(r)), "value_cad": str(cash(total[d]))}
+            for d, r in series]
+
+
+def replay_extras(s: Session, rep: DayReplay, snaps: list[AccountSnapshot]) -> dict:
+    """The fields both kinds of replay give the Replays page: a sparkline of the return, the
+    end value, the starting cash, the stock count, the account's settings, and for an
+    investment replay the rules it ran with and whether the strategy's rules changed since."""
+    from invstr.paper.replay import RESERVED, STOCK_IDS  # it imports this module
+
+    acc = s.get(Account, rep.account_id)
+    st = s.get(Strategy, rep.strategy_id)
+    start_cash = dict(START_CASH)
+    invest = rep.kind == "INVESTING"
+    rules = ({k: v for k, v in (rep.definition or {}).items() if k not in RESERVED}
+             if invest else None)
+    return {
+        "spark": spark(value_series(snaps)),
+        "end_value_cad": str(cash(snaps[-1].total_cad)) if snaps else None,
+        "cash_cad": str(cash(rep.cash_cad if rep.cash_cad is not None else start_cash["CAD"])),
+        "cash_usd": str(cash(rep.cash_usd if rep.cash_usd is not None else start_cash["USD"])),
+        "stock_count": len((rep.definition or {}).get(STOCK_IDS, [])) if invest else None,
+        "settings": None if acc is None else {
+            "risk_pct": str(acc.risk_pct), "concentration_pct": str(acc.concentration_pct),
+            "stop_pct": str(acc.stop_pct), "commission_per_trade": str(acc.commission_per_trade),
+            "fx_fee_kind": acc.fx_fee_kind, "fx_fee_value": str(acc.fx_fee_value)},
+        "strategy_kind": st.kind if st else None,
+        "rules_changed": rules != st.definition if invest and st else None,
+        "rules": rules,
+    }

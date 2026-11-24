@@ -1,13 +1,13 @@
 """Replays HTTP API (both kinds): start, list, stop, delete, day and month drill-downs."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from invstr.api import routes_replays
-from invstr.models import Account, DayReplay, FxRate, Position, Strategy, Trade
+from invstr.models import Account, AccountSnapshot, DayReplay, FxRate, Position, Strategy, Trade
 from tests.api.test_api import db, make_client
 from tests.api.test_day_api import MON_10, day_strategy_id, stock
 from tests.day.test_orders import utc
@@ -217,3 +217,68 @@ def test_old_day_replay_paths_are_gone(client):
     assert r.status_code != 201 and client.launched == []
     got = client.get("/api/day/replays")
     assert not (got.status_code < 300 and got.headers["content-type"].startswith("application/json"))
+
+
+PAGE_KEYS = {"spark", "end_value_cad", "cash_cad", "cash_usd", "stock_count", "settings",
+             "strategy_kind", "rules_changed", "rules"}
+
+
+def add_snapshots(client, rid, totals):
+    with db(client) as d:
+        acc = d.get(DayReplay, rid).account_id
+        for i, v in enumerate(totals):
+            d.add(AccountSnapshot(account_id=acc, date=date(2026, 11, 16) + timedelta(days=i),
+                                  total_cad=Decimal(v), net_deposits_cad=Decimal(totals[0]),
+                                  usd_cad=Decimal("1.4")))
+        d.commit()
+
+
+def test_list_rows_carry_page_fields(client):
+    day = client.post("/api/replays", json={"strategy_id": day_strategy_id(client), "days": 2}).json()
+    with db(client) as d:
+        d.get(DayReplay, day["id"]).status = "DONE"
+        d.commit()
+    inv = client.post("/api/replays", json={"strategy_id": invest_strategy_id(client)}).json()
+    with db(client) as d:
+        stored = len(d.get(DayReplay, inv["id"]).definition["replay_stock_ids"])
+    rows = {x["id"]: x for x in client.get("/api/replays").json()}
+    for row in rows.values():
+        assert PAGE_KEYS <= row.keys() and "series" not in row
+        assert row["spark"] == [] and row["end_value_cad"] is None
+        assert set(row["settings"]) == {"risk_pct", "concentration_pct", "stop_pct",
+                                        "commission_per_trade", "fx_fee_kind", "fx_fee_value"}
+    i, dy = rows[inv["id"]], rows[day["id"]]
+    assert i["cash_cad"] == "25000.00" and i["stock_count"] == stored
+    assert i["strategy_kind"] == "INVESTING" and i["rules_changed"] is False
+    assert isinstance(i["rules"], dict) and "replay_stock_ids" not in i["rules"]
+    assert dy["cash_cad"] == "25000.00" and dy["cash_usd"] == "25000.00"
+    assert dy["stock_count"] is None and dy["rules"] is None and dy["rules_changed"] is None
+    assert dy["strategy_kind"] == "DAY"
+
+
+def test_day_detail_has_series_with_values(client):
+    rid = client.post("/api/replays", json={"strategy_id": day_strategy_id(client), "days": 2}).json()["id"]
+    add_snapshots(client, rid, ["50000", "51000", "52500"])
+    body = client.get(f"/api/replays/{rid}").json()
+    assert [p["value_cad"] for p in body["series"]] == ["50000.00", "51000.00", "52500.00"]
+    assert all({"date", "return_pct", "value_cad"} == p.keys() for p in body["series"])
+    assert body["end_value_cad"] == "52500.00" and len(body["spark"]) == 3
+    row = client.get("/api/replays").json()[0]
+    assert "series" not in row and row["end_value_cad"] == "52500.00"
+
+
+def test_rules_changed_after_edit(client):
+    sid = invest_strategy_id(client)
+    rid = client.post("/api/replays", json={"strategy_id": sid}).json()["id"]
+    assert client.get(f"/api/replays/{rid}").json()["rules_changed"] is False
+    with db(client) as d:
+        st = d.get(Strategy, sid)
+        st.definition = {**st.definition, "stop_pct": 99}
+        d.commit()
+    assert client.get(f"/api/replays/{rid}").json()["rules_changed"] is True
+    with db(client) as d:  # the app deletes a strategy's replays with it; an orphan is defensive
+        d.execute(text("PRAGMA foreign_keys=OFF"))
+        d.execute(text("DELETE FROM strategies WHERE id = :i"), {"i": sid})
+        d.commit()
+    body = client.get(f"/api/replays/{rid}").json()
+    assert body["rules_changed"] is None and body["strategy"] is None
