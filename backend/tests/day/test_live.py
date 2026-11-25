@@ -832,8 +832,8 @@ def test_a_late_start_runs_every_minute_before_the_close_sweep(sf, monkeypatch):
     monkeypatch.setattr(live, "close_market", close)
     clock = Clock("16:20")
     loop = DayLive(sf, [src], clock=clock)
-    for _ in range(20):
-        loop.tick()
+    loop.tick()  # after the close the cap is off: the whole backlog runs, then the sweep
+    assert len(done) == 390
     cad = [n for ccy, n in sweeps if ccy == "CAD"]
     assert cad and all(n >= 390 for n in cad)  # no sweep before the last minute ran
 
