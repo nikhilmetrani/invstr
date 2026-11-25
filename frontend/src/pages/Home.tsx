@@ -153,7 +153,7 @@ export default function Home() {
           <input type="search" aria-label="Search stocks" placeholder="Search stocks" value={q}
             onChange={(e) => setQ(e.target.value)} />
         </form>
-        <button type="button" className="ghost" onClick={() => setSettingsOpen(true)}><Icon name="settings" />Settings</button>
+        <button type="button" className="ghost" disabled={!me} onClick={() => setSettingsOpen(true)}><Icon name="settings" />Settings</button>
       </PageHeader>
       {(searchError || search.data) && (
         <div className="results">

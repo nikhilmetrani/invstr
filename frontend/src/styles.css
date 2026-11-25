@@ -257,9 +257,6 @@ button.danger-link { background: none; border: 0; color: var(--dn); padding: 0; 
 button.ghost { background: transparent; border: 1px solid var(--line); border-radius: 18px; padding: 6px 14px; }
 a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px; text-decoration: none; font-size: 12px; }
 
-/* ---- ticket column empty state ---- */
-.tk-col-title { margin: 0 0 6px; font-size: 14px; }
-
 /* ---- home ---- */
 .value { margin-bottom: 4px; }
 .chart-head { display: flex; justify-content: flex-end; margin-top: 10px; }

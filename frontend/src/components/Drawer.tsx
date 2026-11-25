@@ -16,14 +16,17 @@ export default function Drawer({ title, onClose, actions, children }: {
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // Kept in a ref so an inline onClose doesn't re-run the focus effect on every parent render.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
     document.addEventListener("keydown", onKey);
     const p = panel.current;
     (p?.querySelector<HTMLElement>(".drawer-body input, .drawer-body select, .drawer-body textarea")
       ?? p?.querySelector<HTMLElement>("button:not(.drawer-x)"))?.focus();
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
   return createPortal(
     <div className="drawer-wrap">
       <div className="backdrop" data-testid="backdrop" onClick={onClose} />
