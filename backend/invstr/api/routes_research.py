@@ -25,6 +25,8 @@ def request_text(s: SessionDep, symbol_id: int, account_id: int | None = None) -
         return {"text": research.request_text(s, symbol_id, account_id)}
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
 
 
 @router.get("/symbols/{symbol_id}/research")

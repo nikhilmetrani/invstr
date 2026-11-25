@@ -2,6 +2,7 @@ from datetime import date
 
 import pytest
 
+from invstr.accounts import create_account
 from invstr.models import HoldingPlan, ResearchNote, Symbol
 from invstr.services import research
 from tests.api.test_api import client, db  # noqa: F401
@@ -36,6 +37,8 @@ def add(client, notes, reason="r"):  # noqa: F811
     {"key_dates": [{"date": "12/01/2026", "text": "t"}]},
     {"sources": [{"title": "t", "url": "javascript:alert(1)"}]},
     {"sources": [{"title": "t", "url": "ftp://e.com/x"}]},
+    {"sources": [{"title": "t", "url": "https://e.com/a b"}]},
+    {"sources": [{"title": "t", "url": "https://e.com/a\nb"}]},
 ])
 def test_validation_rejects(client, bad):  # noqa: F811
     mk(client, "AAA")
@@ -129,3 +132,17 @@ def test_prompts(client):  # noqa: F811
         assert "which listing" in prompt
         with pytest.raises(ValueError):
             research.stock_prompt(s, "NOPE")
+
+
+def test_request_text_only_for_investing_accounts(client):  # noqa: F811
+    with db(client) as s:
+        sym = symbol(s, "AAA")
+        day = create_account(s, "Day", kind="DAY")
+        rep = create_account(s, "Rep", kind="REPLAY")
+        hold(s, sym, 7, "40", account_id=rep.id)
+        s.commit()
+        sid, day_id, rep_id = sym.id, day.id, rep.id
+    assert client.get(f"/api/research/request?symbol_id={sid}&account_id={day_id}").status_code == 422
+    r = client.get(f"/api/research/request?symbol_id={sid}&account_id={rep_id}")
+    assert r.status_code == 422 and "held:" not in r.text
+    assert client.get(f"/api/research/request?symbol_id={sid}&account_id=999").status_code == 404

@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invstr.accounts import get_account, list_accounts
+from invstr.accounts import list_accounts, require_investing
 from invstr.calendar import TORONTO
 from invstr.engine.signals import visible_signals
 from invstr.models import HoldingPlan, PlanStep, Position, ResearchNote, Symbol
@@ -75,6 +75,8 @@ def _clean(note: dict, who: str) -> dict:
                 raise ValueError("each source needs a title and a url")  # noqa: TRY004
             url = _text(src.get("url"), "source url", 2000)
             parsed = urlparse(url)
+            if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
+                raise ValueError(f"source url {url!r} must not contain spaces or control characters")
             if parsed.scheme not in ("http", "https") or not parsed.netloc:
                 raise ValueError(f"source url {url!r} must start with http:// or https://")
             sources.append({"title": _text(src.get("title") or url, "source title", 300), "url": url})
@@ -90,7 +92,7 @@ def _label(sym: Symbol) -> str:
 
 def find_symbol(s: Session, ticker: str, currency: str | None = None,
                 exchange: str | None = None) -> Symbol:
-    """The one listing of `ticker`; LookupError-free ValueError when unknown or ambiguous."""
+    """The one listing of `ticker` (narrowed by currency/exchange); ValueError when the ticker is unknown, has no such listing, or still matches several."""
     t = (ticker or "").strip().upper()
     if not t:
         raise ValueError("a ticker is needed")
@@ -175,7 +177,7 @@ def delete_note(s: Session, note_id: int) -> None:
 def _account(s: Session, account_id: int | None):
     """The account, or the first INVESTING one; None when there is none."""
     if account_id is not None:
-        return get_account(s, account_id)
+        return require_investing(s, account_id, "research")
     return next((a for a in list_accounts(s) if a.kind == "INVESTING"), None)
 
 
