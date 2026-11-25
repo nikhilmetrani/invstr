@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getScan, type AccountScan, type ScanPick } from "../api";
 import { useRetryScan } from "./useRetryScan";
-import ScanPicks, { marketName, scanTime, sourceName } from "./ScanPicks";
+import ScanPicks, { dayMonth, marketName, scanTime, sourceName } from "./ScanPicks";
 
 const MAX_CHIPS = 8;
 const markets = (ms: string[]) => ms.map(marketName).join(" and ");
@@ -68,6 +68,7 @@ export default function ScanStrip({ accountId, onSettings }: { accountId: number
 }
 
 function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () => void; onAll: () => void }) {
+  const title = `Today's morning scan (${dayMonth(s.date)})`;
   const ghost = (label: string, f: () => void) => <button type="button" className="btn" onClick={f}>{label}</button>;
   switch (s.state) {
     case "OFF":
@@ -79,18 +80,18 @@ function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () =>
     case "CLOSED":
       return { dot: "idle", main: <><b>Morning scan</b> <span className="meta">No scan today · markets closed</span></> };
     case "WAITING":
-      return { dot: "idle", main: <><b>Today's morning scan</b>{" "}
-        <span className="meta">Runs after the open, about 9:50 · {markets(s.markets)}, {s.top_n} picks each</span></> };
+      return { dot: "idle", main: <><b>{title}</b>{" "}
+        <span className="meta">runs after the open, about 9:50 · {markets(s.markets)}, {s.top_n} picks each</span></> };
     case "LATE":
       return { dot: "warn", right: a.tryAgain, main: <>
-        <b>Morning scan is running late</b>{" "}
+        <b>{title} is running late</b>{" "}
         <span className="meta">The app was off this morning; it scans as soon as it catches up.</span></> };
     case "RAN": {
       const counts = s.markets.filter((m) => s.picks.some((p) => p.market === m))
         .map((m) => `${marketName(m)} ${s.picks.filter((p) => p.market === m).length}`);
       const src = s.sources.map(sourceName).join(", ");
       return { dot: s.failed.length ? "warn" : "", right: ghost("See all picks", a.onAll), main: <>
-        <b>Today's morning scan{s.scanned_at ? ` · ${scanTime(s.scanned_at)}` : ""}</b>{" "}
+        <b>{title}{s.scanned_at ? ` · ${scanTime(s.scanned_at)}` : ""}</b>{" "}
         <span className="meta">{s.picks.length} picks ({counts.join(", ")}){src && ` from ${src}`} · {s.picks.some((p) => p.today === "PENDING")
           ? "buy signals are checked at the close" : `${s.buy_signals} gave buy signals today`}</span>
         {s.failed.map((f) => (
@@ -100,7 +101,7 @@ function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () =>
     }
     default: // FAILED, NOT_RUN
       return { dot: "warn", right: a.tryAgain, main: <>
-        <b>Today's morning scan didn't run</b>{" "}
+        <b>{title} didn't run</b>{" "}
         <span className="meta">{[...new Set(s.failed.map((f) => f.reason))].join("; ")}. This account buys from its watchlists only today.</span></> };
   }
 }

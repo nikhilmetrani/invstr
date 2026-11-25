@@ -43,12 +43,12 @@ describe("ScanStrip states", () => {
   });
   it("WAITING", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan());
-    expect(await screen.findByText("Runs after the open, about 9:50 · US and Canada, 10 picks each")).toBeInTheDocument();
+    expect(await screen.findByText("runs after the open, about 9:50 · US and Canada, 10 picks each")).toBeInTheDocument();
   });
   it("FAILED and NOT_RUN give the reason and Try again", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({
       state: "NOT_RUN", failed: [{ market: "US", reason: "It hadn't run by 10:30 (the app may have been off)", open: true }] }));
-    expect(await screen.findByText("Today's morning scan didn't run")).toBeInTheDocument();
+    expect(await screen.findByText("Today's morning scan (25 Nov) didn't run")).toBeInTheDocument();
     expect(screen.getByText(/It hadn't run by 10:30 \(the app may have been off\)\. This account buys from its watchlists only today\./)).toBeInTheDocument();
     vi.mocked(api.retryScan).mockResolvedValue({});
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -67,7 +67,7 @@ describe("LATE and busy", () => {
   const late = scan({ state: "LATE", pending: ["US", "CA"], late: ["US", "CA"] });
   it("LATE says the scan is running late and offers Try again", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, late);
-    expect(await screen.findByText("Morning scan is running late")).toBeInTheDocument();
+    expect(await screen.findByText("Today's morning scan (25 Nov) is running late")).toBeInTheDocument();
     expect(screen.getByText("The app was off this morning; it scans as soon as it catches up.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
     expect(screen.queryByText(/didn't run/)).not.toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("LATE and busy", () => {
   });
   it("WAITING names the day", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan());
-    expect(await screen.findByText("Today's morning scan")).toBeInTheDocument();
+    expect(await screen.findByText("Today's morning scan (25 Nov)")).toBeInTheDocument();
   });
 });
 
@@ -94,7 +94,7 @@ describe("RAN", () => {
   const ran = scan({ state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks, buy_signals: 1 });
   it("summary, chips order, +N more", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, ran);
-    expect(await screen.findByText("Today's morning scan · 9:51")).toBeInTheDocument();
+    expect(await screen.findByText("Today's morning scan (25 Nov) · 9:51")).toBeInTheDocument();
     expect(screen.getByText("11 picks (US 10, Canada 1) from IBKR · 1 gave buy signals today")).toBeInTheDocument();
     const chips = document.querySelectorAll(".chip");
     expect(chips).toHaveLength(8);
@@ -162,7 +162,7 @@ describe("review fixes", () => {
     state: "FAILED", failed: [{ market: "US", reason: "no data", open }] });
   it("offers Try again only while a failed market is open", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, failedUs(false));
-    expect(await screen.findByText("Today's morning scan didn't run")).toBeInTheDocument();
+    expect(await screen.findByText("Today's morning scan (25 Nov) didn't run")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
   it("disables Try again and says Scanning while a retry runs", async () => {
