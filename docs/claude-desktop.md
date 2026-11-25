@@ -86,3 +86,26 @@ Claude can read day-trading accounts and results, and write day strategies, but 
 - Write (two-step as above): `create_strategy` with `kind: "DAY"`, `update_strategy`, `duplicate_strategy`, `set_strategy_active` and `archive_strategy` work for day strategies. `start_strategy_test` on a day strategy opens a day account with C$25,000 + US$25,000 and says in the preview which limits apply and whether a paused strategy will be activated. `start_replay(strategy_id, reason, days, months, watchlists_all, watchlist_ids, scan_on, scan_markets, scan_top_n, broader, cash_cad, cash_usd, account_id)` runs a day strategy over its last `days` sessions, or an investing strategy over the last `months` months in the background (one replay at a time); the preview says how many of the requested days can be replayed (Yahoo keeps about 7 days of 1-minute prices) and which stocks are used. The stock fields left out come from `account_id`'s choice, else all watchlists with the scan off (investing) or on in the strategy's markets (day); `scan_on` or `broader` makes getting prices take longer. Strategies no longer have watchlists, so `create_strategy` and `update_strategy` have no `watchlist_ids`; `list_accounts` and `get_account` show each account's stock setting (watchlists, scan, markets, picks a day), which Claude can suggest changing but only you change, in the app.
 
 Replays and day tests are estimates; see `docs/day-trading.md` for how they are computed.
+
+## Research
+
+Claude can research the stocks you follow and save what it finds, so it shows up in invstr next to the stock. invstr itself never goes on the internet: Claude Desktop does the searching, invstr only holds the notes.
+
+**How to start.** In Claude Desktop, click the "+" in the message box and pick one of invstr's three requests (they work in `read` and `write` mode, for investing accounts only; the optional `account_id` defaults to your first investing account):
+
+- **Morning research**: today's scan picks, buy signals and holdings of the account.
+- **Research a stock**: one stock in depth (give the ticker; your holding and plan of it are included). If the ticker has several listings, the request names them and Claude asks which you mean.
+- **Review my holdings**: whether the case for each holding still holds and what could go wrong.
+
+Each request is filled with live invstr data. You can also ask in your own words, or use "Copy research request" in the app (below) and paste it into Claude Desktop.
+
+**Saving.** Claude reads earlier notes with `get_research` (read-only, any mode). Saving needs `MCP=write`: `save_research` takes 1 to 20 notes per call, each with a stance (bullish, neutral or bearish), a summary (up to 1,200 characters), up to 10 key dates, 10 risks and 10 sources (http or https links only) and a short context (up to 80 characters). It is two-step like Claude's other changes: Claude shows a preview line ("Save 3 research notes: ..."), then Claude Desktop asks you to approve the confirm call; approve it each time, never "Always allow". Only stocks invstr tracks are accepted, and a ticker with several listings needs its exchange or currency. New notes keep the older ones. Saved notes are logged under Activity > "Actions by Claude". In `read` mode Claude can still research and read notes, but it can only tell you the result; nothing is saved.
+
+**Where notes show in the app.**
+
+- A "Research" badge (stance, and how many days old) on holdings, signals and scan picks; click it for the note panel: summary, key dates, risks, sources, earlier notes and a delete button.
+- The same badge and the first sentence of the note in the order ticket.
+- "Copy research request" copies the request text for a stock, to paste into Claude Desktop.
+- A note older than 14 days is shown in grey: ask again.
+
+Notes are advice to read, not instructions: they never place orders or change plans. The data sits in the `research_notes` table (migration 0016); the REST paths are `GET /api/research/latest?symbol_ids=1,2`, `GET /api/research/request?symbol_id=&account_id=`, `GET /api/symbols/{id}/research` and `DELETE /api/research/{note_id}`.
