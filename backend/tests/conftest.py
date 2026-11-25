@@ -20,3 +20,16 @@ def s(engine):
     finally:
         session.rollback()
         session.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_quote_network():
+    """On-demand quotes never reach Yahoo in tests; a test that wants a fetcher sets its own."""
+    from invstr.services import quotes
+
+    def refuse(sym, day):
+        raise RuntimeError("no network in tests")
+
+    quotes.set_fetcher(refuse)
+    yield
+    quotes.set_fetcher(None)

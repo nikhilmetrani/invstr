@@ -3,12 +3,16 @@ import Icon from "./Icon";
 import Drawer from "./Drawer";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-  getAccountSettings, getLatestResearch, placeOrder, previewOrder,
+  getAccountSettings, getLatestResearch, getQuote, placeOrder, previewOrder,
   type Currency, type OrderRequest, type OrderSide, type OrderType, type PreviewHolding, type Tif,
 } from "../api";
 import ResearchBadge from "./ResearchBadge";
 import { useResearch } from "./useResearch";
-import { isQty, money, price, qty } from "../format";
+import { isQty, money, price, priceIn, qty } from "../format";
+import { asOf, moveClass, signedPct, useFlash } from "./quoteBits";
+
+/** The price moves this much (percent) while the ticket is open before it says so. */
+const MOVED_PCT = 0.2;
 
 export interface TicketSymbol {
   id: number; ticker: string; currency: Currency; exchange: string; last_close: string | null;
@@ -68,6 +72,17 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const quote = useQuery({
+    queryKey: ["quote", symbol.id], queryFn: () => getQuote(symbol.id), retry: false,
+    refetchInterval: (query) => (query.state.data?.market_open ? 15_000 : false),
+  });
+  const qd = quote.data?.price ? quote.data : undefined;
+  const flash = useFlash(qd?.price);
+  // The price when the ticket was first priced, to say how far it has moved since.
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => { if (opened == null && qd?.price) setOpened(qd.price); }, [opened, qd?.price]);
+  const moved = qd?.price && opened && Number(opened) > 0 ? (Number(qd.price) / Number(opened) - 1) * 100 : 0;
+
   const settings = useQuery({ queryKey: ["account-settings", accountId], queryFn: () => getAccountSettings(accountId) });
 
   const rq = useQuery({ queryKey: ["research-latest", [symbol.id]], queryFn: () => getLatestResearch([symbol.id]), retry: false });
@@ -106,7 +121,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const key = JSON.stringify(previewReq);
   const debounced = useDebounced(key, 300);
   const preview = useQuery({
-    queryKey: ["order-preview", accountId, debounced],
+    queryKey: ["order-preview", accountId, debounced, qd?.price_at ?? null],
     queryFn: () => previewOrder(accountId, JSON.parse(debounced) as OrderRequest),
     enabled: limitOk,
     placeholderData: keepPreviousData,
@@ -158,7 +173,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
       : null)
     : "Fills at the next open.";
   const usd = (p?.currency ?? symbol.currency) === "USD";
-  const lastLine = symbol.last_close ? ` · ${symbol.price_label ?? "last close"} ${price(symbol.last_close, symbol.currency)}` : "";
+  const lastLine = !qd && symbol.last_close ? ` · ${symbol.price_label ?? "last close"} ${price(symbol.last_close, symbol.currency)}` : "";
 
   const actions = !confirming ? (
     <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>
@@ -176,6 +191,28 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
     <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`} onClose={onClose} actions={actions}>
       <div className="ticket">
         <div className="tk-s">{symbol.exchange}{lastLine}</div>
+        {qd?.price && (
+          <div className="tk-quote">
+            <div className="row">
+              <span className={`tk-big ${flash}`}>{priceIn(qd.price, symbol.currency)}</span>
+              {qd.change_pct != null && (
+                <span className={`tk-chg ${moveClass(qd.change_pct)}`}>
+                  {signedPct(qd.change_pct)} {qd.price_kind === "minute" ? "today" : "on the last day"}
+                </span>
+              )}
+            </div>
+            <div className="tk-s">
+              {qd.price_kind === "minute" && qd.price_at
+                ? `as of ${asOf(qd.price_at)}${qd.market_open ? " · updates every minute" : ""}`
+                : "last close"}
+            </div>
+          </div>
+        )}
+        {Math.abs(moved) >= MOVED_PCT && (
+          <div className="tk-moved" role="status">
+            The price moved {signedPct(moved, 1)} since you opened this ticket. Your limit price stays as you typed it.
+          </div>
+        )}
         {error && <div className="tk-warn" role="alert">{error}</div>}
         {note && <div className="note">{note}</div>}
         {researchNote && (

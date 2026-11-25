@@ -572,6 +572,10 @@ def test_picks_carry_prices_currency_and_names(client):
     assert Decimal(by["DDD"]["price"]) == Decimal(30) and by["DDD"]["price_kind"] == "close"
     assert by["DDD"]["price_at"] is None and by["DDD"]["currency"] == "CAD"
     assert out["prices_as_of"].startswith("2026-11-23T14:45:00")
+    # change against the previous daily close: AAA has none, BBB 19.0 -> 20.5, DDD only a close
+    assert by["AAA"]["change_pct"] is None and by["AAA"]["prev_close"] is None
+    assert by["BBB"]["prev_close"] == "19.0000" and by["BBB"]["change_pct"] == 7.89
+    assert by["DDD"]["change_pct"] is None
 
 
 def test_pick_without_any_price_and_no_prices_as_of(client):

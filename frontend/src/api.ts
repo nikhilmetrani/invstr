@@ -85,8 +85,15 @@ export interface OrderView {
   fill_on: string; status: string; note: string; created_at: string;
 }
 export interface PreviewHolding { id: number; source: string; strategy_name: string | null; shares: string }
+export interface Quote {
+  price: string | null; price_kind: "minute" | "close" | null; price_at: string | null;
+  prev_close: string | null; change_pct: number | null; currency: Currency; market_open: boolean;
+}
+export const getQuote = (symbolId: number) => request<Quote>(`/api/symbols/${symbolId}/quote`);
 export interface OrderPreview {
-  price_basis: string; suggested_shares: string | null; max_shares: string | null;
+  price_basis: string;
+  /** What `price_basis` came from: today's minute price, the last close or the typed limit. */
+  price_source?: { price: string | null; kind: "minute" | "close" | "limit"; at: string | null }; suggested_shares: string | null; max_shares: string | null;
   stop_price: string | null; default_stop_pct: string; est_cost: string; currency: Currency;
   convert_cad: string; fx_fee_cad: string;
   /** CAD. For a SELL this is negative (net proceeds). */
@@ -637,6 +644,8 @@ export interface ScanPick {
   name?: string; currency?: "CAD" | "USD"; exchange?: string;
   /** Latest 1-minute close today ("minute"), else the last daily close ("close"). */
   price?: string | null; price_kind?: "minute" | "close" | null; price_at?: string | null;
+  /** Previous daily close and the change against it, in percent. */
+  prev_close?: string | null; change_pct?: number | null;
 }
 export interface AccountScan {
   date: string; state: ScanState; scanned_at: string | null; sources: string[]; markets: ("US" | "CA")[];

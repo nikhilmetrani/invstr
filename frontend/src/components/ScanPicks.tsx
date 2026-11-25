@@ -6,19 +6,11 @@ import ResearchBadge from "./ResearchBadge";
 import { priceIn, type Ccy } from "../format";
 import type { TicketSymbol } from "./OrderTicket";
 import { useResearch } from "./useResearch";
+import { asOf, marketHours, moveClass, scanTime, signedPct, useFlash } from "./quoteBits";
+
+export { marketHours, scanTime };
 
 export const marketName = (m: string) => (m === "CA" ? "Canada" : m);
-
-/** "9:51" in Toronto time, from a UTC instant (with or without a trailing Z). */
-export function scanTime(iso: string): string {
-  const t = new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
-  if (Number.isNaN(t.getTime())) return iso;
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Toronto", hour: "numeric", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(t);
-  const get = (k: string) => parts.find((p) => p.type === k)?.value ?? "";
-  return `${Number(get("hour"))}:${get("minute")}`;
-}
 
 const SOURCES: Record<string, string> = { ibkr: "IBKR", yahoo: "Yahoo" };
 export const sourceName = (s: string) => SOURCES[s.toLowerCase()] ?? s.charAt(0).toUpperCase() + s.slice(1);
@@ -44,25 +36,22 @@ export function todayLabel(p: Pick<ScanPick, "today" | "strategies" | "held">): 
 }
 const tagClass = (p: Pick<ScanPick, "today" | "held">) =>
   p.today === "BUY" ? "tag buy" : p.today === "HOLDING" || p.held ? "tag held" : "tag no";
-const gap = (v: number | null) => (v == null ? "—" : `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}%`);
+const gap = (v: number) => signedPct(v, 1);
 const rel = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)}×`);
 
-/** Whether `now` falls in a weekday market session (9:30-16:00 Toronto). */
-export function marketHours(now: Date = new Date()): boolean {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Toronto", weekday: "short", hour: "numeric", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(now);
-  const get = (k: string) => parts.find((p) => p.type === k)?.value ?? "";
-  if (get("weekday") === "Sat" || get("weekday") === "Sun") return false;
-  const mins = Number(get("hour")) * 60 + Number(get("minute"));
-  return mins >= 9 * 60 + 30 && mins < 16 * 60;
-}
-
-/** Whole minutes between a UTC instant and now, when that is 2 or more; else 0. */
-function behind(iso: string, now: Date = new Date()): number {
-  const t = new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
-  const m = Math.floor((now.getTime() - t.getTime()) / 60_000);
-  return m >= 2 ? m : 0;
+/** The price (flashing when it changes), today's change and, small, the gap at the open. */
+function PickPrice({ p, ccy }: { p: ScanPick; ccy: Ccy }) {
+  const flash = useFlash(p.price);
+  return (
+    <>
+      <div className="pk-px">
+        <span className={`pk-pv ${flash}`}>{p.price ? priceIn(p.price, ccy) : "—"}</span>
+        {p.price && p.price_kind === "close" && <span className="pk-cl"> close</span>}
+      </div>
+      <div className={`pk-gap ${moveClass(p.change_pct)}`}>{p.change_pct == null ? "—" : signedPct(p.change_pct)}</div>
+      {p.gap_pct != null && <div className="pk-op">opened {gap(p.gap_pct)}</div>}
+    </>
+  );
 }
 
 function CopyIcon() {
@@ -80,8 +69,8 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
 }) {
   const q = useQuery({
     queryKey: ["scan", accountId, date ?? "today"], queryFn: () => getScan(accountId, date),
-    // Minute prices change while the market is open.
-    refetchInterval: date ? false : () => (marketHours() ? 60_000 : false),
+    // Prices change every minute while the market is open; look every 15 s.
+    refetchInterval: date ? false : () => (marketHours() ? 15_000 : false),
   });
   const d = q.data;
   const research = useResearch(accountId, d && withResearch ? d.picks.map((p) => p.symbol_id) : []);
@@ -119,7 +108,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
             {d.sources.length > 0 && ` from ${d.sources.map(sourceName).join(", ")}`} · ranked by relative volume
           </p>
           {!date && d.prices_as_of && (
-            <p className="muted small picks-meta">Prices as of {scanTime(d.prices_as_of)}{behind(d.prices_as_of) ? ` · about ${behind(d.prices_as_of)} min behind` : ""} · updates every minute</p>
+            <p className="muted small picks-meta">Prices as of {asOf(d.prices_as_of)}{marketHours() ? " · live" : ""}</p>
           )}
           {d.markets.length > 1 && (
             <div className="picks-seg" role="group" aria-label="Market">
@@ -138,7 +127,6 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
               {rows.map((p) => {
                 const note = withResearch ? research.api.latest[p.symbol_id] : undefined;
                 const ccy = (p.currency ?? "USD") as Ccy;
-                const gapCls = p.gap_pct == null ? "" : p.gap_pct < 0 ? "dn" : "up";
                 const click = onPick ? {
                   role: "button" as const, tabIndex: 0, title: `Buy ${p.ticker}`,
                   onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest("button")) pick(p); },
@@ -149,11 +137,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
                     <span className="pk-rk">{p.rank}</span>
                     <div className="pk-nm"><b>{p.ticker}</b>{p.name && <span className="pk-co">{p.name}</span>}</div>
                     <div className="pk-nums">
-                      <div className="pk-px">
-                        {p.price ? priceIn(p.price, ccy) : "—"}
-                        {p.price && p.price_kind === "close" && <span className="pk-cl"> close</span>}
-                      </div>
-                      <div className={`pk-gap ${gapCls}`}>{gap(p.gap_pct)}</div>
+                      <PickPrice p={p} ccy={ccy} />
                       <div className="pk-rv">
                         {p.rel_volume != null && maxRel > 0 && (
                           <span className="pk-bar"><i style={{ width: `${Math.round((p.rel_volume / maxRel) * 100)}%` }} /></span>

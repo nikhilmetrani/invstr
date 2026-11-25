@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import OrderTicket from "./OrderTicket";
-import type { Currency, OrderPreview, PreviewHolding } from "../api";
+import type { Currency, OrderPreview, PreviewHolding, Quote } from "../api";
 
 const amd = { id: 7, ticker: "AMD", currency: "USD" as Currency, exchange: "NASDAQ", last_close: "142.10" };
 const shop = { id: 8, ticker: "SHOP", currency: "CAD" as Currency, exchange: "TSX", last_close: "100.00" };
@@ -15,10 +15,16 @@ function preview(over: Partial<OrderPreview> = {}): OrderPreview {
   };
 }
 
+const quote = (o: Partial<Quote> = {}): Quote => ({
+  price: "142.10", price_kind: "minute", price_at: "2026-11-25T19:59:00Z", prev_close: "132.60", change_pct: 7.16,
+  currency: "USD", market_open: false, ...o,
+});
+
 function setup(
   over: Partial<OrderPreview> = {},
   props: Partial<React.ComponentProps<typeof OrderTicket>> = {},
   symbol = amd,
+  quoteBody: () => Quote | null = () => null,
 ) {
   const calls: { url: string; body: any }[] = [];
   const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
@@ -26,6 +32,7 @@ function setup(
     if (url.endsWith("/settings")) return ok({ stop_pct: "10.00" });
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ url, body });
+    if (url.endsWith("/quote")) { const q = quoteBody(); return q ? ok(q) : ok({}, 404); }
     if (url.endsWith("/orders/preview")) return ok(preview(over));
     if (url.endsWith("/orders")) return ok({ id: 1 });
     return ok({}, 404);
@@ -46,6 +53,67 @@ async function clickReview(name = "Review buy") {
   await userEvent.click(screen.getByRole("button", { name }));
 }
 const held = (rows: PreviewHolding[]) => ({ holdings: rows });
+
+describe("OrderTicket quote", () => {
+  it("shows the live quote block instead of the last close line", async () => {
+    setup({}, {}, amd, () => quote({ price: "142.10", change_pct: 7.18 }));
+    expect(await screen.findByText("US$142.10")).toBeInTheDocument();
+    expect(screen.getByText("+7.18% today")).toHaveClass("up");
+    expect(screen.getByText(/^as of 14:59/)).toBeInTheDocument();
+    expect(screen.queryByText(/last close \$/)).toBeNull();
+  });
+  it("words a close outside market hours as the last day", async () => {
+    setup({}, {}, amd, () => quote({ price_kind: "close", price_at: null, change_pct: 1.2 }));
+    expect(await screen.findByText("+1.20% on the last day")).toBeInTheDocument();
+    expect(screen.getByText("last close")).toBeInTheDocument();
+  });
+  it("falls back to the symbol's last close when the quote fails", async () => {
+    setup();
+    expect(await screen.findByText(/last close \$142\.10/)).toBeInTheDocument();
+    expect(screen.queryByText(/today$/)).toBeNull();
+  });
+  it("warns when the price moved 0.2% or more since opening, and not for less", async () => {
+    let price = "100.00";
+    const { qc } = setup({}, {}, amd, () => quote({ price, market_open: true }));
+    await screen.findByText("US$100.00");
+    expect(screen.queryByText(/The price moved/)).toBeNull();
+    price = "100.10";
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["quote"] }); });
+    await screen.findByText("US$100.10");
+    expect(screen.queryByText(/The price moved/)).toBeNull();
+    price = "100.40";
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["quote"] }); });
+    expect(await screen.findByText("The price moved +0.4% since you opened this ticket. Your limit price stays as you typed it.")).toBeInTheDocument();
+  });
+  it("never changes a typed limit when the price moves", async () => {
+    let price = "100.00";
+    const { qc } = setup({}, {}, amd, () => quote({ price, market_open: true }));
+    await screen.findByText("US$100.00");
+    await userEvent.click(screen.getByRole("button", { name: "Limit" }));
+    await userEvent.type(screen.getByLabelText("Limit price"), "99");
+    price = "103.00";
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["quote"] }); });
+    await screen.findByText("US$103.00");
+    expect(screen.getByLabelText("Limit price")).toHaveValue(99);
+  });
+  it("flashes the price when it changes", async () => {
+    let price = "100.00";
+    const { qc } = setup({}, {}, amd, () => quote({ price, market_open: true }));
+    await screen.findByText("US$100.00");
+    price = "100.50";
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["quote"] }); });
+    expect(await screen.findByText("US$100.50")).toHaveClass("flash-up");
+  });
+  it.each([[true, 2], [false, 1]])("polls the quote every 15 s only while the market is open (open=%s -> %s calls)", async (open, expected) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { calls } = setup({}, {}, amd, () => quote({ market_open: open }));
+      await screen.findByText("US$142.10");
+      await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
+      expect(calls.filter((c) => c.url.endsWith("/quote"))).toHaveLength(expected);
+    } finally { vi.useRealTimers(); }
+  });
+});
 
 describe("OrderTicket", () => {
   it("labels the reference price: last close by default, a custom label when given", async () => {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -19,6 +19,7 @@ from invstr.paper.cash import balances, reserved
 from invstr.paper.orders import OrderRequest, max_affordable_shares
 from invstr.paper.plans import plan_figures
 from invstr.paper.valuation import fx_on_or_before
+from invstr.services import quotes
 from invstr.sizing import Sizing, stop_for
 
 ZERO = Decimal("0.00")
@@ -55,8 +56,11 @@ def _buy_sizing(s: Session, req: OrderRequest, basis: Decimal, account_id: int,
     return sizing, (None if req.stop_mode == "NONE" else sizing.stop_price), False
 
 
-def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date) -> dict:
-    """What the ticket would cost, and what is wrong with it. Never writes.
+def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date,
+                  now: datetime | None = None) -> dict:
+    """What the ticket would cost, and what is wrong with it. Never writes. With `now` (aware),
+    a MARKET order is priced from today's latest minute price (stored, or a fresh on-demand
+    quote already cached; no network here) instead of the last close.
 
     Raises LookupError for an unknown symbol and ValueError when it cannot be priced."""
     sym = s.get(Symbol, req.symbol_id)
@@ -67,6 +71,14 @@ def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date
     bar = last_close_on_or_before(s, sym.id, today)
     last = px(bar.close) if bar is not None else None
     basis = px(req.limit_price) if req.limit_price is not None else last
+    source = {"price": str(last) if last is not None else None, "kind": "close", "at": None}
+    if req.limit_price is not None:
+        source = {"price": str(basis), "kind": "limit", "at": None}
+    elif now is not None:
+        q = quotes.quote(s, sym.id, now, fetch=False)
+        if q["price_kind"] == "minute":
+            basis = px(q["price"])
+            source = {"price": q["price"], "kind": "minute", "at": q["price_at"]}
     if basis is None:
         raise ValueError("prices are being fetched; try again in a moment")
     usd = sym.currency == "USD"
@@ -132,7 +144,7 @@ def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date
             warnings.append("limit is below the last close")
 
     return jsonable({
-        "price_basis": basis, "suggested_shares": suggested, "max_shares": max_shares,
+        "price_basis": basis, "price_source": source, "suggested_shares": suggested, "max_shares": max_shares,
         "stop_price": stop_price, "default_stop_pct": default_stop, "est_cost": est, "currency": sym.currency,
         "convert_cad": convert_cad, "fx_fee_cad": fee_charge, "total_cad": total,
         "buying_power_after_cad": cash(power_cad - total), "warnings": warnings,

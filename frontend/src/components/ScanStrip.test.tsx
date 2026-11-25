@@ -166,13 +166,13 @@ describe("ScanPicks", () => {
   it("leaves out 'behind' when the price is under 2 minutes old", async () => {
     const at = new Date(Date.now() - 30_000).toISOString();
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran({ prices_as_of: at }));
-    expect(await screen.findByText(/^Prices as of \d+:\d\d · updates every minute$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Prices as of \d+:\d\d(?! · about)/)).toBeInTheDocument();
   });
   it("lists rows, not a table, with the header lines", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());
     const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
     expect(within(dlg).getByText(/Scanned 9:51 from Yahoo · ranked by relative volume/)).toBeInTheDocument();
-    expect(within(dlg).getByText(/^Prices as of 14:59 · about \d+ min behind · updates every minute$/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/^Prices as of 14:59 · about \d+ min behind/)).toBeInTheDocument();
     expect(within(dlg).queryByRole("table")).toBeNull();
     expect(dlg.querySelectorAll(".pick")).toHaveLength(3); // US only, the first market with picks
     expect(within(dlg).getByText("Nvidia")).toBeInTheDocument();
@@ -180,17 +180,39 @@ describe("ScanPicks", () => {
     expect(within(dlg).getByText("Buy signal · RSI 2 pullback, Golden cross")).toBeInTheDocument();
     expect(within(dlg).getByText("Holding")).toBeInTheDocument();
     expect(within(dlg).getByText("No signal")).toBeInTheDocument();
-    expect(within(dlg).getAllByText("—")).toHaveLength(3); // PLTR: price, gap, rel volume
+    expect(within(dlg).getAllByText("—")).toHaveLength(5); // PLTR: price, change, rel volume; NVDA and AMD: no change yet
   });
   it("labels a daily close and colours the gap", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());
     const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
     const amd = within(dlg).getByText("US$99.00").closest(".pick") as HTMLElement;
     expect(within(amd).getByText("close")).toBeInTheDocument();
-    expect(within(amd).getByText("−2.6%")).toHaveClass("dn");
+    expect(within(amd).getByText("opened −2.6%")).toBeInTheDocument();
     const nv = within(dlg).getByText("US$120.50").closest(".pick") as HTMLElement;
     expect(within(nv).queryByText("close")).toBeNull();
-    expect(within(nv).getByText("+4.2%")).toHaveClass("up");
+    expect(within(nv).getByText("opened +4.2%")).toBeInTheDocument();
+  });
+  it("shows today's change as the main figure, coloured, with the gap small underneath", async () => {
+    const withChange = [
+      pick({ ticker: "UP", price: "30.75", price_kind: "minute", price_at: "2026-11-25T19:59:00Z", currency: "USD", change_pct: 7.18, gap_pct: 7.1 }),
+      pick({ symbol_id: 2, rank: 2, ticker: "DN", price: "641.6", price_kind: "minute", price_at: "2026-11-25T19:59:00Z", currency: "USD", change_pct: -4.2, gap_pct: null }),
+    ];
+    wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran({ picks: withChange }));
+    const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
+    expect(within(dlg).getByText("+7.18%")).toHaveClass("up");
+    expect(within(dlg).getByText("opened +7.1%")).toBeInTheDocument();
+    expect(within(dlg).getByText("−4.20%")).toHaveClass("dn");
+    expect(within(dlg).getAllByText(/^opened/)).toHaveLength(1);
+  });
+  it("flashes a price that changes between fetches", async () => {
+    const mk = (price: string) => ran({ picks: [pick({ ticker: "UP", price, price_kind: "minute", price_at: "2026-11-25T19:59:00Z", currency: "USD", change_pct: 1 })] });
+    wrap(<ScanPicks accountId={1} onClose={() => {}} />, mk("10.00"));
+    const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
+    const px = await within(dlg).findByText("US$10.00");
+    expect(px).not.toHaveClass("flash-up");
+    vi.mocked(api.getScan).mockResolvedValue(mk("10.50"));
+    await act(async () => { await lastQc.invalidateQueries({ queryKey: ["scan"] }); });
+    expect(await within(dlg).findByText("US$10.50")).toHaveClass("flash-up");
   });
   it("scales the relative-volume bar to the market's highest", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());

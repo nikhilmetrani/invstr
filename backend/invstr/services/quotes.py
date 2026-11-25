@@ -1,0 +1,183 @@
+"""Live price and today's change for one stock, or a batch of them.
+
+The price is the latest stored 1-minute close of the market day (Toronto date of `now`), else,
+while the stock's session is open, an on-demand 1-minute fetch (Yahoo only, cached for 60 s,
+never stored: the live loop owns `intraday_bars`), else the latest daily close. `prev_close` is
+the raw daily close before the price's day, and `change_pct` the move against it."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from invstr.calendar import TORONTO, session_close_ts, session_open_ts
+from invstr.data.types import SymbolRef
+from invstr.day.data import MinuteBar
+from invstr.day.limits import day_bounds
+from invstr.models import Bar, IntradayBar, Symbol
+from invstr.money import px
+
+CACHE_TTL = 60.0
+BAR_WINDOW_DAYS = 14
+
+Fetcher = Callable[[Symbol, date], list[MinuteBar]]
+
+
+def _yahoo_fetch(sym: Symbol, day: date) -> list[MinuteBar]:
+    from invstr.day.yahoo_intraday import YahooIntraday
+
+    return YahooIntraday().fetch_minutes(
+        SymbolRef(sym.ticker, sym.currency, sym.exchange, sym.con_id), day)
+
+
+_fetcher: Fetcher = _yahoo_fetch
+_clock: Callable[[], float] = time.monotonic
+_lock = threading.Lock()
+# symbol id -> (fetched at, the day's latest bar or None when the fetch failed or was empty)
+_cache: dict[int, tuple[float, MinuteBar | None]] = {}
+
+
+def set_fetcher(fn: Fetcher | None) -> None:
+    """Replace the on-demand fetcher (tests); None restores Yahoo. Clears the cache."""
+    global _fetcher
+    _fetcher = fn or _yahoo_fetch
+    clear_cache()
+
+
+def clear_cache() -> None:
+    with _lock:
+        _cache.clear()
+
+
+def market_open(currency: str, now: datetime) -> bool:
+    """Whether the stock's exchange session is on at `now` (aware); false on holidays."""
+    day = now.astimezone(TORONTO).date()
+    at = now.astimezone(UTC).replace(tzinfo=None)
+    opens, closes = session_open_ts(currency, day), session_close_ts(currency, day)
+    return bool(opens and closes and opens <= at < closes)
+
+
+def _fresh(entry: tuple[float, MinuteBar | None] | None) -> bool:
+    return entry is not None and _clock() - entry[0] < CACHE_TTL
+
+
+def _cached(symbol_id: int) -> tuple[bool, MinuteBar | None]:
+    with _lock:
+        entry = _cache.get(symbol_id)
+    return (True, entry[1]) if _fresh(entry) else (False, None)
+
+
+def _on_demand(sym: Symbol, day: date, now: datetime) -> MinuteBar | None:
+    """The day's latest fetched bar at or before `now`; the lock is held across the fetch so
+    concurrent requests for a stock share one call. A failure is cached like a result."""
+    at = now.astimezone(UTC).replace(tzinfo=None)
+    with _lock:
+        entry = _cache.get(sym.id)
+        if _fresh(entry):
+            return entry[1]
+        try:
+            bars = [b for b in _fetcher(sym, day) if b.ts <= at]
+            bar = max(bars, key=lambda b: b.ts) if bars else None
+        except Exception:  # noqa: BLE001 -- any failure falls back to the close
+            bar = None
+        _cache[sym.id] = (_clock(), bar)
+        return bar
+
+
+def _bars(s: Session, ids: set[int], day: date) -> dict[int, list[tuple[date, float]]]:
+    """Daily raw closes of the last BAR_WINDOW_DAYS up to `day`, oldest first, per symbol."""
+    bars: dict[int, list[tuple[date, float]]] = {}
+    for sid, d, close in s.execute(
+            select(Bar.symbol_id, Bar.date, Bar.close)
+            .where(Bar.symbol_id.in_(ids), Bar.date <= day,
+                   Bar.date >= day - timedelta(days=BAR_WINDOW_DAYS))
+            .order_by(Bar.symbol_id, Bar.date)):
+        bars.setdefault(sid, []).append((d, close))
+    return bars
+
+
+def _stored(s: Session, ids: set[int], day: date) -> dict[int, dict]:
+    """Per symbol id, from stored data only: price, kind, at (naive UTC), prev_close (Decimals)
+    for the latest minute bar of `day`, else the latest daily close on or before it."""
+    out: dict[int, dict] = {}
+    if not ids:
+        return out
+    lo, hi = day_bounds(day)
+    last = (select(IntradayBar.symbol_id.label("sid"), func.max(IntradayBar.ts).label("ts"))
+            .where(IntradayBar.symbol_id.in_(ids), IntradayBar.ts >= lo, IntradayBar.ts < hi)
+            .group_by(IntradayBar.symbol_id).subquery())
+    for sid, ts, close in s.execute(
+            select(IntradayBar.symbol_id, IntradayBar.ts, IntradayBar.close)
+            .join(last, (IntradayBar.symbol_id == last.c.sid) & (IntradayBar.ts == last.c.ts))):
+        out[sid] = {"price": px(close), "kind": "minute", "at": ts, "day": day}
+    bars = _bars(s, ids, day)
+    for sid in ids:
+        rows = bars.get(sid, [])
+        if sid not in out and rows:
+            d, close = rows[-1]
+            out[sid] = {"price": px(close), "kind": "close", "at": None, "day": d}
+        if sid in out:
+            before = [c for d, c in rows if d < out[sid]["day"]]
+            out[sid]["prev_close"] = px(before[-1]) if before else None
+    return out
+
+
+def _shape(sym_ccy: str, raw: dict | None, open_now: bool) -> dict:
+    out = {"price": None, "price_kind": None, "price_at": None, "prev_close": None,
+           "change_pct": None, "currency": sym_ccy, "market_open": open_now}
+    if raw is None:
+        return out
+    price, prev = raw["price"], raw.get("prev_close")
+    out.update(price=str(price), price_kind=raw["kind"],
+               price_at=raw["at"].replace(tzinfo=UTC).isoformat() if raw["at"] else None,
+               prev_close=str(prev) if prev is not None else None)
+    if prev:
+        out["change_pct"] = round(float(price / prev * 100 - 100), 2)
+    return out
+
+
+def quotes_for(s: Session, symbol_ids, now: datetime) -> dict[int, dict]:
+    """Stored-data quotes (no fetch) for a batch of symbols, keyed by id; every id is present
+    (all Nones when there is no price)."""
+    ids = set(symbol_ids)
+    day = now.astimezone(TORONTO).date()
+    raw = _stored(s, ids, day)
+    ccy = {sid: c for sid, c in s.execute(
+        select(Symbol.id, Symbol.currency).where(Symbol.id.in_(ids)))} if ids else {}
+    opened: dict[str, bool] = {}
+    out = {}
+    for sid in ids:
+        c = ccy.get(sid, "")
+        if c not in opened:
+            opened[c] = market_open(c, now) if c else False
+        out[sid] = _shape(c, raw.get(sid), opened[c])
+    return out
+
+
+def quote(s: Session, symbol_id: int, now: datetime, *, fetch: bool = True) -> dict:
+    """The stock's price, its previous close and today's change. Raises LookupError for an
+    unknown symbol. With `fetch` a stock with no stored minute bar is fetched on demand while
+    its market is open; without, a still-fresh earlier fetch is used but nothing is requested."""
+    sym = s.get(Symbol, symbol_id)
+    if sym is None:
+        raise LookupError("symbol not found")
+    day = now.astimezone(TORONTO).date()
+    open_now = market_open(sym.currency, now)
+    raw = _stored(s, {sym.id}, day).get(sym.id)
+    if (raw is None or raw["kind"] != "minute") and open_now:
+        if fetch:
+            bar = _on_demand(sym, day, now)
+        else:
+            hit, bar = _cached(sym.id)
+            bar = bar if hit else None
+        if bar is not None:
+            earlier = [c for d, c in _bars(s, {sym.id}, day).get(sym.id, []) if d < day]
+            before = px(earlier[-1]) if earlier else None
+            raw = {"price": px(bar.close), "kind": "minute", "at": bar.ts, "day": day,
+                   "prev_close": before}
+    return _shape(sym.currency, raw, open_now)

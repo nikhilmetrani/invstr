@@ -37,7 +37,8 @@ def preview(account_id: AccountDep, body: OrderBody, request: Request, s: Sessio
     """What the ticket would cost, and what is wrong with it. Never writes."""
     req = _request(body)
     try:
-        return preview_order(s, account_id, req, today=today_of(request))
+        return preview_order(s, account_id, req, today=today_of(request),
+                             now=now_of(request))
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except ValueError as e:
