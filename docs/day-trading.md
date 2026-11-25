@@ -37,10 +37,16 @@ estimates: real fills depend on the order book, which minute bars do not show.
   the strategy trades, with no watchlists. Strategies on one account share its picks; each strategy's
   markets still decide which picks it trades. Set it on the account under "Stocks it can buy".
 - **Seeing the morning scan.** Home shows a strip for each account with the scan on: waiting for the open, the
-  scan ran (picks, source, buy signals), didn't run (with the reason), or off. "See all picks" opens a drawer with
-  one table per market (gap at open, relative volume, and whether you hold it or a strategy has a buy signal).
-  If the scan didn't run, a notification says so with **Try again** while the market is open. **Activity** lists
-  past scans, newest first, with "See picks" for each. Limit: for past dates the Holding and Buy signal tags
-  use today's holdings and strategy assignments, and history starts at the first stored scan.
+  scan ran (picks, source, buy signals), running late, didn't run (with the reason), or off. "See all picks"
+  opens a drawer with one table per market (gap at open, relative volume, and whether you hold it or a strategy
+  has a buy signal). If the app was off at the open, the scan isn't reported as missed while the market is still
+  open: after 10:30 the strip says "Morning scan is running late" and the app scans as soon as it catches up
+  (the first minute after a start scans before it catches up on the day's minute bars, and catches up 30
+  minutes at a time). **Try again** is there while the market is open; if the app is busy it says so and
+  scans by itself when it's free. "Didn't run" (and its notification) appears only when the scan failed, or the
+  market closed without one. Notifications show when they happened ("Today 10:30", "Yesterday 17:05").
+  **Activity** lists past scans, newest first, with "See picks" for each ("Running late" while it's on).
+  Limit: for past dates the Holding and Buy signal tags use today's holdings and strategy assignments, and
+  history starts at the first stored scan.
 - **Yahoo stand-in.** Without IBKR intraday data, Yahoo prices are delayed and cover fewer days; the
   Day page and replay notes say so.
