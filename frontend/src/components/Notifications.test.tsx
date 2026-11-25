@@ -166,6 +166,25 @@ describe("NoticeBell", () => {
     expect(api.dismissNotices).toHaveBeenCalledWith(["gap", "k1"]);
   });
 
+  it("renders the flyout through a portal on document.body, with Dismiss all in its header", async () => {
+    wrap(<div data-testid="page"><NoticeBell /></div>, status({ notifications: [catchUp, n()] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications" }));
+    const d = screen.getByRole("dialog", { name: "Notifications" });
+    expect(d.parentElement).toBe(document.body);
+    expect(screen.getByTestId("page")).not.toContainElement(d);
+    const header = d.querySelector(".fh") as HTMLElement;
+    expect(within(header).getByRole("button", { name: "Dismiss all" })).toBeInTheDocument();
+    expect(within(header).getByText("2")).toBeInTheDocument();
+    expect(d.querySelectorAll(".nhead")).toHaveLength(0);
+  });
+
+  it("a click inside the portal flyout does not close it", async () => {
+    wrap(<NoticeBell />, status({ notifications: [n()] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications" }));
+    await userEvent.click(screen.getByText("Title one"));
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeInTheDocument();
+  });
+
   it("a link action navigates and closes the flyout", async () => {
     wrap(<NoticeBell />, status({ notifications: [n({ actions: [{ kind: "link", label: "Open SHOP holding", to: "/a/1#holding-7" }] })] }));
     await userEvent.click(await screen.findByRole("button", { name: "Notifications" }));

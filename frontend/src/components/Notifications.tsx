@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { dismissNotices, restoreNotices, type AppStatus, type Notice, type NoticeLists } from "../api";
@@ -59,20 +60,29 @@ function NoticeRow({ n, status, run, onNavigate, onDismiss, disabled }: {
   );
 }
 
-/** The notification rows, dismissed footer and empty state; used by the flyout and the phone sheet. */
-export function NoticeList({ status, run, onNavigate, dismissAll, heading = true }: {
-  status: AppStatus; run: RunMutation; onNavigate: () => void; dismissAll?: boolean;
-  /** Show the "Notifications" title in the Dismiss all row (the flyout has its own header). */
-  heading?: boolean;
-}) {
+/** Dismisses or restores notifications and puts the new lists into the status cache. */
+function useNoticeChange() {
   const qc = useQueryClient();
-  const [showDismissed, setShowDismissed] = useState(false);
-  const change = useMutation({
+  return useMutation({
     mutationFn: ({ keys, restore }: { keys: string[]; restore: boolean }) =>
       restore ? restoreNotices(keys) : dismissNotices(keys),
     onSuccess: (lists: NoticeLists) =>
       qc.setQueryData<AppStatus>(["status"], (old) => (old ? { ...old, ...lists } : old)),
   });
+}
+type NoticeChange = ReturnType<typeof useNoticeChange>;
+
+/** The notification rows, dismissed footer and empty state; used by the flyout and the phone sheet. */
+export function NoticeList({ status, run, onNavigate, dismissAll, heading = true, change: given }: {
+  status: AppStatus; run: RunMutation; onNavigate: () => void; dismissAll?: boolean;
+  /** Show the "Notifications" title in the Dismiss all row (the flyout has its own header). */
+  heading?: boolean;
+  /** The caller's dismiss/restore mutation (the flyout keeps "Dismiss all" in its header). */
+  change?: NoticeChange;
+}) {
+  const [showDismissed, setShowDismissed] = useState(false);
+  const own = useNoticeChange();
+  const change = given ?? own;
   const { notifications, dismissed } = status;
   const dismiss = (keys: string[]) => change.mutate({ keys, restore: false });
   const lr = status.last_run;
@@ -131,6 +141,8 @@ export function NoticeBell() {
   const { status, run } = useStatus();
   const { open, setOpen } = useNoticesOpen();
   const wrap = useRef<HTMLDivElement>(null);
+  const fly = useRef<HTMLDivElement>(null);
+  const change = useNoticeChange();
   const { pathname, hash } = useLocation();
   useEffect(() => { setOpen(false); }, [pathname, hash, setOpen]);
   useEffect(() => {
@@ -138,7 +150,7 @@ export function NoticeBell() {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     const onDown = (e: MouseEvent) => {
       if (!(e.target instanceof Node)) return;
-      if (wrap.current?.contains(e.target)) return;
+      if (wrap.current?.contains(e.target) || fly.current?.contains(e.target)) return;
       if ((e.target as Element).closest?.("[data-notices-trigger]")) return;
       setOpen(false);
     };
@@ -156,15 +168,21 @@ export function NoticeBell() {
         <Icon name="bell" />
         {count > 0 && <span className="badge" data-testid="bell-badge">{count}</span>}
       </button>
-      {open && (
-        <div className="fly" role="dialog" aria-label="Notifications">
+      {open && createPortal(
+        <div className="fly" role="dialog" aria-label="Notifications" ref={fly}>
           <div className="fh">
             <b>Notifications</b>
             {count > 0 && <span className="muted small">{count}</span>}
+            {count > 0 && (
+              <button type="button" className="nlink fdis" disabled={change.isPending}
+                onClick={() => change.mutate({ keys: st.notifications.slice(0, 50).map((x) => x.key), restore: false })}>
+                Dismiss all</button>
+            )}
             <button type="button" className="fx" aria-label="Close" onClick={() => setOpen(false)}>×</button>
           </div>
-          <NoticeList status={st} run={run} onNavigate={() => setOpen(false)} dismissAll heading={false} />
-        </div>
+          <NoticeList status={st} run={run} onNavigate={() => setOpen(false)} change={change} />
+        </div>,
+        document.body,
       )}
     </div>
   );
