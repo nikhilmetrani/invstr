@@ -158,7 +158,8 @@ def test_partial_run_lists_failed_market(client):
     set_now(client, at(MON, 11, 0))
     out = get(client)
     assert out["state"] == "RAN"
-    assert out["failed"] == [{"market": "CA", "reason": "ibkr: down; yahoo: no results"}]
+    assert out["failed"] == [{"market": "CA", "reason": "ibkr: down; yahoo: no results",
+                             "open": True}]
 
 
 def test_failed_when_every_market_unavailable(client):
@@ -329,3 +330,94 @@ def test_no_notification_when_the_scan_ran_or_is_not_needed(client):
         s.get(Account, 1).scan_on = False
         s.commit()
     assert scan_notices(client, at(MON, 11, 0)) == []
+
+
+def test_one_market_holiday_lists_only_the_open_market(client):
+    thanksgiving = date(2026, 11, 26)
+    set_now(client, at(thanksgiving, 9, 0))
+    out = get(client, date=thanksgiving.isoformat())
+    assert out["state"] == "WAITING" and out["markets"] == ["CA"]
+    assert get(client, date=MON.isoformat())["markets"] == ["US", "CA"]
+
+
+def test_retrying_is_true_while_the_retry_thread_runs(client):
+    assert get(client)["retrying"] is False
+    gate = threading.Event()
+    t = threading.Thread(target=gate.wait, daemon=True)
+    t.start()
+    client.app.state.scan_thread = t
+    assert get(client)["retrying"] is True
+    gate.set()
+    t.join(5)
+    assert get(client)["retrying"] is False
+
+
+def test_failed_entries_say_whether_the_market_is_open(client):
+    with db(client) as s:
+        event(s, MON, 9, 45, "DATA", unavailable_text("US", "no data"))
+        s.commit()
+    set_now(client, at(MON, 10, 0))
+    out = get(client)
+    assert [(f["market"], f["open"]) for f in out["failed"]] == [("US", True)]
+    set_now(client, at(MON, 17, 0))
+    assert [(f["market"], f["open"]) for f in get(client)["failed"] if f["market"] == "US"] == [
+        ("US", False)]
+
+
+def test_retry_records_its_markets_in_the_loops_progress(client):
+    from invstr.day.live import load_progress
+    src = FakeIntraday(hits={"US": [hit("AAA")], "CA": [hit("DDD", "CAD", "TSX")]})
+    client.app.state.intraday_sources = [src]
+    set_now(client, at(MON, 10, 0))
+    assert client.post("/api/scans/retry").status_code == 202
+    for t in threading.enumerate():
+        if t.name == "scan-retry":
+            t.join(10)
+    with db(client) as s:
+        assert set(load_progress(s, MON).scanned) == {"US", "CA"}
+
+
+def test_retry_rechecks_markets_inside_the_lock(client):
+    src = FakeIntraday(hits={"US": [hit("AAA")], "CA": [hit("DDD", "CAD", "TSX")]})
+    client.app.state.intraday_sources = [src]
+    set_now(client, at(MON, 10, 0))
+    orig = threading.Thread.start
+
+    def start(self):
+        # A live tick scans US between the route's check and the thread's work.
+        if self.name == "scan-retry":
+            with db(client) as s:
+                scan_rows(s, MON, "US", ["EEE"])
+                s.commit()
+        return orig(self)
+
+    threading.Thread.start = start
+    try:
+        assert client.post("/api/scans/retry").status_code == 202
+    finally:
+        threading.Thread.start = orig
+    for t in threading.enumerate():
+        if t.name == "scan-retry":
+            t.join(10)
+    assert src.scans == ["CA"]
+
+
+def test_picks_say_held_before_the_daily_run(client):
+    tagged_setup(client)
+    set_now(client, at(MON, 11, 0))
+    out = get(client)
+    assert [(p["ticker"], p["held"], p["today"]) for p in out["picks"]] == [
+        ("AAA", False, "PENDING"), ("BBB", True, "PENDING")]
+
+
+def test_history_rows_say_whether_the_daily_run_checked_them(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA"])
+        event(s, MON, 9, 50, "SCAN", "x")
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    assert get(client, "/api/accounts/1/scans")[0]["checked"] is False
+    with db(client) as s:
+        s.add(Run(market_date=MON, started_at=utc("17:00", MON), status="OK"))
+        s.commit()
+    assert get(client, "/api/accounts/1/scans")[0]["checked"] is True

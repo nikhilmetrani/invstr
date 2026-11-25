@@ -750,3 +750,18 @@ def test_gap_strategy_backfills_the_previous_session_for_its_close(sf):
     loop.tick()
     assert src.fetches == [("SHOP", MON), ("SHOP", fri)]
     assert loop._prev_close[shop] == 98
+
+
+def test_the_loop_skips_a_market_that_already_has_rows_today(sf):
+    with sf() as s:
+        rsi = create_strategy(s, name="RSI", definition=SEED_RSI_DEF)
+        inv = create_account(s, "Invest")
+        set_account_strategies(s, inv.id, [rsi.id])
+        update_account(s, inv.id, scan_on=True, scan_markets=["US"])
+        sym = symbol(s, "ZZZ")
+        s.add(DayScan(date=MON, market="US", symbol_id=sym.id, rank=1, gap_pct=1.0,
+                      rel_volume=2.0, source="ibkr", reason="r"))
+        s.commit()
+    src = FakeIntraday(hits={"US": [hit("AAA")]})
+    DayLive(sf, [src], clock=Clock("09:50")).tick()
+    assert src.scans == []

@@ -625,17 +625,17 @@ export type ScanState = "OFF" | "IDLE" | "CLOSED" | "WAITING" | "RAN" | "FAILED"
 export type ScanToday = "BUY" | "HOLDING" | "NONE" | "PENDING";
 export interface ScanPick {
   market: "US" | "CA"; rank: number; symbol_id: number; ticker: string;
-  gap_pct: number | null; rel_volume: number | null; today: ScanToday; strategies: string[];
+  gap_pct: number | null; rel_volume: number | null; today: ScanToday; strategies: string[]; held: boolean;
 }
 export interface AccountScan {
   date: string; state: ScanState; scanned_at: string | null; sources: string[]; markets: ("US" | "CA")[];
-  top_n: number; failed: { market: "US" | "CA"; reason: string }[]; pending: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number;
+  top_n: number; retrying: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean }[]; pending: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number;
 }
 export const getScan = (a: number, date?: string) =>
   request<AccountScan>(`${acct(a)}/scan${date ? `?date=${date}` : ""}`);
 export interface ScanHistoryRow {
   date: string; state: ScanState; count: number; sources: string[]; buy_signals: number;
-  failed: { market: "US" | "CA"; reason: string }[];
+  checked: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean }[];
 }
 export const getScans = (a: number) => request<ScanHistoryRow[]>(`${acct(a)}/scans`);
 export const retryScan = () => post("/api/scans/retry");

@@ -6,6 +6,6 @@ export function useRetryScan() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: retryScan,
-    onSettled: () => { for (const k of ["status", "scan"]) void qc.invalidateQueries({ queryKey: [k] }); },
+    onSettled: () => { for (const k of ["status", "scan", "scans"]) void qc.invalidateQueries({ queryKey: [k] }); },
   });
 }

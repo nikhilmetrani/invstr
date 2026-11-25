@@ -102,6 +102,7 @@ from invstr.models import (
     Account,
     DayEvent,
     DayOrder,
+    DayScan,
     IntradayBar,
     Position,
     SettingKV,
@@ -400,7 +401,8 @@ class DayLive:
         deadline = self.monotonic() + BACKGROUND_BUDGET
         first_open = min(session_open_ts(c, day) for c in open_ccys)
         due = first_open + 5 * MINUTE + _delay(p.latest, now_utc)
-        markets = [m for m in needed_markets(s, day) if m not in p.scanned]
+        have = set(s.scalars(select(DayScan.market).where(DayScan.date == day).distinct()))
+        markets = [m for m in needed_markets(s, day) if m not in p.scanned and m not in have]
         if markets and now_utc >= due:
             s.commit()  # nothing pending while the scan waits on the network
             run_scan(s, self.sources, day=day, at=now_utc, markets=markets)

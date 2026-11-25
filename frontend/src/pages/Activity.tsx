@@ -92,7 +92,8 @@ function scanLine(r: ScanHistoryRow): { text: string; warn: boolean } {
   }
   const src = r.sources.map(sourceName).join(", ");
   const k = r.buy_signals;
-  return { text: [`${r.count} ${r.count === 1 ? "pick" : "picks"}`, src, `${k} ${k === 1 ? "buy signal" : "buy signals"}`]
+  const signals = r.checked ? `${k} ${k === 1 ? "buy signal" : "buy signals"}` : "buy signals checked at the close";
+  return { text: [`${r.count} ${r.count === 1 ? "pick" : "picks"}`, src, signals]
     .filter(Boolean).join(" · "), warn: false };
 }
 

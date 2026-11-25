@@ -11,11 +11,11 @@ vi.mock("../api", async (orig) => ({
 }));
 
 const pick = (o: Partial<ScanPick>): ScanPick => ({
-  market: "US", rank: 1, symbol_id: 1, ticker: "AAA", gap_pct: 4.2, rel_volume: 3.8, today: "NONE", strategies: [], ...o,
+  market: "US", rank: 1, symbol_id: 1, ticker: "AAA", gap_pct: 4.2, rel_volume: 3.8, today: "NONE", strategies: [], held: false, ...o,
 });
 const scan = (o: Partial<AccountScan> = {}): AccountScan => ({
   date: "2026-11-25", state: "WAITING", scanned_at: null, sources: [], markets: ["US", "CA"], top_n: 10,
-  failed: [], pending: [], picks: [], buy_signals: 0, ...o,
+  retrying: false, failed: [], pending: [], picks: [], buy_signals: 0, ...o,
 });
 function wrap(ui: React.ReactNode, s: AccountScan) {
   vi.mocked(api.getScan).mockResolvedValue(s);
@@ -47,7 +47,7 @@ describe("ScanStrip states", () => {
   });
   it("FAILED and NOT_RUN give the reason and Try again", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({
-      state: "NOT_RUN", failed: [{ market: "US", reason: "It hadn't run by 10:30 (the app may have been off)" }] }));
+      state: "NOT_RUN", failed: [{ market: "US", reason: "It hadn't run by 10:30 (the app may have been off)", open: true }] }));
     expect(await screen.findByText("Morning scan didn't run today")).toBeInTheDocument();
     expect(screen.getByText(/It hadn't run by 10:30 \(the app may have been off\)\. This account buys from its watchlists only today\./)).toBeInTheDocument();
     vi.mocked(api.retryScan).mockResolvedValue({});
@@ -56,7 +56,7 @@ describe("ScanStrip states", () => {
   });
   it("Try again shows an error", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({
-      state: "FAILED", failed: [{ market: "CA", reason: "No data source could scan Canada stocks" }] }));
+      state: "FAILED", failed: [{ market: "CA", reason: "No data source could scan Canada stocks", open: true }] }));
     vi.mocked(api.retryScan).mockRejectedValue(new api.ApiError(409, "busy"));
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("busy");
@@ -67,7 +67,7 @@ describe("RAN", () => {
   const picks = [
     ...Array.from({ length: 9 }, (_, i) => pick({ symbol_id: i + 1, ticker: `T${i + 1}`, rank: i + 1 })),
     pick({ symbol_id: 20, ticker: "BUYME", market: "CA", rank: 3, today: "BUY", strategies: ["Golden cross"] }),
-    pick({ symbol_id: 21, ticker: "HELD", rank: 4, today: "HOLDING" }),
+    pick({ symbol_id: 21, ticker: "HELD", rank: 4, today: "HOLDING", held: true }),
   ];
   const ran = scan({ state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks, buy_signals: 1 });
   it("summary, chips order, +N more", async () => {
@@ -85,7 +85,7 @@ describe("RAN", () => {
   });
   it("partial shows a warning line", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />,
-      { ...ran, failed: [{ market: "CA", reason: "No data source could scan Canada stocks" }] });
+      { ...ran, failed: [{ market: "CA", reason: "No data source could scan Canada stocks", open: true }] });
     expect(await screen.findByText("Canada didn't run: No data source could scan Canada stocks")).toBeInTheDocument();
   });
   it("See all picks opens the drawer", async () => {
@@ -101,7 +101,7 @@ describe("ScanPicks", () => {
       state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["yahoo"],
       picks: [
         pick({ ticker: "NVDA", today: "BUY", strategies: ["RSI 2 pullback", "Golden cross"] }),
-        pick({ symbol_id: 2, rank: 2, ticker: "AMD", today: "HOLDING", gap_pct: -2.6 }),
+        pick({ symbol_id: 2, rank: 2, ticker: "AMD", today: "HOLDING", held: true, gap_pct: -2.6 }),
         pick({ symbol_id: 3, rank: 3, ticker: "PLTR", gap_pct: null, rel_volume: null }),
         pick({ symbol_id: 4, market: "CA", ticker: "SHOP", today: "PENDING" }),
       ],
@@ -118,6 +118,40 @@ describe("ScanPicks", () => {
     expect(within(dlg).getAllByText("+4.2%")[0]).toBeInTheDocument();
     expect(within(dlg).getAllByText("3.8×")[0]).toBeInTheDocument();
     expect(within(dlg).getAllByText("—")).toHaveLength(2);
+  });
+});
+
+describe("review fixes", () => {
+  const failedUs = (open: boolean) => scan({
+    state: "FAILED", failed: [{ market: "US", reason: "no data", open }] });
+  it("offers Try again only while a failed market is open", async () => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, failedUs(false));
+    expect(await screen.findByText("Morning scan didn't run today")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+  it("disables Try again and says Scanning while a retry runs", async () => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, { ...failedUs(true), retrying: true });
+    expect(await screen.findByRole("button", { name: "Scanning…" })).toBeDisabled();
+  });
+  it("outlines a held pick before the daily run and says checks come at the close", async () => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({
+      state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"],
+      picks: [pick({ ticker: "HELD", today: "PENDING", held: true }), pick({ symbol_id: 2, ticker: "OTHER", today: "PENDING" })] }));
+    expect(await screen.findByText(/buy signals are checked at the close/)).toBeInTheDocument();
+    expect(screen.queryByText(/gave buy signals today/)).not.toBeInTheDocument();
+    const chips = document.querySelectorAll(".chip");
+    expect(chips[0]).toHaveTextContent("HELD");
+    expect(chips[0]).toHaveClass("own");
+    expect(chips[1]).not.toHaveClass("own");
+  });
+  it("drawer says Holding for a held pick before and after the run", async () => {
+    wrap(<ScanPicks accountId={1} onClose={() => {}} />, scan({
+      state: "RAN", picks: [
+        pick({ ticker: "AAA", today: "PENDING", held: true }),
+        pick({ symbol_id: 2, rank: 2, ticker: "BBB", today: "NONE", held: true })] }));
+    const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
+    expect(within(dlg).getByText("Holding · checked at the close")).toBeInTheDocument();
+    expect(within(dlg).getByText("Holding")).toBeInTheDocument();
   });
 });
 
@@ -141,11 +175,29 @@ describe("refetching", () => {
   it("does not poll a complete run, or just because a market failed", async () => {
     expect(await calls(scan(ran), 120_000)).toBe(0);
     vi.clearAllMocks();
-    expect(await calls(scan({ ...ran, failed: [{ market: "CA", reason: "x" }] }), 120_000)).toBe(0);
+    expect(await calls(scan({ ...ran, failed: [{ market: "CA", reason: "x", open: true }] }), 120_000)).toBe(0);
+  });
+  it("polls every 5 seconds while a retry runs, even from FAILED", async () => {
+    const s = scan({ state: "FAILED", retrying: true, failed: [{ market: "US", reason: "x", open: true }] });
+    expect(await calls(s, 5_000)).toBeGreaterThan(0);
   });
   it("refreshes every 5 minutes while tags wait for the close", async () => {
     const s = scan({ ...ran, picks: [pick({ today: "PENDING" })] });
     expect(await calls(s, 120_000)).toBe(0);
     expect(await calls(s, 200_000)).toBeGreaterThan(0);
+  });
+});
+
+describe("useRetryScan", () => {
+  it("invalidates the scans history after a retry", async () => {
+    const { useRetryScan } = await import("./useRetryScan");
+    const { renderHook, waitFor } = await import("@testing-library/react");
+    const qc = new QueryClient();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    vi.mocked(api.retryScan).mockResolvedValue({});
+    const { result } = renderHook(() => useRetryScan(), {
+      wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> });
+    result.current.mutate();
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["scans"] }));
   });
 });

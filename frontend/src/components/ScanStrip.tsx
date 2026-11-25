@@ -8,7 +8,7 @@ const MAX_CHIPS = 8;
 const markets = (ms: string[]) => ms.map(marketName).join(" and ");
 
 function chipOrder(picks: ScanPick[]): ScanPick[] {
-  const rank = (p: ScanPick) => (p.today === "BUY" ? 0 : p.today === "HOLDING" ? 1 : 2);
+  const rank = (p: ScanPick) => (p.today === "BUY" ? 0 : p.held ? 1 : 2);
   return picks.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
 }
 
@@ -18,7 +18,7 @@ function Chips({ picks }: { picks: ScanPick[] }) {
   return (
     <div className="chips">
       {shown.map((p) => (
-        <span key={p.symbol_id} className={p.today === "BUY" ? "chip sig" : p.today === "HOLDING" ? "chip own" : "chip"}>
+        <span key={p.symbol_id} className={["chip", p.today === "BUY" && "sig", p.held && "own"].filter(Boolean).join(" ")}>
           {p.ticker}
         </span>
       ))}
@@ -35,6 +35,7 @@ export default function ScanStrip({ accountId, onSettings }: { accountId: number
     refetchInterval: (query) => {
       const s = query.state.data;
       if (!s) return false;
+      if (s.retrying) return 5_000;
       if (s.state === "WAITING" || (s.pending ?? []).length > 0) return 60_000;
       // After the close the tags change with the evening run.
       return s.state === "RAN" && s.picks.some((p) => p.today === "PENDING") ? 300_000 : false;
@@ -43,9 +44,12 @@ export default function ScanStrip({ accountId, onSettings }: { accountId: number
   const retry = useRetryScan();
   const s = q.data;
   if (!s?.state) return null;
-  const tryAgain = (
-    <button type="button" className="btn" disabled={retry.isPending} onClick={() => retry.mutate()}>Try again</button>
-  );
+  const busy = retry.isPending || s.retrying;
+  const tryAgain = s.failed.some((f) => f.open) ? (
+    <button type="button" className="btn" disabled={busy} onClick={() => retry.mutate()}>
+      {busy ? "Scanning…" : "Try again"}
+    </button>
+  ) : null;
   const err = retry.isError && <p className="error small" role="alert">{retry.error.message}</p>;
   const body = strip(s, { tryAgain, onSettings, onAll: () => setAll(true) });
   return (
@@ -81,7 +85,8 @@ function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () =>
       const src = s.sources.map(sourceName).join(", ");
       return { dot: s.failed.length ? "warn" : "", right: ghost("See all picks", a.onAll), main: <>
         <b>Morning scan{s.scanned_at ? ` · ${scanTime(s.scanned_at)}` : ""}</b>{" "}
-        <span className="meta">{s.picks.length} picks ({counts.join(", ")}){src && ` from ${src}`} · {s.buy_signals} gave buy signals today</span>
+        <span className="meta">{s.picks.length} picks ({counts.join(", ")}){src && ` from ${src}`} · {s.picks.some((p) => p.today === "PENDING")
+          ? "buy signals are checked at the close" : `${s.buy_signals} gave buy signals today`}</span>
         {s.failed.map((f) => (
           <div key={f.market} className="meta warn">{marketName(f.market)} didn't run: {f.reason}</div>
         ))}

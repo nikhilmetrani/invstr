@@ -24,14 +24,15 @@ export const dayMonth = (iso: string) => {
   return `${d} ${MONTHS[m - 1]}`;
 };
 
-export function todayLabel(p: Pick<ScanPick, "today" | "strategies">): string {
+export function todayLabel(p: Pick<ScanPick, "today" | "strategies" | "held">): string {
   const t: ScanToday = p.today;
   if (t === "BUY") return p.strategies.length ? `Buy signal · ${p.strategies.join(", ")}` : "Buy signal";
-  if (t === "HOLDING") return "Holding";
+  if (t === "HOLDING" || (t === "NONE" && p.held)) return "Holding";
   if (t === "NONE") return "No signal";
-  return "Checked at the close";
+  return p.held ? "Holding · checked at the close" : "Checked at the close";
 }
-const tagClass = (t: ScanToday) => (t === "BUY" ? "tag buy" : t === "HOLDING" ? "tag held" : "tag no");
+const tagClass = (p: Pick<ScanPick, "today" | "held">) =>
+  p.today === "BUY" ? "tag buy" : p.today === "HOLDING" || p.held ? "tag held" : "tag no";
 const gap = (v: number | null) => (v == null ? "—" : `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}%`);
 const rel = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)}×`);
 
@@ -67,7 +68,7 @@ export default function ScanPicks({ accountId, date, onClose }: { accountId: num
                       <tr key={p.symbol_id}>
                         <td>{p.rank}</td><td><b>{p.ticker}</b></td>
                         <td className="num">{gap(p.gap_pct)}</td><td className="num">{rel(p.rel_volume)}</td>
-                        <td><span className={tagClass(p.today)}>{todayLabel(p)}</span></td>
+                        <td><span className={tagClass(p)}>{todayLabel(p)}</span></td>
                       </tr>
                     ))}
                   </tbody>
