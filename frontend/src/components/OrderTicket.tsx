@@ -1,6 +1,6 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import Icon from "./Icon";
-import { createPortal } from "react-dom";
+import Drawer from "./Drawer";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   getAccountSettings, placeOrder, previewOrder,
@@ -26,16 +26,6 @@ interface Props {
 }
 type StopChoice = "DEFAULT" | "PCT_CUSTOM" | "PRICE" | "NONE";
 
-const WIDE = "(min-width: 1100px)";
-const subscribeWide = (cb: () => void) => {
-  if (typeof window.matchMedia !== "function") return () => {};
-  const mq = window.matchMedia(WIDE);
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-};
-/** Without matchMedia (tests) the ticket is treated as the desktop column. */
-const isWide = () => typeof window.matchMedia !== "function" || window.matchMedia(WIDE).matches;
-
 function holdingLabel(h: PreviewHolding) {
   return `${h.source === "APP" ? (h.strategy_name ?? "App") : h.source} · ${qty(h.shares)} sh`;
 }
@@ -60,7 +50,6 @@ function Seg<T extends string>({ label, value, options, onChange }: {
 }
 
 export default function OrderTicket({ accountId, symbol, side: initialSide, signalId, positionId, initialShares, initialStop, planStepId, onDone, onClose }: Props) {
-  const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
   const [side, setSide] = useState<OrderSide>(initialSide ?? "BUY");
   const [orderType, setOrderType] = useState<OrderType>("MARKET");
   const [limit, setLimit] = useState("");
@@ -162,27 +151,21 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const usd = (p?.currency ?? symbol.currency) === "USD";
   const lastLine = symbol.last_close ? ` · last close ${price(symbol.last_close, symbol.currency)}` : "";
 
-  const body = (
-    <div className={wide ? "ticket" : "ticket sheet"} role="region" aria-label="Order ticket">
-      <div className="tk-head">
-        <div>
-          <div className="tk-t">{symbol.ticker}</div>
-          <div className="tk-s">{symbol.exchange}{lastLine}</div>
-        </div>
-        <button type="button" className="tk-close" aria-label="Close ticket" onClick={onClose}>×</button>
-      </div>
-      <div className="tk-actions">
-        {!confirming ? (
-          <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>
-            <Icon name="check" />Review {verb}</button>
-        ) : (
-          <>
-            <button type="button" className="go" disabled={blocked || placing} onClick={place}>
-              <Icon name={side === "BUY" ? "buy" : "sell"} />Place {verb} order</button>
-            <button type="button" className="link" onClick={() => setReviewed(null)}><Icon name="back" />Back</button>
-          </>
-        )}
-      </div>
+  const actions = !confirming ? (
+    <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>
+      <Icon name="check" />Review {verb}</button>
+  ) : (
+    <>
+      <button type="button" className="go" disabled={blocked || placing} onClick={place}>
+        <Icon name={side === "BUY" ? "buy" : "sell"} />Place {verb} order</button>
+      <button type="button" className="link" onClick={() => setReviewed(null)}><Icon name="back" />Back</button>
+    </>
+  );
+
+  return (
+    <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`} onClose={onClose} actions={actions}>
+    <div className="ticket">
+      <div className="tk-s">{symbol.exchange}{lastLine}</div>
       <Seg label="Side" value={side} onChange={(v) => switchSide(v)}
         options={[{ value: "BUY", text: "Buy" }, { value: "SELL", text: "Sell", disabled: !canSell }]} />
       <Seg label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
@@ -269,6 +252,6 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
       {error && <div className="tk-warn" role="alert">{error}</div>}
       {note && <div className="note">{note}</div>}
     </div>
+    </Drawer>
   );
-  return wide ? body : createPortal(body, document.body);
 }

@@ -219,10 +219,33 @@ describe("OrderTicket", () => {
     expect(calls.some((c) => c.url.endsWith("/orders/preview"))).toBe(true);
   });
 
-  it("close button calls onClose", async () => {
+  it("is a drawer dialog titled with the side and ticker", async () => {
+    setup();
+    const dlg = screen.getByRole("dialog", { name: "Buy AMD" });
+    expect(dlg).toHaveClass("drawer");
+    expect(screen.getAllByRole("heading", { name: "Buy AMD" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Close ticket" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
+    expect(dlg.querySelector(".drawer-actions")).toContainElement(screen.getByRole("button", { name: "Review buy" }));
+  });
+
+  it("the title follows the side", () => {
+    setup({}, { side: "SELL" }, shop);
+    expect(screen.getByRole("dialog", { name: "Sell SHOP" })).toBeInTheDocument();
+  });
+
+  it("the x button calls onClose", async () => {
     const { onClose } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Close ticket" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("Escape and the backdrop call onClose", async () => {
+    const { onClose } = setup();
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByTestId("backdrop"));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it("starts from a plan step: shares, a price stop, and sends plan_step_id", async () => {

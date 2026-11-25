@@ -9,7 +9,7 @@ import type { Dashboard, PositionView, SignalRow } from "../api";
 vi.mock("../components/ValueChart", () => ({ default: () => <div data-testid="chart" /> }));
 vi.mock("../components/OrderTicket", () => ({
   default: (p: { symbol: { ticker: string }; side?: string; signalId?: number | null; positionId?: number | null; onClose: () => void; onDone: () => void }) => (
-    <div data-testid="ticket" role="region" aria-label="Order ticket">
+    <div data-testid="ticket">
       {`${p.symbol.ticker}|${p.side}|${p.signalId ?? ""}|${p.positionId ?? ""}`}
       <button type="button" aria-label="Close ticket" onClick={p.onClose}>x</button>
       <button type="button" onClick={p.onDone}>Placed</button>
@@ -84,20 +84,19 @@ describe("Home", () => {
     expect(screen.getByText("Buying power")).toBeInTheDocument();
   });
 
-  it("has no ticket column until a ticket is opened, and drops it on close and after an order", async () => {
+  it("opens no ticket until one is chosen, and drops it on close and after an order", async () => {
     setup(dash());
     await screen.findByText("$104,320.18");
-    expect(screen.queryByRole("region", { name: "Order ticket" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Nothing selected")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ticket")).not.toBeInTheDocument();
     expect(document.querySelector(".shell")).toHaveClass("no-aside");
     await userEvent.click(screen.getByRole("button", { name: /^AAPL/ }));
-    expect(screen.getByRole("region", { name: "Order ticket" })).toBeInTheDocument();
-    expect(document.querySelector(".shell")).not.toHaveClass("no-aside");
+    expect(screen.getByTestId("ticket")).toBeInTheDocument();
+    expect(document.querySelector(".shell")).toHaveClass("no-aside");
     await userEvent.click(screen.getByRole("button", { name: "Close ticket" }));
-    expect(screen.queryByRole("region", { name: "Order ticket" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ticket")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /^AAPL/ }));
     await userEvent.click(screen.getByRole("button", { name: "Placed" }));
-    expect(screen.queryByRole("region", { name: "Order ticket" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ticket")).not.toBeInTheDocument();
   });
 
   it("opens the account settings in a drawer from the header, and deleting goes to /", async () => {

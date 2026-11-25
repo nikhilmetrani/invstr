@@ -122,12 +122,6 @@ export default function Home() {
   const actionError = skip.error ?? cancel.error ?? pick.error;
 
   const done = () => { setTicket(null); void refreshAll(); };
-  // The ticket column appears when a ticket is opened; without one Home uses the full width.
-  const aside = ticket ? (
-    <OrderTicket key={ticket.key} accountId={accountId} symbol={ticket.symbol} side={ticket.side}
-      signalId={ticket.signalId} positionId={ticket.positionId}
-      initialShares={ticket.initialShares} initialStop={ticket.initialStop} planStepId={ticket.planStepId} onDone={done} onClose={() => setTicket(null)} />
-  ) : undefined;
   const buyPlanStep = (b: PlanBuy) => setTicket({
     symbol: { id: b.symbolId, ticker: b.ticker, currency: b.currency, exchange: "", last_close: null },
     side: "BUY", key: `plan-step-${b.stepId}`, initialShares: b.shares, initialStop: b.stop, planStepId: b.stepId,
@@ -146,7 +140,7 @@ export default function Home() {
   const selectedPosition = ticket && ticket.signalId == null ? ticket.positionId ?? null : null;
 
   return (
-    <Shell aside={aside}>
+    <Shell>
       <PageHeader title={me?.name ?? "Account"}
         sub={me?.platform ? `${me.platform} · paper copy, nothing is really traded` : "Paper trading, nothing is really traded"}>
         <form className="search" role="search" onSubmit={(e: FormEvent) => { e.preventDefault(); if (q.trim()) search.mutate(q.trim()); }}>
@@ -235,6 +229,11 @@ export default function Home() {
         onClose={() => setPlanFor(null)}
         positions={d.positions.filter((p) => p.symbol_id === planFor.symbolId)}
         onExit={() => { const id = planFor.symbolId; setPlanFor(null); sellPlanStock(id); }} />}
+      {ticket && (
+        <OrderTicket key={ticket.key} accountId={accountId} symbol={ticket.symbol} side={ticket.side}
+          signalId={ticket.signalId} positionId={ticket.positionId}
+          initialShares={ticket.initialShares} initialStop={ticket.initialStop} planStepId={ticket.planStepId} onDone={done} onClose={() => setTicket(null)} />
+      )}
       {settingsOpen && (
         <Drawer title={`${me?.name ?? "Account"} settings`} onClose={() => setSettingsOpen(false)}>
           <AccountPanel id={accountId} name={me?.name ?? "Account"} kind={me?.kind ?? "INVESTING"}
