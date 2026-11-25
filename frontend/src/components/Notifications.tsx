@@ -36,7 +36,7 @@ function NoticeRow({ n, status, run, onNavigate, onDismiss, disabled }: {
               return a.kind === "run" ? (
                 <button key={a.label} type="button" className={cls} disabled={run.isPending || status.running}
                   onClick={() => run.mutate()}>{status.running ? "Updating…" : a.label}</button>
-              ) : (
+              ) : a.kind === "scan" ? null : (
                 <Link key={a.label} to={a.to} className={cls} onClick={onNavigate}>{a.label}</Link>
               );
             })}

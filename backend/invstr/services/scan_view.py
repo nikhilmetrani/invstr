@@ -11,11 +11,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invstr.accounts import get_account
-from invstr.calendar import TORONTO, exchange_open
+from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
 from invstr.day.limits import day_bounds
 from invstr.day.scan import (
     MARKET_CURRENCY,
     UNAVAILABLE_TAIL,
+    needed_markets,
     scanning_accounts,
     unavailable_prefix,
 )
@@ -157,6 +158,28 @@ def _view(s: Session, acc: Account, day: date, now: datetime) -> dict:
 def account_scan(s: Session, account_id: int, day: date, now: datetime) -> dict:
     """The scan for the account on `day`; `now` is aware."""
     return _view(s, get_account(s, account_id), day, now)
+
+
+def failed_markets_today(s: Session, now: datetime) -> list[dict]:
+    """Needed markets with no picks today that failed or weren't run by 10:30:
+    `[{market, reason, open}]` (`open`: the market's session is on right now). `now` is aware."""
+    day = now.astimezone(TORONTO).date()
+    markets = needed_markets(s, day)
+    if not markets:
+        return []
+    have = set(s.scalars(select(DayScan.market).where(DayScan.date == day).distinct()))
+    reasons = _failed_reasons(s, day, markets)
+    late = _past_deadline(day, now)
+    at = now.astimezone(UTC).replace(tzinfo=None)
+    out = []
+    for m in markets:
+        if m in have or (m not in reasons and not late):
+            continue
+        opens = session_open_ts(MARKET_CURRENCY[m], day)
+        closes = session_close_ts(MARKET_CURRENCY[m], day)
+        out.append({"market": m, "reason": reasons.get(m, NOT_RUN_REASON),
+                    "open": bool(opens and closes and opens <= at < closes)})
+    return out
 
 
 def _first_scan_day(s: Session) -> date | None:

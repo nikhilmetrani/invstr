@@ -11,9 +11,10 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invstr.calendar import latest_completed_session, run_days
+from invstr.calendar import TORONTO, latest_completed_session, run_days
 from invstr.engine.daily_run import RUN_LOCK, days_to_run, run_issues
 from invstr.models import Account, Position, Run, SettingKV, Symbol
+from invstr.services.scan_view import failed_markets_today
 from invstr.services.status import PROBLEM_RUN_DAYS, latest_runs, recording_since
 
 _TONE_ORDER = {"bad": 0, "warn": 1, "info": 2}
@@ -120,17 +121,34 @@ def _stuck(window, runs) -> list[tuple[date, dict]]:
     return out
 
 
+def _scan_item(failures: list[dict], today: date | None) -> dict | None:
+    """The morning scan didn't run for these markets today (`failures` from
+    `scan_view.failed_markets_today`); "Try again" only while one of them is open."""
+    if not failures or today is None:
+        return None
+    markets = sorted(f["market"] for f in failures)
+    reasons = list(dict.fromkeys(f["reason"] for f in failures))
+    actions = [{"kind": "scan", "label": "Try again"}] if any(f["open"] for f in failures) else []
+    return _item(f"scan:{today.isoformat()}:{','.join(markets)}", "warn",
+                 "Morning scan didn't run today",
+                 f"{'; '.join(reasons)}. Accounts that use the scan buy from their "
+                 "watchlists only today.", actions)
+
+
 def build_notifications(runs: dict[date, Run], latest: date | None, since: date | None, *,
                         holders: dict[str, list[tuple[int, str, int, str]]],
-                        retriable: set[date], running: bool = False) -> list[dict]:
+                        retriable: set[date], running: bool = False,
+                        scan_failures: list[dict] | None = None, today: date | None = None,
+                        ) -> list[dict]:
     """Notifications for the last PROBLEM_RUN_DAYS run days up to `latest`.
 
     `since` is when recording started (earlier days are never "missed"; with no runs only
     `latest` can be). `holders` maps a ticker to (account id, name, symbol id, kind) of the real
     accounts holding it; `retriable` is the days the daily catch-up would run again now.
     While `running`, those days are being processed, so they are not "missed"."""
+    scan = _scan_item(scan_failures or [], today)
     if latest is None:
-        return []
+        return [scan] if scan else []
     window = run_days(latest - timedelta(days=21), latest)[-PROBLEM_RUN_DAYS:]
     found = (_missed(window, runs, latest, since, retriable, running) + _stuck(window, runs)
              + _late(window, runs))
@@ -170,7 +188,11 @@ def build_notifications(runs: dict[date, Run], latest: date | None, since: date 
                 f"Past prices were revised (often a split). Check that your {ticker} "
                 "shares and stop still look right.", links)))
     found.sort(key=lambda x: (_TONE_ORDER[x[1]["tone"]], -x[0].toordinal()))
-    return [item for _, item in found]
+    items = [item for _, item in found]
+    if scan:
+        at = sum(1 for i in items if _TONE_ORDER[i["tone"]] <= _TONE_ORDER["warn"])
+        items.insert(at, scan)
+    return items
 
 
 def holders_by_ticker(s: Session) -> dict[str, list[tuple[int, str, int, str]]]:
@@ -195,7 +217,8 @@ def notifications_for(s: Session, now: datetime) -> list[dict]:
     return build_notifications(
         runs, latest_completed_session(now), recording_since(s, runs),
         holders=holders_by_ticker(s), retriable=set(days_to_run(s, now)),
-        running=RUN_LOCK.locked())
+        running=RUN_LOCK.locked(), scan_failures=failed_markets_today(s, now),
+        today=now.astimezone(TORONTO).date())
 
 
 def _stored_dismissed(s: Session) -> list[str]:

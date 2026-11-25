@@ -270,3 +270,48 @@ def test_retry_runs_the_missing_markets_in_the_background(client):
         assert {x.market for x in s.scalars(select(DayScan))} == {"US", "CA"}
         assert s.scalar(select(DayEvent.id).where(DayEvent.kind == "SCAN")) is not None
     assert get(client)["state"] == "RAN"
+
+
+def scan_notices(client, when):
+    from invstr.services.notifications import notifications_for
+    with db(client) as s:
+        return [n for n in notifications_for(s, when) if n["key"].startswith("scan:")]
+
+
+def test_notification_for_a_failed_scan_has_try_again_while_open(client):
+    with db(client) as s:
+        event(s, MON, 9, 45, "DATA", unavailable_text("US", "no data"))
+        s.commit()
+    [n] = scan_notices(client, at(MON, 10, 0))
+    assert n["key"] == "scan:2026-11-23:US"
+    assert n["tone"] == "warn" and n["title"] == "Morning scan didn't run today"
+    assert n["detail"] == ("no data. Accounts that use the scan buy from their "
+                           "watchlists only today.")
+    assert n["actions"] == [{"kind": "scan", "label": "Try again"}]
+
+
+def test_notification_has_no_action_after_the_close(client):
+    with db(client) as s:
+        event(s, MON, 9, 45, "DATA", unavailable_text("US", "no data"))
+        s.commit()
+    [n] = scan_notices(client, at(MON, 17, 0))
+    assert n["actions"] == []
+
+
+def test_notification_for_a_scan_that_never_ran(client):
+    assert scan_notices(client, at(MON, 10, 29)) == []
+    [n] = scan_notices(client, at(MON, 10, 30))
+    assert n["key"] == "scan:2026-11-23:CA,US"
+    assert n["detail"].startswith("It hadn't run by 10:30")
+
+
+def test_no_notification_when_the_scan_ran_or_is_not_needed(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA"])
+        scan_rows(s, MON, "CA", ["BBB"], source="ibkr")
+        s.commit()
+    assert scan_notices(client, at(MON, 11, 0)) == []
+    with db(client) as s:
+        s.get(Account, 1).scan_on = False
+        s.commit()
+    assert scan_notices(client, at(MON, 11, 0)) == []

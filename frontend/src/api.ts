@@ -336,7 +336,7 @@ export interface AppStatus {
   ibkr_enabled: boolean; gateway: Gateway | null; last_run: LastRun | null; running: boolean;
   notifications: Notice[]; dismissed: Notice[];
 }
-export type NoticeAction = { kind: "run"; label: string } | { kind: "link"; label: string; to: string };
+export type NoticeAction = { kind: "run"; label: string } | { kind: "scan"; label: string } | { kind: "link"; label: string; to: string };
 export interface Notice {
   key: string; tone: "bad" | "warn" | "info"; title: string; detail: string; tickers: string[]; actions: NoticeAction[];
 }
