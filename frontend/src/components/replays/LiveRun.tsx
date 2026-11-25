@@ -31,11 +31,14 @@ export default function LiveRun({ replay: r }: { replay: ReplayRow }) {
     );
   } else steps = <p className="small" role="status">{r.stop_requested ? "Stopping…" : "Starting"}</p>;
 
+  const head = r.status === "QUEUED" ? "Waiting to start" : r.phase === "PRICES" ? "Getting prices"
+    : r.phase === "REPLAYING" ? (last ? `Replaying · ${shortDate(last.date)}` : "Replaying") : "Starting";
+
   return (
     <div className="live-run">
       <div className="live-head">
-        <span className="live-dot" aria-hidden="true" />
-        <strong>{last ? `Replaying · ${shortDate(last.date)}` : "Replaying"}</strong>
+        {r.status === "RUNNING" && <span className="live-dot" aria-hidden="true" />}
+        <strong>{head}</strong>
         {r.end_value_cad != null && <span className="live-value">{money(r.end_value_cad, "CAD")}</span>}
       </div>
       <div className="live-kpis">

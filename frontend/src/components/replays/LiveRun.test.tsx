@@ -40,15 +40,29 @@ describe("LiveRun", () => {
     render(<LiveRun replay={r} />);
     expect(screen.getByText("The graph starts when the first day is replayed")).toBeInTheDocument();
     expect(screen.getByText("Getting prices: daily prices (340 of 580 stocks)")).toBeInTheDocument();
-    expect(screen.getByText("Replaying")).toBeInTheDocument();
+    expect(screen.getByText("Getting prices")).toBeInTheDocument();
     expect(screen.queryByText("Latest trades")).not.toBeInTheDocument();
   });
 
   it("queued and starting say so", () => {
     const { rerender } = render(<LiveRun replay={{ ...base, status: "QUEUED", phase: null, series: [], recent_trades: [] } as unknown as ReplayRow} />);
-    expect(screen.getByText("Waiting to start")).toBeInTheDocument();
+    expect(screen.getByText("Waiting to start", { selector: "strong" })).toBeInTheDocument();
+    expect(document.querySelector(".live-dot")).toBeNull();
     rerender(<LiveRun replay={{ ...base, status: "RUNNING", phase: null, series: [], recent_trades: [] } as unknown as ReplayRow} />);
-    expect(screen.getByText("Starting")).toBeInTheDocument();
+    expect(screen.getByText("Starting", { selector: "strong" })).toBeInTheDocument();
+    expect(document.querySelector(".live-dot")).not.toBeNull();
+  });
+
+  it("a sell without a result shows no percent suffix", () => {
+    const r = { ...base, recent_trades: [{ date: "2026-06-03", side: "SELL", ticker: "SHOP", shares: "10", price: "120.5", currency: "CAD", result_pct: null }] } as unknown as ReplayRow;
+    render(<LiveRun replay={r} />);
+    const li = screen.getByText(/SHOP 10 sh at/);
+    expect(li.textContent).not.toMatch(/·/);
+  });
+
+  it("replaying before any point reads Replaying", () => {
+    render(<LiveRun replay={{ ...base, series: [], recent_trades: [] } as unknown as ReplayRow} />);
+    expect(screen.getByText("Replaying", { selector: "strong" })).toBeInTheDocument();
   });
 
   it("day replay draws a bar per day", () => {

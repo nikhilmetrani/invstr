@@ -31,6 +31,15 @@ Replays page also lists every run, opens one, and compares up to six of one kind
 The result shows the return and largest drop, the same figures for buy and hold, a chart with a
 "Replay" and a "Buy and hold" line, and a table by month whose trades you can open.
 
+## Watching a replay run
+
+While a replay runs, its page shows the graph over the whole period: it grows as days are
+replayed, and the part still to come is shaded "Still to replay". Above it are the return so far,
+the largest drop so far and the number of trades. Investment replays mark each buy and sell on
+the graph; day replays draw a bar of trades per day. The latest trades are listed under the graph.
+Buy and hold and the currency switch appear when the replay finishes. In the list, a running
+replay's small line grows too, with its return so far.
+
 ## Layout of an open replay
 
 The headline and graph come first, then **Trades** straight under the graph. **Measures**, **Settings**
