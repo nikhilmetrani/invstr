@@ -88,7 +88,7 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
   const longest = Math.max(0, ...lines.map((l) => l.points.length));
   const xs = [...new Set(shown.flatMap((l) => l.points.map((p) => p.x)))].sort((a, b) => a - b);
 
-  const framed = !!xDomain && (longest >= 2 || longest === 1 || !!emptyText);
+  const framed = !!xDomain && (longest >= 1 || !!emptyText);
   if (longest < 2 && !framed) return <p className="muted">{empty}</p>;
 
   const showLegend = legend ?? lines.length > 1;
@@ -151,9 +151,9 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
             <text x={PAD_L + plotW / 2} y={PAD_T + plotH / 2} textAnchor="middle" fill="var(--mute)" fontSize={12}>{emptyText}</text>
           </g>
         )}
-        {(bars ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b) => {
+        {(bars ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b, i) => {
           const h = Math.max(1, (b.n / barMax) * 16);
-          return <rect key={b.x} data-bar x={sx(b.x) - 1.5} y={PAD_T + plotH - h} width={3} height={h} fill="var(--soft)" />;
+          return <rect key={i} data-bar x={sx(b.x) - 1.5} y={PAD_T + plotH - h} width={3} height={h} fill="var(--soft)" />;
         })}
         {ticks.map((t) => (
           <g key={t}>
@@ -177,8 +177,8 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
         {markList.map((m, i) => {
           const y = sy(nearY(m.x) ?? yLo), mx = sx(m.x);
           return m.kind === "up"
-            ? <path key={i} data-mark="up" fill="var(--up, #2e9d5b)" d={`M${mx},${y + 5} l-4,7 h8 Z`} />
-            : <path key={i} data-mark="down" fill="var(--down, #d64545)" d={`M${mx},${y - 5} l-4,-7 h8 Z`} />;
+            ? <path key={i} data-mark="up" fill="var(--up)" d={`M${mx},${y + 5} l-4,7 h8 Z`} />
+            : <path key={i} data-mark="down" fill="var(--dn)" d={`M${mx},${y - 5} l-4,-7 h8 Z`} />;
         })}
         {pendingFrom !== undefined && lastPt && first && (
           <g pointerEvents="none">

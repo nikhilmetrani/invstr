@@ -143,5 +143,25 @@ describe("niceTicks", () => {
       const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" />);
       expect(container.querySelector("[data-dot],[data-mark],[data-bar]")).toBeNull();
     });
+
+    it("mark fills use the --up and --dn tokens", () => {
+      const { container } = render(grow({ marks: [{ x: d("2026-09-22"), kind: "up" }, { x: d("2026-10-30"), kind: "down" }] }));
+      expect(container.querySelector('[data-mark="up"]')!.getAttribute("fill")).toBe("var(--up)");
+      expect(container.querySelector('[data-mark="down"]')!.getAttribute("fill")).toBe("var(--dn)");
+    });
+
+    it("hides the Still to replay label when the shade is narrow", () => {
+      render(grow({ pendingFrom: d("2026-11-29") }));
+      expect(screen.queryByText("Still to replay")).toBeNull();
+    });
+
+    it("does not repeat x labels on a short sparse domain", () => {
+      const short: [number, number] = [d("2026-09-01"), d("2026-09-03")];
+      const { container } = render(
+        <LineChart lines={[{ ...A, points: [{ x: d("2026-09-01"), y: 1 }, { x: d("2026-09-02"), y: 2 }] }]} xKind="date" yFormat={fmt} label="chart" xDomain={short} />);
+      const texts = [...container.querySelectorAll("svg text")].map((t) => t.textContent).filter((t) => /^[A-Z][a-z]{2} \d+$/.test(t ?? ""));
+      expect(texts.length).toBeGreaterThan(0);
+      expect(new Set(texts).size).toBe(texts.length);
+    });
   });
 });
