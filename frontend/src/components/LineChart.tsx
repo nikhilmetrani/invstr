@@ -13,6 +13,11 @@ export interface LineChartProps {
   area?: boolean;
   legend?: boolean;
   empty?: string;
+  xDomain?: [number, number];
+  pendingFrom?: number;
+  marks?: { x: number; kind: "up" | "down" }[];
+  bars?: { x: number; n: number }[];
+  emptyText?: string;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -37,7 +42,7 @@ export function niceTicks(lo: number, hi: number, count = 4): number[] {
 }
 
 /** Evenly spaced x labels: months (or dates under 45 days) on a date axis, "Day 0" then numbers on an index axis. */
-function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = []): { v: number; text: string }[] {
+function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = [], spread = false): { v: number; text: string }[] {
   if (kind === "index") {
     return niceTicks(lo, hi, 5).filter((v) => v >= lo && v <= hi)
       .map((v, i) => ({ v, text: i === 0 ? `Day ${v}` : String(v) }));
@@ -45,7 +50,8 @@ function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = [
   if (hi - lo < 45 * DAY_MS) {
     // Labels sit on real data days (up to 5, evenly by index, first and last kept); repeated texts are dropped.
     const n = xs.length;
-    const picks = n <= 5 ? xs : [0, 1, 2, 3, 4].map((k) => xs[Math.round((k * (n - 1)) / 4)]);
+    const picks = spread ? [0, 1, 2, 3, 4].map((k) => lo + ((hi - lo) * k) / 4)
+      : n <= 5 ? xs : [0, 1, 2, 3, 4].map((k) => xs[Math.round((k * (n - 1)) / 4)]);
     const out: { v: number; text: string }[] = [];
     for (const v of picks.length ? picks : [lo, hi]) {
       const text = monthDay(v);
@@ -64,7 +70,7 @@ function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = [
   return months.filter((_, i) => i % every === 0).map((v) => ({ v, text: MONTHS[new Date(v).getUTCMonth()] }));
 }
 
-export default function LineChart({ lines, xKind, yFormat, label, height = 240, zeroLine, area, legend, empty = "Not enough days to draw a graph." }: LineChartProps) {
+export default function LineChart({ lines, xKind, yFormat, label, height = 240, zeroLine, area, legend, empty = "Not enough days to draw a graph.", xDomain, pendingFrom, marks, bars, emptyText }: LineChartProps) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [cursor, setCursor] = useState<number | null>(null);   // x value of the crosshair
   const [width, setWidth] = useState(600);
@@ -82,11 +88,12 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
   const longest = Math.max(0, ...lines.map((l) => l.points.length));
   const xs = [...new Set(shown.flatMap((l) => l.points.map((p) => p.x)))].sort((a, b) => a - b);
 
-  if (longest < 2) return <p className="muted">{empty}</p>;
+  const framed = !!xDomain && (longest >= 2 || longest === 1 || !!emptyText);
+  if (longest < 2 && !framed) return <p className="muted">{empty}</p>;
 
   const showLegend = legend ?? lines.length > 1;
-  const x0 = xs[0] ?? 0;
-  const x1 = xs.at(-1) ?? 1;
+  const x0 = xDomain ? xDomain[0] : xs[0] ?? 0;
+  const x1 = xDomain ? xDomain[1] : xs.at(-1) ?? 1;
   const ys = shown.flatMap((l) => l.points.map((p) => p.y)).concat(zeroLine ? [0] : []);
   const ticks = niceTicks(ys.length ? Math.min(...ys) : 0, ys.length ? Math.max(...ys) : 1);
   const yLo = ticks[0], yHi = ticks.at(-1)!;
@@ -94,6 +101,14 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
   const sx = (v: number) => PAD_L + ((v - x0) / (x1 - x0 || 1)) * plotW;
   const sy = (v: number) => PAD_T + (1 - (v - yLo) / (yHi - yLo || 1)) * plotH;
   const pts = (l: ChartLine) => l.points.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ");
+  const first = shown[0];
+  const lastPt = first?.points.at(-1);
+  const nearY = (x: number) => first?.points.reduce((b, p) => (Math.abs(p.x - x) < Math.abs(b.x - x) ? p : b), first.points[0]).y;
+  const markList = (marks ?? []).filter((m) => m.x >= x0 && m.x <= x1).slice(-200);
+  const barMax = Math.max(1, ...(bars ?? []).map((b) => b.n));
+  const pendX = pendingFrom === undefined ? null : Math.max(PAD_L, Math.min(sx(pendingFrom), width - PAD_R));
+  const pendW = pendX === null ? 0 : width - PAD_R - pendX;
+  const showEmptyText = !!xDomain && !!emptyText && longest < 2;
   const xLabel = (v: number) => (xKind === "date" ? monthDay(v) : `Day ${v}`);
 
   const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
@@ -124,6 +139,22 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
     <div className="lchart" ref={box}>
       <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={label} tabIndex={0}
         onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={(e) => { if (e.pointerType === "mouse") setCursor(null); }} onKeyDown={onKey}>
+        {pendX !== null && pendW > 0 && (
+          <g pointerEvents="none">
+            <rect data-pending x={pendX} y={PAD_T} width={pendW} height={plotH} fill="var(--soft)" opacity={0.6} />
+            {pendW >= 80 && <text x={pendX + pendW / 2} y={PAD_T + plotH / 2} textAnchor="middle" fill="var(--mute)" fontSize={12}>Still to replay</text>}
+          </g>
+        )}
+        {showEmptyText && (
+          <g pointerEvents="none">
+            <rect x={PAD_L} y={PAD_T} width={plotW} height={plotH} fill="var(--soft)" opacity={0.6} />
+            <text x={PAD_L + plotW / 2} y={PAD_T + plotH / 2} textAnchor="middle" fill="var(--mute)" fontSize={12}>{emptyText}</text>
+          </g>
+        )}
+        {(bars ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b) => {
+          const h = Math.max(1, (b.n / barMax) * 16);
+          return <rect key={b.x} data-bar x={sx(b.x) - 1.5} y={PAD_T + plotH - h} width={3} height={h} fill="var(--soft)" />;
+        })}
         {ticks.map((t) => (
           <g key={t}>
             <line x1={PAD_L} x2={width - PAD_R} y1={sy(t)} y2={sy(t)} stroke="var(--line)" strokeWidth={1} />
@@ -131,7 +162,7 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
           </g>
         ))}
         {zeroLine && <line x1={PAD_L} x2={width - PAD_R} y1={sy(0)} y2={sy(0)} stroke="var(--mute)" strokeWidth={1} strokeDasharray="4 4" />}
-        {xTicks(xKind, x0, x1, xs).map((t) => (
+        {xTicks(xKind, x0, x1, xs, !!xDomain).map((t) => (
           <text key={t.v} x={sx(t.v)} y={height - 6} fill="var(--mute)" fontSize={12}
             textAnchor={sx(t.v) < PAD_L + 24 ? "start" : sx(t.v) > width - PAD_R - 24 ? "end" : "middle"}>{t.text}</text>
         ))}
@@ -139,10 +170,22 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
           <path fill={shown[0].color} opacity={0.08} stroke="none"
             d={`M${pts(shown[0]).replaceAll(" ", " L")} L${sx(shown[0].points.at(-1)!.x).toFixed(1)},${sy(yLo)} L${sx(shown[0].points[0].x).toFixed(1)},${sy(yLo)} Z`} />
         )}
-        {shown.map((l) => (
+        {shown.filter((l) => l.points.length > 1).map((l) => (
           <polyline key={l.id} fill="none" stroke={l.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
             strokeDasharray={l.dashed ? "6 4" : undefined} points={pts(l)} />
         ))}
+        {markList.map((m, i) => {
+          const y = sy(nearY(m.x) ?? yLo), mx = sx(m.x);
+          return m.kind === "up"
+            ? <path key={i} data-mark="up" fill="var(--up, #2e9d5b)" d={`M${mx},${y + 5} l-4,7 h8 Z`} />
+            : <path key={i} data-mark="down" fill="var(--down, #d64545)" d={`M${mx},${y - 5} l-4,-7 h8 Z`} />;
+        })}
+        {pendingFrom !== undefined && lastPt && first && (
+          <g pointerEvents="none">
+            <circle cx={sx(lastPt.x)} cy={sy(lastPt.y)} r={9} fill={first.color} opacity={0.18} />
+            <circle data-dot cx={sx(lastPt.x)} cy={sy(lastPt.y)} r={5} fill={first.color} stroke="var(--panel)" strokeWidth={1.5} />
+          </g>
+        )}
         {cursor !== null && (
           <g pointerEvents="none">
             <line x1={cx} x2={cx} y1={PAD_T} y2={height - PAD_B} stroke="var(--mute)" strokeWidth={1} />

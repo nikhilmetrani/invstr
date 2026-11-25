@@ -94,4 +94,54 @@ describe("niceTicks", () => {
     const texts = [...container.querySelectorAll("svg > text")].map((t) => t.textContent).filter((t) => /^[A-Z][a-z]{2} \d+$/.test(t ?? ""));
     expect(texts).toEqual(["Nov 23", "Nov 24"]);
   });
+
+  describe("growing line options", () => {
+    const dom: [number, number] = [d("2026-09-01"), d("2026-12-01")];
+    const grow = (extra = {}) => (
+      <LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" xDomain={dom} {...extra} />);
+
+    it("scales into xDomain so the last point is left of the right edge", () => {
+      const { container } = render(grow({ pendingFrom: d("2026-10-30") }));
+      const dot = container.querySelector("circle[data-dot]")!;
+      expect(Number(dot.getAttribute("cx"))).toBeLessThan(548 - 20);
+    });
+
+    it("shows Still to replay with pendingFrom only", () => {
+      const { rerender } = render(grow());
+      expect(screen.queryByText("Still to replay")).toBeNull();
+      rerender(grow({ pendingFrom: d("2026-10-30") }));
+      expect(screen.getByText("Still to replay")).toBeInTheDocument();
+    });
+
+    it("draws marks, at most 200 newest", () => {
+      const marks = Array.from({ length: 300 }, (_, i) => ({ x: d("2026-09-01") + i * 3600_000, kind: (i % 2 ? "up" : "down") as "up" | "down" }));
+      const { container } = render(grow({ marks }));
+      expect(container.querySelectorAll("[data-mark]")).toHaveLength(200);
+      expect(container.querySelectorAll('[data-mark="up"]').length).toBeGreaterThan(0);
+      expect(container.querySelectorAll('[data-mark="down"]').length).toBeGreaterThan(0);
+    });
+
+    it("draws bars", () => {
+      const { container } = render(grow({ bars: [{ x: d("2026-09-22"), n: 2 }, { x: d("2026-10-30"), n: 5 }] }));
+      expect(container.querySelectorAll("[data-bar]")).toHaveLength(2);
+    });
+
+    it("draws the empty frame with emptyText and no points", () => {
+      const { container } = render(
+        <LineChart lines={[{ ...A, points: [] }]} xKind="date" yFormat={fmt} label="chart" xDomain={dom} emptyText="Starting" />);
+      expect(screen.getByText("Starting")).toBeInTheDocument();
+      expect(container.querySelector("svg")).not.toBeNull();
+    });
+
+    it("draws the dot for a single point", () => {
+      const { container } = render(
+        <LineChart lines={[{ ...A, points: [A.points[0]] }]} xKind="date" yFormat={fmt} label="chart" xDomain={dom} emptyText="Starting" pendingFrom={A.points[0].x} />);
+      expect(container.querySelector("circle[data-dot]")).not.toBeNull();
+    });
+
+    it("without the new props nothing extra renders", () => {
+      const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" />);
+      expect(container.querySelector("[data-dot],[data-mark],[data-bar]")).toBeNull();
+    });
+  });
 });
