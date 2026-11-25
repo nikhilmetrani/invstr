@@ -103,6 +103,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
   const pick = (p: ScanPick) => onPick?.({
     id: p.symbol_id, ticker: p.ticker, currency: (p.currency ?? "USD") as Ccy, exchange: p.exchange ?? "",
     last_close: p.price ?? null,
+    ...(p.price_kind === "minute" && p.price_at ? { price_label: `price at ${scanTime(p.price_at)}` } : {}),
   });
   return (
     <>

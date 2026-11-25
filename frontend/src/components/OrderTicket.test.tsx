@@ -48,6 +48,15 @@ async function clickReview(name = "Review buy") {
 const held = (rows: PreviewHolding[]) => ({ holdings: rows });
 
 describe("OrderTicket", () => {
+  it("labels the reference price: last close by default, a custom label when given", async () => {
+    setup();
+    expect(await screen.findByText(/last close \$142\.10/)).toBeInTheDocument();
+  });
+  it("uses the symbol's price label instead of last close", async () => {
+    setup({}, {}, { ...amd, price_label: "price at 14:59" } as typeof amd);
+    expect(await screen.findByText(/price at 14:59 \$142\.10/)).toBeInTheDocument();
+    expect(screen.queryByText(/last close/)).toBeNull();
+  });
   it("prefills suggested shares", async () => {
     setup();
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));

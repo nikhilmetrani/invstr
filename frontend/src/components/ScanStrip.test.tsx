@@ -244,7 +244,7 @@ describe("ScanPicks", () => {
     onPick.mockClear();
     await userEvent.keyboard(" ");
     expect(onPick).toHaveBeenCalledTimes(1);
-    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ last_close: "120.5000" }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ last_close: "120.5000", price_label: "price at 14:59" }));
     onPick.mockClear();
     await userEvent.click(within(row).getByRole("button", { name: "Copy research request" }));
     expect(onPick).not.toHaveBeenCalled();

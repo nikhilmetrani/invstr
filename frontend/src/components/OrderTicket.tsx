@@ -12,6 +12,8 @@ import { isQty, money, price, qty } from "../format";
 
 export interface TicketSymbol {
   id: number; ticker: string; currency: Currency; exchange: string; last_close: string | null;
+  /** Replaces "last close" in the header line, e.g. "price at 14:59". */
+  price_label?: string;
 }
 interface Props {
   accountId: number;
@@ -156,7 +158,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
       : null)
     : "Fills at the next open.";
   const usd = (p?.currency ?? symbol.currency) === "USD";
-  const lastLine = symbol.last_close ? ` · last close ${price(symbol.last_close, symbol.currency)}` : "";
+  const lastLine = symbol.last_close ? ` · ${symbol.price_label ?? "last close"} ${price(symbol.last_close, symbol.currency)}` : "";
 
   const actions = !confirming ? (
     <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>
