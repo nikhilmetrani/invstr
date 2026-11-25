@@ -123,6 +123,7 @@ ASSUMED_DELAY = timedelta(minutes=15)
 DELAYED_AFTER = timedelta(minutes=10)
 MAX_HISTORY_DAYS = 14
 BACKGROUND_BUDGET = 20.0  # seconds a tick may spend on the scan and history backfill
+MAX_MINUTES_PER_TICK = 30  # minutes processed in one tick; a longer backlog goes on next tick
 PROGRESS_PREFIX = "day_live_progress:"
 CURRENCIES = ("USD", "CAD")
 EVENTS_SHOWN = 200
@@ -364,13 +365,16 @@ class DayLive:
             if not pending:
                 return
             strategies = day_strategies(s)
+            # An overdue scan comes first: it is quick, it adds today's picks to what the
+            # accounts watch, and the minute catch-up below can take a while.
+            spent = self._scan_due(s, day, now_utc, p, open_ccys)
             watches = {a: set(watch_list(s, a, day)) for a in accounts}
             syms = {sid: s.get(Symbol, sid) for sid in sorted(set().union(*watches.values()))}
             syms = {sid: sym for sid, sym in syms.items() if sym.currency in pending}
             if syms:
                 self._minutes(s, day, now_utc, accounts, p, pending, strategies, watches, syms)
             self._started = True
-            self._background(s, day, now_utc, p, open_ccys, strategies, syms)
+            self._background(s, day, strategies, syms, spent)
             self._sweep(s, day, now_utc, accounts, p, pending)
 
     # --- history (storage only here; the network part is in the background budget) -----
@@ -393,24 +397,31 @@ class DayLive:
         if got:
             self._load_history(s, day, sid, sym, days)
 
-    def _background(self, s: Session, day: date, now_utc: datetime, p: Progress,
-                    open_ccys: list[str], strategies: list[Strategy],
-                    syms: dict[int, Symbol]) -> None:
-        """The scan, then history backfill, until the budget is spent (at least one step
-        once due); what's left continues on the next tick."""
-        deadline = self.monotonic() + BACKGROUND_BUDGET
+    def _scan_due(self, s: Session, day: date, now_utc: datetime, p: Progress,
+                  open_ccys: list[str]) -> bool:
+        """The scan of the markets needed and due (and not yet scanned or tried). True when
+        the scan spent the tick's background budget."""
         first_open = min(session_open_ts(c, day) for c in open_ccys)
         due = first_open + 5 * MINUTE + _delay(p.latest, now_utc)
         have = set(s.scalars(select(DayScan.market).where(DayScan.date == day).distinct()))
         markets = [m for m in needed_markets(s, day) if m not in p.scanned and m not in have]
-        if markets and now_utc >= due:
-            s.commit()  # nothing pending while the scan waits on the network
-            run_scan(s, self.sources, day=day, at=now_utc, markets=markets)
-            p.scanned += markets
-            save_progress(s, day, p)
-            s.commit()
-            if self.monotonic() >= deadline:
-                return
+        if not markets or now_utc < due:
+            return False
+        deadline = self.monotonic() + BACKGROUND_BUDGET
+        s.commit()  # nothing pending while the scan waits on the network
+        run_scan(s, self.sources, day=day, at=now_utc, markets=markets)
+        p.scanned += markets
+        save_progress(s, day, p)
+        s.commit()
+        return self.monotonic() >= deadline
+
+    def _background(self, s: Session, day: date, strategies: list[Strategy],
+                    syms: dict[int, Symbol], spent: bool) -> None:
+        """History backfill until the budget is spent (at least one step); what's left
+        continues on the next tick."""
+        if spent:
+            return
+        deadline = self.monotonic() + BACKGROUND_BUDGET
         days = rel_volume_days(strategies)
         fetch = max(days, 1) if uses_gap(strategies) else days
         for sid, sym in syms.items():
@@ -542,7 +553,8 @@ class DayLive:
                   for sid, (_, src) in got.bars.items()}
         stocks = {acc: day_stocks(s, acc, day) for acc in accounts}
         close_ts = {sid: session_close_ts(sym.currency, day) for sid, sym in syms.items()}
-        for minute in sorted(new):
+        todo = sorted(new)[:MAX_MINUTES_PER_TICK]  # the rest of a backlog: next tick
+        for minute in todo:
             bars_m = new[minute]
             for sid, b in bars_m.items():
                 store_minutes(s, sid, [b], got.bars[sid][1])
@@ -562,7 +574,7 @@ class DayLive:
 
         used = {got.bars[sid][1] for m in new.values() for sid in m}
         p.source = "ibkr" if used == {"ibkr"} else "yahoo"
-        if catching_up:
+        if catching_up and len(todo) == len(new):
             minutes = sorted(new)
             log(s, at=minutes[-1], kind="DATA",
                 text=f"Prices back; {len(minutes)} missed minutes ({_hhmm(minutes[0])}–"

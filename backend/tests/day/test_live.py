@@ -765,3 +765,48 @@ def test_the_loop_skips_a_market_that_already_has_rows_today(sf):
     src = FakeIntraday(hits={"US": [hit("AAA")]})
     DayLive(sf, [src], clock=Clock("09:50")).tick()
     assert src.scans == []
+
+
+# --- a midday start: the scan first, the catch-up bounded --------------------------------
+
+
+def midday_setup(sf, n=6):
+    """A scanning DAY account that also watches `n` US stocks through a watchlist."""
+    tickers = [f"S{i}" for i in range(n)]
+    with sf() as s:
+        syms = [symbol(s, t, "USD") for t in tickers]
+        watchlist(s, "Day", syms)
+        acc = day_account(s, scan=True)
+        st = scan_strategy(s)
+        set_account_strategies(s, acc.id, [st.id])
+        s.commit()
+    return tickers
+
+
+def test_a_midday_start_scans_before_catching_up_on_minute_bars(sf):
+    tickers = midday_setup(sf)
+    src = FakeIntraday(hits={"US": [hit("AAA")]},
+                       bars={(t, MON): minutes(MON, "09:30", 205) for t in tickers})
+    scans_at_first_fetch = []
+    src.on_fetch = lambda: scans_at_first_fetch.append(len(src.scans))
+    DayLive(sf, [src], clock=Clock("12:55")).tick()
+    assert src.scans == ["US"]
+    assert scans_at_first_fetch and scans_at_first_fetch[0] == 1  # the scan came first
+
+
+def test_catching_up_hours_of_bars_is_bounded_per_tick(sf):
+    tickers = midday_setup(sf)
+    src = FakeIntraday(hits={"US": [hit("AAA")]},
+                       bars={(t, MON): minutes(MON, "09:30", 205) for t in tickers})
+    clock = Clock("12:55")
+    loop = DayLive(sf, [src], clock=clock)
+    loop.tick()
+    with sf() as s:
+        p = live.load_progress(s, MON)
+    done = (p.latest - utc("09:30", MON)) // timedelta(minutes=1) + 1
+    assert 0 < done <= live.MAX_MINUTES_PER_TICK < 205
+    for _ in range(10):  # the next ticks go on from there
+        clock.set("12:55")
+        loop.tick()
+    with sf() as s:
+        assert live.load_progress(s, MON).latest == utc("12:54", MON)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from datetime import date, datetime
 from typing import Literal
@@ -22,6 +23,7 @@ _BAR_SIZES = {1: "1 min", 5: "5 mins"}
 _LOCATIONS = {"US": "STK.US.MAJOR", "CA": "STK.CA"}
 _SCAN_CODES = (("TOP_PERC_GAIN", "IBKR top % gainer"), ("HOT_BY_VOLUME", "IBKR most active"))
 DELAYED, LIVE = 3, 1
+REQUEST_TIMEOUT = 30.0  # seconds one gateway request may take (ib_async's async calls never time out)
 SPAN_DAYS = 7  # calendar days of 1-minute bars per request (IBKR allows up to a week)
 
 
@@ -84,10 +86,10 @@ class IbkrIntraday(IbkrSource):
         end = datetime.combine(day, CLOSE, tzinfo=TORONTO)
         for mdt in (DELAYED, LIVE):  # delayed first, then live where the account has it
             ib.reqMarketDataType(mdt)
-            raw = await ib.reqHistoricalDataAsync(
+            raw = await asyncio.wait_for(ib.reqHistoricalDataAsync(
                 contract, endDateTime=end, durationStr="1 D", barSizeSetting=size,
                 whatToShow="TRADES", useRTH=True, formatDate=2,
-            )
+            ), REQUEST_TIMEOUT)
             bars = parse_bars(raw, day)
             if bars:
                 self.last_market_data_type = mdt
@@ -131,10 +133,10 @@ class IbkrIntraday(IbkrSource):
         duration = f"{(days[-1] - days[0]).days + 1} D"
         for mdt in (DELAYED, LIVE):
             ib.reqMarketDataType(mdt)
-            raw = await ib.reqHistoricalDataAsync(
+            raw = await asyncio.wait_for(ib.reqHistoricalDataAsync(
                 contract, endDateTime=end, durationStr=duration, barSizeSetting="1 min",
                 whatToShow="TRADES", useRTH=True, formatDate=2,
-            )
+            ), REQUEST_TIMEOUT)
             got = {d: bars for d in days if (bars := parse_bars(raw, d))}
             if got:
                 self.last_market_data_type = mdt
@@ -176,7 +178,8 @@ class IbkrIntraday(IbkrSource):
                     instrument="STK", locationCode=location, scanCode=code,
                     abovePrice=5, aboveVolume=200000,
                 )
-                scans.append(scan_hits(await ib.reqScannerDataAsync(sub), reason))
+                scans.append(scan_hits(
+                    await asyncio.wait_for(ib.reqScannerDataAsync(sub), REQUEST_TIMEOUT), reason))
             return merge_scans(scans, limit)
 
         return self._run(work)
