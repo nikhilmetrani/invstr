@@ -16,6 +16,7 @@ import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
 import PlanCard, { type PlanBuy } from "../components/PlanCard";
 import PlanEditor from "../components/PlanEditor";
+import ScanStrip from "../components/ScanStrip";
 import { price, qty } from "../format";
 
 const RANGES: { value: HistoryRange; label: string }[] = [
@@ -196,6 +197,9 @@ export default function Home() {
       <div className="cols">
         <div>
           <h4>Signals{d.last_run ? ` · ${shortDate(d.last_run.market_date)}` : ""}</h4>
+          {(me?.kind ?? "INVESTING") === "INVESTING" && (
+            <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)} />
+          )}
           {a.auto_trade && (
             <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>
           )}

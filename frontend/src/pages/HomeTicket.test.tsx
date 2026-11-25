@@ -37,6 +37,7 @@ function setup() {
     calls.push({ url, method: init?.method });
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+    if (url.includes("/scan")) return ok({ date: "2026-11-25", state: "OFF", scanned_at: null, sources: [], markets: [], top_n: 10, failed: [], picks: [], buy_signals: 0 });
     if (url.endsWith("/dashboard")) return ok(dash);
     if (url.endsWith("/api/accounts")) return ok([{ id: 1, name: "TFSA", platform: "", kind: "INVESTING" }]);
     if (url.endsWith("/settings")) return ok({ stop_pct: "10.00" });

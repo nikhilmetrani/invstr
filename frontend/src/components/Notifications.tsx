@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
-import { dismissNotices, restoreNotices, type AppStatus, type Notice, type NoticeLists } from "../api";
+import { dismissNotices, restoreNotices, retryScan, type AppStatus, type Notice, type NoticeLists } from "../api";
 import { day } from "../format";
 import Icon from "./Icon";
 import { useStatus, type RunMutation } from "./useStatus";
@@ -22,12 +22,18 @@ function NoticeRow({ n, status, run, onNavigate, onDismiss, disabled }: {
   n: Notice; status: AppStatus; run: RunMutation; onNavigate: () => void; onDismiss: () => void; disabled: boolean;
 }) {
   const [showTickers, setShowTickers] = useState(false);
+  const qc = useQueryClient();
+  const retry = useMutation({
+    mutationFn: retryScan,
+    onSettled: () => { for (const k of ["status", "scan"]) void qc.invalidateQueries({ queryKey: [k] }); },
+  });
   return (
     <li className="nitem">
       <span className={`dot${dotTone(n)}`} aria-hidden="true" />
       <div className="nbody">
         <div className="nt">{n.title}</div>
         {n.detail && <div className="nd">{n.detail}</div>}
+        {retry.isError && <div className="error small" role="alert">{retry.error.message}</div>}
         {showTickers && <div className="nd">{n.tickers.join(", ")}</div>}
         {(n.actions.length > 0 || n.tickers.length > 2) && (
           <div className="nacts">
@@ -36,7 +42,10 @@ function NoticeRow({ n, status, run, onNavigate, onDismiss, disabled }: {
               return a.kind === "run" ? (
                 <button key={a.label} type="button" className={cls} disabled={run.isPending || status.running}
                   onClick={() => run.mutate()}>{status.running ? "Updating…" : a.label}</button>
-              ) : a.kind === "scan" ? null : (
+              ) : a.kind === "scan" ? (
+                <button key={a.label} type="button" className={cls} disabled={retry.isPending}
+                  onClick={() => retry.mutate()}>{a.label}</button>
+              ) : (
                 <Link key={a.label} to={a.to} className={cls} onClick={onNavigate}>{a.label}</Link>
               );
             })}

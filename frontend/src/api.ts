@@ -619,3 +619,18 @@ export const placeBracket = (a: number, req: BracketRequest) =>
   request<unknown>(`${day(a)}/orders`, json("POST", req));
 export const sellNow = (a: number, positionId: number) =>
   request<unknown>(`${day(a)}/positions/${positionId}/sell`, { method: "POST" });
+
+// --- morning scan ---
+export type ScanState = "OFF" | "IDLE" | "CLOSED" | "WAITING" | "RAN" | "FAILED" | "NOT_RUN";
+export type ScanToday = "BUY" | "HOLDING" | "NONE" | "PENDING";
+export interface ScanPick {
+  market: "US" | "CA"; rank: number; symbol_id: number; ticker: string;
+  gap_pct: number | null; rel_volume: number | null; today: ScanToday; strategies: string[];
+}
+export interface AccountScan {
+  date: string; state: ScanState; scanned_at: string | null; sources: string[]; markets: ("US" | "CA")[];
+  top_n: number; failed: { market: "US" | "CA"; reason: string }[]; picks: ScanPick[]; buy_signals: number;
+}
+export const getScan = (a: number, date?: string) =>
+  request<AccountScan>(`${acct(a)}/scan${date ? `?date=${date}` : ""}`);
+export const retryScan = () => post("/api/scans/retry");

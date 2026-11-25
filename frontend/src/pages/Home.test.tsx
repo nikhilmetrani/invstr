@@ -52,6 +52,7 @@ function setup(d: Dashboard, path = "/a/1") {
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+    if (url.includes("/scan")) return ok({ date: "2026-11-25", state: "OFF", scanned_at: null, sources: [], markets: [], top_n: 10, failed: [], picks: [], buy_signals: 0 });
     if (url.endsWith("/dashboard")) return ok(d);
     if (url.endsWith("/api/accounts")) return ok([{ id: 1, name: "TFSA", platform: "", kind: "INVESTING" }]);
     if (url === "/api/accounts/1/settings") return ok({
@@ -99,9 +100,17 @@ describe("Home", () => {
     expect(screen.queryByTestId("ticket")).not.toBeInTheDocument();
   });
 
+  it("shows the morning scan strip, and its Settings button opens the same drawer", async () => {
+    setup(dash());
+    expect(await screen.findByText("Morning scan is off")).toBeInTheDocument();
+    const btns = await screen.findAllByRole("button", { name: "Settings" });
+    await userEvent.click(btns[btns.length - 1]);
+    expect(await screen.findByRole("dialog", { name: "TFSA settings" })).toBeInTheDocument();
+  });
+
   it("opens the account settings in a drawer from the header, and deleting goes to /", async () => {
     const calls = setup(dash());
-    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await userEvent.click((await screen.findAllByRole("button", { name: "Settings" }))[0]);
     const dlg = await screen.findByRole("dialog", { name: "TFSA settings" });
     expect(await within(dlg).findByRole("form", { name: "Settings for TFSA" })).toBeInTheDocument();
     expect(calls.some((c) => c.url === "/api/accounts/1/settings")).toBe(true);

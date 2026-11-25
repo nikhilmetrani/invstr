@@ -10,7 +10,7 @@ import { useStatus } from "./useStatus";
 
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
-  getStatus: vi.fn(), startRun: vi.fn(), dismissNotices: vi.fn(), restoreNotices: vi.fn(),
+  getStatus: vi.fn(), startRun: vi.fn(), dismissNotices: vi.fn(), restoreNotices: vi.fn(), retryScan: vi.fn(),
 }));
 
 const n = (over: Partial<Notice> = {}): Notice => ({
@@ -61,6 +61,16 @@ describe("NoticeList", () => {
     wrap(<Live />, status({ notifications: [catchUp] }));
     await userEvent.click(await screen.findByRole("button", { name: "Catch up now" }));
     await waitFor(() => expect(api.startRun).toHaveBeenCalled());
+  });
+
+  it("the scan action calls retryScan and shows an error", async () => {
+    const scanN = n({ key: "scan:2026-11-25:US", title: "Morning scan didn't run today",
+      actions: [{ kind: "scan", label: "Try again" }] });
+    vi.mocked(api.retryScan).mockRejectedValue(new api.ApiError(422, "no market open"));
+    wrap(<Live />, status({ notifications: [scanN] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.retryScan).toHaveBeenCalled());
+    expect(await screen.findByRole("alert")).toHaveTextContent("no market open");
   });
 
   it("disables run actions and says Updating… while running", async () => {

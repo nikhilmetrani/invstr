@@ -1,0 +1,95 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getScan, retryScan, type AccountScan, type ScanPick } from "../api";
+import ScanPicks, { marketName, scanTime, sourceName } from "./ScanPicks";
+
+const MAX_CHIPS = 8;
+const markets = (ms: string[]) => ms.map(marketName).join(" and ");
+
+function chipOrder(picks: ScanPick[]): ScanPick[] {
+  const rank = (p: ScanPick) => (p.today === "BUY" ? 0 : p.today === "HOLDING" ? 1 : 2);
+  return picks.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
+}
+
+function Chips({ picks }: { picks: ScanPick[] }) {
+  const sorted = chipOrder(picks);
+  const shown = sorted.slice(0, MAX_CHIPS);
+  return (
+    <div className="chips">
+      {shown.map((p) => (
+        <span key={p.symbol_id} className={p.today === "BUY" ? "chip sig" : p.today === "HOLDING" ? "chip own" : "chip"}>
+          {p.ticker}
+        </span>
+      ))}
+      {sorted.length > shown.length && <span className="muted small">+{sorted.length - shown.length} more</span>}
+    </div>
+  );
+}
+
+/** The morning scan's state for an INVESTING account, at the top of Home's Signals column. */
+export default function ScanStrip({ accountId, onSettings }: { accountId: number; onSettings: () => void }) {
+  const qc = useQueryClient();
+  const [all, setAll] = useState(false);
+  const q = useQuery({
+    queryKey: ["scan", accountId, "today"], queryFn: () => getScan(accountId),
+    refetchInterval: (query) => {
+      const s = query.state.data;
+      return s && (s.state === "WAITING" || (s.state === "RAN" && s.failed.length > 0)) ? 60_000 : false;
+    },
+  });
+  const retry = useMutation({
+    mutationFn: retryScan,
+    onSettled: () => { for (const k of ["scan", "status"]) void qc.invalidateQueries({ queryKey: [k] }); },
+  });
+  const s = q.data;
+  if (!s?.state) return null;
+  const tryAgain = (
+    <button type="button" className="btn" disabled={retry.isPending} onClick={() => retry.mutate()}>Try again</button>
+  );
+  const err = retry.isError && <p className="error small" role="alert">{retry.error.message}</p>;
+  const body = strip(s, { tryAgain, onSettings, onAll: () => setAll(true) });
+  return (
+    <>
+      <div className="strip" aria-label="Morning scan">
+        <span className={`dot ${body.dot}`} aria-hidden="true" />
+        <div className="sbody">{body.main}</div>
+        {body.right && <span className="r">{body.right}</span>}
+      </div>
+      {err}
+      {all && <ScanPicks accountId={accountId} onClose={() => setAll(false)} />}
+    </>
+  );
+}
+
+function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () => void; onAll: () => void }) {
+  const ghost = (label: string, f: () => void) => <button type="button" className="btn" onClick={f}>{label}</button>;
+  switch (s.state) {
+    case "OFF":
+      return { dot: "idle", main: <><b>Morning scan is off</b> <span className="meta">This account buys only from its watchlists.</span></>,
+        right: ghost("Settings", a.onSettings) };
+    case "IDLE":
+      return { dot: "idle", main: <><b>Morning scan</b> <span className="meta">Morning scan is on, but no active strategy uses it</span></>,
+        right: ghost("Settings", a.onSettings) };
+    case "CLOSED":
+      return { dot: "idle", main: <><b>Morning scan</b> <span className="meta">No scan today · markets closed</span></> };
+    case "WAITING":
+      return { dot: "idle", main: <><b>Morning scan</b>{" "}
+        <span className="meta">Runs after the open, about 9:50 · {markets(s.markets)}, {s.top_n} picks each</span></> };
+    case "RAN": {
+      const counts = s.markets.filter((m) => s.picks.some((p) => p.market === m))
+        .map((m) => `${marketName(m)} ${s.picks.filter((p) => p.market === m).length}`);
+      const src = s.sources.map(sourceName).join(", ");
+      return { dot: s.failed.length ? "warn" : "", right: ghost("See all picks", a.onAll), main: <>
+        <b>Morning scan{s.scanned_at ? ` · ${scanTime(s.scanned_at)}` : ""}</b>{" "}
+        <span className="meta">{s.picks.length} picks ({counts.join(", ")}){src && ` from ${src}`} · {s.buy_signals} gave buy signals today</span>
+        {s.failed.map((f) => (
+          <div key={f.market} className="meta warn">{marketName(f.market)} didn't run: {f.reason}</div>
+        ))}
+        <Chips picks={s.picks} /></> };
+    }
+    default: // FAILED, NOT_RUN
+      return { dot: "warn", right: a.tryAgain, main: <>
+        <b>Morning scan didn't run today</b>{" "}
+        <span className="meta">{[...new Set(s.failed.map((f) => f.reason))].join("; ")}. This account buys from its watchlists only today.</span></> };
+  }
+}
