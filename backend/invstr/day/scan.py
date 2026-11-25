@@ -47,6 +47,16 @@ SCAN_LIMIT = 50
 OR_MINUTES = 5
 SCAN_HISTORY_DAYS = 5
 MINUTE = timedelta(minutes=1)
+UNAVAILABLE_TAIL = "); accounts use their watchlists only"
+
+
+def unavailable_prefix(market: str) -> str:
+    """The start of the DATA event text logged when no source can scan `market`."""
+    return f"Morning scan for {MARKET_LABEL[market]} stocks unavailable ("
+
+
+def unavailable_text(market: str, err: str) -> str:
+    return f"{unavailable_prefix(market)}{err}{UNAVAILABLE_TAIL}"
 
 
 def definition(st: Strategy) -> DayStrategyDef:
@@ -249,8 +259,7 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
     s.flush()
 
     for m, err in failed.items():
-        log(s, at=at, kind="DATA", text=f"Morning scan for {MARKET_LABEL[m]} stocks unavailable "
-                                        f"({err}); accounts use their watchlists only")
+        log(s, at=at, kind="DATA", text=unavailable_text(m, err))
     if scanned:
         picked = set().union(*(scan_symbols(s, acc, day) for acc in scanning_accounts(s)))
         markets_of = {r.symbol_id: r.market for r in rows}

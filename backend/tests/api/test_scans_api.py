@@ -1,0 +1,272 @@
+"""Morning scan visibility: per-account state, picks with today's tags, history and retry."""
+
+import threading
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+from invstr.accounts import create_account
+from invstr.calendar import TORONTO
+from invstr.day.live import DAY_LOCK
+from invstr.day.scan import unavailable_text
+from invstr.models import (
+    Account,
+    AccountStrategy,
+    DayEvent,
+    DayScan,
+    Position,
+    Run,
+    Signal,
+    Strategy,
+    Symbol,
+)
+from tests.api.test_api import db, make_client
+from tests.day.test_orders import utc
+from tests.day.test_scan import FakeIntraday, hit
+
+MON = date(2026, 11, 23)
+FRI = date(2026, 11, 20)
+SAT = date(2026, 11, 21)
+
+
+def at(day, hh, mm=0):
+    return datetime(day.year, day.month, day.day, hh, mm, tzinfo=TORONTO)
+
+
+@pytest.fixture
+def client(tmp_path):
+    with make_client(tmp_path, now=at(MON, 9, 0)) as c:
+        with db(c) as s:
+            acc = s.get(Account, 1)
+            acc.scan_on = True
+            acc.scan_markets = ["US", "CA"]
+            acc.scan_top_n = 2
+            s.commit()
+        yield c
+
+
+def set_now(client, when):
+    client.app.state.clock = lambda: when
+
+
+def stock(s, ticker, ccy="USD"):
+    sym = Symbol(ticker=ticker, currency=ccy, exchange="", name=ticker)
+    s.add(sym)
+    s.flush()
+    return sym
+
+
+def scan_rows(s, day, market, tickers, source="ibkr"):
+    ccy = "USD" if market == "US" else "CAD"
+    out = []
+    for rank, t in enumerate(tickers, start=1):
+        sym = stock(s, t, ccy)
+        s.add(DayScan(date=day, market=market, symbol_id=sym.id, rank=rank, gap_pct=2.5,
+                      rel_volume=3.0 - rank / 10, source=source, reason="r"))
+        out.append(sym)
+    s.flush()
+    return out
+
+
+def event(s, day, hh, mm, kind, text):
+    s.add(DayEvent(ts=utc(f"{hh}:{mm:02d}", day), kind=kind, text=text))
+
+
+def get(client, path="/api/accounts/1/scan", **params):
+    r = client.get(path, params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_off_when_scan_is_off(client):
+    with db(client) as s:
+        s.get(Account, 1).scan_on = False
+        s.commit()
+    assert get(client)["state"] == "OFF"
+
+
+def test_idle_when_account_has_no_strategy(client):
+    with db(client) as s:
+        s.query(AccountStrategy).filter_by(account_id=1).delete()
+        s.commit()
+    assert get(client)["state"] == "IDLE"
+
+
+def test_closed_on_weekend_and_for_unopen_markets(client):
+    out = get(client, date=SAT.isoformat())
+    assert out["state"] == "CLOSED" and out["picks"] == []
+    with db(client) as s:
+        s.get(Account, 1).scan_markets = ["CA"]
+        s.commit()
+    # 2026-11-26 is a normal day; Thanksgiving (US) is that Thursday, TSX is open.
+    assert get(client, date="2026-11-26")["state"] == "WAITING"
+    with db(client) as s:
+        s.get(Account, 1).scan_markets = ["US"]
+        s.commit()
+    assert get(client, date="2026-11-26")["state"] == "CLOSED"
+
+
+def test_waiting_before_the_scan_then_not_run_after_1030(client):
+    out = get(client)
+    assert out["state"] == "WAITING" and out["markets"] == ["US", "CA"] and out["top_n"] == 2
+    set_now(client, at(MON, 10, 29))
+    assert get(client)["state"] == "WAITING"
+    set_now(client, at(MON, 10, 30))
+    out = get(client)
+    assert out["state"] == "NOT_RUN" and out["failed"][0]["reason"].startswith("It hadn't run")
+    assert get(client, date=FRI.isoformat())["state"] == "NOT_RUN"
+
+
+def test_ran_with_top_n_picks_and_source(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA", "BBB", "CCC"])
+        scan_rows(s, MON, "CA", ["DDD"], source="yahoo")
+        event(s, MON, 9, 50, "SCAN", "Morning scan: 3 stocks in play (US 2, TSX 1), from IBKR")
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    out = get(client)
+    assert out["state"] == "RAN" and out["failed"] == []
+    assert out["scanned_at"].startswith("2026-11-23T14:50:00")
+    assert out["sources"] == ["ibkr", "yahoo"]
+    assert [(p["market"], p["rank"], p["ticker"]) for p in out["picks"]] == [
+        ("US", 1, "AAA"), ("US", 2, "BBB"), ("CA", 1, "DDD")]
+    assert out["picks"][0]["gap_pct"] == 2.5 and out["picks"][0]["rel_volume"] == 2.9
+
+
+def test_partial_run_lists_failed_market(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA"])
+        event(s, MON, 9, 50, "SCAN", "Morning scan: 1 stocks in play (US 1), from IBKR")
+        event(s, MON, 9, 50, "DATA", unavailable_text("CA", "ibkr: down; yahoo: no results"))
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    out = get(client)
+    assert out["state"] == "RAN"
+    assert out["failed"] == [{"market": "CA", "reason": "ibkr: down; yahoo: no results"}]
+
+
+def test_failed_when_every_market_unavailable(client):
+    with db(client) as s:
+        event(s, MON, 9, 50, "DATA", unavailable_text("US", "ibkr: down"))
+        event(s, MON, 9, 50, "DATA", unavailable_text("CA", "ibkr: down"))
+        s.commit()
+    set_now(client, at(MON, 9, 55))
+    out = get(client)
+    assert out["state"] == "FAILED" and out["picks"] == []
+    assert {f["market"] for f in out["failed"]} == {"US", "CA"}
+
+
+def tagged_setup(client):
+    with db(client) as s:
+        a, b, _c = scan_rows(s, MON, "US", ["AAA", "BBB", "CCC"])
+        event(s, MON, 9, 50, "SCAN", "Morning scan: 2 stocks in play (US 2), from IBKR")
+        acc = s.get(Account, 1)
+        acc.scan_markets = ["US"]
+        sid = s.scalar(select(AccountStrategy.strategy_id).where(AccountStrategy.account_id == 1))
+        name = s.get(Strategy, sid).name
+        s.add(Signal(run_date=MON, strategy_id=sid, symbol_id=a.id, side="BUY",
+                     close=Decimal(10), rank_score=1.0, status="NEW"))
+        s.add(Position(account_id=1, symbol_id=b.id, shares=Decimal(5),
+                       avg_cost=Decimal(10), status="OPEN", opened_on=MON))
+        s.commit()
+        return name
+
+
+def test_today_tags_pending_before_run_and_resolved_after(client):
+    name = tagged_setup(client)
+    set_now(client, at(MON, 11, 0))
+    out = get(client)
+    assert [p["today"] for p in out["picks"]] == ["PENDING", "PENDING"]
+    with db(client) as s:
+        s.add(Run(market_date=MON, started_at=utc("17:00", MON), status="OK"))
+        s.commit()
+    set_now(client, at(MON, 18, 0))
+    out = get(client)
+    assert [(p["ticker"], p["today"], p["strategies"]) for p in out["picks"]] == [
+        ("AAA", "BUY", [name]), ("BBB", "HOLDING", [])]
+    assert out["buy_signals"] == 1
+
+
+def test_none_tag_for_picks_without_signal_or_holding(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA"])
+        event(s, MON, 9, 50, "SCAN", "x")
+        s.add(Run(market_date=MON, started_at=utc("17:00", MON), status="PARTIAL"))
+        s.commit()
+    set_now(client, at(MON, 18, 0))
+    out = get(client)
+    assert out["picks"][0]["today"] == "NONE" and out["buy_signals"] == 0
+
+
+def test_history_newest_first(client):
+    with db(client) as s:
+        scan_rows(s, FRI, "US", ["AAA"])
+        event(s, FRI, 9, 50, "SCAN", "x")
+        event(s, MON, 9, 50, "DATA", unavailable_text("US", "ibkr: down"))
+        event(s, MON, 9, 50, "DATA", unavailable_text("CA", "ibkr: down"))
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    hist = get(client, "/api/accounts/1/scans")
+    assert [h["date"] for h in hist] == ["2026-11-23", "2026-11-20"]
+    assert hist[0]["state"] == "FAILED" and hist[0]["count"] == 0
+    assert hist[0]["failed"][0]["reason"] == "ibkr: down"
+    assert hist[1]["state"] == "RAN" and hist[1]["count"] == 1 and hist[1]["sources"] == ["ibkr"]
+
+
+def test_history_empty_when_scan_off(client):
+    with db(client) as s:
+        s.get(Account, 1).scan_on = False
+        s.commit()
+    assert get(client, "/api/accounts/1/scans") == []
+
+
+def test_unknown_and_replay_accounts_are_404(client):
+    with db(client) as s:
+        rid = create_account(s, "R", kind="REPLAY").id
+        s.commit()
+    for acc in (999, rid):
+        assert client.get(f"/api/accounts/{acc}/scan").status_code == 404
+        assert client.get(f"/api/accounts/{acc}/scans").status_code == 404
+
+
+def test_retry_busy_when_day_lock_held(client):
+    set_now(client, at(MON, 10, 0))
+    assert DAY_LOCK.acquire()
+    try:
+        r = client.post("/api/scans/retry")
+    finally:
+        DAY_LOCK.release()
+    assert r.status_code == 409
+    with db(client) as s:
+        assert s.scalar(select(DayScan.id)) is None
+
+
+def test_retry_422_when_no_market_is_open(client):
+    set_now(client, at(MON, 8, 0))
+    assert client.post("/api/scans/retry").status_code == 422
+    set_now(client, at(MON, 16, 30))
+    assert client.post("/api/scans/retry").status_code == 422
+    set_now(client, at(SAT, 10, 0))
+    assert client.post("/api/scans/retry").status_code == 422
+    assert not DAY_LOCK.locked()
+
+
+def test_retry_runs_the_missing_markets_in_the_background(client):
+    src = FakeIntraday(hits={"US": [hit("AAA"), hit("BBB")], "CA": [hit("DDD", "CAD", "TSX")]})
+    client.app.state.intraday_sources = [src]
+    with db(client) as s:
+        scan_rows(s, MON, "CA", ["EEE"])  # CA already scanned: only US is retried
+        s.commit()
+    set_now(client, at(MON, 10, 0))
+    r = client.post("/api/scans/retry")
+    assert r.status_code == 202, r.text
+    for t in threading.enumerate():
+        if t.name == "scan-retry":
+            t.join(10)
+    assert src.scans == ["US"] and not DAY_LOCK.locked()
+    with db(client) as s:
+        assert {x.market for x in s.scalars(select(DayScan))} == {"US", "CA"}
+        assert s.scalar(select(DayEvent.id).where(DayEvent.kind == "SCAN")) is not None
+    assert get(client)["state"] == "RAN"

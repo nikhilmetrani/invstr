@@ -1,0 +1,192 @@
+"""What the morning scan did for an account on a day: state, picks with today's tags, history.
+
+An account's picks are its own top N per market (`scan_symbols`' rule). The day's SCAN and
+DATA events (written by `day.scan.run_scan`) tell when it ran and why a market failed."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, time, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from invstr.accounts import get_account
+from invstr.calendar import TORONTO, exchange_open
+from invstr.day.limits import day_bounds
+from invstr.day.scan import (
+    MARKET_CURRENCY,
+    UNAVAILABLE_TAIL,
+    scanning_accounts,
+    unavailable_prefix,
+)
+from invstr.models import (
+    Account,
+    AccountStrategy,
+    DayEvent,
+    DayScan,
+    Position,
+    Run,
+    Signal,
+    Strategy,
+    Symbol,
+)
+
+NOT_RUN_AFTER = time(10, 30)
+NOT_RUN_REASON = "It hadn't run by 10:30 (the app may have been off)"
+HISTORY_DAYS = 30
+
+
+def _open_markets(acc: Account, day: date) -> list[str]:
+    return [m for m in ("US", "CA") if m in acc.scan_markets
+            and exchange_open(MARKET_CURRENCY[m], day)]
+
+
+def _events(s: Session, day: date, kind: str) -> list[DayEvent]:
+    start, end = day_bounds(day)
+    return list(s.scalars(select(DayEvent).where(
+        DayEvent.kind == kind, DayEvent.ts >= start, DayEvent.ts < end)
+        .order_by(DayEvent.ts, DayEvent.id)))
+
+
+def _failed_reasons(s: Session, day: date, markets: list[str]) -> dict[str, str]:
+    """Market -> the reason in its latest 'unavailable' DATA event of `day`."""
+    out: dict[str, str] = {}
+    for ev in _events(s, day, "DATA"):
+        for m in markets:
+            prefix = unavailable_prefix(m)
+            if ev.text.startswith(prefix):
+                out[m] = ev.text[len(prefix):].removesuffix(UNAVAILABLE_TAIL)
+    return out
+
+
+def _past_deadline(day: date, now: datetime) -> bool:
+    """Whether 10:30 Toronto of `day` has passed at `now` (aware)."""
+    local = now.astimezone(TORONTO)
+    return day < local.date() or (day == local.date() and local.time() >= NOT_RUN_AFTER)
+
+
+def _daily_run_done(s: Session, day: date) -> bool:
+    latest = s.scalar(select(Run.status).where(Run.market_date == day)
+                      .order_by(Run.started_at.desc(), Run.id.desc()).limit(1))
+    return latest in ("OK", "PARTIAL")
+
+
+def _tags(s: Session, acc: Account, day: date, picks: list[dict]) -> None:
+    done = _daily_run_done(s, day)
+    ids = [p["symbol_id"] for p in picks]
+    buys: dict[int, list[str]] = {}
+    held: set[int] = set()
+    if done and ids:
+        for sym_id, name in s.execute(
+                select(Signal.symbol_id, Strategy.name)
+                .join(Strategy, Strategy.id == Signal.strategy_id)
+                .join(AccountStrategy, (AccountStrategy.strategy_id == Signal.strategy_id)
+                      & (AccountStrategy.account_id == acc.id))
+                .where(Signal.run_date == day, Signal.side == "BUY",
+                       Signal.replay_id.is_(None), Signal.status != "SUPERSEDED",
+                       Signal.symbol_id.in_(ids)).order_by(Strategy.name)):
+            names = buys.setdefault(sym_id, [])
+            if name not in names:
+                names.append(name)
+        held = set(s.scalars(select(Position.symbol_id).where(
+            Position.account_id == acc.id, Position.status == "OPEN",
+            Position.symbol_id.in_(ids))))
+    for p in picks:
+        if not done:
+            p["today"], p["strategies"] = "PENDING", []
+        elif p["symbol_id"] in buys:
+            p["today"], p["strategies"] = "BUY", buys[p["symbol_id"]]
+        else:
+            p["today"], p["strategies"] = ("HOLDING" if p["symbol_id"] in held else "NONE"), []
+
+
+def _picks(s: Session, acc: Account, day: date, markets: list[str]) -> tuple[list[dict], list[str]]:
+    picks: list[dict] = []
+    sources: list[str] = []
+    for m in markets:
+        rows = s.execute(
+            select(DayScan, Symbol.ticker).join(Symbol, Symbol.id == DayScan.symbol_id)
+            .where(DayScan.date == day, DayScan.market == m)
+            .order_by(DayScan.rank, DayScan.id).limit(acc.scan_top_n)).all()
+        for r, ticker in rows:
+            picks.append({"market": m, "rank": r.rank, "symbol_id": r.symbol_id,
+                          "ticker": ticker, "gap_pct": r.gap_pct, "rel_volume": r.rel_volume})
+        for src in s.scalars(select(DayScan.source).where(
+                DayScan.date == day, DayScan.market == m).distinct().order_by(DayScan.source)):
+            if src not in sources:
+                sources.append(src)
+    _tags(s, acc, day, picks)
+    return picks, sources
+
+
+def _view(s: Session, acc: Account, day: date, now: datetime) -> dict:
+    out = {"date": day.isoformat(), "state": "OFF", "scanned_at": None, "sources": [],
+           "markets": list(acc.scan_markets), "top_n": acc.scan_top_n, "failed": [],
+           "picks": [], "buy_signals": 0}
+    if not acc.scan_on:
+        return out
+    if acc.id not in {a.id for a in scanning_accounts(s)}:
+        out["state"] = "IDLE"
+        return out
+    markets = _open_markets(acc, day)
+    if not markets:
+        out["state"] = "CLOSED"
+        return out
+    picks, sources = _picks(s, acc, day, markets)
+    with_rows = {p["market"] for p in picks}
+    reasons = _failed_reasons(s, day, markets)
+    missing = [m for m in markets if m not in with_rows]
+    late = _past_deadline(day, now)
+    failed = [{"market": m, "reason": reasons[m]} for m in missing if m in reasons]
+    failed += [{"market": m, "reason": NOT_RUN_REASON}
+               for m in missing if m not in reasons and late]
+    scans = _events(s, day, "SCAN")
+    out.update(picks=picks, sources=sources, failed=failed,
+               buy_signals=sum(p["today"] == "BUY" for p in picks))
+    if scans:
+        out["scanned_at"] = scans[-1].ts.replace(tzinfo=UTC).isoformat()
+    if with_rows:
+        out["state"] = "RAN"
+    elif failed:
+        out["state"] = "FAILED" if any(m in reasons for m in missing) else "NOT_RUN"
+    else:
+        out["state"] = "WAITING"
+    return out
+
+
+def account_scan(s: Session, account_id: int, day: date, now: datetime) -> dict:
+    """The scan for the account on `day`; `now` is aware."""
+    return _view(s, get_account(s, account_id), day, now)
+
+
+def _first_scan_day(s: Session) -> date | None:
+    first_row = s.scalar(select(DayScan.date).order_by(DayScan.date).limit(1))
+    first_event = s.scalar(select(DayEvent.ts).where(DayEvent.kind.in_(("SCAN", "DATA")))
+                           .order_by(DayEvent.ts).limit(1))
+    days = [first_row] if first_row else []
+    if first_event:
+        days.append(first_event.replace(tzinfo=UTC).astimezone(TORONTO).date())
+    return min(days) if days else None
+
+
+def scan_history(s: Session, account_id: int, today: date, days: int = HISTORY_DAYS,
+                 now: datetime | None = None) -> list[dict]:
+    """Up to `days` of the account's market days, newest first, back to the first stored scan
+    (or today alone before any). `now` (aware) defaults to the end of `today`."""
+    acc = get_account(s, account_id)
+    if not acc.scan_on:
+        return []
+    now = now or datetime.combine(today, time(23, 59), TORONTO)
+    first = _first_scan_day(s) or today
+    out: list[dict] = []
+    d = today
+    while len(out) < days and d >= min(first, today):
+        if _open_markets(acc, d):
+            v = _view(s, acc, d, now)
+            if v["state"] in ("IDLE",):
+                break
+            out.append({"date": v["date"], "state": v["state"], "count": len(v["picks"]),
+                        "sources": v["sources"], "buy_signals": v["buy_signals"],
+                        "failed": v["failed"]})
+        d -= timedelta(days=1)
+    return out
