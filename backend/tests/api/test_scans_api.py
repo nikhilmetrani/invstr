@@ -311,7 +311,7 @@ def test_notification_for_a_failed_scan_has_try_again_while_open(client):
     [n] = scan_notices(client, at(MON, 10, 0))
     assert n["key"] == "scan:2026-11-23:US"
     assert n["tone"] == "warn" and n["title"] == "US morning scan didn't run today"
-    assert n["detail"] == ("no data. Accounts that use the scan buy from their "
+    assert n["detail"] == ("No data. Accounts that use the scan buy from their "
                            "watchlists only for the US today.")
     assert n["actions"] == [{"kind": "scan", "label": "Try again"}]
 
@@ -456,6 +456,9 @@ CA_NONE = "ibkr: no results; yahoo: no scanner for Canadian stocks"
     ("yahoo: no scanner for Canadian stocks", "Yahoo can't scan Canadian stocks."),
     ("yahoo: HTTPError: 500", "Yahoo failed."),
     ("ibkr: down", "IBKR failed."),
+    ("no intraday sources", "No data source is set up for scanning."),
+    ("no data", "No data."),
+    ("ibkr: down; some odd fragment", "IBKR failed, and Some odd fragment."),
     ("ibkr: TimeoutError: ; yahoo: no scanner for Canadian stocks",
      "IBKR didn't answer in time, and Yahoo can't scan Canadian stocks."),
 ])
@@ -465,10 +468,12 @@ def test_plain_reason(raw, plain):
 
 
 def test_retry_info():
-    from invstr.services.scan_view import CA_HINT, retry_info
+    from invstr.services.scan_view import CA_HINT, CA_HINT_NO_IBKR, retry_info
     assert retry_info("CA", CA_NONE) == {"retryable": False, "hint": CA_HINT}
     assert retry_info("CA", "yahoo: no scanner for Canadian stocks") == {
-        "retryable": False, "hint": CA_HINT}
+        "retryable": False, "hint": CA_HINT_NO_IBKR}
+    assert CA_HINT_NO_IBKR == ("Yahoo can't scan Canadian stocks. Add IBKR as a data source for "
+                               "Canadian scans, or turn Canada off in this account's scan settings.")
     assert retry_info("CA", "ibkr: TimeoutError: timed out; yahoo: no scanner for Canadian stocks"
                       ) == {"retryable": True, "hint": None}
     assert retry_info("CA", "ibkr: ConnectionRefusedError: x; yahoo: no scanner for Canadian "

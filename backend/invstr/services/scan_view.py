@@ -40,7 +40,8 @@ HISTORY_DAYS = 30
 CA_HINT = ("IBKR's scanner returned nothing for TSX stocks — check the Canadian market-data "
            "subscription in IBKR (see docs/ibkr-market-data.md), or turn Canada off in this "
            "account's scan settings.")
-HINTS = {"CA": CA_HINT}
+CA_HINT_NO_IBKR = ("Yahoo can't scan Canadian stocks. Add IBKR as a data source for Canadian "
+                   "scans, or turn Canada off in this account's scan settings.")
 _PART = re.compile(r"^(ibkr|yahoo):\s*(.*)$", re.IGNORECASE | re.DOTALL)
 _CONNECTION = ("connection", "connect", "refused", "oserror")
 
@@ -72,7 +73,9 @@ def _yahoo_cannot_scan_ca(src: str | None, msg: str) -> bool:
 
 def _sentence(src: str | None, msg: str) -> str:
     if src is None:
-        return msg
+        if msg.lower() == "no intraday sources":
+            return "No data source is set up for scanning"
+        return msg[:1].upper() + msg[1:]
     name = SOURCE_LABEL.get(src, src.capitalize())
     if _is_timeout(msg):
         return f"{name} didn't answer in time"
@@ -104,7 +107,8 @@ def retry_info(market: str, raw: str) -> dict:
     ibkr = [msg for src, msg in parts if src == "ibkr"]
     stuck = (market == "CA" and any(_yahoo_cannot_scan_ca(src, msg) for src, msg in parts)
              and all(_no_results(msg) for msg in ibkr))
-    return {"retryable": not stuck, "hint": HINTS.get(market) if stuck else None}
+    hint = (CA_HINT if ibkr else CA_HINT_NO_IBKR) if stuck else None
+    return {"retryable": not stuck, "hint": hint}
 
 
 def _failure(market: str, raw: str, **extra) -> dict:
