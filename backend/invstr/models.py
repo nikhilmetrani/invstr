@@ -338,6 +338,22 @@ class PlanEvent(Base):
     text: Mapped[str] = mapped_column(String, default="")
 
 
+class ResearchNote(Base):
+    """A research note on one stock (all accounts), saved by Claude through MCP."""
+    __tablename__ = "research_notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
+    stance: Mapped[str] = mapped_column(String)  # BULLISH|NEUTRAL|BEARISH
+    summary: Mapped[str] = mapped_column(String)
+    key_dates: Mapped[list] = mapped_column(JSON, default=list)  # [{date, text}]
+    risks: Mapped[list] = mapped_column(JSON, default=list)  # [str]
+    sources: Mapped[list] = mapped_column(JSON, default=list)  # [{title, url}]
+    context: Mapped[str] = mapped_column(String, default="")
+    created_by: Mapped[str] = mapped_column(String, default="claude")
+    reason: Mapped[str] = mapped_column(String, default="")
+
+
 class ClaudeAction(Base):
     """One applied (confirmed) change made through the Claude connection."""
     __tablename__ = "claude_actions"
