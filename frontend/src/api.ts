@@ -476,7 +476,7 @@ export interface ReplayRow {
   /** While it runs: PRICES (getting prices) or REPLAYING; null when not busy or before the first step. */
   phase: "PRICES" | "REPLAYING" | null;
   trade_count: number;
-  /** Detail only: the last 3 trades, newest first, and (investing) a mark per trade day for the graph. */
+  /** Detail only: the last 3 trades, newest first, and (investing) one entry per fill for the graph marks. */
   recent_trades?: ReplayRecentTrade[];
   trade_marks?: { date: string; side: "BUY" | "SELL" }[];
 }

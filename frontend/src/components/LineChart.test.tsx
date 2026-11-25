@@ -139,6 +139,12 @@ describe("niceTicks", () => {
       expect(container.querySelector("circle[data-dot]")).not.toBeNull();
     });
 
+    it("a single point with emptyText shows only the empty text, not the pending shade", () => {
+      render(<LineChart lines={[{ ...A, points: [A.points[0]] }]} xKind="date" yFormat={fmt} label="chart" xDomain={dom} emptyText="Starting" pendingFrom={A.points[0].x} />);
+      expect(screen.getByText("Starting")).toBeInTheDocument();
+      expect(screen.queryByText("Still to replay")).toBeNull();
+    });
+
     it("without the new props nothing extra renders", () => {
       const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" />);
       expect(container.querySelector("[data-dot],[data-mark],[data-bar]")).toBeNull();

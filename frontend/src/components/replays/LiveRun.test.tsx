@@ -34,6 +34,25 @@ describe("LiveRun", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
   });
 
+  it("a first point before the start day stays inside the plot", () => {
+    const r = { ...base, series: [
+      { date: "2026-05-31", return_pct: "0", value_cad: "50000" },
+      { date: "2026-06-01", return_pct: "1", value_cad: "50500" },
+    ] } as unknown as ReplayRow;
+    const { container } = render(<LiveRun replay={r} />);
+    const xs = (container.querySelector("polyline")!.getAttribute("points") ?? "").split(" ").map((p) => Number(p.split(",")[0]));
+    expect(xs.length).toBe(2);
+    for (const v of xs) expect(v).toBeGreaterThanOrEqual(6);
+  });
+
+  it("DAY bars skip days without trades", () => {
+    const r = { ...base, kind: "DAY", trade_marks: [], days: [
+      { date: "2026-06-01", trades: 0 }, { date: "2026-06-02", trades: 3 },
+    ] } as unknown as ReplayRow;
+    const { container } = render(<LiveRun replay={r} />);
+    expect(container.querySelectorAll("[data-bar]")).toHaveLength(1);
+  });
+
   it("PRICES phase shows the empty frame and the message", () => {
     const r = { ...base, phase: "PRICES", message: "Getting prices: daily prices (340 of 580 stocks)", step_done: 340, step_total: 580,
       series: [], trade_count: 0, recent_trades: [], trade_marks: [], end_value_cad: null, gain_cad: null, return_pct: null, largest_drop_pct: null } as unknown as ReplayRow;

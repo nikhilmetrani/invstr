@@ -139,7 +139,7 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
     <div className="lchart" ref={box}>
       <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={label} tabIndex={0}
         onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={(e) => { if (e.pointerType === "mouse") setCursor(null); }} onKeyDown={onKey}>
-        {pendX !== null && pendW > 0 && (
+        {pendX !== null && pendW > 0 && !showEmptyText && (
           <g pointerEvents="none">
             <rect data-pending x={pendX} y={PAD_T} width={pendW} height={plotH} fill="var(--soft)" opacity={0.6} />
             {pendW >= 80 && <text x={pendX + pendW / 2} y={PAD_T + plotH / 2} textAnchor="middle" fill="var(--mute)" fontSize={12}>Still to replay</text>}
@@ -153,7 +153,7 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
         )}
         {(bars ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b, i) => {
           const h = Math.max(1, (b.n / barMax) * 16);
-          return <rect key={i} data-bar x={sx(b.x) - 1.5} y={PAD_T + plotH - h} width={3} height={h} fill="var(--soft)" />;
+          return <rect key={i} data-bar x={sx(b.x) - 2.5} y={PAD_T + plotH - h} width={5} height={h} fill="var(--mute)" opacity={0.35} />;
         })}
         {ticks.map((t) => (
           <g key={t}>

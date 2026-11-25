@@ -16,7 +16,7 @@ export default function LiveRun({ replay: r }: { replay: ReplayRow }) {
   const points = series.flatMap((p) => (p.return_pct == null ? [] : [{ x: x(p.date), y: Number(p.return_pct) }]));
   const lines: ChartLine[] = [{ id: "run", label: "Replay", color: "var(--series-1)", points }];
   const marks = r.kind === "INVESTING" ? (r.trade_marks ?? []).map((m) => ({ x: x(m.date), kind: m.side === "BUY" ? "up" as const : "down" as const })) : undefined;
-  const bars = r.kind === "DAY" ? r.days.map((d) => ({ x: x(d.date), n: d.trades })) : undefined;
+  const bars = r.kind === "DAY" ? r.days.filter((d) => d.trades > 0).map((d) => ({ x: x(d.date), n: d.trades })) : undefined;
   const recent = r.recent_trades ?? [];
 
   let steps: React.ReactNode;
@@ -51,7 +51,7 @@ export default function LiveRun({ replay: r }: { replay: ReplayRow }) {
       {steps}
       <p className="muted small">{timing(r, Date.now())}</p>
       <LineChart lines={lines} xKind="date" zeroLine yFormat={(v) => pctPoints(String(v))} label="Replay so far"
-        xDomain={[x(r.start), x(r.end)]} pendingFrom={last ? x(last.date) : undefined} marks={marks} bars={bars}
+        xDomain={[Math.min(x(r.start), points[0]?.x ?? Infinity), x(r.end)]} pendingFrom={last ? x(last.date) : undefined} marks={marks} bars={bars}
         emptyText="The graph starts when the first day is replayed" />
       {recent.length > 0 && (
         <>
