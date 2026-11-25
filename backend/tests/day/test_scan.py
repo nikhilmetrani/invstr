@@ -247,3 +247,20 @@ def test_watch_list_unions_scan_watchlists_positions_and_pending_orders(s):
     banks.active, scanner.active = True, False  # CA only: US picks and MSFT drop
     s.flush()
     assert watch_list(s, acc.id, MON) == sorted([ry.id, td.id, shop.id])
+
+
+def test_scan_fills_empty_names_from_hits_without_overwriting(s):
+    acc = day_account(s)
+    st = scan_strategy(s)
+    set_account_strategies(s, acc.id, [st.id])
+    known = symbol(s, "OLD", "USD")
+    known.name = "Kept Name"
+    blank = symbol(s, "BLK", "USD")
+    blank.name = ""
+    named = lambda t, n: ScanHit(t, "USD", "NASDAQ", 1.0, 2.0, "r", n)
+    src = FakeIntraday(hits={"US": [named("NEW", "New Co"), named("OLD", "Other"),
+                                    named("BLK", "Blank Co"), hit("NONAME")]})
+    run_scan(s, [src], day=MON, at=AT)
+    names = {x.ticker: x.name for x in s.scalars(select(Symbol)) if x.ticker in
+             ("NEW", "OLD", "BLK", "NONAME")}
+    assert names == {"NEW": "New Co", "OLD": "Kept Name", "BLK": "Blank Co", "NONAME": ""}

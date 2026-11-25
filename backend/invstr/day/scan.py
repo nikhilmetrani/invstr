@@ -275,9 +275,11 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
 def _symbol_for(s: Session, h: ScanHit) -> Symbol:
     sym = s.scalar(select(Symbol).where(Symbol.ticker == h.ticker, Symbol.currency == h.currency))
     if sym is None:
-        sym = Symbol(ticker=h.ticker, currency=h.currency, exchange=h.exchange, name="")
+        sym = Symbol(ticker=h.ticker, currency=h.currency, exchange=h.exchange, name=h.name)
         s.add(sym)
         s.flush()
+    elif not sym.name and h.name:
+        sym.name = h.name
     return sym
 
 

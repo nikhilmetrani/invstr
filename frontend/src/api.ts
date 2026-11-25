@@ -634,10 +634,13 @@ export type ScanToday = "BUY" | "HOLDING" | "NONE" | "PENDING";
 export interface ScanPick {
   market: "US" | "CA"; rank: number; symbol_id: number; ticker: string;
   gap_pct: number | null; rel_volume: number | null; today: ScanToday; strategies: string[]; held: boolean;
+  name?: string; currency?: "CAD" | "USD"; exchange?: string;
+  /** Latest 1-minute close today ("minute"), else the last daily close ("close"). */
+  price?: string | null; price_kind?: "minute" | "close" | null; price_at?: string | null;
 }
 export interface AccountScan {
   date: string; state: ScanState; scanned_at: string | null; sources: string[]; markets: ("US" | "CA")[];
-  top_n: number; retrying: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean; retryable?: boolean; hint?: string | null }[]; pending: ("US" | "CA")[]; late?: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number;
+  top_n: number; retrying: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean; retryable?: boolean; hint?: string | null }[]; pending: ("US" | "CA")[]; late?: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number; prices_as_of?: string | null;
 }
 export const getScan = (a: number, date?: string) =>
   request<AccountScan>(`${acct(a)}/scan${date ? `?date=${date}` : ""}`);

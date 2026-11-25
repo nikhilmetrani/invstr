@@ -515,6 +515,32 @@ td.wrap { white-space: normal; min-width: 180px; }
 .scantable td, .scantable th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .scantable th { color: var(--mute); font-weight: 500; }
 .scantable .num { text-align: right; }
+.picks-meta { margin: 2px 0; }
+.picks-seg { display: inline-flex; background: var(--soft); border-radius: 14px; padding: 2px; font-size: 12.5px; margin: 8px 0 4px; }
+.picks-seg button { border: 0; background: none; padding: 3px 12px; border-radius: 12px; color: var(--mute); }
+.picks-seg button.on { background: var(--panel, var(--bg)); color: var(--ink); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+.picks-seg button:disabled { opacity: .6; }
+.picks-list { margin-top: 6px; }
+.pick { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+.pick:last-child { border-bottom: 0; }
+.pick.clickable { cursor: pointer; border-radius: 8px; }
+.pick.clickable:hover, .pick.clickable:focus-visible { background: var(--soft); }
+.pk-rk { width: 22px; height: 22px; border-radius: 7px; background: var(--soft); font-size: 11.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: var(--mute); }
+.pk-nm { min-width: 0; }
+.pk-nm b { font-size: 14px; }
+.pk-co { display: block; font-size: 12px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-nums { text-align: right; }
+.pk-px { font-weight: 700; font-size: 15px; }
+.pk-cl { font-weight: 400; font-size: 11px; color: var(--mute); }
+.pk-gap { font-weight: 600; font-size: 12.5px; }
+.pk-gap.up { color: var(--up); } .pk-gap.dn { color: var(--dn); }
+.pk-rv { display: flex; align-items: center; gap: 6px; justify-content: flex-end; font-size: 12px; color: var(--mute); margin-top: 3px; }
+.pk-bar { width: 60px; height: 5px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+.pk-bar i { display: block; height: 100%; background: var(--acc, var(--ink)); }
+.pk-sub { grid-column: 2 / 4; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: -2px; }
+.pk-sub .research-badge { margin: 0; }
+.pk-ico { margin-left: auto; border: 1px solid var(--line); background: none; border-radius: 8px; width: 26px; height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--mute); padding: 0; }
+.picks-foot { margin: 10px 0 0; }
 .tag.buy { background: color-mix(in srgb, var(--up) 16%, transparent); color: var(--up); }
 .tag.held { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .tag.no { background: none; }

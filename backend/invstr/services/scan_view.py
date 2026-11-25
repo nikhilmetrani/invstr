@@ -25,14 +25,17 @@ from invstr.day.scan import (
 from invstr.models import (
     Account,
     AccountStrategy,
+    Bar,
     DayEvent,
     DayScan,
+    IntradayBar,
     Position,
     Run,
     Signal,
     Strategy,
     Symbol,
 )
+from invstr.money import px
 
 NOT_RUN_AFTER = time(10, 30)
 NOT_RUN_REASON = "It hadn't run by 10:30 (the app may have been off)"
@@ -210,12 +213,14 @@ def _picks(s: Session, acc: Account, day: date, markets: list[str]) -> tuple[lis
     sources: list[str] = []
     for m in markets:
         rows = s.execute(
-            select(DayScan, Symbol.ticker).join(Symbol, Symbol.id == DayScan.symbol_id)
+            select(DayScan, Symbol.ticker, Symbol.name, Symbol.currency, Symbol.exchange)
+            .join(Symbol, Symbol.id == DayScan.symbol_id)
             .where(DayScan.date == day, DayScan.market == m)
             .order_by(DayScan.rank, DayScan.id).limit(acc.scan_top_n)).all()
-        for r, ticker in rows:
+        for r, ticker, name, currency, exchange in rows:
             picks.append({"market": m, "rank": r.rank, "symbol_id": r.symbol_id,
-                          "ticker": ticker, "gap_pct": r.gap_pct, "rel_volume": r.rel_volume})
+                          "ticker": ticker, "name": name or "", "currency": currency, "exchange": exchange or "",
+                          "gap_pct": r.gap_pct, "rel_volume": r.rel_volume})
         for src in s.scalars(select(DayScan.source).where(
                 DayScan.date == day, DayScan.market == m).distinct().order_by(DayScan.source)):
             if src not in sources:
@@ -224,10 +229,44 @@ def _picks(s: Session, acc: Account, day: date, markets: list[str]) -> tuple[lis
     return picks, sources
 
 
+def _prices(s: Session, day: date, picks: list[dict]) -> str | None:
+    """Add `price`, `price_kind` ("minute" | "close" | None) and `price_at` to each pick: the
+    latest 1-minute close on `day`, else the latest daily close on or before it (one query
+    per kind). Returns the latest minute's time (ISO UTC), or None."""
+    ids = {p["symbol_id"] for p in picks}
+    minute: dict[int, tuple[datetime, float]] = {}
+    if ids:
+        lo, hi = day_bounds(day)
+        for sid, ts, close in s.execute(
+                select(IntradayBar.symbol_id, IntradayBar.ts, IntradayBar.close)
+                .where(IntradayBar.symbol_id.in_(ids), IntradayBar.ts >= lo, IntradayBar.ts < hi)
+                .order_by(IntradayBar.ts)):
+            minute[sid] = (ts, close)
+    daily: dict[int, float] = {}
+    rest = ids - minute.keys()
+    if rest:
+        for sid, close in s.execute(
+                select(Bar.symbol_id, Bar.close)
+                .where(Bar.symbol_id.in_(rest), Bar.date <= day).order_by(Bar.date)):
+            daily[sid] = close
+    for p in picks:
+        sid = p["symbol_id"]
+        if sid in minute:
+            ts, close = minute[sid]
+            p.update(price=str(px(close)), price_kind="minute",
+                     price_at=ts.replace(tzinfo=UTC).isoformat())
+        elif sid in daily:
+            p.update(price=str(px(daily[sid])), price_kind="close", price_at=None)
+        else:
+            p.update(price=None, price_kind=None, price_at=None)
+    ats = [v[0] for v in minute.values()]
+    return max(ats).replace(tzinfo=UTC).isoformat() if ats else None
+
+
 def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = False) -> dict:
     out = {"retrying": retrying, "date": day.isoformat(), "state": "OFF", "scanned_at": None, "sources": [],
            "markets": list(acc.scan_markets), "top_n": acc.scan_top_n, "failed": [],
-           "pending": [], "late": [], "picks": [], "buy_signals": 0}
+           "pending": [], "late": [], "picks": [], "buy_signals": 0, "prices_as_of": None}
     if not acc.scan_on:
         return out
     if acc.id not in {a.id for a in scanning_accounts(s)}:
@@ -239,6 +278,7 @@ def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = F
         return out
     out["markets"] = markets
     picks, sources = _picks(s, acc, day, markets)
+    out["prices_as_of"] = _prices(s, day, picks)
     with_rows = {p["market"] for p in picks}
     reasons = _failed_reasons(s, day, markets)
     missing = [m for m in markets if m not in with_rows]

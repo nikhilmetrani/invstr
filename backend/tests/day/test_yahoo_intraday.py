@@ -81,6 +81,13 @@ def test_quotes_to_hits_dedupes_and_filters_price():
     assert len(quotes_to_hits([("x", gainers + active)], 1)) == 1
 
 
+def test_quotes_to_hits_carry_the_company_name():
+    q = [{"symbol": "AAA", "regularMarketPrice": 12.0, "longName": "Alpha Inc.", "shortName": "Alpha"},
+         {"symbol": "BBB", "regularMarketPrice": 12.0, "shortName": "Beta"},
+         {"symbol": "CCC", "regularMarketPrice": 12.0}]
+    assert [h.name for h in quotes_to_hits([("x", q)], 10)] == ["Alpha Inc.", "Beta", ""]
+
+
 def test_fetch_minutes_days_chunks_and_skips_days_too_old(monkeypatch):
     from datetime import timedelta
 

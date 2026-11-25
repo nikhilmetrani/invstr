@@ -40,6 +40,7 @@ class ScanHit:
     gap_pct: float | None
     rel_volume: float | None
     reason: str
+    name: str = ""  # the company name when the source gives one
 
 
 class IntradaySource(Protocol):

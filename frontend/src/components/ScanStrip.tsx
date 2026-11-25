@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getScan, type AccountScan, type ScanPick } from "../api";
 import { useRetryScan } from "./useRetryScan";
+import type { TicketSymbol } from "./OrderTicket";
 import ScanPicks, { dayMonth, marketName, scanIsLate, scanTime, sourceName } from "./ScanPicks";
 
 const MAX_CHIPS = 8;
@@ -29,7 +30,9 @@ function Chips({ picks }: { picks: ScanPick[] }) {
 }
 
 /** The morning scan's state for an INVESTING account, at the top of Home's Signals column. */
-export default function ScanStrip({ accountId, onSettings }: { accountId: number; onSettings: () => void }) {
+export default function ScanStrip({ accountId, onSettings, onPick }: {
+  accountId: number; onSettings: () => void; onPick?: (symbol: TicketSymbol) => void;
+}) {
   const [all, setAll] = useState(false);
   const q = useQuery({
     queryKey: ["scan", accountId, "today"], queryFn: () => getScan(accountId),
@@ -65,7 +68,8 @@ export default function ScanStrip({ accountId, onSettings }: { accountId: number
       </div>
       {note}
       {err}
-      {all && <ScanPicks accountId={accountId} withResearch onClose={() => setAll(false)} />}
+      {all && <ScanPicks accountId={accountId} withResearch onClose={() => setAll(false)}
+        onPick={onPick && ((sym) => { setAll(false); onPick(sym); })} />}
     </>
   );
 }

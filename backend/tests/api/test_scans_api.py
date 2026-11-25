@@ -541,3 +541,45 @@ def test_notification_timeout_is_retryable_and_all_failed_keeps_generic_title(cl
     assert n["title"] == "Morning scan didn't run today"
     assert n["actions"] == [{"kind": "scan", "label": "Try again"}]
     assert n["detail"].endswith("watchlists only today.")
+
+
+def test_picks_carry_prices_currency_and_names(client):
+    from invstr.day.data import MinuteBar, store_minutes
+    from invstr.models import Bar
+    with db(client) as s:
+        a, b, c = scan_rows(s, MON, "US", ["AAA", "BBB"]) + scan_rows(s, MON, "CA", ["DDD"])
+        a.name = "Alpha Inc."
+        b.name = ""
+        t0 = utc("9:40", MON)
+        store_minutes(s, a.id, [MinuteBar(t0, 10, 11, 9, 10.5, 100),
+                                MinuteBar(t0.replace(minute=45), 10, 11, 9, 10.75, 100)], "ibkr")
+        store_minutes(s, b.id, [MinuteBar(utc("9:41", MON), 20, 21, 19, 20.5, 100)], "ibkr")
+        s.add(Bar(symbol_id=b.id, date=FRI, open=1, high=1, low=1, close=19.0, adj_close=19.0,
+                  volume=1, source="x"))
+        s.add(Bar(symbol_id=c.id, date=FRI, open=1, high=1, low=1, close=30.0, adj_close=29.0,
+                  volume=1, source="x"))
+        # a minute bar from another day must not count as today's price
+        store_minutes(s, c.id, [MinuteBar(utc("9:40", FRI), 1, 1, 1, 99, 1)], "ibkr")
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    out = get(client)
+    by = {p["ticker"]: p for p in out["picks"]}
+    assert Decimal(by["AAA"]["price"]) == Decimal("10.75") and by["AAA"]["price_kind"] == "minute"
+    assert by["AAA"]["price_at"].startswith("2026-11-23T14:45:00")
+    assert by["AAA"]["currency"] == "USD" and by["AAA"]["name"] == "Alpha Inc."
+    assert Decimal(by["BBB"]["price"]) == Decimal("20.5") and by["BBB"]["price_kind"] == "minute"
+    assert by["BBB"]["name"] == ""
+    assert Decimal(by["DDD"]["price"]) == Decimal(30) and by["DDD"]["price_kind"] == "close"
+    assert by["DDD"]["price_at"] is None and by["DDD"]["currency"] == "CAD"
+    assert out["prices_as_of"].startswith("2026-11-23T14:45:00")
+
+
+def test_pick_without_any_price_and_no_prices_as_of(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA"])
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    out = get(client)
+    p = out["picks"][0]
+    assert p["price"] is None and p["price_kind"] is None and p["price_at"] is None
+    assert out["prices_as_of"] is None

@@ -204,7 +204,8 @@ export default function Home() {
         <div>
           <h4>Signals{d.last_run ? ` · ${shortDate(d.last_run.market_date)}` : ""}</h4>
           {(me?.kind ?? "INVESTING") === "INVESTING" && (
-            <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)} />
+            <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)}
+              onPick={(symbol) => setTicket({ symbol, side: "BUY", key: `scan-${symbol.id}` })} />
           )}
           {a.auto_trade && (
             <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>

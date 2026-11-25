@@ -166,3 +166,12 @@ def test_an_empty_answer_that_came_quickly_is_just_no_bars(fake_ib, monkeypatch)
     got = IbkrIntraday("h", 1, 21).fetch_minutes_many([SymbolRef("NONE", "USD")],
                                                       date(2026, 11, 16))
     assert list(got.values()) == [[]]
+
+
+def test_scan_hits_and_merge_keep_the_company_name():
+    r = row("AAA")
+    r.contractDetails.longName = "Alpha Inc."
+    hits = scan_hits([r, row("BBB")], "top gainer")
+    assert hits[0].name == "Alpha Inc." and hits[1].name == ""
+    merged = merge_scans([hits, scan_hits([r], "most active")], 10)
+    assert merged[0].name == "Alpha Inc." and merged[0].reason == "top gainer, most active"

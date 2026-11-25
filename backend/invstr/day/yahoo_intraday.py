@@ -68,6 +68,7 @@ def quotes_to_hits(screens: list[tuple[str, list[dict]]], limit: int) -> list[Sc
                 gap_pct=_gap(q),
                 rel_volume=round(vol / avg, 2) if vol is not None and avg else None,
                 reason=reason,
+                name=str(q.get("longName") or q.get("shortName") or ""),
             ))
     return out[:limit]
 

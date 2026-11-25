@@ -63,7 +63,9 @@ def scan_hits(rows, reason: str) -> list[ScanHit]:
         c = r.contractDetails.contract
         if c.secType != "STK":
             continue
-        out.append(ScanHit(c.symbol, c.currency, c.primaryExchange or "", None, None, reason))
+        name = getattr(r.contractDetails, "longName", "") or ""
+        out.append(ScanHit(c.symbol, c.currency, c.primaryExchange or "", None, None, reason,
+                           name if isinstance(name, str) else ""))
     return out
 
 
@@ -77,7 +79,8 @@ def merge_scans(scans: list[list[ScanHit]], limit: int) -> list[ScanHit]:
                 old = merged[key]
                 if h.reason not in old.reason:
                     merged[key] = ScanHit(old.ticker, old.currency, old.exchange, old.gap_pct,
-                                          old.rel_volume, f"{old.reason}, {h.reason}")
+                                          old.rel_volume, f"{old.reason}, {h.reason}",
+                                          old.name or h.name)
             else:
                 merged[key] = h
     return list(merged.values())[:limit]
