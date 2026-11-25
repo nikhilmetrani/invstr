@@ -351,7 +351,7 @@ def _daily_prices(s: Session, ctx: _Run, rep: DayReplay, syms: list[Symbol],
     last = {c: next((d for d in reversed(days) if exchange_open(c, d)), None)
             for c in {x.currency for x in syms}}
     need = [x for x in syms if not _daily_covered(have.get(x.id), start, last[x.currency])]
-    common.begin(s, rep, "Getting prices: daily prices to rank stocks in play", len(need),
+    common.begin(s, rep, f"{common.PRICES_STEP}: daily prices to rank stocks in play", len(need),
                  DAILY_SPAN, "stocks")
     for i in range(0, len(need), DAILY_BATCH):
         common.check_stop(s, rep.id)
@@ -508,7 +508,7 @@ def _prepare(s: Session, ctx: _Run, rep: DayReplay, days: list[date]) -> dict[da
                 ccy = syms[sid].currency
                 wants[sid] |= {day, *previous_sessions(ccy, day, SCAN_HISTORY_DAYS)}
         _fetch_minutes(s, ctx, rep, wants,
-                       "Getting prices: 1-minute prices to rank stocks in play", RANK_SPAN)
+                       f"{common.PRICES_STEP}: 1-minute prices to rank stocks in play", RANK_SPAN)
         ctx.picks = {day: _rank(s, ctx, day, kept[day], syms) for day in days}
     hist_days = rel_volume_days([ctx.strategy])
     universe = {day: lists | set(ctx.picks.get(day, [])) for day in days}
@@ -518,7 +518,7 @@ def _prepare(s: Session, ctx: _Run, rep: DayReplay, days: list[date]) -> dict[da
             ccy = s.get(Symbol, sid).currency
             if ccy in ccys and exchange_open(ccy, day):
                 wants[sid] |= {day, *previous_sessions(ccy, day, hist_days)}
-    _fetch_minutes(s, ctx, rep, wants, "Getting prices: 1-minute prices", MINUTE_SPAN)
+    _fetch_minutes(s, ctx, rep, wants, f"{common.PRICES_STEP}: 1-minute prices", MINUTE_SPAN)
     return universe
 
 
@@ -531,7 +531,7 @@ def _run(s: Session, ctx: _Run, rep: DayReplay) -> None:
         s.commit()
     universe = _prepare(s, ctx, rep, days)
     hist_days = rel_volume_days([ctx.strategy])
-    common.begin(s, rep, "Replaying", n, REPLAY_SPAN, "days")
+    common.begin(s, rep, common.REPLAYING_STEP, n, REPLAY_SPAN, "days")
     for i, day in enumerate(days, start=1):
         common.check_stop(s, rep.id)
         for sid in sorted(held_symbols(s, ctx.account_id) - universe[day]):
@@ -607,6 +607,7 @@ def replay_result(s: Session, replay_id: int, *, full: bool = True) -> dict:
     if full:
         out["series"] = common.value_points(snaps, series)
         out["sides"] = None if rep.status in common.BUSY else side_lines(s, rep)
+        out.update(common.live_details(trades, marks=False))
     return out
 
 

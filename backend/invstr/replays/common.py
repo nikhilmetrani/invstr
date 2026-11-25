@@ -70,6 +70,10 @@ _COPIED_ACCOUNT_FIELDS = ("risk_pct", "concentration_pct", "stop_pct", "commissi
                           "fx_fee_kind", "fx_fee_value")
 _KIND_LABEL = {"DAY": "a day-trading account", "INVESTING": "an investing account"}
 
+PRICES_STEP = "Getting prices"  # every price step's text starts with this
+REPLAYING_STEP = "Replaying"
+RECENT_TRADES = 3
+
 _STEPS: dict[int, tuple[str, int, tuple[int, int], str]] = {}  # replay id -> current step
 
 
@@ -544,6 +548,37 @@ def daily_pnl(snaps: list[AccountSnapshot], start: date) -> list[tuple[date, Dec
     return out
 
 
+def phase_of(rep: DayReplay) -> str | None:
+    """PRICES while a busy replay is on a price step, REPLAYING while it replays, else None
+    (read from the stored message, so it works from any thread)."""
+    if rep.status not in BUSY:
+        return None
+    if rep.message.startswith(PRICES_STEP):
+        return "PRICES"
+    if rep.message.startswith(REPLAYING_STEP):
+        return "REPLAYING"
+    return None
+
+
+def live_details(trades: list[tuple[Trade, Symbol]], *, marks: bool) -> dict:
+    """The last fills (newest first; a sell's result % is its price over the position's
+    average cost at the sell, else None) and, for investment replays, every fill's date and
+    side in order."""
+    recent = []
+    for t, sym in reversed(trades[-RECENT_TRADES:]):
+        res = None
+        if t.side == "SELL" and t.avg_cost:
+            res = str(pct((t.price / t.avg_cost - 1) * 100))
+        recent.append({"date": t.fill_date.isoformat(), "side": t.side, "ticker": sym.ticker,
+                       "shares": qty_str(t.shares), "price": str(t.price),
+                       "currency": sym.currency, "result_pct": res})
+    out: dict = {"recent_trades": recent}
+    if marks:
+        out["trade_marks"] = [{"date": t.fill_date.isoformat(), "side": t.side}
+                              for t, _ in trades]
+    return out
+
+
 def result_fields(s: Session, rep: DayReplay, series: list[tuple[date, Decimal]],
                   trades: list[tuple[Trade, Symbol]]) -> dict:
     """What every replay's result has: its status and progress, return % (first snapshot to
@@ -556,6 +591,7 @@ def result_fields(s: Session, rep: DayReplay, series: list[tuple[date, Decimal]]
         "strategy": st.name if st else None, "account_id": rep.account_id,
         "days_requested": rep.days, "start": rep.start.isoformat(), "end": rep.end.isoformat(),
         "status": rep.status, "progress": rep.progress, "message": rep.message,
+        "phase": phase_of(rep), "trade_count": len(trades),
         "source_note": rep.source_note, "step_done": rep.step_done,
         "step_total": rep.step_total, "step_started_at": _iso(rep.step_started_at),
         "stop_requested": bool(rep.stop_requested),

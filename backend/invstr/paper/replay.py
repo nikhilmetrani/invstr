@@ -234,7 +234,7 @@ def _bars(s: Session, ctx: _Run, rep: DayReplay, syms: list[Symbol]) -> None:
     missing = [x for x in syms if x.id not in last]
     stale = [x for x in syms
              if x.id in last and last[x.id] < last_session(x.currency, rep.end)]
-    common.begin(s, rep, "Getting prices: daily prices", len(missing) + len(stale),
+    common.begin(s, rep, f"{common.PRICES_STEP}: daily prices", len(missing) + len(stale),
                  HISTORY_SPAN, "stocks")
     done = 0
 
@@ -299,7 +299,7 @@ def _fx(s: Session, ctx: _Run, rep: DayReplay, days: list[date]) -> None:
     starting snapshot) lacks a recent one; only dates without a stored rate are added.
     Commits."""
     need = _fx_needed(s, days)
-    common.begin(s, rep, "Getting prices: USD/CAD rates", 1 if need else 0, FX_SPAN,
+    common.begin(s, rep, f"{common.PRICES_STEP}: USD/CAD rates", 1 if need else 0, FX_SPAN,
                  "requests")
     if not need:
         return
@@ -397,7 +397,7 @@ def _run(s: Session, ctx: _Run, rep: DayReplay) -> None:
         if not df.empty:
             series[sid] = strategy_series(sd, df)
     fixed = set(kept)
-    common.begin(s, rep, "Replaying", n, REPLAY_SPAN, "days")
+    common.begin(s, rep, common.REPLAYING_STEP, n, REPLAY_SPAN, "days")
     for i, d in enumerate(days, start=1):
         common.check_stop(s, rep.id)
         fx = _fx_on(s, d)
@@ -667,6 +667,7 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
     if full:
         out["series"] = common.value_points(snaps, series)
         out["sides"] = sides
+        out.update(common.live_details(trades, marks=True))
     return out
 
 
