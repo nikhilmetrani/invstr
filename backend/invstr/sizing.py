@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
-from invstr.money import D, px, qty
+from invstr.money import D, px, whole
 
 _ZERO = D(0)
 
@@ -26,7 +26,7 @@ class SizingInput:
 
 @dataclass(frozen=True)
 class Sizing:
-    shares: Decimal  # fractional, 4 decimal places, rounded down
+    shares: Decimal  # whole shares, rounded down
     stop_price: Decimal
     max_loss_cad: Decimal
     cap_cad: Decimal
@@ -37,7 +37,7 @@ class Sizing:
 
 
 def _floor_shares(amount: Decimal, per_share: Decimal) -> Decimal:
-    return max(_ZERO, qty(amount / per_share))
+    return whole(amount / per_share)
 
 
 def size_position(i: SizingInput) -> Sizing:

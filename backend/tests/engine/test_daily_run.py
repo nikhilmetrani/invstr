@@ -107,7 +107,7 @@ def test_run_day_processes_each_account(s):
     assert run.status == "OK"
     assert (o1.status, o2.status) == ("FILLED", "FILLED")
     by_acc = {p.account_id: p.shares for p in s.scalars(select(Position))}
-    assert by_acc == {1: 10, acc2.id: Decimal("16.3935")}  # 1000 / 61, as the ledger rounds it
+    assert by_acc == {1: 10, acc2.id: Decimal(16)}  # 1000 / 61 = 16.39, whole shares
     assert o2.note == "reduced from 100 shares: not enough cash"
     snaps = {x.account_id: x.total_cad for x in s.scalars(select(AccountSnapshot))}
     assert snaps == {1: Decimal("100000.00"), acc2.id: Decimal("1000.00"),

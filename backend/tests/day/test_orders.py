@@ -168,7 +168,7 @@ def test_buy_cut_to_cash_and_refused_without_cash(s):
     first, cut, broke = orders
     assert first.status == "FILLED" and s.get(Trade, first.trade_id).shares == Decimal(10)
     assert cut.status == "FILLED" and cut.shares == Decimal(10)
-    assert s.get(Trade, cut.trade_id).shares == Decimal("4.9925")  # 499.50 / 100.05
+    assert s.get(Trade, cut.trade_id).shares == Decimal(4)  # 499.50 / 100.05 = 4.99, whole shares
     assert "reduced" in cut.note
     assert broke.status == "REFUSED" and broke.note == "not enough cash"
     assert any("not enough cash" in t for t in events(s, acc))
@@ -233,10 +233,35 @@ def test_risk_sized_shares(s):
     order = place_bracket(s, acc.id, bracket(sym, shares=None), at=utc("10:00"))
     # by risk: 125 / (100 - 99) = 125 shares; by size: 6249.99 / 100.05 (with slippage, a cent spare), so the
     # order passes the max size check
-    assert order.shares == Decimal("62.4686")
+    assert order.shares == Decimal(62)  # 62.4686 rounded down to whole shares
     stop = StopSpec(kind="PCT", pct=5)
     o2 = place_bracket(s, acc.id, bracket(sym, shares=None, stop=stop), at=utc("10:00"))
     assert o2.shares == Decimal(25)  # 125 / 5
+
+
+def test_risk_sized_under_one_share_refused(s):
+    acc = day_account(s)  # max position 25% of C$25,000 = 6,250: one share costs more
+    sym = symbol(s, "BIG")
+    store_minutes(s, sym.id, [mb("09:59", 7000.0)], "yahoo")
+    with pytest.raises(ValueError, match="buys less than 1 share"):
+        place_bracket(s, acc.id, bracket(sym, shares=None), at=utc("10:00"))
+
+
+def test_max_size_shares_is_whole():
+    from invstr.day.limits import max_size_shares
+    n = max_size_shares(Decimal(100), total_cad=Decimal(25000), max_pct=Decimal(25),
+                        rate=Decimal(1), slippage_pct=Decimal("0.05"), commission=Decimal(0))
+    assert n == Decimal(62)  # 62.4686 shares fit
+
+
+def test_typed_fractional_buy_is_still_cut_to_four_places(s):
+    acc = day_account(s, cad=1500, max_position_pct=Decimal(100))
+    sym = symbol(s, "SHOP")
+    first = place_bracket(s, acc.id, bracket(sym, shares="10"), at=utc("10:00"))
+    cut = place_bracket(s, acc.id, bracket(sym, shares="10.5"), at=utc("10:00"))
+    run(s, acc, sym, mb("10:01", 100.0))
+    assert first.status == "FILLED" and cut.status == "FILLED"
+    assert s.get(Trade, cut.trade_id).shares == Decimal("4.9925")
 
 
 def test_risk_sized_without_price_refused(s):

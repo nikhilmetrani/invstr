@@ -154,7 +154,7 @@ def test_templates_fill_from_the_holding_and_save(client):  # noqa: F811
     assert (by["hold"]["max_value_cad"], by["hold"]["max_loss_cad"], by["hold"]["exit_price"]) == (
         "12500.00", "3800.00", "114.0000")
     assert by["hold"]["steps"] == []
-    assert [st["amount"] for st in by["confirmation"]["steps"]] == ["25.0000", "25.0000"]
+    assert [st["amount"] for st in by["confirmation"]["steps"]] == ["25", "25"]
     assert by["confirmation"]["exit_price"] == "100.0000"
     assert [st["trigger"]["on"] for st in by["schedule"]["steps"]] == [
         "2026-12-21", "2027-01-20", "2027-02-19"]

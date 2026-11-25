@@ -159,7 +159,7 @@ def _risk_shares(s: Session, account_id: int, req: BracketRequest, sym: Symbol,
         price, total_cad=total, max_pct=settings.max_position_pct, rate=rate,
         slippage_pct=settings.slippage_pct, commission=cash(acc.commission_per_trade)))
     if shares <= 0:
-        raise ValueError("the risk per trade buys less than 0.0001 share")
+        raise ValueError("the risk per trade buys less than 1 share")
     return shares
 
 

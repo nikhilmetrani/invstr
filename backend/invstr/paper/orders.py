@@ -22,7 +22,7 @@ from invstr.data.store import FxResult, bar_on
 from invstr.data.types import Bar
 from invstr.fees import FxFee, cad_needed_for_usd, fx_fee_of
 from invstr.models import Order, Position, Signal, SignalAction, Symbol, Trade
-from invstr.money import QTY_STEP, D, cash, is_qty, px, qty, qty_str
+from invstr.money import QTY_STEP, D, cash, is_qty, px, qty, qty_str, whole
 from invstr.paper.cash import book_buy_cash, spendable
 from invstr.paper.positions import sell_shares
 from invstr.sizing import stop_for
@@ -258,8 +258,10 @@ def max_affordable_shares(
     rate: Decimal,
     fee: FxFee,
     commission: Decimal,
+    *,
+    whole_shares: bool = False,
 ) -> Decimal:
-    """Most shares (to 4 decimal places) cash can pay for, including commission and any FX
+    """Most shares (to 4 decimal places, or whole shares) cash can pay for, including commission and any FX
     conversion fee.
 
     For USD: usable = USD + CAD / (rate x (1 + pct)), or USD + (CAD - fixed) / rate. The
@@ -288,7 +290,7 @@ def max_affordable_shares(
         n = max(Decimal(0), n - step)
     while n + QTY_STEP <= top and fits(n + QTY_STEP):
         n += QTY_STEP
-    return n
+    return whole(n) if whole_shares else n
 
 
 # --- filling ------------------------------------------------------------------------------
@@ -358,7 +360,8 @@ def _fill_buy(s: Session, order: Order, sym: Symbol, price: Decimal, d: date, fx
     # convert() checks all-time balances, which are >= these, so it cannot then refuse.
     bal = spendable(s, d, account_id=order.account_id)
     n = min(order.shares, max_affordable_shares(price, sym.currency, bal, fx.rate, fee,
-                                                 commission))
+                                                 commission,
+                                                 whole_shares=order.shares == whole(order.shares)))
     if n <= 0:
         return _finish(order, "REJECTED", NO_CASH)
     notes = [f"reduced from {qty_str(order.shares)} shares: {NO_CASH}"] if n < order.shares else []

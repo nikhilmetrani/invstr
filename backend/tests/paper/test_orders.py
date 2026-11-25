@@ -250,11 +250,11 @@ def test_fixed_fee_usd_buy_reduced_not_negative(s):  # Review Focus 3
 
     assert (r1.status, r1.shares, r1.note) == ("FILLED", 10, "")  # needs exactly 982.00
     assert balances(s, account_id=1) == {"CAD": D("18.00"), "USD": D("0.00")}
-    # (900 - 2) / 1.40 / 70 = 9.1632..., plus the ledger's half-cent rounding: the fraction cash allows, never a negative balance
+    # (900 - 2) / 1.40 / 70 = 9.1632...: a whole-share order is cut to whole shares, never a negative balance
     assert (r2.status, r2.shares, r2.note) == (
-        "FILLED", D("9.1633"), "reduced from 10 shares: not enough cash")
+        "FILLED", D("9"), "reduced from 10 shares: not enough cash")
     bal = balances(s, account_id=2)
-    assert bal["USD"] >= 0 and D("0") <= bal["CAD"] < D("0.05")
+    assert bal["USD"] >= 0 and D("0") <= bal["CAD"] < D("98")  # under one share left
 
 
 def test_sells_first_then_buys_in_placement_order(s):
@@ -629,7 +629,7 @@ def test_usd_fill_bounded_by_later_dated_debit(s):
     [r] = _fill(s, MON)
 
     # 5000 / (50 * 1.40 * 1.015) = 70.37...; the conversion must not raise
-    assert (r.status, r.shares) == ("FILLED", D("70.3730"))
+    assert (r.status, r.shares) == ("FILLED", D("70"))
     for bal in (balances(s, account_id=1), balances(s, as_of=MON, account_id=1)):
         assert bal["CAD"] >= 0 and bal["USD"] >= 0
 
@@ -643,9 +643,22 @@ def test_fill_uses_cash_as_of_fill_date(s):
 
     [r] = _fill(s, MON)
 
+    assert (r.status, r.shares) == ("FILLED", D("70"))
+    bal = balances(s, as_of=MON, account_id=1)
+    assert D("0") <= bal["CAD"] < D("60")  # 0.37 of a share left unspent
+
+
+def test_fractional_order_is_still_cut_to_four_places(s):
+    deposit(s, D("5000"), FRI, account_id=1)
+    sym = symbol(s, "UUU", "USD")
+    _flat(s, sym)
+    _buy(s, sym, D("142.5"))
+
+    [r] = _fill(s, MON)
+
     assert (r.status, r.shares) == ("FILLED", D("70.3730"))
     bal = balances(s, as_of=MON, account_id=1)
-    assert bal["USD"] == D("0.00") and D("0") <= bal["CAD"] < D("0.05")  # the cash is used up
+    assert bal["USD"] == D("0.00") and D("0") <= bal["CAD"] < D("0.05")
 
 
 # --- affordability ------------------------------------------------------------------------
@@ -657,6 +670,8 @@ def test_max_affordable_shares():
     assert max_affordable_shares(D("99"), "CAD", cad, D("1.40"), PCT_FEE, D("10")) == 10
     usd = {"CAD": D("5000.00"), "USD": D("0.00")}
     assert max_affordable_shares(D("50"), "USD", usd, D("1.40"), PCT_FEE, D("0")) == D("70.3730")
+    assert max_affordable_shares(D("50"), "USD", usd, D("1.40"), PCT_FEE, D("0"),
+                                 whole_shares=True) == 70
     mixed = {"CAD": D("0.00"), "USD": D("100.00")}
     assert max_affordable_shares(D("50"), "USD", mixed, D("1.40"), PCT_FEE, D("1")) == D("1.98")
     # The answer is the largest amount the ledger can book: its cost rounds to at most the

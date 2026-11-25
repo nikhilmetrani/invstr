@@ -103,11 +103,11 @@ def test_without_exit_price_uses_account_default_stop(s):
     assert o.stop_mode == "PCT" and o.stop_value == D("10")
 
 
-def test_cad_amount_becomes_shares(s):
+def test_cad_amount_becomes_whole_shares(s):
     _, p = _world(s, price=50)
     _save(s, p, {"kind": "DATE", "on": "2026-11-20"}, kind="CAD", amount="1000.50")
     evaluate_plans(s, FRI, account_id=1)
-    assert _orders(s)[0].shares == D("20.0100")
+    assert _orders(s)[0].shares == D("20")
 
 
 def test_usd_cad_amount_uses_fx(s):
@@ -125,6 +125,22 @@ def test_shares_cut_to_cap_room(s):
     _save(s, p, {"kind": "DATE", "on": "2026-11-20"}, amount="100", max_value_cad="600")
     evaluate_plans(s, FRI, account_id=1)
     assert _orders(s)[0].shares == D("2")  # room 100 / 50
+
+
+def test_cap_cut_is_whole_shares_and_typed_shares_within_room_stay(s):
+    sym, p = _world(s, price=50)
+    hold(s, sym, 10, "50")  # value 500
+    _save(s, p, {"kind": "DATE", "on": "2026-11-20"}, amount="5", max_value_cad="620")
+    evaluate_plans(s, FRI, account_id=1)
+    assert _orders(s)[0].shares == D("2")  # room 120 / 50 = 2.4, cut to a whole share
+
+
+def test_typed_fractional_shares_within_room_are_kept(s):
+    sym, p = _world(s, price=50)
+    hold(s, sym, 10, "50")
+    _save(s, p, {"kind": "DATE", "on": "2026-11-20"}, amount="1.5", max_value_cad="620")
+    evaluate_plans(s, FRI, account_id=1)
+    assert _orders(s)[0].shares == D("1.5")
 
 
 def test_zero_room_stays_ready_with_note(s):
@@ -209,3 +225,21 @@ def test_zero_close_waits_instead_of_dividing(s):
     st = _save(s, p, {"kind": "DATE", "on": "2026-01-01"}, kind="CAD", amount="500")
     notes = evaluate_plans(s, FRI, account_id=1)
     assert notes and "waits" in notes[0] and st.status == "READY" and _orders(s) == []
+
+
+def _template_steps(s, held):
+    from invstr.paper.plan_templates import plan_templates
+    sym, _ = _world(s, price=50)
+    hold(s, sym, held, "50")
+    by = {t["key"]: t["body"] for t in plan_templates(s, account_id=1, symbol_id=sym.id, today=FRI)}
+    return [(st["amount_kind"], st["amount"]) for st in by["confirmation"]["steps"]]
+
+
+def test_template_steps_are_whole_shares(s):
+    # a quarter of 10 shares is 2.5: rounded down to 2
+    assert _template_steps(s, 10) == [("SHARES", "2"), ("SHARES", "2")]
+
+
+def test_template_step_of_a_tiny_holding_falls_back_to_cad(s):
+    # a quarter of 3 shares is under one whole share: the step is a CAD amount instead
+    assert _template_steps(s, 3)[0][0] == "CAD"

@@ -42,7 +42,7 @@ from invstr.day.rules import DayStrategyDef, buy_signal, level_value, sell_signa
 from invstr.day.scan import MARKET_CURRENCY
 from invstr.fees import FxFee, fx_fee_of
 from invstr.models import DayEvent, DayOrder, IntradayBar, Position, Strategy, Symbol, Trade
-from invstr.money import D, cash, px, qty_str
+from invstr.money import D, cash, px, qty_str, whole
 from invstr.paper.cash import book_buy_cash, spendable
 from invstr.paper.orders import max_affordable_shares
 from invstr.paper.positions import sell_shares
@@ -155,7 +155,8 @@ def _fill_buy(s: Session, c: _Ctx, order: DayOrder, price: Decimal,
     rate = c.rate if usd else Decimal(1)
     bal = spendable(s, c.day, account_id=c.account_id)
     n = min(order.shares, max_affordable_shares(price, sym.currency, bal, rate, c.fee,
-                                                c.commission))
+                                                c.commission,
+                                                whole_shares=order.shares == whole(order.shares)))
     if n <= 0:
         return _refuse(c, order, NO_CASH, sym.ticker)
     if n < order.shares:

@@ -31,7 +31,7 @@ from invstr.models import (
     Symbol,
     Trade,
 )
-from invstr.money import cash, is_qty, px, qty
+from invstr.money import cash, is_qty, px, whole
 from invstr.paper.valuation import fx_on_or_before, holdings_value_cad
 from invstr.strategy.rules import Condition, condition_mask
 
@@ -562,12 +562,12 @@ def evaluate_plans(s: Session, d: date, *, account_id: int) -> list[str]:
             price = Decimal(str(bar.close))
             mult = fx.rate if usd else Decimal(1)
             shares = (st.amount if st.amount_kind == "SHARES"
-                      else qty(st.amount / (price * mult)))
+                      else whole(st.amount / (price * mult)))
             if plan.max_value_cad is not None:
                 room = plan_figures(s, plan, d).room_cad
                 room = Decimal(0) if room is None else max(
                     Decimal(0), room - _pending_buy_cad(s, plan, price, mult))
-                shares = min(shares, qty(room / (price * mult)))
+                shares = min(shares, whole(room / (price * mult)))
             if shares <= 0:
                 notes.append(f"{label} waits — cap reached")
                 continue

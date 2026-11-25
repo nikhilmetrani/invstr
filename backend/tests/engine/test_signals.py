@@ -187,10 +187,10 @@ def test_fundable_flags_rank_order(s):
     assert stronger.rank_score > weaker.rank_score
     assert by[stronger.symbol_id].fundable and by[stronger.symbol_id].cost_cad > 0
     assert by[stronger.symbol_id].unfundable_reason is None
-    # BBB (~222) cannot fit one whole share under the 10% cap of a 1500 account; with
-    # fractional shares it gets the fraction that fits.
+    # BBB (~222) cannot fit one whole share under the 10% cap of a 1500 account: sized rules
+    # buy whole shares only, so it gets none and is not fundable.
     weak = by[weaker.symbol_id]
-    assert weak.fundable and D("0") < weak.sizing.shares < 1
+    assert not weak.fundable and weak.sizing.shares == 0 and weak.unfundable_reason
 
 
 def test_unfundable_for_cash_says_so(s):  # M7

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from invstr.data.store import last_close_on_or_before
 from invstr.models import Position, Symbol
-from invstr.money import cash, px, qty
+from invstr.money import cash, px, whole
 from invstr.paper.valuation import fx_on_or_before
 
 
@@ -73,7 +73,7 @@ def plan_templates(s: Session, *, account_id: int, symbol_id: int, today: date) 
         return {"amount_kind": "CAD", "amount": str(cash(value * Decimal(fraction)))}
 
     def part_of_shares(fraction: str) -> dict:
-        n = qty(shares * Decimal(fraction))
+        n = whole(shares * Decimal(fraction))
         return {"amount_kind": "SHARES", "amount": str(n)} if n > 0 else cad(fraction)
 
     return [

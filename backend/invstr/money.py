@@ -1,4 +1,4 @@
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 _CASH = Decimal("0.01")
 _PX = Decimal("0.0001")
@@ -23,6 +23,11 @@ def px(x) -> Decimal:
 def qty(x) -> Decimal:
     """A share count: 4 decimal places, rounded down so a count never grows."""
     return D(x).quantize(_QTY, rounding=ROUND_DOWN)
+
+
+def whole(x) -> Decimal:
+    """A share count from a rule or limit: a whole number of shares, rounded down, never negative."""
+    return max(Decimal(0), D(x).quantize(Decimal(1), rounding=ROUND_FLOOR))
 
 
 def is_qty(x) -> bool:

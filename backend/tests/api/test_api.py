@@ -288,7 +288,7 @@ def test_signal_rows_carry_sizing_fields(client):
     rows = client.get(f"{A}/dashboard").json()["buy_signals"]
     assert [r["id"] for r in rows] == [sid]
     r = rows[0]
-    assert r["suggested_shares"] == "200.0000" and r["max_shares"] == "200.0000"
+    assert r["suggested_shares"] == "200" and r["max_shares"] == "200"
     assert r["stop_price"] == "45.0000" and r["fundable"] is True
     assert r["unfundable_reason"] is None
 
@@ -360,8 +360,8 @@ def test_preview_warns_over_risk_but_place_allows(client):
     assert r.status_code == 200, r.text
     p = r.json()
     assert p["warnings"] == ["over your risk limit (max 200)", "over your concentration limit"]
-    assert p["price_basis"] == "50.0000" and p["suggested_shares"] == "200.0000"
-    assert p["max_shares"] == "200.0000" and p["stop_price"] == "45.0000"
+    assert p["price_basis"] == "50.0000" and p["suggested_shares"] == "200"
+    assert p["max_shares"] == "200" and p["stop_price"] == "45.0000"
     assert p["est_cost"] == "25000.00" and p["currency"] == "CAD"
     assert p["convert_cad"] == "0.00" and p["fx_fee_cad"] == "0.00"
     assert p["total_cad"] == "25000.00" and p["buying_power_after_cad"] == "75000.00"
@@ -735,8 +735,8 @@ def test_signal_rows_carry_unfundable_reason(client):  # M7
     new_signal(client, ticker="PRICY", close="20000.0000")  # one share > 10% cap
     rows = {r["ticker"]: r for r in client.get(f"{A}/dashboard").json()["buy_signals"]}
     assert rows["AAA"]["fundable"] is True and rows["AAA"]["unfundable_reason"] is None
-    # Fractional shares: half a share fits the 10,000 cap.
-    assert rows["PRICY"]["fundable"] is True and rows["PRICY"]["suggested_shares"] == "0.5000"
+    # Whole shares: not even one share fits the 10,000 cap.
+    assert rows["PRICY"]["fundable"] is False and rows["PRICY"]["suggested_shares"] == "0"
 
 
 def test_first_run_snapshot_includes_starting_cash(tmp_path):  # M8
@@ -1449,7 +1449,7 @@ def test_preview_default_stop_pct_strategy_vs_account(client):
     body = {"side": "BUY", "symbol_id": sym_id, "shares": 1}
     plain = client.post(f"{A}/orders/preview", json=body).json()
     assert plain["default_stop_pct"] == "10"
-    assert plain["suggested_shares"] == "200.0000"
+    assert plain["suggested_shares"] == "200"
     sig = client.post(f"{A}/orders/preview", json={**body, "signal_id": sid}).json()
     assert sig["default_stop_pct"] == "5"
     assert sig["stop_price"] == "47.5000"

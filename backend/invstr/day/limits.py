@@ -18,7 +18,7 @@ from invstr.data.store import last_close_on_or_before
 from invstr.day.data import TORONTO, UTC, local_date
 from invstr.fees import fx_fee_of
 from invstr.models import AccountSnapshot, CashEntry, DayOrder, IntradayBar, Position, Symbol, Trade
-from invstr.money import D, cash, px, qty
+from invstr.money import D, cash, px, whole
 from invstr.paper.cash import net_deposits_cad, spendable
 from invstr.paper.valuation import account_value, fx_on_or_before
 
@@ -208,9 +208,9 @@ def est_cost_cad(price: Decimal, shares: Decimal, *, rate: Decimal, slippage_pct
 
 def max_size_shares(price: Decimal, *, total_cad: Decimal, max_pct: Decimal, rate: Decimal,
                     slippage_pct: Decimal, commission: Decimal) -> Decimal:
-    """Most shares (4 dp, rounded down) whose estimated cost fits the max size per position."""
+    """Most whole shares (rounded down) whose estimated cost fits the max size per position."""
     room = (total_cad * max_pct / 100 - Decimal("0.01")) / rate - commission  # a cent spare
     unit = price * (1 + slippage_pct / 100)
     if room <= 0 or unit <= 0:
         return Decimal(0)
-    return qty(room / unit)
+    return whole(room / unit)

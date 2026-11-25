@@ -140,7 +140,7 @@ def test_fundable_uses_strategy_stop(s):
     [v] = fundable_flags(s, [sig], d, account_id=1)
     acct_sized = suggest(s, account_id=1, symbol_id=sig.symbol_id, price=sig.close,
                          stop_price=None, today=d)
-    assert v.sizing.shares == acct_sized.shares * 2
+    assert v.sizing.shares in (acct_sized.shares * 2, acct_sized.shares * 2 + 1)  # whole shares
     assert strategy_stop_pct(s, sig.strategy_id) == D("5")
 
 
@@ -153,7 +153,7 @@ def test_suggest_stop_pct_override(s):
     base = suggest(s, account_id=1, symbol_id=sym.id, price=D("61"), stop_price=None, today=d)
     five = suggest(s, account_id=1, symbol_id=sym.id, price=D("61"), stop_price=None, today=d,
                    stop_pct=D("5"))
-    assert five.shares == base.shares * 2
+    assert five.shares in (base.shares * 2, base.shares * 2 + 1)  # whole shares
 
 
 def test_place_order_from_signal_defaults_to_strategy_stop(s):

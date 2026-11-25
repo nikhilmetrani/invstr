@@ -25,8 +25,13 @@ def test_owner_example_cad():
 
 def test_usd_stock_converted():
     r = size_position(_i(fx_to_cad=D("1.40")))
-    # cap 10000 / (50 x 1.40) = 142.857142..., rounded down to 4 places
-    assert r.shares == D("142.8571") and r.by_cap == D("142.8571")
+    # cap 10000 / (50 x 1.40) = 142.857142..., rounded down to a whole share
+    assert r.shares == 142 and r.by_cap == 142 and r.by_risk == 142
+
+
+def test_price_above_the_cap_sizes_to_zero_shares():
+    r = size_position(_i(price=D("20000")))
+    assert r.shares == 0 and r.by_cap == 0 and r.cost_cad == 0
 
 
 def test_existing_position_reduces_room():
