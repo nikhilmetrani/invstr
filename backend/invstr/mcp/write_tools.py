@@ -18,6 +18,7 @@ from decimal import Decimal
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from invstr import strategies
@@ -46,7 +47,7 @@ from invstr.paper.orders import MAX_REASON, OrderRequest, cancel_order, place_or
 from invstr.paper.plan_templates import plan_templates
 from invstr.paper.replay import STOCK_IDS
 from invstr.replays.common import choice_text as replay_choice_text
-from invstr.services import watchlists
+from invstr.services import research, watchlists
 from invstr.services.claude_actions import record_action
 from invstr.services.orders import preview_order
 from invstr.services.replays import start_any_replay
@@ -293,6 +294,28 @@ def _resolve_listing(state, ticker: str, currency: str) -> SymbolRef:
 
 
 # --- the tools ------------------------------------------------------------------------------
+
+
+class KeyDate(BaseModel):
+    date: str = Field(description="ISO date, YYYY-MM-DD")
+    text: str = Field(description="What happens that day")
+
+
+class Source(BaseModel):
+    title: str
+    url: str = Field(description="http or https link only")
+
+
+class ResearchNoteIn(BaseModel):
+    ticker: str = Field(description="A stock invstr tracks")
+    currency: str | None = Field(None, description="CAD or USD, when the ticker has several listings")
+    exchange: str | None = Field(None, description="When the ticker has several listings")
+    stance: str = Field(description="BULLISH, NEUTRAL or BEARISH")
+    summary: str = Field(description="Up to 1,200 characters")
+    key_dates: list[KeyDate] = Field(default_factory=list, description="Up to 10")
+    risks: list[str] = Field(default_factory=list, description="Up to 10")
+    sources: list[Source] = Field(default_factory=list, description="Up to 10")
+    context: str = Field("", description='Up to 80 characters, e.g. "morning research"')
 
 
 def register_write_tools(server: MCPServer, state) -> None:
@@ -623,6 +646,24 @@ def register_write_tools(server: MCPServer, state) -> None:
                            {"plan_id": plan.id})
 
         return jsonable(two_step(state, "save_plan", args, token, summary, act))
+
+    @tool("Save research notes (1 to 20, each for one stock invstr tracks) so they show in "
+          "the app next to the stock. Each note has a ticker (plus `currency` or `exchange` "
+          "when the ticker has several listings), a stance, a short summary, key dates, risks "
+          "and http(s) sources. New notes keep the older ones. Unknown tickers are refused.")
+    def save_research(notes: list[ResearchNoteIn], reason: str, token: str | None = None,
+                      summary: str | None = None) -> dict:
+        args = {"notes": [n.model_dump(mode="json") for n in notes], "reason": reason}
+
+        def act(s) -> Outcome:
+            rows = research.add_notes(s, args["notes"], reason=args["reason"])
+            names = ", ".join(f"{s.get(Symbol, r.symbol_id).ticker} {r.stance.lower()}"
+                              for r in rows)
+            n = len(rows)
+            return Outcome(Preview(f"Save {n} research note{'' if n == 1 else 's'}: {names}"),
+                           {"note_ids": [r.id for r in rows]})
+
+        return jsonable(two_step(state, "save_research", args, token, summary, act))
 
     @tool("Add a stock to a watchlist by `ticker` and `currency` (CAD or USD). The ticker is "
           "looked up with the app's stock search (as in the watchlist screen) and must match "
