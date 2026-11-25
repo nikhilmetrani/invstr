@@ -85,6 +85,7 @@ from invstr.day.limits import (
     open_count,
 )
 from invstr.day.scan import (
+    MARKET_CURRENCY,
     day_stocks,
     day_strategies,
     definition,
@@ -136,6 +137,11 @@ def _utc(now: datetime) -> datetime:
 
 def _hhmm(ts: datetime) -> str:
     return ts.replace(tzinfo=UTC).astimezone(TORONTO).strftime("%H:%M")
+
+
+def _session_open_at(ccy: str, day: date, now_utc: datetime) -> bool:
+    close = session_close_ts(ccy, day)
+    return close is not None and now_utc < close
 
 
 def _iso(ts: datetime | None) -> str | None:
@@ -334,6 +340,7 @@ class DayLive:
         self._history: dict[int, pd.DataFrame | None] = {}
         self._prev_close: dict[int, float | None] = {}
         self._backfilled: set[int] = set()
+        self._backlog: set[str] = set()  # currencies with minutes left over by this tick's cap
 
     def tick(self) -> None:
         """One minute of the loop; returns at once if a tick is still running."""
@@ -356,6 +363,7 @@ class DayLive:
             self._day, self._history, self._prev_close = day, {}, {}
             self._backfilled = set()
         now_utc = _utc(now)
+        self._backlog = set()
         with self.session_factory() as s:
             accounts = list(s.scalars(select(Account.id).where(Account.kind == "DAY")
                                       .order_by(Account.id)))
@@ -404,7 +412,8 @@ class DayLive:
         first_open = min(session_open_ts(c, day) for c in open_ccys)
         due = first_open + 5 * MINUTE + _delay(p.latest, now_utc)
         have = set(s.scalars(select(DayScan.market).where(DayScan.date == day).distinct()))
-        markets = [m for m in needed_markets(s, day) if m not in p.scanned and m not in have]
+        markets = [m for m in needed_markets(s, day) if m not in p.scanned and m not in have
+                   and _session_open_at(MARKET_CURRENCY[m], day, now_utc)]  # not once it's over
         if not markets or now_utc < due:
             return False
         deadline = self.monotonic() + BACKGROUND_BUDGET
@@ -553,7 +562,9 @@ class DayLive:
                   for sid, (_, src) in got.bars.items()}
         stocks = {acc: day_stocks(s, acc, day) for acc in accounts}
         close_ts = {sid: session_close_ts(sym.currency, day) for sid, sym in syms.items()}
-        todo = sorted(new)[:MAX_MINUTES_PER_TICK]  # the rest of a backlog: next tick
+        every = sorted(new)
+        todo = every[:MAX_MINUTES_PER_TICK]  # the rest of a backlog: next tick
+        self._backlog = {syms[sid].currency for m in every[MAX_MINUTES_PER_TICK:] for sid in new[m]}
         for minute in todo:
             bars_m = new[minute]
             for sid, b in bars_m.items():
@@ -576,8 +587,10 @@ class DayLive:
         p.source = "ibkr" if used == {"ibkr"} else "yahoo"
         if catching_up and len(todo) == len(new):
             minutes = sorted(new)
+            first = min(p.down_since, minutes[0])  # the whole outage, not just the last tick's part
+            count = int((minutes[-1] - first) / MINUTE) + 1
             log(s, at=minutes[-1], kind="DATA",
-                text=f"Prices back; {len(minutes)} missed minutes ({_hhmm(minutes[0])}–"
+                text=f"Prices back; {count} missed minutes ({_hhmm(first)}–"
                      f"{_hhmm(minutes[-1])}) processed in order, no new buys on them")
             p.down_since = None
         save_progress(s, day, p)
@@ -615,8 +628,8 @@ class DayLive:
         delay = _delay(p.latest, now_utc)
         for ccy in pending:
             close = session_close_ts(ccy, day)
-            if now_utc < close + delay + MINUTE:
-                continue
+            if now_utc < close + delay + MINUTE or ccy in self._backlog:
+                continue  # not yet, or minutes of the day are still waiting their turn
             for acc in accounts:
                 close_market(s, acc, ccy, close)
             p.closed.append(ccy)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import time
 from datetime import date, datetime
 from typing import Literal
 
@@ -25,6 +26,17 @@ _SCAN_CODES = (("TOP_PERC_GAIN", "IBKR top % gainer"), ("HOT_BY_VOLUME", "IBKR m
 DELAYED, LIVE = 3, 1
 REQUEST_TIMEOUT = 30.0  # seconds one gateway request may take (ib_async's async calls never time out)
 SPAN_DAYS = 7  # calendar days of 1-minute bars per request (IBKR allows up to a week)
+
+
+class RequestStalled(Exception):
+    """The gateway took the whole request timeout and gave nothing back."""
+
+
+def _check_stalled(raw, started: float) -> None:
+    """ib_async answers an expired request with an empty result (after cancelling it); an
+    empty result that took the whole timeout is a stall, not "no bars"."""
+    if not raw and time.monotonic() - started >= REQUEST_TIMEOUT * 0.9:
+        raise RequestStalled("ibkr: the gateway didn't answer in time")
 
 
 def parse_bars(raw, day: date) -> list[MinuteBar]:
@@ -86,10 +98,12 @@ class IbkrIntraday(IbkrSource):
         end = datetime.combine(day, CLOSE, tzinfo=TORONTO)
         for mdt in (DELAYED, LIVE):  # delayed first, then live where the account has it
             ib.reqMarketDataType(mdt)
-            raw = await asyncio.wait_for(ib.reqHistoricalDataAsync(
+            started = time.monotonic()
+            raw = await ib.reqHistoricalDataAsync(
                 contract, endDateTime=end, durationStr="1 D", barSizeSetting=size,
-                whatToShow="TRADES", useRTH=True, formatDate=2,
-            ), REQUEST_TIMEOUT)
+                whatToShow="TRADES", useRTH=True, formatDate=2, timeout=REQUEST_TIMEOUT,
+            )
+            _check_stalled(raw, started)
             bars = parse_bars(raw, day)
             if bars:
                 self.last_market_data_type = mdt
@@ -119,6 +133,8 @@ class IbkrIntraday(IbkrSource):
             for ref in refs:
                 try:
                     out[ref] = await self._minutes(ib, ref, day, size)
+                except RequestStalled as e:  # the gateway isn't answering: don't wait N more times
+                    raise SourceUnavailable(str(e)) from e
                 except Exception as e:  # noqa: BLE001 -- API error for this stock, reported in the result
                     out[ref] = SourceUnavailable(f"ibkr: {type(e).__name__}: {e}")
             return out
@@ -133,10 +149,12 @@ class IbkrIntraday(IbkrSource):
         duration = f"{(days[-1] - days[0]).days + 1} D"
         for mdt in (DELAYED, LIVE):
             ib.reqMarketDataType(mdt)
-            raw = await asyncio.wait_for(ib.reqHistoricalDataAsync(
+            started = time.monotonic()
+            raw = await ib.reqHistoricalDataAsync(
                 contract, endDateTime=end, durationStr=duration, barSizeSetting="1 min",
-                whatToShow="TRADES", useRTH=True, formatDate=2,
-            ), REQUEST_TIMEOUT)
+                whatToShow="TRADES", useRTH=True, formatDate=2, timeout=REQUEST_TIMEOUT,
+            )
+            _check_stalled(raw, started)
             got = {d: bars for d in days if (bars := parse_bars(raw, d))}
             if got:
                 self.last_market_data_type = mdt
@@ -158,6 +176,8 @@ class IbkrIntraday(IbkrSource):
                 for chunk in day_chunks(days, SPAN_DAYS):
                     try:
                         out[ref].update(await self._span(ib, ref, chunk))
+                    except RequestStalled:
+                        return out  # the rest are left out for another source
                     except Exception:  # noqa: BLE001, S112 -- this stock's request failed; others go on
                         continue
             return out

@@ -133,3 +133,36 @@ def test_fetch_minutes_days_asks_a_week_per_request_over_one_connection(fake_ib,
         date(2026, 11, 16): 1, date(2026, 11, 17): 2, date(2026, 11, 26): 1}
     assert got[refs[1]] == {}  # its requests failed; another source can try
     assert asked[:2] == [("AAA", "2 D", date(2026, 11, 17)), ("AAA", "1 D", date(2026, 11, 26))]
+
+
+def test_one_stalled_request_fails_the_whole_batch_at_once(fake_ib, monkeypatch):
+    import asyncio
+
+    from invstr.data.types import SymbolRef
+    from invstr.day import ibkr_intraday
+
+    monkeypatch.setattr(ibkr_intraday, "REQUEST_TIMEOUT", 0.05)
+    asked, timeouts = [], []
+
+    async def slow(self, contract, **kw):
+        asked.append(contract.symbol)
+        timeouts.append(kw["timeout"])
+        if contract.symbol == "HANG":  # ib_async: waits out its timeout, then returns []
+            await asyncio.sleep(kw["timeout"])
+            return []
+        return self.bars.get(contract.symbol, [])
+
+    monkeypatch.setattr(FakeIB, "reqHistoricalDataAsync", slow)
+    refs = [SymbolRef("AAA", "USD"), SymbolRef("HANG", "USD"), SymbolRef("BBB", "USD")]
+    with pytest.raises(SourceUnavailable, match="didn't answer in time"):
+        IbkrIntraday("h", 1, 21).fetch_minutes_many(refs, date(2026, 11, 16))
+    assert "BBB" not in asked  # nothing more was asked once the gateway stalled
+    assert set(timeouts) == {0.05}  # ib_async's own timeout is used (it cancels the request)
+
+
+def test_an_empty_answer_that_came_quickly_is_just_no_bars(fake_ib, monkeypatch):
+    from invstr.data.types import SymbolRef
+
+    got = IbkrIntraday("h", 1, 21).fetch_minutes_many([SymbolRef("NONE", "USD")],
+                                                      date(2026, 11, 16))
+    assert list(got.values()) == [[]]

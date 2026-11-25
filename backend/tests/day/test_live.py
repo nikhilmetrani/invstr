@@ -810,3 +810,61 @@ def test_catching_up_hours_of_bars_is_bounded_per_tick(sf):
         loop.tick()
     with sf() as s:
         assert live.load_progress(s, MON).latest == utc("12:54", MON)
+
+
+def test_a_late_start_runs_every_minute_before_the_close_sweep(sf, monkeypatch):
+    setup_watch(sf)  # SHOP (CAD, closes 16:00)
+    src = FakeIntraday(bars={("SHOP", MON): minutes(MON, "09:30", 390)})
+    done = []
+    sweeps = []
+    real_run = live.run_minute
+    real_close = live.close_market
+
+    def run(*a, **kw):
+        done.append(kw["minute"])
+        return real_run(*a, **kw)
+
+    def close(s, acc, ccy, ts):
+        sweeps.append((ccy, len(done)))
+        return real_close(s, acc, ccy, ts)
+
+    monkeypatch.setattr(live, "run_minute", run)
+    monkeypatch.setattr(live, "close_market", close)
+    clock = Clock("16:20")
+    loop = DayLive(sf, [src], clock=clock)
+    for _ in range(20):
+        loop.tick()
+    cad = [n for ccy, n in sweeps if ccy == "CAD"]
+    assert cad and all(n >= 390 for n in cad)  # no sweep before the last minute ran
+
+
+def test_prices_back_counts_the_whole_outage_after_a_capped_catch_up(sf):
+    setup_watch(sf)
+    src = FakeIntraday(bars={("SHOP", MON): minutes(MON, "10:00", 80)})
+    clock = Clock("10:01")
+    loop = DayLive(sf, [src], clock=clock)
+    loop.tick()  # 10:00
+    src.fail = True
+    clock.set("10:05")
+    loop.tick()
+    src.fail = False
+    for t in ("11:20", "11:20", "11:20", "11:20"):  # 79 missed minutes, 30 per tick
+        clock.set(t)
+        loop.tick()
+    with sf() as s:
+        data = [e.text for e in s.scalars(select(DayEvent).where(DayEvent.kind == "DATA")
+                                          .order_by(DayEvent.id))]
+    assert data[-1] == ("Prices back; 79 missed minutes (10:01–11:19) processed in order, "
+                        "no new buys on them")
+    assert sum(t.startswith("Prices back") for t in data) == 1
+
+
+def test_an_overdue_scan_is_not_run_after_the_market_closed(sf):
+    with sf() as s:
+        acc = day_account(s, scan=True)
+        set_account_strategies(s, acc.id, [scan_strategy(s).id])
+        s.commit()
+    src = FakeIntraday(hits={"US": [hit("AAA")]})
+    clock = Clock("16:20")  # the US session ended at 16:00
+    DayLive(sf, [src], clock=clock).tick()
+    assert src.scans == []
