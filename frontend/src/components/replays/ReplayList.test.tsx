@@ -5,7 +5,7 @@ import type { ReplayRow } from "../../api";
 const row = (o: object) => ({
   id: 1, kind: "INVESTING", strategy: "Golden cross", start: "2026-06-01", end: "2026-11-20", status: "RUNNING", progress: 58,
   message: "Replaying day 74 of 126", started_at: null, step_done: 74, step_total: 126, step_started_at: null, stop_requested: false,
-  phase: "REPLAYING", trade_count: 9, return_pct: "4.8", spark: ["0", "2", "4.8"], buy_and_hold: null, ...o,
+  phase: "REPLAYING", trade_count: 9, watchlists_all: true, watchlist_ids: [], scan_on: false, scan_markets: [], scan_top_n: 20, broader: false, months: 6, days_requested: 126, return_pct: "4.8", spark: ["0", "2", "4.8"], buy_and_hold: null, ...o,
 }) as unknown as ReplayRow;
 
 const props = { openId: null, ticked: [], onOpen: () => {}, onTick: () => {}, onStop: () => {}, stopping: false };
