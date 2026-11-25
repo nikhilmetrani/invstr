@@ -37,13 +37,21 @@ export function niceTicks(lo: number, hi: number, count = 4): number[] {
 }
 
 /** Evenly spaced x labels: months (or dates under 45 days) on a date axis, "Day 0" then numbers on an index axis. */
-function xTicks(kind: "date" | "index", lo: number, hi: number): { v: number; text: string }[] {
+function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = []): { v: number; text: string }[] {
   if (kind === "index") {
     return niceTicks(lo, hi, 5).filter((v) => v >= lo && v <= hi)
       .map((v, i) => ({ v, text: i === 0 ? `Day ${v}` : String(v) }));
   }
   if (hi - lo < 45 * DAY_MS) {
-    return niceTicks(0, 4, 4).map((k) => lo + (k / 4) * (hi - lo)).map((v) => ({ v, text: monthDay(v) }));
+    // Labels sit on real data days (up to 5, evenly by index, first and last kept); repeated texts are dropped.
+    const n = xs.length;
+    const picks = n <= 5 ? xs : [0, 1, 2, 3, 4].map((k) => xs[Math.round((k * (n - 1)) / 4)]);
+    const out: { v: number; text: string }[] = [];
+    for (const v of picks.length ? picks : [lo, hi]) {
+      const text = monthDay(v);
+      if (out.length === 0 || out[out.length - 1].text !== text) out.push({ v, text });
+    }
+    return out;
   }
   const months: number[] = [];
   const start = new Date(lo);
@@ -123,7 +131,7 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
           </g>
         ))}
         {zeroLine && <line x1={PAD_L} x2={width - PAD_R} y1={sy(0)} y2={sy(0)} stroke="var(--mute)" strokeWidth={1} strokeDasharray="4 4" />}
-        {xTicks(xKind, x0, x1).map((t) => (
+        {xTicks(xKind, x0, x1, xs).map((t) => (
           <text key={t.v} x={sx(t.v)} y={height - 6} fill="var(--mute)" fontSize={12}
             textAnchor={sx(t.v) < PAD_L + 24 ? "start" : sx(t.v) > width - PAD_R - 24 ? "end" : "middle"}>{t.text}</text>
         ))}

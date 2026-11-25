@@ -79,4 +79,19 @@ describe("niceTicks", () => {
   it("handles a flat range", () => {
     expect(niceTicks(3, 3).length).toBeGreaterThan(1);
   });
+
+  it("short date ranges never repeat an x label", () => {
+    const pts = ["2026-11-20", "2026-11-23", "2026-11-24"].map((iso, i) => ({ x: d(iso), y: i }));
+    const { container } = render(<LineChart lines={[{ id: "s", label: "S", color: "var(--series-1)", points: pts }]} xKind="date" yFormat={fmt} label="chart" />);
+    const texts = [...container.querySelectorAll("svg > text")].map((t) => t.textContent).filter((t) => /^[A-Z][a-z]{2} \d+$/.test(t ?? ""));
+    expect(new Set(texts).size).toBe(texts.length);
+    expect(texts).toEqual(["Nov 20", "Nov 23", "Nov 24"]);
+  });
+
+  it("two points show exactly their two dates", () => {
+    const pts = [{ x: d("2026-11-23"), y: 1 }, { x: d("2026-11-24"), y: 2 }];
+    const { container } = render(<LineChart lines={[{ id: "s", label: "S", color: "var(--series-1)", points: pts }]} xKind="date" yFormat={fmt} label="chart" />);
+    const texts = [...container.querySelectorAll("svg > text")].map((t) => t.textContent).filter((t) => /^[A-Z][a-z]{2} \d+$/.test(t ?? ""));
+    expect(texts).toEqual(["Nov 23", "Nov 24"]);
+  });
 });
