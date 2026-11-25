@@ -92,6 +92,7 @@ it("activity lists morning scans and opens the picks for a date", async () => {
     { date: "2026-11-25", state: "RAN", count: 1, sources: ["ibkr"], buy_signals: 1, checked: true, failed: [] },
     { date: "2026-11-24", state: "RAN", count: 6, sources: ["yahoo"], buy_signals: 0, checked: true, failed: [] },
     { date: "2026-11-23", state: "FAILED", count: 0, sources: [], buy_signals: 0, checked: true, failed: [{ market: "US", reason: "No market data", open: false }] },
+    { date: "2026-11-27", state: "LATE", count: 0, sources: [], buy_signals: 0, checked: false, failed: [] },
     { date: "2026-11-22", state: "CLOSED", count: 0, sources: [], buy_signals: 0, checked: true, failed: [] },
   ];
   const fetchMock = vi.fn(async (url: string) =>
@@ -108,6 +109,7 @@ it("activity lists morning scans and opens the picks for a date", async () => {
   expect(screen.getByText("2 picks · IBKR · buy signals checked at the close")).toBeInTheDocument();
   expect(screen.getByText("6 picks · Yahoo · 0 buy signals")).toBeInTheDocument();
   expect(screen.getByText("Didn't run · No market data")).toBeInTheDocument();
+  expect(screen.getByText("Running late")).toBeInTheDocument();
   expect(screen.queryByText("22 Nov")).not.toBeInTheDocument();
   await userEvent.click(screen.getAllByRole("button", { name: "See picks" })[2]);
   expect(await screen.findByText("Picks · 24 Nov")).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { money, pct, pctPoints, day, dateTime, ago, qty, isQty } from "./format";
+import { money, pct, pctPoints, day, dateTime, ago, qty, isQty, noticeWhen } from "./format";
 
 test("money formats CAD", () => {
   expect(money("10110.4", "CAD")).toBe("$10,110 CAD");
@@ -38,5 +38,23 @@ describe("share counts", () => {
   it("isQty allows up to 4 decimal places above 0", () => {
     expect(["2.5", "0.0001", "10", ".5", "3."].every(isQty)).toBe(true);
     expect(["0", "1.23456", "-1", "abc", ""].some(isQty)).toBe(false);
+  });
+});
+
+describe("noticeWhen", () => {
+  const now = new Date(2026, 10, 25, 12, 0);
+  const at = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString();
+  it("labels a time as Today, Yesterday or the date", () => {
+    expect(noticeWhen({ at: at(25, 10, 30) }, now)).toBe("Today 10:30");
+    expect(noticeWhen({ at: at(24, 17, 5) }, now)).toBe("Yesterday 17:05");
+    expect(noticeWhen({ at: at(23, 17, 5) }, now)).toBe("Mon 23 Nov 17:05");
+  });
+  it("labels a day alone", () => {
+    expect(noticeWhen({ day: "2026-11-25" }, now)).toBe("Today");
+    expect(noticeWhen({ day: "2026-11-23" }, now)).toBe("Mon 23 Nov");
+  });
+  it("is null with neither", () => {
+    expect(noticeWhen({ at: null, day: null }, now)).toBeNull();
+    expect(noticeWhen({}, now)).toBeNull();
   });
 });

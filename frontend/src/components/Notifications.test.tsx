@@ -57,6 +57,24 @@ describe("NoticeList", () => {
     expect(btns[1]).toHaveAttribute("href", "/watchlists");
   });
 
+  it("shows when an item happened, muted", async () => {
+    const t = new Date(); t.setHours(10, 30, 0, 0);
+    wrap(<Live />, status({ notifications: [n({ key: "a", title: "With time", at: t.toISOString() }),
+      n({ key: "b", title: "With day", day: new Date().toLocaleDateString("sv") }), n({ key: "c", title: "Neither" })] }));
+    await screen.findByText("With time");
+    expect(screen.getAllByTestId("nwhen").map((e) => e.textContent)).toEqual(["Today 10:30", "Today"]);
+  });
+
+  it("a busy scan retry shows a calm status note, not an alert", async () => {
+    const scanN = n({ key: "scan:2026-11-25:US", title: "Morning scan didn't run today",
+      actions: [{ kind: "scan", label: "Try again" }] });
+    vi.mocked(api.retryScan).mockResolvedValue({ busy: true, message: "The app is catching up and will scan as soon as it's free." });
+    wrap(<Live />, status({ notifications: [scanN] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("catching up");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("the run action calls startRun", async () => {
     wrap(<Live />, status({ notifications: [catchUp] }));
     await userEvent.click(await screen.findByRole("button", { name: "Catch up now" }));

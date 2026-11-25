@@ -86,6 +86,7 @@ function ClaudeActions({ accountId }: { accountId: number }) {
 
 function scanLine(r: ScanHistoryRow): { text: string; warn: boolean } {
   if (r.state === "WAITING") return { text: "Waiting for the open", warn: false };
+  if (r.state === "LATE") return { text: "Running late", warn: true };
   if (r.state === "FAILED" || r.state === "NOT_RUN") {
     const reason = r.failed[0]?.reason ?? "It hadn't run by 10:30 (the app may have been off)";
     return { text: `Didn't run · ${reason}`, warn: true };
@@ -101,7 +102,7 @@ function scanLine(r: ScanHistoryRow): { text: string; warn: boolean } {
 function MorningScans({ accountId, investing }: { accountId: number; investing: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["scans", accountId], queryFn: () => getScans(accountId) });
-  const rows = (q.data ?? []).filter((r) => ["RAN", "FAILED", "NOT_RUN", "WAITING"].includes(r.state));
+  const rows = (q.data ?? []).filter((r) => ["RAN", "FAILED", "NOT_RUN", "WAITING", "LATE"].includes(r.state));
   if (rows.length === 0) return null;
   return (
     <section aria-label="Morning scans">

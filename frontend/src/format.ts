@@ -96,3 +96,23 @@ export function ago(iso: string, now: Date = new Date()): string {
   if (mins < 24 * 60) return `${Math.round(mins / 60)} h ago`;
   return dateTime(iso, now);
 }
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const ymd = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/** When a notification happened, in local time: "Today 10:30", "Yesterday 17:05", "Mon 23 Nov 17:05";
+ * for a day alone "Today" or "Mon 23 Nov". Null when neither is known. */
+export function noticeWhen(n: { at?: string | null; day?: string | null }, now: Date = new Date()): string | null {
+  const today = ymd(now);
+  if (n.at) {
+    const t = new Date(n.at);
+    if (Number.isNaN(t.getTime())) return null;
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const d = ymd(t);
+    const clock = `${t.getHours()}:${pad2(t.getMinutes())}`;
+    const label = d === today ? "Today" : d === ymd(yesterday) ? "Yesterday" : day(d, now);
+    return `${label} ${clock}`;
+  }
+  if (n.day) return n.day === today ? "Today" : day(n.day, now);
+  return null;
+}

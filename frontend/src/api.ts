@@ -345,6 +345,8 @@ export interface AppStatus {
 export type NoticeAction = { kind: "run"; label: string } | { kind: "scan"; label: string } | { kind: "link"; label: string; to: string };
 export interface Notice {
   key: string; tone: "bad" | "warn" | "info"; title: string; detail: string; tickers: string[]; actions: NoticeAction[];
+  /** When it happened (ISO UTC), or null; `day` (YYYY-MM-DD) when only the day is known. */
+  at?: string | null; day?: string | null;
 }
 export type NoticeLists = Pick<AppStatus, "notifications" | "dismissed">;
 export const getStatus = () => request<AppStatus>("/api/status");
@@ -627,7 +629,7 @@ export const sellNow = (a: number, positionId: number) =>
   request<unknown>(`${day(a)}/positions/${positionId}/sell`, { method: "POST" });
 
 // --- morning scan ---
-export type ScanState = "OFF" | "IDLE" | "CLOSED" | "WAITING" | "RAN" | "FAILED" | "NOT_RUN";
+export type ScanState = "OFF" | "IDLE" | "CLOSED" | "WAITING" | "LATE" | "RAN" | "FAILED" | "NOT_RUN";
 export type ScanToday = "BUY" | "HOLDING" | "NONE" | "PENDING";
 export interface ScanPick {
   market: "US" | "CA"; rank: number; symbol_id: number; ticker: string;
@@ -635,7 +637,7 @@ export interface ScanPick {
 }
 export interface AccountScan {
   date: string; state: ScanState; scanned_at: string | null; sources: string[]; markets: ("US" | "CA")[];
-  top_n: number; retrying: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean }[]; pending: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number;
+  top_n: number; retrying: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean }[]; pending: ("US" | "CA")[]; late?: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number;
 }
 export const getScan = (a: number, date?: string) =>
   request<AccountScan>(`${acct(a)}/scan${date ? `?date=${date}` : ""}`);
@@ -644,7 +646,9 @@ export interface ScanHistoryRow {
   checked: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean }[];
 }
 export const getScans = (a: number) => request<ScanHistoryRow[]>(`${acct(a)}/scans`);
-export const retryScan = () => post("/api/scans/retry");
+/** `busy`: the day-trading loop holds its lock; it scans the missing markets by itself once free. */
+export interface RetryScanResult { started?: string[]; busy?: boolean; message?: string }
+export const retryScan = () => post("/api/scans/retry") as Promise<RetryScanResult>;
 
 // --- research notes (written by Claude Desktop) ---
 export type Stance = "BULLISH" | "NEUTRAL" | "BEARISH";
