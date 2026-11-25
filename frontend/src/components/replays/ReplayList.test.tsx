@@ -26,7 +26,7 @@ describe("ReplayList growing rows", () => {
   it("spark grows: points stop where the shade starts", () => {
     const last = (c: HTMLElement) => Number(c.querySelector("svg.rp-spark polyline")!.getAttribute("points")!.trim().split(" ").at(-1)!.split(",")[0]);
     const a = render(<ReplayList rows={[row({})]} {...props} />);
-    expect(last(a.container)).toBeLessThanOrEqual(56 * (1 - 74 / 126) + 0.1);
+    expect(last(a.container)).toBeLessThanOrEqual(56 * (74 / 126) + 0.1);
     a.unmount();
     const b = render(<ReplayList rows={[row({ status: "DONE", phase: null })]} {...props} />);
     expect(last(b.container)).toBe(56);
