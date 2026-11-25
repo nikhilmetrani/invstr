@@ -40,7 +40,7 @@ function Lines({ lines, onCheck }: { lines: Line[]; onCheck?: () => void }) {
         <li key={l.text} className="st">
           <span className={`dot ${l.tone}`} aria-hidden="true" />
           {l.check && onCheck
-            ? <button type="button" className="st-text st-check" onClick={onCheck}>{l.text}</button>
+            ? <button type="button" className="st-text st-check" data-notices-trigger onClick={onCheck}>{l.text}</button>
             : <span className="st-text">{l.text}</span>}
           {l.when && <small>{l.when}</small>}
         </li>

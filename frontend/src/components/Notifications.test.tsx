@@ -84,6 +84,13 @@ describe("NoticeList", () => {
     expect(api.dismissNotices).toHaveBeenCalledWith(["gap", "k1"]);
   });
 
+  it("shows an error when the run action fails", async () => {
+    vi.mocked(api.startRun).mockRejectedValue(new Error("Run is busy"));
+    wrap(<Live />, status({ notifications: [catchUp] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Catch up now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Run is busy");
+  });
+
   it("Which stocks? appears with more than two tickers and reveals them all", async () => {
     const many = n({ key: "m", title: "No price for A, B and 2 more", tickers: ["A", "B", "C", "D"],
       actions: [{ kind: "run", label: "Retry now" }] });
@@ -139,6 +146,16 @@ describe("NoticeBell", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("the flyout has a single header and a Dismiss all button", async () => {
+    vi.mocked(api.dismissNotices).mockResolvedValue({ notifications: [], dismissed: [] });
+    wrap(<NoticeBell />, status({ notifications: [catchUp, n()] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications" }));
+    const d = screen.getByRole("dialog", { name: "Notifications" });
+    expect(within(d).getAllByText("Notifications")).toHaveLength(1);
+    await userEvent.click(within(d).getByRole("button", { name: "Dismiss all" }));
+    expect(api.dismissNotices).toHaveBeenCalledWith(["gap", "k1"]);
+  });
+
   it("a link action navigates and closes the flyout", async () => {
     wrap(<NoticeBell />, status({ notifications: [n({ actions: [{ kind: "link", label: "Open SHOP holding", to: "/a/1#holding-7" }] })] }));
     await userEvent.click(await screen.findByRole("button", { name: "Notifications" }));
@@ -150,6 +167,14 @@ describe("NoticeBell", () => {
   it("the sidebar's N to check button opens the flyout", async () => {
     wrap(<><NoticeBell /><StatusBlock /></>, status({ notifications: [n(), n({ key: "k2" })] }));
     await userEvent.click(await screen.findByRole("button", { name: "2 to check" }));
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeInTheDocument();
+  });
+
+  it("clicking N to check while the flyout is open leaves it open", async () => {
+    wrap(<><NoticeBell /><StatusBlock /></>, status({ notifications: [n(), n({ key: "k2" })] }));
+    const check = await screen.findByRole("button", { name: "2 to check" });
+    await userEvent.click(check);
+    await userEvent.click(check);
     expect(screen.getByRole("dialog", { name: "Notifications" })).toBeInTheDocument();
   });
 });

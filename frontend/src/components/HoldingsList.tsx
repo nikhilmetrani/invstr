@@ -33,10 +33,11 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
 
   return (
     <div>
-      {positions.map((p) => {
+      {positions.map((p, i) => {
+        const first = positions.findIndex((q) => q.symbol_id === p.symbol_id) === i;
         const pnl = p.unrealized_pnl;
         return (
-          <div key={p.id} id={`holding-${p.symbol_id}`} className={p.id === selectedId ? "hrow sel" : "hrow"}>
+          <div key={p.id} id={first ? `holding-${p.symbol_id}` : undefined} className={p.id === selectedId ? "hrow sel" : "hrow"}>
             <button type="button" className="hrow-main" onClick={() => onSell(p)}>
               <span>
                 <span className="t">{p.ticker}</span>

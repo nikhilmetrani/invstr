@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from invstr.engine.daily_run import HISTORY_CHANGED
+from invstr.engine.daily_run import HISTORY_CHANGED, RUN_LOCK
 from invstr.models import Account, Run, SettingKV
 from invstr.services.notifications import DISMISSED_KEY, holders_by_ticker, notifications_for
 from tests.api.test_api import FRI, SAT, client, db  # noqa: F401
@@ -108,7 +108,7 @@ def test_holders_ignore_replay_accounts_and_closed_positions(client):  # noqa: F
         assert holders_by_ticker(s) == {}
         hold(s, sym, 5, "10")
         s.commit()
-        assert holders_by_ticker(s) == {"SHOP": [(1, "Paper account", sym.id)]}
+        assert holders_by_ticker(s) == {"SHOP": [(1, "Paper account", sym.id, "INVESTING")]}
 
 
 def test_notifications_for_links_open_holdings_and_retries_a_partial_day(client):  # noqa: F811
@@ -123,3 +123,23 @@ def test_notifications_for_links_open_holdings_and_retries_a_partial_day(client)
         [link] = [a for a in items["history:2026-11-20:SHOP"]["actions"]]
         assert link["label"] == "Open SHOP in Paper account"
         assert link["to"] == f"/a/1#holding-{sym.id}"
+
+
+def test_running_catch_up_hides_missed_items(client):  # noqa: F811
+    assert keys(status(client)["notifications"]) == [FRESH]
+    assert RUN_LOCK.acquire()
+    try:
+        assert status(client)["notifications"] == []
+    finally:
+        RUN_LOCK.release()
+    assert keys(status(client)["notifications"]) == [FRESH]
+
+
+def test_missed_gap_between_two_ok_days_has_no_actions(client):  # noqa: F811
+    with db(client) as s:
+        for d in (date(2026, 11, 16), FRI):
+            s.add(Run(market_date=d, started_at=datetime(2026, 11, 20, 22), status="OK"))
+        s.commit()
+    [n] = status(client)["notifications"]
+    assert n["key"] == "missed:2026-11-17:2026-11-19"
+    assert n["actions"] == []

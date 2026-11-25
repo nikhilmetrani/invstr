@@ -879,7 +879,7 @@ def test_notifications_report_late_catch_up(client):
         s.add(Run(market_date=FRI, started_at=datetime(2026, 11, 21), status="OK", late=True))
         s.commit()
     assert [n["key"] for n in client.get("/api/status").json()["notifications"]] == [
-        "late:2026-11-20"]
+        "late:2026-11-20:2026-11-20"]
 
 
 def test_ibkr_client_ids_are_distinct(tmp_path, monkeypatch):

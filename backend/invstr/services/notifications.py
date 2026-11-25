@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invstr.calendar import latest_completed_session, run_days
-from invstr.engine.daily_run import days_to_run, run_issues
+from invstr.engine.daily_run import RUN_LOCK, days_to_run, run_issues
 from invstr.models import Account, Position, Run, SettingKV, Symbol
 from invstr.services.status import PROBLEM_RUN_DAYS, latest_runs, recording_since
 
@@ -43,10 +43,11 @@ def _run_action(label: str) -> dict:
     return {"kind": "run", "label": label}
 
 
-def _missed(window, runs, latest, since, retriable) -> list[tuple[date, dict]]:
+def _missed(window, runs, latest, since, retriable, running) -> list[tuple[date, dict]]:
     missed = [d for d in window
               if d not in runs and since is not None and d >= since
-              and (bool(runs) or d == latest)]
+              and (bool(runs) or d == latest)
+              and not (running and d in retriable)]
     groups: list[list[date]] = []
     for d in missed:
         if groups and window.index(d) == window.index(groups[-1][-1]) + 1:
@@ -75,14 +76,37 @@ def _missing_title(tickers: list[str], d: date) -> str:
     return f"No price for {names} on {_day(d)}"
 
 
+def _late(window, runs) -> list[tuple[date, dict]]:
+    groups: list[list[date]] = []
+    for i, d in enumerate(window):
+        r = runs.get(d)
+        if r is None or r.status == "FAILED" or not r.late:
+            continue
+        if groups and window.index(groups[-1][-1]) == i - 1:
+            groups[-1].append(d)
+        else:
+            groups.append([d])
+    out = []
+    for g in groups:
+        first, last = g[0], g[-1]
+        title = (f"{_day(first)} was processed late" if first == last
+                 else f"{_span(first, last)} were processed late")
+        out.append((last, _item(f"late:{first.isoformat()}:{last.isoformat()}", "info",
+                                title, "Nothing to do.")))
+    return out
+
+
 def _stuck(window, runs) -> list[tuple[date, dict]]:
+    """A ticker missing on the latest attempted day and on the run days before it, counted
+    over all runs (not only the window) so the key stays stable as the streak grows."""
     attempted = [d for d in reversed(window) if d in runs]
     if not attempted:
         return []
     out = []
+    history = run_days(min(runs), attempted[0])
     for ticker in sorted(set(runs[attempted[0]].missing_symbols or [])):
         streak = []
-        for d in reversed(window[: window.index(attempted[0]) + 1]):
+        for d in reversed(history):
             r = runs.get(d)
             if r is None or ticker not in (r.missing_symbols or []):
                 break
@@ -97,17 +121,19 @@ def _stuck(window, runs) -> list[tuple[date, dict]]:
 
 
 def build_notifications(runs: dict[date, Run], latest: date | None, since: date | None, *,
-                        holders: dict[str, list[tuple[int, str, int]]],
-                        retriable: set[date]) -> list[dict]:
+                        holders: dict[str, list[tuple[int, str, int, str]]],
+                        retriable: set[date], running: bool = False) -> list[dict]:
     """Notifications for the last PROBLEM_RUN_DAYS run days up to `latest`.
 
     `since` is when recording started (earlier days are never "missed"; with no runs only
-    `latest` can be). `holders` maps a ticker to (account id, name, symbol id) of the real
-    accounts holding it; `retriable` is the days the daily catch-up would run again now."""
+    `latest` can be). `holders` maps a ticker to (account id, name, symbol id, kind) of the real
+    accounts holding it; `retriable` is the days the daily catch-up would run again now.
+    While `running`, those days are being processed, so they are not "missed"."""
     if latest is None:
         return []
     window = run_days(latest - timedelta(days=21), latest)[-PROBLEM_RUN_DAYS:]
-    found = _missed(window, runs, latest, since, retriable) + _stuck(window, runs)
+    found = (_missed(window, runs, latest, since, retriable, running) + _stuck(window, runs)
+             + _late(window, runs))
     for d in window:
         r = runs.get(d)
         if r is None:
@@ -135,31 +161,30 @@ def build_notifications(runs: dict[date, Run], latest: date | None, since: date 
                 [_run_action("Retry now")] if d in retriable else [])))
         for ticker in changed:
             links = [{"kind": "link", "label": f"Open {ticker} in {name}",
-                      "to": f"/a/{account_id}#holding-{symbol_id}"}
-                     for account_id, name, symbol_id
+                      "to": (f"/a/{account_id}#holding-{symbol_id}" if kind == "INVESTING"
+                             else f"/day/{account_id}")}
+                     for account_id, name, symbol_id, kind
                      in sorted(holders.get(ticker, []))[:MAX_HOLDER_LINKS]]
             found.append((d, _item(
                 f"history:{iso}:{ticker}", "warn", f"{ticker}'s price history changed",
                 f"Past prices were revised (often a split). Check that your {ticker} "
                 "shares and stop still look right.", links)))
-        if r.late:
-            found.append((d, _item(f"late:{iso}", "info", f"{_day(d)} was processed late",
-                                   "Nothing to do.")))
     found.sort(key=lambda x: (_TONE_ORDER[x[1]["tone"]], -x[0].toordinal()))
     return [item for _, item in found]
 
 
-def holders_by_ticker(s: Session) -> dict[str, list[tuple[int, str, int]]]:
-    """Open positions in real (non-REPLAY) accounts: ticker -> [(account id, name, symbol id)]."""
-    out: dict[str, list[tuple[int, str, int]]] = {}
+def holders_by_ticker(s: Session) -> dict[str, list[tuple[int, str, int, str]]]:
+    """Open positions in real (non-REPLAY) accounts:
+    ticker -> [(account id, name, symbol id, account kind)]."""
+    out: dict[str, list[tuple[int, str, int, str]]] = {}
     rows = s.execute(
-        select(Symbol.ticker, Account.id, Account.name, Symbol.id)
+        select(Symbol.ticker, Account.id, Account.name, Symbol.id, Account.kind)
         .join(Position, Position.symbol_id == Symbol.id)
         .join(Account, Account.id == Position.account_id)
         .where(Position.status == "OPEN", Account.kind != "REPLAY")
         .order_by(Account.id))
-    for ticker, account_id, name, symbol_id in rows:
-        entry = (account_id, name, symbol_id)
+    for ticker, account_id, name, symbol_id, kind in rows:
+        entry = (account_id, name, symbol_id, kind)
         if entry not in out.setdefault(ticker, []):
             out[ticker].append(entry)
     return out
@@ -169,7 +194,8 @@ def notifications_for(s: Session, now: datetime) -> list[dict]:
     runs = latest_runs(s)
     return build_notifications(
         runs, latest_completed_session(now), recording_since(s, runs),
-        holders=holders_by_ticker(s), retriable=set(days_to_run(s, now)))
+        holders=holders_by_ticker(s), retriable=set(days_to_run(s, now)),
+        running=RUN_LOCK.locked())
 
 
 def _stored_dismissed(s: Session) -> list[str]:

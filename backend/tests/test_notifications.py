@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+from invstr.calendar import run_days
 from invstr.engine.daily_run import HISTORY_CHANGED, STALE_FX
 from invstr.models import Account, CashEntry, Run
 from invstr.services.notifications import build_notifications
@@ -14,9 +15,9 @@ def run(d, status="OK", *, late=False, missing=(), message=""):
                missing_symbols=list(missing), message=message)
 
 
-def build(runs=None, since=MON, retriable=(), holders=None, latest=LATEST):
+def build(runs=None, since=MON, retriable=(), holders=None, latest=LATEST, running=False):
     return build_notifications({r.market_date: r for r in runs or []}, latest, since,
-                               holders=holders or {}, retriable=set(retriable))
+                               holders=holders or {}, retriable=set(retriable), running=running)
 
 
 def test_missed_days_group_into_one_item():
@@ -115,7 +116,7 @@ def test_stuck_ticker():
 def test_stale_fx_and_history_from_message():
     msg = f"{STALE_FX} 2026-11-18; {HISTORY_CHANGED.format('SHOP')}"
     runs = [run(d) for d in (MON, TUE, WED, THU)] + [run(FRI, "PARTIAL", message=msg)]
-    items = build(runs, holders={"SHOP": [(1, "TFSA", 7)]}, retriable=[FRI])
+    items = build(runs, holders={"SHOP": [(1, "TFSA", 7, "INVESTING")]}, retriable=[FRI])
     by_key = {i["key"]: i for i in items}
     fx = by_key["fx:2026-11-20"]
     assert fx["title"] == "The USD/CAD rate is from 18 Nov"
@@ -133,7 +134,8 @@ def test_stale_fx_and_history_from_message():
 def test_history_links_capped_at_three_by_account_id():
     msg = HISTORY_CHANGED.format("SHOP")
     runs = [run(d) for d in (MON, TUE, WED, THU)] + [run(FRI, "PARTIAL", message=msg)]
-    holders = {"SHOP": [(5, "E", 1), (2, "B", 1), (4, "D", 1), (1, "A", 1)]}
+    holders = {"SHOP": [(5, "E", 1, "INVESTING"), (2, "B", 1, "INVESTING"),
+                       (4, "D", 1, "INVESTING"), (1, "A", 1, "INVESTING")]}
     h = next(i for i in build(runs, holders=holders) if i["key"].startswith("history"))
     assert [a["label"] for a in h["actions"]] == [
         "Open SHOP in A", "Open SHOP in B", "Open SHOP in D"]
@@ -148,7 +150,7 @@ def test_auto_trade_notes_not_parsed_as_problems():
 def test_late_run_info():
     runs = [run(d) for d in (MON, TUE, WED, THU)] + [run(FRI, late=True)]
     [n] = build(runs)
-    assert n["key"] == "late:2026-11-20"
+    assert n["key"] == "late:2026-11-20:2026-11-20"
     assert n["tone"] == "info"
     assert n["title"] == "20 Nov was processed late"
     assert n["detail"] == "Nothing to do."
@@ -168,7 +170,7 @@ def test_order():
             run(THU, "PARTIAL", missing=["B"]), run(FRI, "FAILED", message="x")]
     keys = [i["key"] for i in build(runs)]
     assert keys == ["failed:2026-11-20", "missing:2026-11-19:B", "missing:2026-11-17:A",
-                    "late:2026-11-18", "late:2026-11-16"]
+                    "late:2026-11-18:2026-11-18", "late:2026-11-16:2026-11-16"]
 
 
 def test_recording_since_ignores_replay_accounts(s):
@@ -182,3 +184,43 @@ def test_recording_since_ignores_replay_accounts(s):
     assert recording_since(s, {}) == date(2026, 11, 22)
     assert recording_since(s, {date(2026, 11, 18): None, date(2026, 11, 19): None}) == \
         date(2026, 11, 18)
+
+
+def test_running_hides_missed_days_being_processed():
+    kw = {"since": date(2026, 11, 13), "retriable": [MON, TUE, WED, THU, FRI]}
+    assert [i["key"] for i in build([run(date(2026, 11, 13))], **kw)] == [
+        "missed:2026-11-16:2026-11-20"]
+    assert build([run(date(2026, 11, 13))], running=True, **kw) == []
+    # a day the catch-up won't process is still missed
+    [n] = build([run(date(2026, 11, 13))], running=True, since=date(2026, 11, 13),
+                retriable=[THU, FRI])
+    assert n["key"] == "missed:2026-11-16:2026-11-18"
+
+
+def test_consecutive_late_days_group_into_one_item():
+    runs = [run(MON), run(TUE, late=True), run(WED, late=True), run(THU, late=True), run(FRI)]
+    [n] = build(runs)
+    assert n["key"] == "late:2026-11-17:2026-11-19"
+    assert n["title"] == "17–19 Nov were processed late"
+    assert n["tone"] == "info" and n["detail"] == "Nothing to do." and n["actions"] == []
+    runs = [run(MON, late=True), run(TUE, "FAILED", late=True, message="x"), run(WED, late=True),
+            run(THU), run(FRI)]
+    assert [i["key"] for i in build(runs)] == [
+        "failed:2026-11-17", "late:2026-11-18:2026-11-18", "late:2026-11-16:2026-11-16"]
+
+
+def test_stuck_streak_counts_past_the_window():
+    days = run_days(date(2026, 11, 2), FRI)  # 15 run days, window is 10
+    runs = [run(d, "PARTIAL", missing=["ANT"]) for d in days[1:]] + [run(days[0])]
+    [n] = [i for i in build(runs, since=days[0]) if i["key"].startswith("stuck")]
+    assert n["key"] == f"stuck:ANT:{days[1].isoformat()}"
+    assert n["title"] == f"ANT has had no price for {len(days) - 1} days"
+
+
+def test_day_account_holder_links_to_the_day_page():
+    msg = HISTORY_CHANGED.format("SHOP")
+    runs = [run(d) for d in (MON, TUE, WED, THU)] + [run(FRI, "PARTIAL", message=msg)]
+    holders = {"SHOP": [(1, "TFSA", 7, "INVESTING"), (2, "Scalp", 7, "DAY")]}
+    h = next(i for i in build(runs, holders=holders) if i["key"].startswith("history"))
+    assert [(a["label"], a["to"]) for a in h["actions"]] == [
+        ("Open SHOP in TFSA", "/a/1#holding-7"), ("Open SHOP in Scalp", "/day/2")]

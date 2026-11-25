@@ -54,8 +54,10 @@ function NoticeRow({ n, status, run, onNavigate, onDismiss, disabled }: {
 }
 
 /** The notification rows, dismissed footer and empty state; used by the flyout and the phone sheet. */
-export function NoticeList({ status, run, onNavigate, dismissAll }: {
+export function NoticeList({ status, run, onNavigate, dismissAll, heading = true }: {
   status: AppStatus; run: RunMutation; onNavigate: () => void; dismissAll?: boolean;
+  /** Show the "Notifications" title in the Dismiss all row (the flyout has its own header). */
+  heading?: boolean;
 }) {
   const qc = useQueryClient();
   const [showDismissed, setShowDismissed] = useState(false);
@@ -72,7 +74,7 @@ export function NoticeList({ status, run, onNavigate, dismissAll }: {
     <div className="nlist">
       {dismissAll && (
         <div className="nhead">
-          <b>Notifications</b>
+          {heading ? <b>Notifications</b> : <span />}
           {notifications.length > 0 && (
             <button type="button" className="nlink"
               onClick={() => dismiss(notifications.slice(0, 50).map((n) => n.key))}>Dismiss all</button>
@@ -93,6 +95,7 @@ export function NoticeList({ status, run, onNavigate, dismissAll }: {
           {lr?.status === "OK" && <div className="small muted">Prices updated {day(lr.market_date)}</div>}
         </div>
       )}
+      {run.isError && <p className="error small" role="alert">{run.error.message}</p>}
       {change.isError && <p className="error small" role="alert">{change.error.message}</p>}
       {dismissed.length > 0 && (
         <div className="nfoot">
@@ -141,7 +144,7 @@ export function NoticeBell() {
   if (!st) return null;
   const count = st.notifications.length;
   return (
-    <div className="bellwrap" ref={wrap} data-notices-trigger>
+    <div className="bellwrap" ref={wrap}>
       <button type="button" className={open ? "bell open" : "bell"} aria-label="Notifications"
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="bell" />
@@ -154,7 +157,7 @@ export function NoticeBell() {
             {count > 0 && <span className="muted small">{count}</span>}
             <button type="button" className="fx" aria-label="Close" onClick={() => setOpen(false)}>×</button>
           </div>
-          <NoticeList status={st} run={run} onNavigate={() => setOpen(false)} />
+          <NoticeList status={st} run={run} onNavigate={() => setOpen(false)} dismissAll heading={false} />
         </div>
       )}
     </div>
