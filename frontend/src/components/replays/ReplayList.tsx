@@ -13,7 +13,7 @@ function Spark({ points, color, pending = 0 }: { points: string[]; color: string
   if (points.length < 2) return <span className="rp-spark" aria-hidden="true" />;
   const v = points.map(Number);
   const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
-  const pts = v.map((y, i) => `${((i / (v.length - 1)) * 56).toFixed(1)},${(20 - ((y - lo) / span) * 18).toFixed(1)}`).join(" ");
+  const pts = v.map((y, i) => `${((i / (v.length - 1)) * 56 * (1 - pending)).toFixed(1)},${(20 - ((y - lo) / span) * 18).toFixed(1)}`).join(" ");
   return (
     <svg className="rp-spark" width="56" height="22" aria-hidden="true">
       {pending > 0 && <rect data-pending x={(56 * (1 - pending)).toFixed(1)} y="0" width={(56 * pending).toFixed(1)} height="22" fill="var(--soft)" />}
@@ -52,8 +52,8 @@ export default function ReplayList({ rows, openId, ticked, onOpen, onTick, onSto
               {busy ? (
                 <>
                   <div className="small warn" role="status">
-                    {replaying && <span className="live-dot" aria-hidden="true" />}
-                    {replaying ? ` ${r.stop_requested ? "Stopping…" : `Replaying · day ${r.step_done ?? 0} of ${r.step_total ?? 0}`}`
+                    {replaying && <><span className="live-dot" aria-hidden="true" />{" "}</>}
+                    {replaying ? `${r.stop_requested ? "Stopping…" : `Replaying · day ${r.step_done ?? 0} of ${r.step_total ?? 0}`}`
                       : r.status === "QUEUED" ? "Waiting" : `${r.stop_requested ? "Stopping…" : r.message} · ${r.progress}%`}
                   </div>
                   <div className="small muted">{timing(r, Date.now())}</div>

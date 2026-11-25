@@ -23,6 +23,15 @@ describe("ReplayList growing rows", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
+  it("spark grows: points stop where the shade starts", () => {
+    const last = (c: HTMLElement) => Number(c.querySelector("svg.rp-spark polyline")!.getAttribute("points")!.trim().split(" ").at(-1)!.split(",")[0]);
+    const a = render(<ReplayList rows={[row({})]} {...props} />);
+    expect(last(a.container)).toBeLessThanOrEqual(56 * (1 - 74 / 126) + 0.1);
+    a.unmount();
+    const b = render(<ReplayList rows={[row({ status: "DONE", phase: null })]} {...props} />);
+    expect(last(b.container)).toBe(56);
+  });
+
   it("prices row stays as it was", () => {
     const { container } = render(<ReplayList rows={[row({ phase: "PRICES", message: "Getting prices", return_pct: null, spark: [] })]} {...props} />);
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
