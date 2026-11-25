@@ -124,6 +124,23 @@ describe("RAN", () => {
     expect(chips[2]).not.toHaveClass("sig");
     expect(screen.getByText("+3 more")).toBeInTheDocument();
   });
+  it("a scan after 10:30 reads as late", async () => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, { ...ran, scanned_at: "2026-11-25T18:53:00Z" });
+    expect(await screen.findByText("Today's morning scan (25 Nov) · ran late at 13:53")).toBeInTheDocument();
+  });
+  it("a not-retryable failure shows its hint and no Try again", async () => {
+    const f = { market: "CA" as const, reason: "IBKR returned no stocks, and Yahoo can't scan Canadian stocks.", open: true, retryable: false, hint: "Check the Canadian subscription." };
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, { ...ran, failed: [f] });
+    expect(await screen.findByText("Check the Canadian subscription.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+  it("a not-retryable FAILED strip hides Try again and shows the hint", async () => {
+    const f = { market: "CA" as const, reason: "Yahoo can't scan Canadian stocks.", open: true, retryable: false, hint: "Turn Canada off." };
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({ state: "FAILED", failed: [f] }));
+    expect(await screen.findByText("Turn Canada off.")).toBeInTheDocument();
+    expect(screen.getByText(/Yahoo can't scan Canadian stocks\. This account buys/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
   it("partial shows a warning line", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />,
       { ...ran, failed: [{ market: "CA", reason: "No data source could scan Canada stocks", open: true }] });

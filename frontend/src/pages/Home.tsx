@@ -209,7 +209,7 @@ export default function Home() {
           {a.auto_trade && (
             <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>
           )}
-          <SignalList research={investing ? sigResearch.api : undefined} signals={signals} selectedId={selectedSignal} busy={skip.isPending}
+          <SignalList runDate={d.last_run?.market_date} research={investing ? sigResearch.api : undefined} signals={signals} selectedId={selectedSignal} busy={skip.isPending}
             onSkip={(s) => skip.mutate(s.id)}
             onOpen={(s) => setTicket({
               symbol: { id: s.symbol_id, ticker: s.ticker, currency: s.currency, exchange: s.exchange, last_close: s.close },

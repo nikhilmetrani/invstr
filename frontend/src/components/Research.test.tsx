@@ -160,6 +160,12 @@ describe("lists", () => {
     await userEvent.click(screen.getByRole("button", { name: "Copy research request for RY" }));
     expect(r.copy).toHaveBeenCalledWith(8);
   });
+  it("signals: empty text names the run's date, or keeps the old text with no run", () => {
+    const { rerender } = render(<SignalList signals={[]} runDate="2026-11-24" selectedId={null} busy={false} onOpen={() => {}} onSkip={() => {}} />);
+    expect(screen.getByText("No signals from the 24 Nov update. New ones appear after each daily price update.")).toBeInTheDocument();
+    rerender(<SignalList signals={[]} selectedId={null} busy={false} onOpen={() => {}} onSkip={() => {}} />);
+    expect(screen.getByText("No signals today. They appear after each daily price update.")).toBeInTheDocument();
+  });
   it("signals: no research prop, no research UI", () => {
     const s = { id: 1, symbol_id: 7, ticker: "SHOP", side: "BUY", indicator_label: "rsi",
       indicator_value: null, fundable: true, suggested_shares: "1" } as unknown as api.SignalRow;

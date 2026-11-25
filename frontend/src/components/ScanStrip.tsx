@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getScan, type AccountScan, type ScanPick } from "../api";
 import { useRetryScan } from "./useRetryScan";
-import ScanPicks, { dayMonth, marketName, scanTime, sourceName } from "./ScanPicks";
+import ScanPicks, { dayMonth, marketName, scanIsLate, scanTime, sourceName } from "./ScanPicks";
 
 const MAX_CHIPS = 8;
+const sentence = (r: string) => (r.endsWith(".") ? r : `${r}.`);
 const markets = (ms: string[]) => ms.map(marketName).join(" and ");
 
 function chipOrder(picks: ScanPick[]): ScanPick[] {
@@ -45,12 +46,13 @@ export default function ScanStrip({ accountId, onSettings }: { accountId: number
   const s = q.data;
   if (!s?.state) return null;
   const busy = retry.isPending || s.retrying;
-  const tryAgain = s.state === "LATE" || s.failed.some((f) => f.open) ? (
+  const worthRetry = s.failed.some((f) => f.open && f.retryable !== false);
+  const tryAgain = s.state === "LATE" || worthRetry ? (
     <button type="button" className="btn" disabled={busy} onClick={() => retry.mutate()}>
       {busy ? "Scanning…" : "Try again"}
     </button>
   ) : null;
-  const waiting = s.state === "LATE" || (s.late ?? []).length > 0 || s.failed.some((f) => f.open);
+  const waiting = s.state === "LATE" || (s.late ?? []).length > 0 || worthRetry;
   const note = retry.data?.busy && !retry.isPending && waiting && <p className="muted small" role="status">{retry.data.message}</p>;
   const err = retry.isError && <p className="error small" role="alert">{retry.error.message}</p>;
   const body = strip(s, { tryAgain, onSettings, onAll: () => setAll(true) });
@@ -92,11 +94,14 @@ function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () =>
         .map((m) => `${marketName(m)} ${s.picks.filter((p) => p.market === m).length}`);
       const src = s.sources.map(sourceName).join(", ");
       return { dot: s.failed.length || (s.late ?? []).length ? "warn" : "", right: ghost("See all picks", a.onAll), main: <>
-        <b>{title}{s.scanned_at ? ` · ${scanTime(s.scanned_at)}` : ""}</b>{" "}
+        <b>{title}{s.scanned_at ? (scanIsLate(s.scanned_at) ? ` · ran late at ${scanTime(s.scanned_at)}` : ` · ${scanTime(s.scanned_at)}`) : ""}</b>{" "}
         <span className="meta">{s.picks.length} picks ({counts.join(", ")}){src && ` from ${src}`} · {s.picks.some((p) => p.today === "PENDING")
           ? "buy signals are checked at the close" : `${s.buy_signals} gave buy signals today`}</span>
         {s.failed.map((f) => (
-          <div key={f.market} className="meta warn">{marketName(f.market)} didn't run: {f.reason}</div>
+          <div key={f.market}>
+            <div className="meta warn">{marketName(f.market)} didn't run: {f.reason}</div>
+            {f.hint && <div className="meta">{f.hint}</div>}
+          </div>
         ))}
         {(s.late ?? []).map((m) => (
           <div key={m} className="meta warn">{marketName(m)}: running late</div>
@@ -106,6 +111,7 @@ function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () =>
     default: // FAILED, NOT_RUN
       return { dot: "warn", right: a.tryAgain, main: <>
         <b>{title} didn't run</b>{" "}
-        <span className="meta">{[...new Set(s.failed.map((f) => f.reason))].join("; ")}. This account buys from its watchlists only today.</span></> };
+        <span className="meta">{[...new Set(s.failed.map((f) => sentence(f.reason)))].join(" ")} This account buys from its watchlists only today.</span>
+        {[...new Set(s.failed.map((f) => f.hint).filter(Boolean))].map((h) => <div key={h} className="meta">{h}</div>)}</> };
   }
 }

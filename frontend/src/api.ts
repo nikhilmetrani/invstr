@@ -637,13 +637,13 @@ export interface ScanPick {
 }
 export interface AccountScan {
   date: string; state: ScanState; scanned_at: string | null; sources: string[]; markets: ("US" | "CA")[];
-  top_n: number; retrying: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean }[]; pending: ("US" | "CA")[]; late?: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number;
+  top_n: number; retrying: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean; retryable?: boolean; hint?: string | null }[]; pending: ("US" | "CA")[]; late?: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number;
 }
 export const getScan = (a: number, date?: string) =>
   request<AccountScan>(`${acct(a)}/scan${date ? `?date=${date}` : ""}`);
 export interface ScanHistoryRow {
   date: string; state: ScanState; count: number; sources: string[]; buy_signals: number;
-  checked: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean }[];
+  checked: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean; retryable?: boolean; hint?: string | null }[];
 }
 export const getScans = (a: number) => request<ScanHistoryRow[]>(`${acct(a)}/scans`);
 /** `busy`: the day-trading loop holds its lock; it scans the missing markets by itself once free. */

@@ -198,8 +198,11 @@ class IbkrIntraday(IbkrSource):
                     instrument="STK", locationCode=location, scanCode=code,
                     abovePrice=5, aboveVolume=200000,
                 )
-                scans.append(scan_hits(
-                    await asyncio.wait_for(ib.reqScannerDataAsync(sub), REQUEST_TIMEOUT), reason))
+                try:
+                    raw = await asyncio.wait_for(ib.reqScannerDataAsync(sub), REQUEST_TIMEOUT)
+                except TimeoutError as e:  # asyncio's has no message; logs should say what
+                    raise TimeoutError("timed out") from e
+                scans.append(scan_hits(raw, reason))
             return merge_scans(scans, limit)
 
         return self._run(work)

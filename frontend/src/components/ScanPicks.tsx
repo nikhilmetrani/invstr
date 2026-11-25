@@ -26,6 +26,12 @@ export const dayMonth = (iso: string) => {
   return `${d} ${MONTHS[m - 1]}`;
 };
 
+/** Whether the scan ran after 10:30 Toronto. */
+export function scanIsLate(iso: string): boolean {
+  const [h, m] = scanTime(iso).split(":").map(Number);
+  return h * 60 + m > 10 * 60 + 30;
+}
+
 export function todayLabel(p: Pick<ScanPick, "today" | "strategies" | "held">): string {
   const t: ScanToday = p.today;
   if (t === "BUY") return p.strategies.length ? `Buy signal · ${p.strategies.join(", ")}` : "Buy signal";

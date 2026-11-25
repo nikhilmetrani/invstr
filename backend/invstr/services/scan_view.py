@@ -5,6 +5,7 @@ DATA events (written by `day.scan.run_scan`) tell when it ran and why a market f
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import select
@@ -15,6 +16,7 @@ from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_op
 from invstr.day.limits import day_bounds
 from invstr.day.scan import (
     MARKET_CURRENCY,
+    SOURCE_LABEL,
     UNAVAILABLE_TAIL,
     needed_markets,
     scanning_accounts,
@@ -35,6 +37,78 @@ from invstr.models import (
 NOT_RUN_AFTER = time(10, 30)
 NOT_RUN_REASON = "It hadn't run by 10:30 (the app may have been off)"
 HISTORY_DAYS = 30
+CA_HINT = ("IBKR's scanner returned nothing for TSX stocks — check the Canadian market-data "
+           "subscription in IBKR (see docs/ibkr-market-data.md), or turn Canada off in this "
+           "account's scan settings.")
+HINTS = {"CA": CA_HINT}
+_PART = re.compile(r"^(ibkr|yahoo):\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_CONNECTION = ("connection", "connect", "refused", "oserror")
+
+
+def _parts(raw: str) -> list[tuple[str | None, str]]:
+    """The per-source errors of a stored reason: (source name or None, its message)."""
+    out = []
+    for part in raw.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        m = _PART.match(part)
+        out.append((m.group(1).lower(), m.group(2).strip()) if m else (None, part))
+    return out
+
+
+def _is_timeout(msg: str) -> bool:
+    low = msg.lower()
+    return "timeouterror" in low or "timed out" in low or "in time" in low
+
+
+def _no_results(msg: str) -> bool:
+    return msg.lower() == "no results"
+
+
+def _yahoo_cannot_scan_ca(src: str | None, msg: str) -> bool:
+    return src == "yahoo" and "no scanner for canadian" in msg.lower()
+
+
+def _sentence(src: str | None, msg: str) -> str:
+    if src is None:
+        return msg
+    name = SOURCE_LABEL.get(src, src.capitalize())
+    if _is_timeout(msg):
+        return f"{name} didn't answer in time"
+    if _no_results(msg):
+        return f"{name} returned no stocks"
+    if _yahoo_cannot_scan_ca(src, msg):
+        return "Yahoo can't scan Canadian stocks"
+    if src == "ibkr" and any(w in msg.lower() for w in _CONNECTION):
+        return "IBKR isn't connected"
+    return f"{name} failed"
+
+
+def plain_reason(raw: str) -> str:
+    """A stored per-source error text ("ibkr: TimeoutError: timed out; yahoo: no scanner for
+    Canadian stocks") as a sentence ("IBKR didn't answer in time, and Yahoo can't scan
+    Canadian stocks.")."""
+    sentences = list(dict.fromkeys(_sentence(src, msg) for src, msg in _parts(raw)))
+    if not sentences:
+        return raw
+    text = ", and ".join(sentences)
+    return text if text.endswith(".") else text + "."
+
+
+def retry_info(market: str, raw: str) -> dict:
+    """`retryable` and `hint` for a failed market: another try is pointless when the only
+    sources that could scan it are known not to (Yahoo for Canada) and IBKR returned nothing
+    or isn't configured; a timeout or a lost connection is transient."""
+    parts = _parts(raw)
+    ibkr = [msg for src, msg in parts if src == "ibkr"]
+    stuck = (market == "CA" and any(_yahoo_cannot_scan_ca(src, msg) for src, msg in parts)
+             and all(_no_results(msg) for msg in ibkr))
+    return {"retryable": not stuck, "hint": HINTS.get(market) if stuck else None}
+
+
+def _failure(market: str, raw: str, **extra) -> dict:
+    return {"market": market, "reason": plain_reason(raw), **retry_info(market, raw), **extra}
 
 
 def _open_markets(acc: Account, day: date) -> list[str]:
@@ -164,9 +238,10 @@ def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = F
     with_rows = {p["market"] for p in picks}
     reasons = _failed_reasons(s, day, markets)
     missing = [m for m in markets if m not in with_rows]
-    failed = [{"market": m, "reason": reasons[m], "open": _session_on(m, day, now)}
+    failed = [_failure(m, reasons[m], open=_session_on(m, day, now))
               for m in missing if m in reasons]
-    failed += [{"market": m, "reason": NOT_RUN_REASON, "open": False}
+    failed += [{"market": m, "reason": NOT_RUN_REASON, "retryable": True, "hint": None,
+                "open": False}
                for m in missing if m not in reasons and _not_run(m, day, now)]
     failed_markets = {f["market"] for f in failed}
     late = [m for m in missing if m not in failed_markets and _is_late(m, day, now)]
@@ -194,7 +269,7 @@ def account_scan(s: Session, account_id: int, day: date, now: datetime,
 
 def failed_markets_today(s: Session, now: datetime) -> list[dict]:
     """Needed markets with no picks today that failed, or weren't run and the session is over:
-    `[{market, reason, open, at}]` (`open`: the session is on right now; `at`: the failure's
+    `[{market, reason, retryable, hint, open, at}]` (`reason` is plain language; `open`: the session is on right now; `at`: the failure's
     time, ISO UTC, or None for a scan that never ran). A market past 10:30 whose session is
     still on and has no failure is only late, not listed. `now` is aware."""
     day = now.astimezone(TORONTO).date()
@@ -209,10 +284,11 @@ def failed_markets_today(s: Session, now: datetime) -> list[dict]:
             continue
         if m in events:
             reason, ts = events[m]
-            out.append({"market": m, "reason": reason, "open": _session_on(m, day, now),
-                        "at": ts.replace(tzinfo=UTC).isoformat()})
+            out.append(_failure(m, reason, open=_session_on(m, day, now),
+                                at=ts.replace(tzinfo=UTC).isoformat()))
         elif _not_run(m, day, now):
-            out.append({"market": m, "reason": NOT_RUN_REASON, "open": False, "at": None})
+            out.append({"market": m, "reason": NOT_RUN_REASON, "retryable": True, "hint": None,
+                        "open": False, "at": None})
     return out
 
 

@@ -167,8 +167,8 @@ def test_partial_run_lists_failed_market(client):
     set_now(client, at(MON, 11, 0))
     out = get(client)
     assert out["state"] == "RAN"
-    assert out["failed"] == [{"market": "CA", "reason": "ibkr: down; yahoo: no results",
-                             "open": True}]
+    assert out["failed"] == [{"market": "CA", "reason": "IBKR failed, and Yahoo returned no stocks.",
+                              "retryable": True, "hint": None, "open": True}]
 
 
 def test_failed_when_every_market_unavailable(client):
@@ -235,7 +235,7 @@ def test_history_newest_first(client):
     hist = get(client, "/api/accounts/1/scans")
     assert [h["date"] for h in hist] == ["2026-11-23", "2026-11-20"]
     assert hist[0]["state"] == "FAILED" and hist[0]["count"] == 0
-    assert hist[0]["failed"][0]["reason"] == "ibkr: down"
+    assert hist[0]["failed"][0]["reason"] == "IBKR failed."
     assert hist[1]["state"] == "RAN" and hist[1]["count"] == 1 and hist[1]["sources"] == ["ibkr"]
 
 
@@ -310,9 +310,9 @@ def test_notification_for_a_failed_scan_has_try_again_while_open(client):
         s.commit()
     [n] = scan_notices(client, at(MON, 10, 0))
     assert n["key"] == "scan:2026-11-23:US"
-    assert n["tone"] == "warn" and n["title"] == "Morning scan didn't run today"
+    assert n["tone"] == "warn" and n["title"] == "US morning scan didn't run today"
     assert n["detail"] == ("no data. Accounts that use the scan buy from their "
-                           "watchlists only today.")
+                           "watchlists only for the US today.")
     assert n["actions"] == [{"kind": "scan", "label": "Try again"}]
 
 
@@ -443,3 +443,96 @@ def test_history_rows_say_whether_the_daily_run_checked_them(client):
         s.add(Run(market_date=MON, started_at=utc("17:00", MON), status="OK"))
         s.commit()
     assert get(client, "/api/accounts/1/scans")[0]["checked"] is True
+
+
+CA_NONE = "ibkr: no results; yahoo: no scanner for Canadian stocks"
+
+
+@pytest.mark.parametrize("raw,plain", [
+    ("ibkr: TimeoutError: timed out", "IBKR didn't answer in time."),
+    ("ibkr: TimeoutError: ", "IBKR didn't answer in time."),
+    ("ibkr: no results", "IBKR returned no stocks."),
+    ("ibkr: ConnectionRefusedError: [Errno 61] refused", "IBKR isn't connected."),
+    ("yahoo: no scanner for Canadian stocks", "Yahoo can't scan Canadian stocks."),
+    ("yahoo: HTTPError: 500", "Yahoo failed."),
+    ("ibkr: down", "IBKR failed."),
+    ("ibkr: TimeoutError: ; yahoo: no scanner for Canadian stocks",
+     "IBKR didn't answer in time, and Yahoo can't scan Canadian stocks."),
+])
+def test_plain_reason(raw, plain):
+    from invstr.services.scan_view import plain_reason
+    assert plain_reason(raw) == plain
+
+
+def test_retry_info():
+    from invstr.services.scan_view import CA_HINT, retry_info
+    assert retry_info("CA", CA_NONE) == {"retryable": False, "hint": CA_HINT}
+    assert retry_info("CA", "yahoo: no scanner for Canadian stocks") == {
+        "retryable": False, "hint": CA_HINT}
+    assert retry_info("CA", "ibkr: TimeoutError: timed out; yahoo: no scanner for Canadian stocks"
+                      ) == {"retryable": True, "hint": None}
+    assert retry_info("CA", "ibkr: ConnectionRefusedError: x; yahoo: no scanner for Canadian "
+                            "stocks")["retryable"] is True
+    assert retry_info("US", "ibkr: no results; yahoo: no results")["retryable"] is True
+
+
+def test_ibkr_scan_timeout_has_a_message(monkeypatch):
+    import asyncio
+
+    from invstr.data.types import SourceUnavailable
+    from invstr.day import ibkr_intraday
+    from invstr.day.ibkr_intraday import IbkrIntraday
+    monkeypatch.setattr(ibkr_intraday, "REQUEST_TIMEOUT", 0.01)
+
+    class IB:
+        def reqMarketDataType(self, _): pass
+
+        async def reqScannerDataAsync(self, _):
+            await asyncio.sleep(1)
+
+    def run(self, work):
+        try:
+            return asyncio.run(work(IB()))
+        except Exception as e:
+            raise SourceUnavailable(f"ibkr: {type(e).__name__}: {e}") from e
+
+    monkeypatch.setattr(IbkrIntraday, "_run", run)
+    with pytest.raises(SourceUnavailable, match="ibkr: TimeoutError: timed out"):
+        IbkrIntraday("h", 1, 21).scan("US", 5)
+
+
+def test_strip_failure_is_plain_and_not_retryable_for_canada(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA"])
+        event(s, MON, 9, 50, "SCAN", "x")
+        event(s, MON, 9, 50, "DATA", unavailable_text("CA", CA_NONE))
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    [f] = get(client)["failed"]
+    assert f["reason"] == "IBKR returned no stocks, and Yahoo can't scan Canadian stocks."
+    assert f["retryable"] is False and "Canadian market-data subscription" in f["hint"]
+
+
+def test_notification_partial_names_market_and_hint_without_retry(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA"])
+        event(s, MON, 9, 50, "DATA", unavailable_text("CA", CA_NONE))
+        s.commit()
+    [n] = scan_notices(client, at(MON, 11, 0))
+    assert n["title"] == "Canada's morning scan didn't run today"
+    assert n["actions"] == []
+    assert n["detail"].startswith("IBKR returned no stocks, and Yahoo can't scan Canadian stocks. "
+                                  "IBKR's scanner returned nothing for TSX stocks")
+    assert n["detail"].endswith("watchlists only for Canada today.")
+
+
+def test_notification_timeout_is_retryable_and_all_failed_keeps_generic_title(client):
+    with db(client) as s:
+        event(s, MON, 9, 50, "DATA", unavailable_text("US", "ibkr: TimeoutError: timed out"))
+        event(s, MON, 9, 50, "DATA", unavailable_text(
+            "CA", "ibkr: TimeoutError: timed out; yahoo: no scanner for Canadian stocks"))
+        s.commit()
+    [n] = scan_notices(client, at(MON, 10, 0))
+    assert n["title"] == "Morning scan didn't run today"
+    assert n["actions"] == [{"kind": "scan", "label": "Try again"}]
+    assert n["detail"].endswith("watchlists only today.")
