@@ -390,12 +390,12 @@ td.wrap { white-space: normal; min-width: 180px; }
 .lchart-legend button.off { color: var(--mute); text-decoration: line-through; }
 .lchart-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .lchart-legend button.off i { opacity: .35; }
-.lchart-readout { position: absolute; top: 8px; z-index: 2; pointer-events: none; min-width: 120px; padding: 8px 10px; font-size: 12px;
+.lchart-readout { position: absolute; top: 8px; z-index: 2; pointer-events: none; min-width: 120px; max-width: min(320px, 70%); padding: 8px 10px; font-size: 12px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, .08); }
 .lchart-readout-date { color: var(--mute); margin-bottom: 4px; }
 .lchart-readout-row { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; }
 .lchart-readout-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.lchart-readout-label { margin-top: 2px; font-variant-numeric: tabular-nums; }
+.lchart-readout-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .lchart-readout-row small { color: var(--mute); font-size: 11px; }
 
 /* ---- replays page: list left, run right ---- */

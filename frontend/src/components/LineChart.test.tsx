@@ -198,6 +198,7 @@ describe("niceTicks", () => {
       expect(text).toContain("Buy T5 ");
       expect(text).not.toContain("Buy T6 ");
       expect(text).toContain("+3 more");
+      expect(container.querySelector('[aria-live="polite"]')!.textContent).toContain("and 3 more");
     });
 
     it("drawn marks carry their label as a title", () => {

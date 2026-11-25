@@ -136,7 +136,7 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
   const allLabels = cursor === null ? [] : [...(marks ?? []), ...(bars ?? [])].flatMap((m) => (m.x === cursor && m.label ? [m.label] : []));
   const labels = allLabels.slice(0, MAX_LABELS);
   const moreLabels = allLabels.length - labels.length;
-  const readoutText = cursor === null ? "" : `${xLabel(cursor)}. ${rows.map(({ l, p }) => `${l.label} ${yFormat(p.y)}${p.note ? ` ${p.note}` : ""}`).join(". ")}${allLabels.length ? `. ${labels.join(". ")}${moreLabels > 0 ? `. ${moreLabels} more` : ""}` : ""}`;
+  const readoutText = cursor === null ? "" : `${xLabel(cursor)}. ${rows.map(({ l, p }) => `${l.label} ${yFormat(p.y)}${p.note ? ` ${p.note}` : ""}`).join(". ")}${allLabels.length ? `. ${labels.join(". ")}${moreLabels > 0 ? ` and ${moreLabels} more` : ""}` : ""}`;
   const cx = cursor === null ? 0 : sx(cursor);
 
   return (
