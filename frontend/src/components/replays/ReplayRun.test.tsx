@@ -222,3 +222,15 @@ describe("ReplayRun", () => {
     expect(await screen.findByText("No prices")).toBeInTheDocument();
   });
 });
+
+describe("ReplayRun live", () => {
+  beforeEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
+
+  it("shows the live view while running and the result once done", async () => {
+    const running = { ...invest, status: "RUNNING", progress: 50, message: "Replaying day 2 of 4", phase: "REPLAYING", trade_count: 1, recent_trades: [], months_rows: [], buy_and_hold: null, sides: null };
+    setup([running, { ...invest, phase: null, trade_count: 5, recent_trades: [] }]);
+    expect(await screen.findByText("Still to replay")).toBeInTheDocument();
+    expect(await screen.findByText(/^\+12\.4% ·/, undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText("Still to replay")).not.toBeInTheDocument();
+  }, 8000);
+});

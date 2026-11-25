@@ -4,10 +4,11 @@ import { ApiError, deleteReplay, getReplay, type ReplayPoint, type ReplayRow } f
 import { cadWhole, day, pctPoints, wholeIn } from "../../format";
 import Icon from "../Icon";
 import LineChart, { type ChartLine } from "../LineChart";
+import LiveRun from "./LiveRun";
 import ReplayTradesSection from "./trades/ReplayTradesSection";
 import RunSidePanel, { RunLists, usePhone, useRulesText } from "./RunSidePanel";
 import RunHeadline, { SideSwitch, sideUsable } from "./RunHeadline";
-import { BUSY, loadRunPrefs, saveRunPrefs, type Side, STATUS_TEXT, stocksText, timing, useListNames } from "./replayText";
+import { BUSY, loadRunPrefs, saveRunPrefs, type Side, STATUS_TEXT, stocksText, useListNames } from "./replayText";
 
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
 
@@ -107,13 +108,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
         </div>
         {hasResult && <SideSwitch replay={r} side={side} onSide={chooseSide} />}
       </div>
-      {busy && (
-        <div style={{ minHeight: "4.5em" }}>
-          <progress max={100} value={r.progress} aria-label="Replay progress" style={{ width: "100%" }} />
-          <p className="muted small" role="status">{r.progress}% · {r.stop_requested ? "Stopping…" : r.message}</p>
-          <p className="muted small">{timing(r, Date.now())}</p>
-        </div>
-      )}
+      {busy && <LiveRun replay={r} />}
       {r.status === "FAILED" && <p className="error" role="alert">{r.message || "The replay failed."}</p>}
       {r.status === "STOPPED" && <p className="note">{r.message}</p>}
       {hasResult && <RunHeadline replay={r} side={side} />}

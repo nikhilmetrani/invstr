@@ -473,6 +473,16 @@ export interface ReplayRow {
   trades_per_month?: string | null; months_rows?: ReplayMonth[];
   /** Returns by currency side (detail only; null while queued or running). */
   sides?: ReplaySides | null;
+  /** While it runs: PRICES (getting prices) or REPLAYING; null when not busy or before the first step. */
+  phase: "PRICES" | "REPLAYING" | null;
+  trade_count: number;
+  /** Detail only: the last 3 trades, newest first, and (investing) a mark per trade day for the graph. */
+  recent_trades?: ReplayRecentTrade[];
+  trade_marks?: { date: string; side: "BUY" | "SELL" }[];
+}
+export interface ReplayRecentTrade {
+  date: string; side: "BUY" | "SELL"; ticker: string; shares: string; price: string;
+  currency: Currency; result_pct: string | null;
 }
 /** One currency side of a replay, in its own currency (CAD side in C$, USD side in US$). */
 export interface ReplaySide {
