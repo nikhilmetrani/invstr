@@ -144,7 +144,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   useEffect(() => {
     if (touched || reviewed) return;
     if (side === "SELL") { if (selected) setShares(qty(selected.shares)); }
-    else if (p?.suggested_shares != null) setShares(qty(p.suggested_shares));
+    else if (p?.suggested_shares != null && Number(p.suggested_shares) > 0) setShares(qty(p.suggested_shares));
   }, [touched, reviewed, side, selected, p]);
 
   const canSell = holdings.length > 0;
@@ -250,9 +250,9 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
         <label className="fld"><span>Shares</span>
           <input type="number" min="0" step="any" inputMode="decimal" value={shares}
             onChange={(e) => change(() => { setShares(e.target.value); setTouched(true); })()} /></label>
-        {side === "BUY" && p?.suggested_shares != null && (
-          <div className="hint">Risk rules suggest {qty(p.suggested_shares)}{p.max_shares != null && ` (max ${qty(p.max_shares)})`}</div>
-        )}
+        {side === "BUY" && p?.suggested_shares != null && (Number(p.suggested_shares) > 0
+          ? <div className="hint">Risk rules suggest {qty(p.suggested_shares)}{p.max_shares != null && ` (max ${qty(p.max_shares)})`}</div>
+          : <div className="hint">Your risk rules allow less than 1 share at this price.</div>)}
         {side === "BUY" && (
           <>
             <label className="fld"><span>Stop loss</span>

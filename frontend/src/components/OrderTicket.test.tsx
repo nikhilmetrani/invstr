@@ -150,6 +150,11 @@ describe("OrderTicket", () => {
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
     expect(screen.getByText("Risk rules suggest 40 (max 52)")).toBeInTheDocument();
   });
+  it("leaves shares empty when the risk rules allow less than 1 share", async () => {
+    setup({ suggested_shares: "0", max_shares: "0" });
+    expect(await screen.findByText("Your risk rules allow less than 1 share at this price.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Shares")).toHaveValue(null);
+  });
 
   it("default stop label uses the strategy stop from the preview", async () => {
     setup({ default_stop_pct: "5.00" });
