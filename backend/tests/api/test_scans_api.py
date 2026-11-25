@@ -127,12 +127,26 @@ def test_ran_with_top_n_picks_and_source(client):
         s.commit()
     set_now(client, at(MON, 11, 0))
     out = get(client)
-    assert out["state"] == "RAN" and out["failed"] == []
+    assert out["state"] == "RAN" and out["failed"] == [] and out["pending"] == []
     assert out["scanned_at"].startswith("2026-11-23T14:50:00")
     assert out["sources"] == ["ibkr", "yahoo"]
     assert [(p["market"], p["rank"], p["ticker"]) for p in out["picks"]] == [
         ("US", 1, "AAA"), ("US", 2, "BBB"), ("CA", 1, "DDD")]
     assert out["picks"][0]["gap_pct"] == 2.5 and out["picks"][0]["rel_volume"] == 2.9
+
+
+def test_pending_lists_open_markets_not_yet_scanned_and_not_failed(client):
+    assert get(client)["pending"] == ["US", "CA"]
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA"])
+        event(s, MON, 9, 50, "SCAN", "Morning scan: 1 stocks in play (US 1), from IBKR")
+        s.commit()
+    set_now(client, at(MON, 10, 0))
+    out = get(client)
+    assert out["state"] == "RAN" and out["failed"] == [] and out["pending"] == ["CA"]
+    set_now(client, at(MON, 10, 30))
+    out = get(client)
+    assert out["pending"] == [] and [f["market"] for f in out["failed"]] == ["CA"]
 
 
 def test_partial_run_lists_failed_market(client):

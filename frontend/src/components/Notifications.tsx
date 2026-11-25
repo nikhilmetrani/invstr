@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
-import { dismissNotices, restoreNotices, retryScan, type AppStatus, type Notice, type NoticeLists } from "../api";
+import { dismissNotices, restoreNotices, type AppStatus, type Notice, type NoticeLists } from "../api";
 import { day } from "../format";
 import Icon from "./Icon";
+import { useRetryScan } from "./useRetryScan";
 import { useStatus, type RunMutation } from "./useStatus";
 
 interface Open { open: boolean; setOpen: (v: boolean) => void }
@@ -22,11 +23,7 @@ function NoticeRow({ n, status, run, onNavigate, onDismiss, disabled }: {
   n: Notice; status: AppStatus; run: RunMutation; onNavigate: () => void; onDismiss: () => void; disabled: boolean;
 }) {
   const [showTickers, setShowTickers] = useState(false);
-  const qc = useQueryClient();
-  const retry = useMutation({
-    mutationFn: retryScan,
-    onSettled: () => { for (const k of ["status", "scan"]) void qc.invalidateQueries({ queryKey: [k] }); },
-  });
+  const retry = useRetryScan();
   return (
     <li className="nitem">
       <span className={`dot${dotTone(n)}`} aria-hidden="true" />

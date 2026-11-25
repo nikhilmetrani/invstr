@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as api from "../api";
@@ -15,7 +15,7 @@ const pick = (o: Partial<ScanPick>): ScanPick => ({
 });
 const scan = (o: Partial<AccountScan> = {}): AccountScan => ({
   date: "2026-11-25", state: "WAITING", scanned_at: null, sources: [], markets: ["US", "CA"], top_n: 10,
-  failed: [], picks: [], buy_signals: 0, ...o,
+  failed: [], pending: [], picks: [], buy_signals: 0, ...o,
 });
 function wrap(ui: React.ReactNode, s: AccountScan) {
   vi.mocked(api.getScan).mockResolvedValue(s);
@@ -30,7 +30,7 @@ describe("ScanStrip states", () => {
     wrap(<ScanStrip accountId={1} onSettings={onSettings} />, scan({ state: "OFF" }));
     expect(await screen.findByText("Morning scan is off")).toBeInTheDocument();
     expect(screen.getByText("This account buys only from its watchlists.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("button", { name: "Scan settings" }));
     expect(onSettings).toHaveBeenCalled();
   });
   it("IDLE", async () => {
@@ -109,7 +109,7 @@ describe("ScanPicks", () => {
     const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
     expect(within(dlg).getByText(/scanned 9:51 from Yahoo · ranked by relative volume/)).toBeInTheDocument();
     expect(within(dlg).getByText("US · 3 picks")).toBeInTheDocument();
-    expect(within(dlg).getByText("Canada · 1 picks")).toBeInTheDocument();
+    expect(within(dlg).getByText("Canada · 1 pick")).toBeInTheDocument();
     expect(within(dlg).getAllByRole("table")).toHaveLength(2);
     expect(within(dlg).getByText("Buy signal · RSI 2 pullback, Golden cross")).toBeInTheDocument();
     expect(within(dlg).getByText("Holding")).toBeInTheDocument();
@@ -118,5 +118,34 @@ describe("ScanPicks", () => {
     expect(within(dlg).getAllByText("+4.2%")[0]).toBeInTheDocument();
     expect(within(dlg).getAllByText("3.8×")[0]).toBeInTheDocument();
     expect(within(dlg).getAllByText("—")).toHaveLength(2);
+  });
+});
+
+describe("refetching", () => {
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const calls = async (s: AccountScan, ms: number) => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, s);
+    await screen.findByRole("region", { name: "Morning scan" });
+    const before = vi.mocked(api.getScan).mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    return vi.mocked(api.getScan).mock.calls.length - before;
+  };
+  const ran = { state: "RAN" as const, scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks: [pick({ today: "NONE" })] };
+  it("polls every minute while waiting", async () => {
+    expect(await calls(scan(), 60_000)).toBeGreaterThan(0);
+  });
+  it("polls every minute while a market is pending, even with RAN", async () => {
+    expect(await calls(scan({ ...ran, pending: ["CA"] }), 60_000)).toBeGreaterThan(0);
+  });
+  it("does not poll a complete run, or just because a market failed", async () => {
+    expect(await calls(scan(ran), 120_000)).toBe(0);
+    vi.clearAllMocks();
+    expect(await calls(scan({ ...ran, failed: [{ market: "CA", reason: "x" }] }), 120_000)).toBe(0);
+  });
+  it("refreshes every 5 minutes while tags wait for the close", async () => {
+    const s = scan({ ...ran, picks: [pick({ today: "PENDING" })] });
+    expect(await calls(s, 120_000)).toBe(0);
+    expect(await calls(s, 200_000)).toBeGreaterThan(0);
   });
 });

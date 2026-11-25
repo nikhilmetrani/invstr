@@ -123,7 +123,7 @@ def _picks(s: Session, acc: Account, day: date, markets: list[str]) -> tuple[lis
 def _view(s: Session, acc: Account, day: date, now: datetime) -> dict:
     out = {"date": day.isoformat(), "state": "OFF", "scanned_at": None, "sources": [],
            "markets": list(acc.scan_markets), "top_n": acc.scan_top_n, "failed": [],
-           "picks": [], "buy_signals": 0}
+           "pending": [], "picks": [], "buy_signals": 0}
     if not acc.scan_on:
         return out
     if acc.id not in {a.id for a in scanning_accounts(s)}:
@@ -141,8 +141,9 @@ def _view(s: Session, acc: Account, day: date, now: datetime) -> dict:
     failed = [{"market": m, "reason": reasons[m]} for m in missing if m in reasons]
     failed += [{"market": m, "reason": NOT_RUN_REASON}
                for m in missing if m not in reasons and late]
+    failed_markets = {f["market"] for f in failed}
     scans = _events(s, day, "SCAN")
-    out.update(picks=picks, sources=sources, failed=failed,
+    out.update(pending=[m for m in missing if m not in failed_markets], picks=picks, sources=sources, failed=failed,
                buy_signals=sum(p["today"] == "BUY" for p in picks))
     if scans:
         out["scanned_at"] = scans[-1].ts.replace(tzinfo=UTC).isoformat()

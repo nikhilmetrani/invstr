@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getScan, retryScan, type AccountScan, type ScanPick } from "../api";
+import { useQuery } from "@tanstack/react-query";
+import { getScan, type AccountScan, type ScanPick } from "../api";
+import { useRetryScan } from "./useRetryScan";
 import ScanPicks, { marketName, scanTime, sourceName } from "./ScanPicks";
 
 const MAX_CHIPS = 8;
@@ -28,19 +29,18 @@ function Chips({ picks }: { picks: ScanPick[] }) {
 
 /** The morning scan's state for an INVESTING account, at the top of Home's Signals column. */
 export default function ScanStrip({ accountId, onSettings }: { accountId: number; onSettings: () => void }) {
-  const qc = useQueryClient();
   const [all, setAll] = useState(false);
   const q = useQuery({
     queryKey: ["scan", accountId, "today"], queryFn: () => getScan(accountId),
     refetchInterval: (query) => {
       const s = query.state.data;
-      return s && (s.state === "WAITING" || (s.state === "RAN" && s.failed.length > 0)) ? 60_000 : false;
+      if (!s) return false;
+      if (s.state === "WAITING" || (s.pending ?? []).length > 0) return 60_000;
+      // After the close the tags change with the evening run.
+      return s.state === "RAN" && s.picks.some((p) => p.today === "PENDING") ? 300_000 : false;
     },
   });
-  const retry = useMutation({
-    mutationFn: retryScan,
-    onSettled: () => { for (const k of ["scan", "status"]) void qc.invalidateQueries({ queryKey: [k] }); },
-  });
+  const retry = useRetryScan();
   const s = q.data;
   if (!s?.state) return null;
   const tryAgain = (
@@ -50,7 +50,7 @@ export default function ScanStrip({ accountId, onSettings }: { accountId: number
   const body = strip(s, { tryAgain, onSettings, onAll: () => setAll(true) });
   return (
     <>
-      <div className="strip" aria-label="Morning scan">
+      <div className="strip" role="region" aria-label="Morning scan">
         <span className={`dot ${body.dot}`} aria-hidden="true" />
         <div className="sbody">{body.main}</div>
         {body.right && <span className="r">{body.right}</span>}
@@ -66,10 +66,10 @@ function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () =>
   switch (s.state) {
     case "OFF":
       return { dot: "idle", main: <><b>Morning scan is off</b> <span className="meta">This account buys only from its watchlists.</span></>,
-        right: ghost("Settings", a.onSettings) };
+        right: <button type="button" className="btn" aria-label="Scan settings" onClick={a.onSettings}>Settings</button> };
     case "IDLE":
       return { dot: "idle", main: <><b>Morning scan</b> <span className="meta">Morning scan is on, but no active strategy uses it</span></>,
-        right: ghost("Settings", a.onSettings) };
+        right: <button type="button" className="btn" aria-label="Scan settings" onClick={a.onSettings}>Settings</button> };
     case "CLOSED":
       return { dot: "idle", main: <><b>Morning scan</b> <span className="meta">No scan today · markets closed</span></> };
     case "WAITING":

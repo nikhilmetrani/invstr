@@ -103,14 +103,13 @@ describe("Home", () => {
   it("shows the morning scan strip, and its Settings button opens the same drawer", async () => {
     setup(dash());
     expect(await screen.findByText("Morning scan is off")).toBeInTheDocument();
-    const btns = await screen.findAllByRole("button", { name: "Settings" });
-    await userEvent.click(btns[btns.length - 1]);
+    await userEvent.click(await screen.findByRole("button", { name: "Scan settings" }));
     expect(await screen.findByRole("dialog", { name: "TFSA settings" })).toBeInTheDocument();
   });
 
   it("opens the account settings in a drawer from the header, and deleting goes to /", async () => {
     const calls = setup(dash());
-    await userEvent.click((await screen.findAllByRole("button", { name: "Settings" }))[0]);
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
     const dlg = await screen.findByRole("dialog", { name: "TFSA settings" });
     expect(await within(dlg).findByRole("form", { name: "Settings for TFSA" })).toBeInTheDocument();
     expect(calls.some((c) => c.url === "/api/accounts/1/settings")).toBe(true);

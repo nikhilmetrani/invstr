@@ -56,7 +56,7 @@ export default function ScanPicks({ accountId, date, onClose }: { accountId: num
             const rows = d.picks.filter((p) => p.market === m);
             return (
               <div key={m}>
-                <div className="mkt">{marketName(m)} · {rows.length} picks</div>
+                <div className="mkt">{marketName(m)} · {rows.length} {rows.length === 1 ? "pick" : "picks"}</div>
                 <table className="scantable">
                   <thead>
                     <tr><th>#</th><th>Stock</th><th className="num">Gap at open</th>

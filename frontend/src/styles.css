@@ -512,4 +512,5 @@ td.wrap { white-space: normal; min-width: 180px; }
 .scantable th { color: var(--mute); font-weight: 500; }
 .scantable .num { text-align: right; }
 .tag.buy { background: color-mix(in srgb, var(--up) 16%, transparent); color: var(--up); }
+.tag.held { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .tag.no { background: none; }

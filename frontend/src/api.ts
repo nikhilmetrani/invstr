@@ -629,7 +629,7 @@ export interface ScanPick {
 }
 export interface AccountScan {
   date: string; state: ScanState; scanned_at: string | null; sources: string[]; markets: ("US" | "CA")[];
-  top_n: number; failed: { market: "US" | "CA"; reason: string }[]; picks: ScanPick[]; buy_signals: number;
+  top_n: number; failed: { market: "US" | "CA"; reason: string }[]; pending: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number;
 }
 export const getScan = (a: number, date?: string) =>
   request<AccountScan>(`${acct(a)}/scan${date ? `?date=${date}` : ""}`);
