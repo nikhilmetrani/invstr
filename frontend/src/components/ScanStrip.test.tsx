@@ -17,9 +17,12 @@ const scan = (o: Partial<AccountScan> = {}): AccountScan => ({
   date: "2026-11-25", state: "WAITING", scanned_at: null, sources: [], markets: ["US", "CA"], top_n: 10,
   retrying: false, failed: [], pending: [], picks: [], buy_signals: 0, ...o,
 });
+let lastQc: QueryClient;
+const qcOf = () => lastQc;
 function wrap(ui: React.ReactNode, s: AccountScan) {
   vi.mocked(api.getScan).mockResolvedValue(s);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  lastQc = qc;
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 }
 afterEach(() => vi.clearAllMocks());
@@ -57,9 +60,9 @@ describe("ScanStrip states", () => {
   it("Try again shows an error", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({
       state: "FAILED", failed: [{ market: "CA", reason: "No data source could scan Canada stocks", open: true }] }));
-    vi.mocked(api.retryScan).mockRejectedValue(new api.ApiError(409, "busy"));
+    vi.mocked(api.retryScan).mockRejectedValue(new api.ApiError(500, "scan failed"));
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("busy");
+    expect(await screen.findByRole("alert")).toHaveTextContent("scan failed");
   });
 });
 
@@ -78,6 +81,22 @@ describe("LATE and busy", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("status")).toHaveTextContent("The app is catching up and will scan as soon as it's free.");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+  it("the busy note goes away once the state is no longer late", async () => {
+    vi.mocked(api.retryScan).mockResolvedValue({ busy: true, message: "The app is catching up and will scan as soon as it's free." });
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, late);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("status")).toBeInTheDocument();
+    vi.mocked(api.getScan).mockResolvedValue(scan({ state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks: [pick({})] }));
+    await act(async () => { await qcOf().invalidateQueries({ queryKey: ["scan"] }); });
+    expect(await screen.findByText(/Today's morning scan \(25 Nov\) · 9:51/)).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+  it("RAN with another market late says so", async () => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({
+      state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks: [pick({})],
+      pending: ["CA"], late: ["CA"] }));
+    expect(await screen.findByText("Canada: running late")).toBeInTheDocument();
   });
   it("WAITING names the day", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan());

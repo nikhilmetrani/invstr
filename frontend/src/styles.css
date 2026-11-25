@@ -75,7 +75,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .bellwrap { display: none; }
 .fly { display: none; position: fixed; top: 12px; left: 204px; width: 380px; max-height: 70vh; overflow-y: auto; z-index: 30; /* above the page, below drawers (40) */
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .16); }
-.fh { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.fh { position: sticky; top: 0; z-index: 1; background: var(--panel); border-radius: 14px 14px 0 0; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .fh .fdis { margin-left: auto; }
 .fh .fdis + .fx { margin-left: 0; }
 .fh .fx { margin-left: auto; background: none; border: 0; color: var(--mute); font-size: 18px; line-height: 1; cursor: pointer; }
