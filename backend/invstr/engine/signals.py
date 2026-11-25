@@ -33,7 +33,15 @@ from invstr.paper.orders import NO_CASH, max_affordable_shares
 from invstr.paper.positions import exposure_for_symbol
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import Sizing, SizingInput, size_position
-from invstr.strategy.rules import StrategyDef, buy_mask, operand_series, sell_mask, strength
+from invstr.strategy.rules import (
+    StrategyDef,
+    buy_mask,
+    condition_mask,
+    operand_series,
+    sell_mask,
+    strength,
+)
+from invstr.strategy.text import describe_condition_is
 
 NO_ROOM = "no room under risk limits"
 
@@ -212,6 +220,65 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
             out.append(_upsert(
                 s, d, st.id, pos.symbol_id, "SELL", close=px(D(str(df.loc[d, "close"]))),
                 indicator_value=ind, rank_score=0.0, late=late, position_id=pos.id))
+    return out
+
+
+def _shown(v: float) -> str:
+    return f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+def sell_checks(s: Session, account_id: int, today: date) -> dict[int, list[dict]]:
+    """What the daily run checks for each OPEN position of the account, on the latest stored
+    bar on or before `today`, by the rules of `generate_signals` (a position's own strategy,
+    even paused; for an imported one every active strategy assigned to the account).
+
+    Items: {kind: "rule", strategy, conditions: [{text, value, triggered}]} (`value` is the
+    left side now, a string); {kind: "no_data"} (a value is missing); {kind: "none"} (no
+    strategy checks it); {kind: "pending"} (a sell order is pending, the check skips it)."""
+    positions = list(s.scalars(select(Position).where(
+        Position.account_id == account_id, Position.status == "OPEN").order_by(Position.id)))
+    pending = set(s.scalars(select(Order.position_id).where(
+        Order.account_id == account_id, Order.status == "PENDING", Order.side == "SELL",
+        Order.position_id.is_not(None))))
+    assigned = account_strategy_ids(s, account_id)
+    active = {st.id: st for st in s.scalars(select(Strategy).where(
+        Strategy.active.is_(True), Strategy.kind == "INVESTING", Strategy.id.in_(assigned)))}
+    out: dict[int, list[dict]] = {}
+    for pos in positions:
+        if pos.id in pending:
+            out[pos.id] = [{"kind": "pending"}]
+            continue
+        checking: list[Strategy] = []
+        if pos.strategy_id is not None:
+            owner = s.get(Strategy, pos.strategy_id)
+            if owner is not None:
+                checking.append(owner)
+        elif pos.source == "IMPORT":
+            checking = [active[i] for i in sorted(active)]
+        if not checking:
+            out[pos.id] = [{"kind": "none"}]
+            continue
+        df = get_frame(s, pos.symbol_id, today)
+        items: list[dict] = []
+        for st in checking:
+            sd = StrategyDef.model_validate(st.definition)
+            conds, missing = [], df.empty
+            for raw, c in zip(st.definition["sell_any"], sd.sell_any, strict=True):
+                if df.empty:
+                    break
+                d = df.index[-1]
+                left = _num(operand_series(c.left, df).iloc[-1])
+                right = _num(operand_series(c.right, df).iloc[-1])
+                if left is None or right is None:
+                    missing = True
+                    break
+                conds.append({"text": describe_condition_is(raw), "value": _shown(left),
+                              "triggered": bool(condition_mask(c, df).loc[d])})
+            if not missing:
+                items.append({"kind": "rule", "strategy": st.name, "conditions": conds})
+            elif {"kind": "no_data"} not in items:
+                items.append({"kind": "no_data"})
+        out[pos.id] = items
     return out
 
 

@@ -6,6 +6,7 @@ import pytest
 from invstr.engine.signals import (
     fundable_flags,
     generate_signals,
+    sell_checks,
     skip_signal,
     suggest,
     universe,
@@ -366,3 +367,52 @@ def test_sell_hidden_when_position_closed_or_sell_pending(s):
     s.flush()
     assert visible_signals(s, account_id=1, today=days[-1]) == []
     assert sig.status == "NEW"
+
+
+# --- sell_check: what the daily run checks for each holding ---
+
+def test_sell_check_imported_holding_shows_rule_and_value(s):
+    st, sym, days = _setup(s, RISE)
+    pos = _imported(s, sym, 1)
+    out = sell_checks(s, 1, days[-1])[pos.id]
+    assert out[0]["kind"] == "rule" and out[0]["strategy"] == st.name
+    cond = out[0]["conditions"][0]
+    assert cond["text"] == "RSI 14 is above 70"
+    assert float(cond["value"]) > 70 and cond["triggered"] is True
+
+
+def test_sell_check_not_triggered_value_is_string(s):
+    st, sym, days = _setup(s, FALL)
+    pos = _imported(s, sym, 1)
+    cond = sell_checks(s, 1, days[-1])[pos.id][0]["conditions"][0]
+    assert cond["triggered"] is False and isinstance(cond["value"], str)
+
+
+def test_sell_check_no_data_when_indicator_missing(s):
+    st, sym, days = _setup(s, [50, 51, 52, 53, 54])
+    pos = _imported(s, sym, 1)
+    assert sell_checks(s, 1, days[-1])[pos.id] == [{"kind": "no_data"}]
+
+
+def test_sell_check_none_without_assigned_active_strategy(s):
+    st, sym, days = _setup(s, RISE)
+    st.active = False
+    pos = _imported(s, sym, 1)
+    assert sell_checks(s, 1, days[-1])[pos.id] == [{"kind": "none"}]
+
+
+def test_sell_check_pending_sell_order(s):
+    st, sym, days = _setup(s, RISE)
+    pos = _imported(s, sym, 1)
+    s.add(Order(account_id=1, symbol_id=sym.id, side="SELL", shares=5, status="PENDING",
+                position_id=pos.id, fill_on=days[-1]))
+    s.flush()
+    assert sell_checks(s, 1, days[-1])[pos.id] == [{"kind": "pending"}]
+
+
+def test_sell_check_owned_position_uses_its_strategy_even_if_paused(s):
+    st, sym, days = _setup(s, RISE)
+    st.active = False
+    pos = hold(s, sym, 5, "60", strategy_id=st.id)
+    out = sell_checks(s, 1, days[-1])[pos.id]
+    assert out[0]["kind"] == "rule" and out[0]["strategy"] == st.name

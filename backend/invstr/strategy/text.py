@@ -44,3 +44,12 @@ def describe_strategy(definition: dict) -> str:
 def describe_conditions(conditions: list[dict]) -> str:
     """"RSI 14 < 30 and Close crosses above SMA 50" """
     return " and ".join(_condition(c) for c in conditions)
+
+
+IS_LABELS = {"above": "is above", "below": "is below", "crosses_above": "crosses above",
+             "crosses_below": "crosses below"}
+
+
+def describe_condition_is(c: dict) -> str:
+    """"RSI 14 is above 70" (a condition as a clause after "Sells when")."""
+    return f"{_operand(c['left'])} {IS_LABELS[c['op']]} {_operand(c['right'])}"

@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from invstr.data.store import last_close_on_or_before
 from invstr.day.orders import BracketRequest
 from invstr.day.rules import StopSpec, TargetSpec
+from invstr.engine.signals import sell_checks
 from invstr.models import Order, Position, Run, Strategy, Symbol, Trade
 from invstr.money import cash, px
 from invstr.paper.orders import OrderRequest
@@ -283,7 +284,9 @@ def open_position_views(s: Session, today: date, *, account_id: int) -> list[dic
         .where(Position.status == "OPEN", Position.account_id == account_id)
         .order_by(Position.id)
     ).all()
-    return [position_view(s, p, sym, today) for p, sym in rows]
+    checks = sell_checks(s, account_id, today)
+    return [{**position_view(s, p, sym, today), "sell_check": checks.get(p.id, [])}
+            for p, sym in rows]
 
 
 def pending_order_views(s: Session, *, account_id: int) -> list[dict]:

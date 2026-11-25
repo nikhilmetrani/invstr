@@ -51,12 +51,18 @@ export interface Trade {
   /** Who opened the position the trade belongs to, and why (`reason` is SIGNAL / MANUAL / STOP). */
   created_by?: string | null; created_reason?: string | null;
 }
+/** What the daily run checks for a holding's sell (backend `sell_checks`). */
+export type SellCheck =
+  | { kind: "rule"; strategy: string; conditions: { text: string; value: string; triggered: boolean }[] }
+  | { kind: "no_data" | "none" | "pending" };
 export interface PositionView extends Attribution {
   id: number; source: string; strategy_id: number | null; strategy_name: string | null;
   symbol_id: number; ticker: string; currency: Currency; exchange: string; shares: string; avg_cost: string;
   /** Null for imported holdings without a stop. */
   stop_price: string | null; opened_on: string; last_price: string | null;
   market_value: string | null; unrealized_pnl: string | null;
+  /** Absent when the position comes from a call that does not compute it. */
+  sell_check?: SellCheck[];
 }
 export type OrderSide = "BUY" | "SELL";
 export type OrderType = "MARKET" | "LIMIT";

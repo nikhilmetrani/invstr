@@ -1,7 +1,7 @@
 import { useState } from "react";
 import ByClaude from "./ByClaude";
 import Icon from "./Icon";
-import type { Currency, PositionView } from "../api";
+import type { Currency, PositionView, SellCheck } from "../api";
 import { price, qty } from "../format";
 
 const money = (v: string, c: Currency) => {
@@ -9,6 +9,22 @@ const money = (v: string, c: Currency) => {
   return `${v.startsWith("-") ? "-" : ""}${c === "USD" ? "US" : ""}${p}`;
 };
 const signed = (v: string, c: Currency) => `${Number(v) < 0 ? "" : "+"}${money(v, c)}`;
+
+/** The lines under a holding saying what the daily run checks for its sell. */
+export function sellCheckLines(p: PositionView): string[] {
+  const checks: SellCheck[] = p.sell_check ?? [];
+  const rules = checks.filter((c): c is Extract<SellCheck, { kind: "rule" }> => c.kind === "rule");
+  const lines = rules.map((c) => {
+    const when = c.conditions.map((k) => `${k.text} · now ${k.value}`).join(" or ");
+    return `${rules.length > 1 ? `${c.strategy}: sells` : "Sells"} when ${when}`;
+  });
+  for (const c of checks) {
+    if (c.kind === "no_data") lines.push(`Can't check ${p.ticker} yet: not enough price history`);
+    else if (c.kind === "none") lines.push("No strategy sells it");
+    else if (c.kind === "pending") lines.push("Sell order pending");
+  }
+  return lines;
+}
 
 export default function HoldingsList({ positions, selectedId, planSymbolIds = [], onSell, onPlan, onSaveStop }: {
   positions: PositionView[]; selectedId: number | null;
@@ -48,6 +64,7 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
                   {qty(p.shares)} sh · avg {money(p.avg_cost, p.currency)} ·{" "}
                   {p.stop_price ? `stop ${money(p.stop_price, p.currency)}` : "no stop"}
                 </span>
+                {sellCheckLines(p).map((l) => <span key={l} className="s sellcheck">{l}</span>)}
               </span>
               <span className="right">
                 {p.market_value ? money(p.market_value, p.currency) : "n/a"}
