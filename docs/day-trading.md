@@ -36,5 +36,11 @@ estimates: real fills depend on the order book, which minute bars do not show.
   total stayed about the same. "Run it live" on a day strategy opens an account scanning the markets
   the strategy trades, with no watchlists. Strategies on one account share its picks; each strategy's
   markets still decide which picks it trades. Set it on the account under "Stocks it can buy".
+- **Seeing the morning scan.** Home shows a strip for each account with the scan on: waiting for the open, the
+  scan ran (picks, source, buy signals), didn't run (with the reason), or off. "See all picks" opens a drawer with
+  one table per market (gap at open, relative volume, and whether you hold it or a strategy has a buy signal).
+  If the scan didn't run, a notification says so with **Try again** while the market is open. **Activity** lists
+  past scans, newest first, with "See picks" for each. Limit: for past dates the Holding and Buy signal tags
+  use today's holdings and strategy assignments, and history starts at the first stored scan.
 - **Yahoo stand-in.** Without IBKR intraday data, Yahoo prices are delayed and cover fewer days; the
   Day page and replay notes say so.

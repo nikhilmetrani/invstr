@@ -85,3 +85,28 @@ it("activity hides Actions by Claude when empty", async () => {
   expect(screen.queryByRole("region", { name: "Actions by Claude" })).not.toBeInTheDocument();
   expect(screen.queryByText("Actions by Claude")).not.toBeInTheDocument();
 });
+
+it("activity lists morning scans and opens the picks for a date", async () => {
+  const scans = [
+    { date: "2026-11-25", state: "RAN", count: 1, sources: ["ibkr"], buy_signals: 1, failed: [] },
+    { date: "2026-11-24", state: "RAN", count: 6, sources: ["yahoo"], buy_signals: 0, failed: [] },
+    { date: "2026-11-23", state: "FAILED", count: 0, sources: [], buy_signals: 0, failed: [{ market: "US", reason: "No market data" }] },
+    { date: "2026-11-22", state: "CLOSED", count: 0, sources: [], buy_signals: 0, failed: [] },
+  ];
+  const fetchMock = vi.fn(async (url: string) =>
+    url.startsWith("/api/accounts/3/scans") ? new Response(JSON.stringify(scans))
+    : url.startsWith("/api/accounts/3/scan?date=2026-11-24")
+      ? new Response(JSON.stringify({ date: "2026-11-24", state: "RAN", scanned_at: null, sources: ["yahoo"], markets: ["US"],
+          top_n: 6, failed: [], pending: [], picks: [], buy_signals: 0 }))
+    : url.startsWith("/api/accounts/3/ledger") ? new Response("[]") : new Response("{}", { status: 404 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/a/3/activity"]}>
+    <Routes><Route path="/a/:accountId/activity" element={<Activity />} /></Routes></MemoryRouter></QueryClientProvider>);
+  expect(await screen.findByText("1 pick · IBKR · 1 buy signal")).toBeInTheDocument();
+  expect(screen.getByText("6 picks · Yahoo · 0 buy signals")).toBeInTheDocument();
+  expect(screen.getByText("Didn't run · No market data")).toBeInTheDocument();
+  expect(screen.queryByText("22 Nov")).not.toBeInTheDocument();
+  await userEvent.click(screen.getAllByRole("button", { name: "See picks" })[1]);
+  expect(await screen.findByText("Picks · 24 Nov")).toBeInTheDocument();
+});

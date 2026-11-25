@@ -633,4 +633,9 @@ export interface AccountScan {
 }
 export const getScan = (a: number, date?: string) =>
   request<AccountScan>(`${acct(a)}/scan${date ? `?date=${date}` : ""}`);
+export interface ScanHistoryRow {
+  date: string; state: ScanState; count: number; sources: string[]; buy_signals: number;
+  failed: { market: "US" | "CA"; reason: string }[];
+}
+export const getScans = (a: number) => request<ScanHistoryRow[]>(`${acct(a)}/scans`);
 export const retryScan = () => post("/api/scans/retry");

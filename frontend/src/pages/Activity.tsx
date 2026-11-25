@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
-import { getClaudeActions, getLedger, type LedgerRow } from "../api";
+import { getClaudeActions, getLedger, getScans, type LedgerRow, type ScanHistoryRow } from "../api";
 import { dateTime, day, price, qty } from "../format";
 import ByClaude from "../components/ByClaude";
 import PageHeader from "../components/PageHeader";
+import ScanPicks, { dayMonth, sourceName } from "../components/ScanPicks";
 
 type Filter = "all" | "trades" | "cash";
 const FILTERS: [Filter, string][] = [["all", "All"], ["trades", "Trades"], ["cash", "Cash"]];
@@ -83,6 +84,50 @@ function ClaudeActions({ accountId }: { accountId: number }) {
   );
 }
 
+function scanLine(r: ScanHistoryRow): { text: string; warn: boolean } {
+  if (r.state === "WAITING") return { text: "Waiting for the open", warn: false };
+  if (r.state === "FAILED" || r.state === "NOT_RUN") {
+    const reason = r.failed[0]?.reason ?? "It hadn't run by 10:30 (the app may have been off)";
+    return { text: `Didn't run · ${reason}`, warn: true };
+  }
+  const src = r.sources.map(sourceName).join(", ");
+  const k = r.buy_signals;
+  return { text: [`${r.count} ${r.count === 1 ? "pick" : "picks"}`, src, `${k} ${k === 1 ? "buy signal" : "buy signals"}`]
+    .filter(Boolean).join(" · "), warn: false };
+}
+
+/** The account's morning scans, newest first; hidden when the scan is off or nothing is stored. */
+function MorningScans({ accountId }: { accountId: number }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ["scans", accountId], queryFn: () => getScans(accountId) });
+  const rows = (q.data ?? []).filter((r) => ["RAN", "FAILED", "NOT_RUN", "WAITING"].includes(r.state));
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label="Morning scans">
+      <h3>Morning scans</h3>
+      <ul className="plain">
+        {rows.map((r) => {
+          const l = scanLine(r);
+          return (
+            <li key={r.date} className="hrow">
+              <div className="hrow-main static">
+                <div>
+                  <span className="t">{dayMonth(r.date)}</span>
+                  <span className={`s${l.warn ? " warn" : ""}`}>{l.text}</span>
+                </div>
+                {r.state === "RAN" && (
+                  <div className="right"><button className="link" onClick={() => setOpen(r.date)}>See picks</button></div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {open && <ScanPicks accountId={accountId} date={open} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}
+
 export default function Activity() {
   const accountId = Number(useParams().accountId);
   const [filter, setFilter] = useState<Filter>("all");
@@ -104,6 +149,7 @@ export default function Activity() {
         : q.isError ? <p className="error" role="alert">Could not load activity: {q.error.message}</p>
         : rows.length === 0 ? <p className="muted">Nothing here yet.</p>
         : <ul className="plain">{rows.map((r) => <Row key={`${r.type}-${r.id}`} r={r} />)}</ul>}
+      <MorningScans accountId={accountId} />
       <ClaudeActions accountId={accountId} />
     </div>
   );
