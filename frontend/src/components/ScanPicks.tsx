@@ -38,11 +38,13 @@ const tagClass = (p: Pick<ScanPick, "today" | "held">) =>
 const gap = (v: number | null) => (v == null ? "—" : `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}%`);
 const rel = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)}×`);
 
-/** The day's picks for an account, one table per market, in a drawer. `date` omitted = today. */
-export default function ScanPicks({ accountId, date, onClose }: { accountId: number; date?: string; onClose: () => void }) {
+/** The day's picks for an account, one table per market, in a drawer. `date` omitted = today. `withResearch` (INVESTING accounts only) shows research badges and copy links. */
+export default function ScanPicks({ accountId, date, withResearch = false, onClose }: {
+  accountId: number; date?: string; withResearch?: boolean; onClose: () => void;
+}) {
   const q = useQuery({ queryKey: ["scan", accountId, date ?? "today"], queryFn: () => getScan(accountId, date) });
   const d = q.data;
-  const research = useResearch(accountId, d ? d.picks.map((p) => p.symbol_id) : []);
+  const research = useResearch(accountId, d && withResearch ? d.picks.map((p) => p.symbol_id) : []);
   const title = d ? `${date ? "Picks" : "Today's picks"} · ${dayMonth(d.date)}` : "Today's picks";
   const markets = d ? d.markets.filter((m) => d.picks.some((p) => p.market === m)) : [];
   return (
@@ -71,9 +73,9 @@ export default function ScanPicks({ accountId, date, onClose }: { accountId: num
                     {rows.map((p) => (
                       <tr key={p.symbol_id}>
                         <td>{p.rank}</td><td><b>{p.ticker}</b>{" "}
-                          {research.api.latest[p.symbol_id]
+                          {withResearch && (research.api.latest[p.symbol_id]
                             ? <ResearchBadge note={research.api.latest[p.symbol_id]} onOpen={() => research.api.open(p.symbol_id, p.ticker)} />
-                            : <CopyRequestLink ticker={p.ticker} onCopy={() => research.api.copy(p.symbol_id)} />}</td>
+                            : <CopyRequestLink ticker={p.ticker} onCopy={() => research.api.copy(p.symbol_id)} />)}</td>
                         <td className="num">{gap(p.gap_pct)}</td><td className="num">{rel(p.rel_volume)}</td>
                         <td><span className={tagClass(p)}>{todayLabel(p)}</span></td>
                       </tr>

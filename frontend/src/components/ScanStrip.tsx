@@ -60,7 +60,7 @@ export default function ScanStrip({ accountId, onSettings }: { accountId: number
         {body.right && <span className="r">{body.right}</span>}
       </div>
       {err}
-      {all && <ScanPicks accountId={accountId} onClose={() => setAll(false)} />}
+      {all && <ScanPicks accountId={accountId} withResearch onClose={() => setAll(false)} />}
     </>
   );
 }

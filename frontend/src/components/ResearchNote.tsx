@@ -76,6 +76,14 @@ export default function ResearchNote({ symbolId, ticker, onCopy, onClose }: {
     <Drawer title={`${ticker} research`} onClose={onClose}>
       {notes.isPending && <p className="muted">Loading…</p>}
       {notes.isError && <p className="error small" role="alert">Could not load the research: {notes.error.message}</p>}
+      {notes.isSuccess && !latest && (
+        <>
+          <p className="muted">No research notes for this stock.</p>
+          <div className="research-actions">
+            <button type="button" className="link" onClick={onCopy}>Copy research request</button>
+          </div>
+        </>
+      )}
       {latest && (
         <>
           <p className="muted small">Research by Claude · {noteWhen(latest.created_at)}{latest.context ? ` · for ${latest.context}` : ""}</p>

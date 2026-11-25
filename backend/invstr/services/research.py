@@ -24,9 +24,13 @@ MAX_SUMMARY = 1200
 MAX_LIST = 10
 MAX_CONTEXT = 80
 
+_SUFFIXES = (".TO", "-T", ".V")
+_SAVE_FALLBACK = " If the save_research tool isn't available, give me the notes here instead."
+
 _ASK = ("For each stock find recent news, upcoming dates (earnings, dividends, events), the main "
         "risks, and give a bullish, neutral or bearish read. Then save the results with the "
-        "`save_research` tool: one note per stock, with sources (title and link).")
+        "`save_research` tool: one note per stock, with sources (title and link)."
+        + _SAVE_FALLBACK)
 
 
 # ---- validation and storage -------------------------------------------------------------
@@ -54,6 +58,8 @@ def _list(v, what: str) -> list:
 
 def _clean(note: dict, who: str) -> dict:
     stance = note.get("stance")
+    if isinstance(stance, str):
+        stance = stance.strip().upper()
     if stance not in STANCES:
         raise ValueError(f"{who}: stance must be BULLISH, NEUTRAL or BEARISH")
     try:
@@ -90,15 +96,41 @@ def _label(sym: Symbol) -> str:
     return f"{sym.ticker} ({sym.exchange or '-'}, {sym.currency})"
 
 
-def find_symbol(s: Session, ticker: str, currency: str | None = None,
-                exchange: str | None = None) -> Symbol:
-    """The one listing of `ticker` (narrowed by currency/exchange); ValueError when the ticker is unknown, has no such listing, or still matches several."""
+def _lookup(s: Session, ticker: str) -> tuple[str, list[Symbol], str | None]:
+    """(ticker as looked up, its listings, the stripped suffix if one was removed).
+
+    Tickers are stored without an exchange suffix (TSX stocks are "SHOP" on TSE in CAD), so
+    "SHOP.TO" is tried as "SHOP" when the full text is unknown."""
     t = (ticker or "").strip().upper()
     if not t:
         raise ValueError("a ticker is needed")
     found = list(s.scalars(select(Symbol).where(Symbol.ticker == t).order_by(Symbol.id)))
+    if found:
+        return t, found, None
+    for suf in _SUFFIXES:
+        if t.endswith(suf) and len(t) > len(suf):
+            base = t[: -len(suf)]
+            found = list(s.scalars(select(Symbol).where(Symbol.ticker == base).order_by(Symbol.id)))
+            return (base if found else t), found, suf
+    return t, [], None
+
+
+def _unknown(t: str, suffix: str | None) -> ValueError:
+    msg = (f"unknown ticker {t}; invstr only researches stocks it tracks. Add it first (search "
+           "for it in invstr, or add it to a watchlist); with write access Claude can add it "
+           "with add_to_watchlist.")
+    if suffix:
+        msg += (f" invstr stores tickers without an exchange suffix, so {suffix} was dropped "
+                "before looking it up.")
+    return ValueError(msg)
+
+
+def find_symbol(s: Session, ticker: str, currency: str | None = None,
+                exchange: str | None = None) -> Symbol:
+    """The one listing of `ticker` (narrowed by currency/exchange); ValueError when the ticker is unknown, has no such listing, or still matches several."""
+    t, found, suffix = _lookup(s, ticker)
     if not found:
-        raise ValueError(f"unknown ticker {t}; invstr only knows the stocks it tracks")
+        raise _unknown(t, suffix)
     if currency:
         found = [x for x in found if x.currency.upper() == currency.strip().upper()]
     if exchange:
@@ -174,6 +206,25 @@ def delete_note(s: Session, note_id: int) -> None:
 
 # ---- request texts ----------------------------------------------------------------------
 
+def resolve_account(s: Session, text: str | None) -> int | None:
+    """An INVESTING account id from what the user typed in the prompt dialog: blank is None
+    (the first investing account), digits an account id, else an exact then a unique partial
+    name match (ignoring case). ValueError lists the investing accounts when nothing fits."""
+    q = (text or "").strip()
+    if not q:
+        return None
+    if q.isdigit():
+        return int(q)
+    inv = [a for a in list_accounts(s) if a.kind == "INVESTING"]
+    low = q.lower()
+    hits = [a for a in inv if a.name.lower() == low] or [a for a in inv if low in a.name.lower()]
+    if len(hits) == 1:
+        return hits[0].id
+    names = ", ".join(f'"{a.name}"' for a in inv) or "none"
+    why = "matches several accounts" if hits else "matches no investing account"
+    raise ValueError(f'"{q}" {why}; your investing accounts are: {names}')
+
+
 def _account(s: Session, account_id: int | None):
     """The account, or the first INVESTING one; None when there is none."""
     if account_id is not None:
@@ -232,10 +283,9 @@ def request_text(s: Session, symbol_id: int, account_id: int | None = None) -> s
 
 def stock_prompt(s: Session, ticker: str, account_id: int | None = None) -> str:
     """The "Research a stock" prompt for a ticker; names every listing when it is ambiguous."""
-    t = (ticker or "").strip().upper()
-    syms = list(s.scalars(select(Symbol).where(Symbol.ticker == t).order_by(Symbol.id)))
+    t, syms, suffix = _lookup(s, ticker)
     if not syms:
-        raise ValueError(f"unknown ticker {t or ticker!r}; invstr only knows the stocks it tracks")
+        raise _unknown(t, suffix)
     if len(syms) == 1:
         return request_text(s, syms[0].id, account_id)
     acc = _account(s, account_id)
@@ -300,6 +350,6 @@ def prompt_review(s: Session, account_id: int | None) -> str:
     lines += [("For each holding say whether the case for owning it still holds, what changed "
                "recently, what could go wrong, upcoming dates (earnings and the like) and a "
                "bullish, neutral or bearish read. Then save the results with the `save_research` "
-               "tool: one note per stock, with sources (title and link)."),
+               "tool: one note per stock, with sources (title and link)." + _SAVE_FALLBACK),
               'Use "holdings review" as the note context.']
     return "\n".join(lines)

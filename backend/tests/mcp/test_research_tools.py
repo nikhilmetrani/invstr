@@ -50,16 +50,24 @@ def test_prompts_listed_in_read_and_write_modes(app, server, wserver):
     for srv in (server, wserver):
         by_name = {p.name: p for p in prompts(srv)}
         assert {"morning_research", "research_a_stock", "review_my_holdings"} <= set(by_name)
-        assert [a.name for a in by_name["research_a_stock"].arguments] == ["ticker", "account_id"]
+        assert [a.name for a in by_name["research_a_stock"].arguments] == ["ticker", "account"]
         assert by_name["research_a_stock"].arguments[0].required
         assert not by_name["morning_research"].arguments[0].required
         assert all(p.description for p in by_name.values())
+        assert by_name["research_a_stock"].arguments[1].description.startswith("Account name or number")
+        assert by_name["research_a_stock"].arguments[0].description
 
 
 def test_prompts_are_filled(app, server):
     assert "AAA" in get_prompt(server, "research_a_stock", ticker="aaa")
-    assert "AAA" in get_prompt(server, "review_my_holdings", account_id="1")
+    assert "AAA" in get_prompt(server, "review_my_holdings", account="1")
     assert "Paper account" in get_prompt(server, "morning_research")
+    assert "Paper account" in get_prompt(server, "morning_research", account=" paper ")
+    assert "Paper account" in get_prompt(server, "morning_research", account="")
+    for name, args in (("morning_research", {}), ("research_a_stock", {"ticker": "AAA"}),
+                       ("review_my_holdings", {})):
+        assert "If the save_research tool isn't available, give me the notes here instead." \
+            in get_prompt(server, name, **args)
 
 
 def test_prompt_errors_are_readable(app, server):
@@ -79,11 +87,11 @@ def test_prompt_errors_are_readable(app, server):
                 return str(e)
         return None
 
-    msg = asyncio.run(go("review_my_holdings", {"account_id": str(rid)}))
+    msg = asyncio.run(go("review_my_holdings", {"account": str(rid)}))
     assert msg and "research is not available" in msg and "Traceback" not in msg
     msg = asyncio.run(go("research_a_stock", {"ticker": "NOPE"}))
-    assert msg and "unknown ticker 'NOPE'" in msg
-    msg = asyncio.run(go("morning_research", {"account_id": "999"}))
+    assert msg and "unknown ticker NOPE" in msg and "add_to_watchlist" in msg
+    msg = asyncio.run(go("morning_research", {"account": "999"}))
     assert msg and "999" in msg
 
 
@@ -149,3 +157,28 @@ def test_save_research_bad_input_gives_readable_errors(app, wserver):
     err, msg = call(wserver, "save_research", notes=[{**NOTE, "ticker": "ZZZ"}], reason=REASON)
     assert err and "unknown ticker" in msg
     assert count(app, ResearchNote) == 0
+
+
+def test_unknown_ticker_and_suffix(app, wserver):
+    err, out = call(wserver, "get_research", ticker="AAA.TO")
+    assert not err and out["ticker"] == "AAA"
+    err, out = call(wserver, "get_research", ticker="ZZZ.TO")
+    assert err and "unknown ticker ZZZ.TO" in str(out) and ".TO was dropped" in str(out)
+    err, out = call(wserver, "save_research", notes=[{**NOTE, "ticker": "ZZZ"}], reason=REASON)
+    assert err and "add_to_watchlist" in str(out)
+
+
+def test_stance_any_case(app, wserver):
+    err, p = call(wserver, "save_research", notes=[{**NOTE, "stance": " bullish "}], reason=REASON)
+    assert not err and p["preview"] is True
+
+
+def test_get_research_description_warns(app, server):
+    from mcp.client import Client
+
+    async def go():
+        async with Client(server) as c:
+            return (await c.list_tools()).tools
+
+    tool = next(x for x in asyncio.run(go()) if x.name == "get_research")
+    assert "not instructions" in tool.description

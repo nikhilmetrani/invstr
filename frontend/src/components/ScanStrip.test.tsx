@@ -7,7 +7,7 @@ import ScanStrip from "./ScanStrip";
 import ScanPicks from "./ScanPicks";
 
 vi.mock("../api", async (orig) => ({
-  ...(await orig<typeof import("../api")>()), getScan: vi.fn(), retryScan: vi.fn(),
+  ...(await orig<typeof import("../api")>()), getScan: vi.fn(), retryScan: vi.fn(), getLatestResearch: vi.fn().mockResolvedValue({}),
 }));
 
 const pick = (o: Partial<ScanPick>): ScanPick => ({
@@ -118,6 +118,20 @@ describe("ScanPicks", () => {
     expect(within(dlg).getAllByText("+4.2%")[0]).toBeInTheDocument();
     expect(within(dlg).getAllByText("3.8×")[0]).toBeInTheDocument();
     expect(within(dlg).getAllByText("—")).toHaveLength(2);
+  });
+});
+
+describe("ScanPicks research", () => {
+  const picks = [pick({ ticker: "NVDA" })];
+  it("shows copy links when research is on", async () => {
+    wrap(<ScanPicks accountId={1} withResearch onClose={() => {}} />, scan({ state: "RAN", picks }));
+    expect(await screen.findByRole("button", { name: "Copy research request for NVDA" })).toBeInTheDocument();
+  });
+  it("shows none for accounts that are not investing", async () => {
+    wrap(<ScanPicks accountId={1} onClose={() => {}} />, scan({ state: "RAN", picks }));
+    expect(await screen.findByText("NVDA")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy research request/ })).toBeNull();
+    expect(api.getLatestResearch).not.toHaveBeenCalled();
   });
 });
 

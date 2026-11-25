@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
-import { getClaudeActions, getLedger, getScans, type LedgerRow, type ScanHistoryRow } from "../api";
+import { getAccounts, getClaudeActions, getLedger, getScans, type LedgerRow, type ScanHistoryRow } from "../api";
 import { dateTime, day, price, qty } from "../format";
 import ByClaude from "../components/ByClaude";
 import PageHeader from "../components/PageHeader";
@@ -98,7 +98,7 @@ function scanLine(r: ScanHistoryRow): { text: string; warn: boolean } {
 }
 
 /** The account's morning scans, newest first; hidden when the scan is off or nothing is stored. */
-function MorningScans({ accountId }: { accountId: number }) {
+function MorningScans({ accountId, investing }: { accountId: number; investing: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["scans", accountId], queryFn: () => getScans(accountId) });
   const rows = (q.data ?? []).filter((r) => ["RAN", "FAILED", "NOT_RUN", "WAITING"].includes(r.state));
@@ -124,7 +124,7 @@ function MorningScans({ accountId }: { accountId: number }) {
           );
         })}
       </ul>
-      {open && <ScanPicks accountId={accountId} date={open} onClose={() => setOpen(null)} />}
+      {open && <ScanPicks accountId={accountId} date={open} withResearch={investing} onClose={() => setOpen(null)} />}
     </section>
   );
 }
@@ -133,6 +133,8 @@ export default function Activity() {
   const accountId = Number(useParams().accountId);
   const [filter, setFilter] = useState<Filter>("all");
   const q = useQuery({ queryKey: ["ledger", accountId], queryFn: () => getLedger(accountId), enabled: accountId > 0 });
+  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
+  const investing = accounts.data?.find((x) => x.id === accountId)?.kind === "INVESTING";
   const rows = (q.data ?? []).filter((r) =>
     // import markers sit with the trade history (spec 4.4)
     filter === "all" || (filter === "trades" ? r.type !== "cash" : r.type === "cash"));
@@ -150,7 +152,7 @@ export default function Activity() {
         : q.isError ? <p className="error" role="alert">Could not load activity: {q.error.message}</p>
         : rows.length === 0 ? <p className="muted">Nothing here yet.</p>
         : <ul className="plain">{rows.map((r) => <Row key={`${r.type}-${r.id}`} r={r} />)}</ul>}
-      <MorningScans accountId={accountId} />
+      <MorningScans accountId={accountId} investing={investing} />
       <ClaudeActions accountId={accountId} />
     </div>
   );

@@ -3,7 +3,7 @@ import Icon from "./Icon";
 import { qty } from "../format";
 import { INDICATOR_LABELS } from "../strategyText";
 import type { Indicator } from "../api";
-import ResearchBadge from "./ResearchBadge";
+import ResearchBadge, { CopyRequestLink } from "./ResearchBadge";
 import type { ResearchApi } from "./useResearch";
 
 const label = (l: string) => INDICATOR_LABELS[l.toLowerCase() as Indicator] ?? l;
@@ -31,9 +31,9 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy, 
             <span><span className="t">{s.ticker}</span><span className="s">{detail(s)}</span></span>
             <span className={s.side === "BUY" ? "pill" : "pill o"}><Icon name={s.side === "BUY" ? "buy" : "sell"} />{s.side === "BUY" ? "Buy" : "Sell"}</span>
           </button>
-          {research?.latest[s.symbol_id] && (
-            <ResearchBadge note={research.latest[s.symbol_id]} onOpen={() => research.open(s.symbol_id, s.ticker)} />
-          )}
+          {research && (research.latest[s.symbol_id]
+            ? <ResearchBadge note={research.latest[s.symbol_id]} onOpen={() => research.open(s.symbol_id, s.ticker)} />
+            : <CopyRequestLink ticker={s.ticker} onCopy={() => research.copy(s.symbol_id)} />)}
           <button type="button" className="link small" aria-label={`Skip ${s.ticker}`} disabled={busy}
             onClick={() => onSkip(s)}><Icon name="skip" />Skip</button>
         </div>

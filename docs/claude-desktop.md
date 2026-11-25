@@ -91,10 +91,10 @@ Replays and day tests are estimates; see `docs/day-trading.md` for how they are 
 
 Claude can research the stocks you follow and save what it finds, so it shows up in invstr next to the stock. invstr itself never goes on the internet: Claude Desktop does the searching, invstr only holds the notes.
 
-**How to start.** In Claude Desktop, click the "+" in the message box and pick one of invstr's three requests (they work in `read` and `write` mode, for investing accounts only; the optional `account_id` defaults to your first investing account):
+**How to start.** In Claude Desktop, click the "+" in the message box and pick one of invstr's three requests (they work in `read` and `write` mode, for investing accounts only; the optional account field takes an account name or number, and blank means your first investing account; a partial name works when it fits one account):
 
 - **Morning research**: today's scan picks, buy signals and holdings of the account.
-- **Research a stock**: one stock in depth (give the ticker; your holding and plan of it are included). If the ticker has several listings, the request names them and Claude asks which you mean.
+- **Research a stock**: one stock in depth (give the ticker; your holding and plan of it are included). If the ticker has several listings, the request names them and Claude asks which you mean. A ticker invstr does not track is refused with a hint to add it first (with write access Claude can use `add_to_watchlist`); an exchange suffix such as `.TO` is dropped before the lookup.
 - **Review my holdings**: whether the case for each holding still holds and what could go wrong.
 
 Each request is filled with live invstr data. You can also ask in your own words, or use "Copy research request" in the app (below) and paste it into Claude Desktop.

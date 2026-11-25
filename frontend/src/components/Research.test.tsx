@@ -115,6 +115,14 @@ describe("note drawer", () => {
     await waitFor(() => expect(api.deleteResearch).toHaveBeenCalledWith(1));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
+  it("with no notes left says so and still offers the copy button", async () => {
+    vi.mocked(api.getSymbolResearch).mockResolvedValue([]);
+    const onCopy = vi.fn();
+    wrap(<ResearchNote symbolId={7} ticker="SHOP" onCopy={onCopy} onClose={() => {}} />);
+    expect(await screen.findByText("No research notes for this stock.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Copy research request" }));
+    expect(onCopy).toHaveBeenCalled();
+  });
   it("Cancel keeps the note", async () => {
     vi.mocked(api.getSymbolResearch).mockResolvedValue([note()]);
     wrap(<ResearchNote symbolId={7} ticker="SHOP" onCopy={() => {}} onClose={() => {}} />);
@@ -141,12 +149,21 @@ describe("lists", () => {
     expect(r.copy).toHaveBeenCalledWith(8);
     expect(screen.queryByRole("button", { name: "Copy research request for SHOP" })).toBeNull();
   });
-  it("signals: badge only, nothing for stocks without a note", () => {
+  it("signals: badge where a note exists, a copy link where it doesn't", async () => {
     const s = (id: number, symbol_id: number, ticker: string) => ({ id, symbol_id, ticker, side: "BUY", indicator_label: "rsi",
       indicator_value: null, fundable: true, suggested_shares: "1" }) as unknown as api.SignalRow;
+    const r = research({ "7": note() });
     render(<SignalList signals={[s(1, 7, "SHOP"), s(2, 8, "RY")]} selectedId={null} busy={false}
-      research={research({ "7": note() })} onOpen={() => {}} onSkip={() => {}} />);
-    expect(screen.getAllByText(/Research/)).toHaveLength(1);
-    expect(screen.queryByText("Copy research request")).toBeNull();
+      research={r} onOpen={() => {}} onSkip={() => {}} />);
+    expect(screen.getAllByText(/✦ Research/)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Copy research request for SHOP" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Copy research request for RY" }));
+    expect(r.copy).toHaveBeenCalledWith(8);
+  });
+  it("signals: no research prop, no research UI", () => {
+    const s = { id: 1, symbol_id: 7, ticker: "SHOP", side: "BUY", indicator_label: "rsi",
+      indicator_value: null, fundable: true, suggested_shares: "1" } as unknown as api.SignalRow;
+    render(<SignalList signals={[s]} selectedId={null} busy={false} onOpen={() => {}} onSkip={() => {}} />);
+    expect(screen.queryByRole("button", { name: /Copy research request/ })).toBeNull();
   });
 });
