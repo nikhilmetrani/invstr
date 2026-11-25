@@ -258,8 +258,6 @@ button.ghost { background: transparent; border: 1px solid var(--line); border-ra
 a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px; text-decoration: none; font-size: 12px; }
 
 /* ---- ticket column empty state ---- */
-.tk-empty { margin: auto 0; text-align: center; color: var(--mute); line-height: 1.6; padding: 0 8px; font-size: 13px; }
-.tk-empty b { display: block; color: var(--ink); font-size: 14px; margin-bottom: 4px; }
 .tk-col-title { margin: 0 0 6px; font-size: 14px; }
 
 /* ---- home ---- */

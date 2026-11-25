@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Icon from "../components/Icon";
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError, cancelOrder, getAccounts, getDashboard, getHistory, searchSymbols, setStop, skipSignal, upsertSymbol,
@@ -11,6 +11,8 @@ import OrderTicket, { type TicketSymbol } from "../components/OrderTicket";
 import ValueChart from "../components/ValueChart";
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
+import AccountPanel from "../components/AccountPanel";
+import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
 import PlanCard, { type PlanBuy } from "../components/PlanCard";
 import PlanEditor from "../components/PlanEditor";
@@ -33,18 +35,6 @@ function shortDate(iso: string) {
 function Change({ cad, suffix }: { cad: string; suffix?: string }) {
   const n = Number(cad);
   return <span className={n < 0 ? "dn" : "up"}>{n < 0 ? "▼" : "▲"} {price(String(Math.abs(n)))}{suffix}</span>;
-}
-
-function TicketEmpty() {
-  return (
-    <>
-      <h4 className="tk-col-title">Order ticket</h4>
-      <div className="tk-empty">
-        <b>Nothing selected</b>
-        Pick a signal or a holding, or search for a stock above, to place a paper order.
-      </div>
-    </>
-  );
 }
 
 function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boolean; onCancel: (o: OrderView) => void }) {
@@ -72,6 +62,8 @@ function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boo
 export default function Home() {
   const accountId = Number(useParams().accountId);
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [range, setRange] = useState<HistoryRange>("1M");
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
@@ -130,12 +122,12 @@ export default function Home() {
   const actionError = skip.error ?? cancel.error ?? pick.error;
 
   const done = () => { setTicket(null); void refreshAll(); };
-  // The ticket column is always there on desktop, so opening a ticket never shifts the page.
+  // The ticket column appears when a ticket is opened; without one Home uses the full width.
   const aside = ticket ? (
     <OrderTicket key={ticket.key} accountId={accountId} symbol={ticket.symbol} side={ticket.side}
       signalId={ticket.signalId} positionId={ticket.positionId}
       initialShares={ticket.initialShares} initialStop={ticket.initialStop} planStepId={ticket.planStepId} onDone={done} onClose={() => setTicket(null)} />
-  ) : <TicketEmpty />;
+  ) : undefined;
   const buyPlanStep = (b: PlanBuy) => setTicket({
     symbol: { id: b.symbolId, ticker: b.ticker, currency: b.currency, exchange: "", last_close: null },
     side: "BUY", key: `plan-step-${b.stepId}`, initialShares: b.shares, initialStop: b.stop, planStepId: b.stepId,
@@ -161,6 +153,7 @@ export default function Home() {
           <input type="search" aria-label="Search stocks" placeholder="Search stocks" value={q}
             onChange={(e) => setQ(e.target.value)} />
         </form>
+        <button type="button" className="ghost" onClick={() => setSettingsOpen(true)}><Icon name="settings" />Settings</button>
       </PageHeader>
       {(searchError || search.data) && (
         <div className="results">
@@ -242,6 +235,12 @@ export default function Home() {
         onClose={() => setPlanFor(null)}
         positions={d.positions.filter((p) => p.symbol_id === planFor.symbolId)}
         onExit={() => { const id = planFor.symbolId; setPlanFor(null); sellPlanStock(id); }} />}
+      {settingsOpen && (
+        <Drawer title={`${me?.name ?? "Account"} settings`} onClose={() => setSettingsOpen(false)}>
+          <AccountPanel id={accountId} name={me?.name ?? "Account"} kind={me?.kind ?? "INVESTING"}
+            onDeleted={() => { setSettingsOpen(false); navigate("/"); }} />
+        </Drawer>
+      )}
     </Shell>
   );
 }

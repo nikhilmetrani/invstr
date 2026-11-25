@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
@@ -8,8 +8,12 @@ import type { Dashboard, PositionView, SignalRow } from "../api";
 
 vi.mock("../components/ValueChart", () => ({ default: () => <div data-testid="chart" /> }));
 vi.mock("../components/OrderTicket", () => ({
-  default: (p: { symbol: { ticker: string }; side?: string; signalId?: number | null; positionId?: number | null }) => (
-    <div data-testid="ticket">{`${p.symbol.ticker}|${p.side}|${p.signalId ?? ""}|${p.positionId ?? ""}`}</div>
+  default: (p: { symbol: { ticker: string }; side?: string; signalId?: number | null; positionId?: number | null; onClose: () => void; onDone: () => void }) => (
+    <div data-testid="ticket" role="region" aria-label="Order ticket">
+      {`${p.symbol.ticker}|${p.side}|${p.signalId ?? ""}|${p.positionId ?? ""}`}
+      <button type="button" aria-label="Close ticket" onClick={p.onClose}>x</button>
+      <button type="button" onClick={p.onDone}>Placed</button>
+    </div>
   ),
 }));
 
@@ -49,14 +53,21 @@ function setup(d: Dashboard, path = "/a/1") {
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
     if (url.endsWith("/dashboard")) return ok(d);
-    if (url.includes("/history") || url.endsWith("/api/accounts") || url.endsWith("/plans")) return ok([]);
+    if (url.endsWith("/api/accounts")) return ok([{ id: 1, name: "TFSA", platform: "", kind: "INVESTING" }]);
+    if (url === "/api/accounts/1/settings") return ok({
+      name: "TFSA", platform: "", risk_pct: "1", concentration_pct: "20", stop_pct: "10", commission_per_trade: "0",
+      fx_fee_kind: "PCT", fx_fee_value: "1.5", strategy_ids: [], auto_trade: false, watchlists_all: true, watchlist_ids: [],
+      scan_on: false, scan_markets: ["US"], scan_top_n: 10 });
+    if (url === "/api/watchlists" || url.startsWith("/api/strategies")) return ok([]);
+    if (url === "/api/accounts/1" && init?.method === "DELETE") return new Response(null, { status: 204 });
+    if (url.includes("/history") || url.endsWith("/plans")) return ok([]);
     return ok({ id: 1 });
   }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
-        <Routes><Route path="/a/:accountId" element={<Home />} /></Routes>
+        <Routes><Route path="/a/:accountId" element={<Home />} /><Route path="/" element={<p>at root</p>} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -71,8 +82,33 @@ describe("Home", () => {
     // Last run lives in the sidebar status now; the tiles are money only.
     expect(screen.queryByText("OK · IBKR")).not.toBeInTheDocument();
     expect(screen.getByText("Buying power")).toBeInTheDocument();
-    // The ticket column is always there, with an empty state until something is picked.
-    expect(screen.getByText("Nothing selected")).toBeInTheDocument();
+  });
+
+  it("has no ticket column until a ticket is opened, and drops it on close and after an order", async () => {
+    setup(dash());
+    await screen.findByText("$104,320.18");
+    expect(screen.queryByRole("region", { name: "Order ticket" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Nothing selected")).not.toBeInTheDocument();
+    expect(document.querySelector(".shell")).toHaveClass("no-aside");
+    await userEvent.click(screen.getByRole("button", { name: /^AAPL/ }));
+    expect(screen.getByRole("region", { name: "Order ticket" })).toBeInTheDocument();
+    expect(document.querySelector(".shell")).not.toHaveClass("no-aside");
+    await userEvent.click(screen.getByRole("button", { name: "Close ticket" }));
+    expect(screen.queryByRole("region", { name: "Order ticket" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^AAPL/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Placed" }));
+    expect(screen.queryByRole("region", { name: "Order ticket" })).not.toBeInTheDocument();
+  });
+
+  it("opens the account settings in a drawer from the header, and deleting goes to /", async () => {
+    const calls = setup(dash());
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const dlg = await screen.findByRole("dialog", { name: "TFSA settings" });
+    expect(await within(dlg).findByRole("form", { name: "Settings for TFSA" })).toBeInTheDocument();
+    expect(calls.some((c) => c.url === "/api/accounts/1/settings")).toBe(true);
+    await userEvent.click(within(dlg).getByRole("button", { name: "Delete account" }));
+    await userEvent.click(within(dlg).getByRole("button", { name: "Delete TFSA" }));
+    expect(await screen.findByText("at root")).toBeInTheDocument();
   });
 
   it("tells an auto-trading account that its signals are traded automatically", async () => {
