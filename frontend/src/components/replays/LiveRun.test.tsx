@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import LiveRun from "./LiveRun";
 import type { ReplayRow } from "../../api";
 
@@ -11,7 +11,7 @@ const base = {
     { date: "2026-06-02", return_pct: "2", value_cad: "51000" },
     { date: "2026-06-03", return_pct: "4.8", value_cad: "52400" },
   ],
-  days: [], trade_marks: [{ date: "2026-06-02", side: "BUY", currency: "CAD" }],
+  days: [], trade_marks: [{ date: "2026-06-02", side: "BUY", ticker: "AAPL", shares: "5.5", price: "190", currency: "USD", result_pct: null }],
   recent_trades: [
     { date: "2026-06-03", side: "SELL", ticker: "SHOP", shares: "10", price: "120.5", currency: "CAD", result_pct: "6.2" },
     { date: "2026-06-02", side: "BUY", ticker: "AAPL", shares: "5.5", price: "190", currency: "USD", result_pct: null },
@@ -88,5 +88,17 @@ describe("LiveRun", () => {
     const r = { ...base, kind: "DAY", trade_marks: undefined, days: [{ date: "2026-06-02", trades: 3, pnl_cad: "10" }, { date: "2026-06-03", trades: 1, pnl_cad: "-5" }] } as unknown as ReplayRow;
     const { container } = render(<LiveRun replay={r} />);
     expect(container.querySelectorAll("[data-bar]")).toHaveLength(2);
+  });
+
+  it("passes trade details to the chart marks and day bars", () => {
+    const { container, unmount } = render(<LiveRun replay={base} />);
+    expect(container.querySelector("[data-mark] title")!.textContent).toBe("Buy AAPL 5.5 sh at US$190.00");
+    unmount();
+    const r = { ...base, kind: "DAY", trade_marks: undefined, days: [{ date: "2026-06-02", trades: 3, pnl_cad: "10" }, { date: "2026-06-03", trades: 1, pnl_cad: "-5" }] } as unknown as ReplayRow;
+    const v = render(<LiveRun replay={r} />);
+    const svg = v.container.querySelector("svg")!;
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    expect(v.container.querySelector(".lchart-readout")!.textContent).toContain("3 trades");
   });
 });

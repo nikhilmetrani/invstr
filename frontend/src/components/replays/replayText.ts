@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { getWatchlists, type ReplayRow } from "../../api";
-import { money, pctPoints, price } from "../../format";
+import { getWatchlists, type ReplayRow, type ReplayTrade } from "../../api";
+import { money, pctPoints, price, priceIn } from "../../format";
 
 export const BUSY = new Set(["QUEUED", "RUNNING"]);
 export const STATUS_TEXT: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed", STOPPED: "Stopped" };
@@ -33,6 +33,13 @@ export const shortDate = (iso: string) => {
   const [, m, d] = iso.slice(0, 10).split("-").map(Number);
   return `${MONTHS[m - 1]} ${d}`;
 };
+
+/** "Buy NVDA 12 sh at US$118.40" or "Sell SHOP 30 sh at $96.10 · +6.2%": one fill, as the latest trades and the graph tooltips read. */
+export const tradeText = (t: ReplayTrade) =>
+  `${t.side === "BUY" ? "Buy" : "Sell"} ${t.ticker} ${t.shares} sh at ${priceIn(t.price, t.currency)}${t.side === "SELL" && t.result_pct != null ? ` · ${pctPoints(t.result_pct)}` : ""}`;
+
+/** "1 trade" / "3 trades". */
+export const tradesText = (n: number) => `${n} ${n === 1 ? "trade" : "trades"}`;
 
 /** "Broader list", "scan (US, 10/day)" or "watchlists + scan (US, 10/day)": what a list row says it replays. */
 function stocksShort(r: ReplayRow): string {

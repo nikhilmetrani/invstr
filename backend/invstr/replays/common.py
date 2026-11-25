@@ -560,22 +560,23 @@ def phase_of(rep: DayReplay) -> str | None:
     return None
 
 
+def trade_item(t: Trade, sym: Symbol) -> dict:
+    """One fill as the live view shows it; a sell's result % is its price over the position's
+    average cost at the sell, else None."""
+    res = None
+    if t.side == "SELL" and t.avg_cost:
+        res = str(pct((t.price / t.avg_cost - 1) * 100))
+    return {"date": t.fill_date.isoformat(), "side": t.side, "ticker": sym.ticker,
+            "shares": qty_str(t.shares), "price": str(t.price),
+            "currency": sym.currency, "result_pct": res}
+
+
 def live_details(trades: list[tuple[Trade, Symbol]], *, marks: bool) -> dict:
-    """The last fills (newest first; a sell's result % is its price over the position's
-    average cost at the sell, else None) and, for investment replays, every fill's date,
-    side and currency in order."""
-    recent = []
-    for t, sym in reversed(trades[-RECENT_TRADES:]):
-        res = None
-        if t.side == "SELL" and t.avg_cost:
-            res = str(pct((t.price / t.avg_cost - 1) * 100))
-        recent.append({"date": t.fill_date.isoformat(), "side": t.side, "ticker": sym.ticker,
-                       "shares": qty_str(t.shares), "price": str(t.price),
-                       "currency": sym.currency, "result_pct": res})
-    out: dict = {"recent_trades": recent}
+    """The last fills (newest first) and, for investment replays, every fill in order
+    (for the graph marks and their tooltips)."""
+    out: dict = {"recent_trades": [trade_item(t, sym) for t, sym in reversed(trades[-RECENT_TRADES:])]}
     if marks:
-        out["trade_marks"] = [{"date": t.fill_date.isoformat(), "side": t.side, "currency": sym.currency}
-                              for t, sym in trades]
+        out["trade_marks"] = [trade_item(t, sym) for t, sym in trades]
     return out
 
 

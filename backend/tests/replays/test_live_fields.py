@@ -58,7 +58,10 @@ def test_recent_trades_marks_and_count(s, rep):
         "date": days[3].isoformat(), "side": "SELL", "ticker": "AAA", "shares": "1.5",
         "price": "90", "currency": "CAD", "result_pct": None}
     assert [m["side"] for m in out["trade_marks"]] == ["BUY", "BUY", "SELL", "SELL"]
-    assert out["trade_marks"][0] == {"date": days[0].isoformat(), "side": "BUY", "currency": "CAD"}
+    assert out["trade_marks"][0] == {
+        "date": days[0].isoformat(), "side": "BUY", "ticker": "AAA", "shares": "1.5",
+        "price": "100", "currency": "CAD", "result_pct": None}
+    assert out["trade_marks"][2]["result_pct"] == "10.00"
     assert "series" in out
 
 

@@ -477,10 +477,10 @@ export interface ReplayRow {
   phase: "PRICES" | "REPLAYING" | null;
   trade_count: number;
   /** Detail only: the last 3 trades, newest first, and (investing) one entry per fill for the graph marks. */
-  recent_trades?: ReplayRecentTrade[];
-  trade_marks?: { date: string; side: "BUY" | "SELL"; currency: string }[];
+  recent_trades?: ReplayTrade[];
+  trade_marks?: ReplayTrade[];
 }
-export interface ReplayRecentTrade {
+export interface ReplayTrade {
   date: string; side: "BUY" | "SELL"; ticker: string; shares: string; price: string;
   currency: Currency; result_pct: string | null;
 }

@@ -8,7 +8,7 @@ import LiveRun from "./LiveRun";
 import ReplayTradesSection from "./trades/ReplayTradesSection";
 import RunSidePanel, { RunLists, usePhone, useRulesText } from "./RunSidePanel";
 import RunHeadline, { SideSwitch, sideUsable } from "./RunHeadline";
-import { BUSY, loadRunPrefs, saveRunPrefs, type Side, STATUS_TEXT, stocksText, useListNames } from "./replayText";
+import { BUSY, loadRunPrefs, saveRunPrefs, type Side, STATUS_TEXT, stocksText, tradesText, tradeText, useListNames } from "./replayText";
 
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
 
@@ -52,9 +52,9 @@ function Graph({ r, side, trades, onTrades }: { r: ReplayRow; side: Side; trades
   const hasTrades = tradeMarks.length > 0 || tradeDays.length > 0;
   const marks = invest && trades
     ? tradeMarks.filter((m) => side === "COMBINED" || m.currency === side)
-      .map((m) => ({ x: x(m.date), kind: m.side === "BUY" ? "up" as const : "down" as const }))
+      .map((m) => ({ x: x(m.date), kind: m.side === "BUY" ? "up" as const : "down" as const, label: tradeText(m) }))
     : undefined;
-  const bars = !invest && trades && side === "COMBINED" ? tradeDays.map((d) => ({ x: x(d.date), n: d.trades })) : undefined;
+  const bars = !invest && trades && side === "COMBINED" ? tradeDays.map((d) => ({ x: x(d.date), n: d.trades, label: tradesText(d.trades) })) : undefined;
   const valueFormat = usd ? (v: number) => wholeIn(String(v), "USD") : cadWhole;
   return (
     <>

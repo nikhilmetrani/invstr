@@ -60,7 +60,7 @@ describe("ReplayRun", () => {
     const side = (ccy: string, used = true) => ({ used, currency: ccy, start_value: "25000.00", end_value: "26000.00", flows: "0.00", gain: "1000.00", pct: "4.0",
       series: [{ date: "2026-06-01", pct: "0", value: "25000.00" }, { date: "2026-06-02", pct: "4.0", value: "26000.00" }], buy_and_hold: null });
     const marked = { ...invest, start_value_cad: "50000.00", gain_cad: "6200.00", sides: { CAD: side("CAD"), USD: side("USD") },
-      trade_marks: [{ date: "2026-06-02", side: "BUY", currency: "CAD" }, { date: "2026-06-03", side: "SELL", currency: "CAD" }, { date: "2026-06-02", side: "BUY", currency: "USD" }] };
+      trade_marks: [{ date: "2026-06-02", side: "BUY", ticker: "TD", shares: "2", price: "80", currency: "CAD", result_pct: null }, { date: "2026-06-03", side: "SELL", ticker: "TD", shares: "2", price: "84", currency: "CAD", result_pct: "5.00" }, { date: "2026-06-02", side: "BUY", ticker: "AAPL", shares: "1", price: "190", currency: "USD", result_pct: null }] };
     const marks = () => document.querySelectorAll("[data-mark]").length;
 
     it("has no switch when nothing traded", async () => {
@@ -78,6 +78,14 @@ describe("ReplayRun", () => {
       expect(marks()).toBe(3);
       await userEvent.click(screen.getByRole("button", { name: "C$ value" }));
       expect(marks()).toBe(3);
+    });
+
+    it("marks carry the trade details as titles", async () => {
+      setup([marked]);
+      await userEvent.click(await screen.findByRole("button", { name: "Trades" }));
+      const titles = [...document.querySelectorAll("[data-mark] title")].map((x) => x.textContent);
+      expect(titles).toContain("Sell TD 2 sh at $84.00 · +5.0%");
+      expect(titles).toContain("Buy AAPL 1 sh at US$190.00");
     });
 
     it("keeps only the side's currency and remembers the choice", async () => {

@@ -170,4 +170,55 @@ describe("niceTicks", () => {
       expect(new Set(texts).size).toBe(texts.length);
     });
   });
+
+  describe("trade details", () => {
+    const m = (label: string, kind: "up" | "down" = "up", day = "2026-09-22") => ({ x: d(day), kind, label });
+    const readout = (c: HTMLElement) => c.querySelector(".lchart-readout")!;
+
+    it("readout lists the labels of the marks on the cursor date, even past the drawn ones", () => {
+      const marks = [m("Buy NVDA 12 sh at US$118.40"), m("Sell SHOP 30 sh at C$96.10 · +6.2%", "down"), m("Buy TD 1 sh at C$80.00", "up", "2026-10-30")];
+      const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" marks={marks} />);
+      const svg = container.querySelector("svg")!;
+      fireEvent.keyDown(svg, { key: "ArrowRight" });
+      expect(readout(container).textContent).not.toContain("NVDA");
+      fireEvent.keyDown(svg, { key: "ArrowRight" });
+      expect(readout(container).textContent).toContain("Buy NVDA 12 sh at US$118.40");
+      expect(readout(container).textContent).toContain("Sell SHOP 30 sh at C$96.10 · +6.2%");
+      expect(readout(container).textContent).not.toContain("TD");
+      expect(container.querySelector('[aria-live="polite"]')!.textContent).toContain("Buy NVDA 12 sh at US$118.40");
+    });
+
+    it("shows at most 6 labels then how many more", () => {
+      const marks = Array.from({ length: 9 }, (_, i) => m(`Buy T${i} 1 sh at C$1.00`));
+      const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" marks={marks} />);
+      const svg = container.querySelector("svg")!;
+      fireEvent.keyDown(svg, { key: "ArrowRight" });
+      fireEvent.keyDown(svg, { key: "ArrowRight" });
+      const text = readout(container).textContent!;
+      expect(text).toContain("Buy T5 ");
+      expect(text).not.toContain("Buy T6 ");
+      expect(text).toContain("+3 more");
+    });
+
+    it("drawn marks carry their label as a title", () => {
+      const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" marks={[m("Buy NVDA 12 sh at US$118.40")]} />);
+      expect(container.querySelector("[data-mark] title")!.textContent).toBe("Buy NVDA 12 sh at US$118.40");
+    });
+
+    it("a bar's label shows in the readout", () => {
+      const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" bars={[{ x: d("2026-09-22"), n: 3, label: "3 trades" }]} />);
+      const svg = container.querySelector("svg")!;
+      fireEvent.keyDown(svg, { key: "ArrowRight" });
+      fireEvent.keyDown(svg, { key: "ArrowRight" });
+      expect(readout(container).textContent).toContain("3 trades");
+    });
+
+    it("without labels the readout is unchanged", () => {
+      const { container } = render(<LineChart lines={[A]} xKind="date" yFormat={fmt} label="chart" marks={[{ x: d("2026-09-22"), kind: "up" }]} />);
+      fireEvent.keyDown(container.querySelector("svg")!, { key: "ArrowRight" });
+      fireEvent.keyDown(container.querySelector("svg")!, { key: "ArrowRight" });
+      expect(readout(container).querySelectorAll(".lchart-readout-label")).toHaveLength(0);
+      expect(container.querySelector("[data-mark] title")).toBeNull();
+    });
+  });
 });

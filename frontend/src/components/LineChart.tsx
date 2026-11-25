@@ -15,13 +15,14 @@ export interface LineChartProps {
   empty?: string;
   xDomain?: [number, number];
   pendingFrom?: number;
-  marks?: { x: number; kind: "up" | "down" }[];
-  bars?: { x: number; n: number }[];
+  marks?: { x: number; kind: "up" | "down"; label?: string }[];
+  bars?: { x: number; n: number; label?: string }[];
   emptyText?: string;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_MS = 86_400_000;
+const MAX_LABELS = 6;
 const PAD_L = 6, PAD_R = 52, PAD_T = 8, PAD_B = 22;
 
 const monthDay = (ms: number) => { const t = new Date(ms); return `${MONTHS[t.getUTCMonth()]} ${t.getUTCDate()}`; };
@@ -132,7 +133,10 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
     const p = l.points.find((q) => q.x === cursor);
     return p ? [{ l, p }] : [];
   });
-  const readoutText = cursor === null ? "" : `${xLabel(cursor)}. ${rows.map(({ l, p }) => `${l.label} ${yFormat(p.y)}${p.note ? ` ${p.note}` : ""}`).join(". ")}`;
+  const allLabels = cursor === null ? [] : [...(marks ?? []), ...(bars ?? [])].flatMap((m) => (m.x === cursor && m.label ? [m.label] : []));
+  const labels = allLabels.slice(0, MAX_LABELS);
+  const moreLabels = allLabels.length - labels.length;
+  const readoutText = cursor === null ? "" : `${xLabel(cursor)}. ${rows.map(({ l, p }) => `${l.label} ${yFormat(p.y)}${p.note ? ` ${p.note}` : ""}`).join(". ")}${allLabels.length ? `. ${labels.join(". ")}${moreLabels > 0 ? `. ${moreLabels} more` : ""}` : ""}`;
   const cx = cursor === null ? 0 : sx(cursor);
 
   return (
@@ -177,8 +181,8 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
         {markList.map((m, i) => {
           const y = sy(nearY(m.x) ?? yLo), mx = sx(m.x);
           return m.kind === "up"
-            ? <path key={i} data-mark="up" fill="var(--up)" d={`M${mx},${y + 5} l-4,7 h8 Z`} />
-            : <path key={i} data-mark="down" fill="var(--dn)" d={`M${mx},${y - 5} l-4,-7 h8 Z`} />;
+            ? <path key={i} data-mark="up" fill="var(--up)" d={`M${mx},${y + 5} l-4,7 h8 Z`}>{m.label && <title>{m.label}</title>}</path>
+            : <path key={i} data-mark="down" fill="var(--dn)" d={`M${mx},${y - 5} l-4,-7 h8 Z`}>{m.label && <title>{m.label}</title>}</path>;
         })}
         {pendingFrom !== undefined && lastPt && first && (
           <g pointerEvents="none">
@@ -201,6 +205,8 @@ export default function LineChart({ lines, xKind, yFormat, label, height = 240, 
               <span>{l.label}</span><b>{yFormat(p.y)}</b>{p.note && <small>{p.note}</small>}
             </div>
           ))}
+          {labels.map((t, i) => <div key={i} className="lchart-readout-label">{t}</div>)}
+          {moreLabels > 0 && <div className="lchart-readout-label">+{moreLabels} more</div>}
         </div>
       )}
       <div className="sr-only" aria-live="polite">{readoutText}</div>

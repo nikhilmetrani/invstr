@@ -395,6 +395,7 @@ td.wrap { white-space: normal; min-width: 180px; }
 .lchart-readout-date { color: var(--mute); margin-bottom: 4px; }
 .lchart-readout-row { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; }
 .lchart-readout-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lchart-readout-label { margin-top: 2px; font-variant-numeric: tabular-nums; }
 .lchart-readout-row small { color: var(--mute); font-size: 11px; }
 
 /* ---- replays page: list left, run right ---- */
