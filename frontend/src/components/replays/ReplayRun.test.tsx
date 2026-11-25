@@ -2,6 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ReplayRun from "./ReplayRun";
+import { loadRunPrefs } from "./replayText";
 
 const ind = { kind: "indicator", indicator: "rsi", params: { period: 14 } };
 const num = (value: number) => ({ kind: "number", value, params: {} });
@@ -54,6 +55,55 @@ function setup(rows: object[], handler?: (url: string, init?: RequestInit) => Re
 
 describe("ReplayRun", () => {
   beforeEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
+
+  describe("trade markers", () => {
+    const side = (ccy: string, used = true) => ({ used, currency: ccy, start_value: "25000.00", end_value: "26000.00", flows: "0.00", gain: "1000.00", pct: "4.0",
+      series: [{ date: "2026-06-01", pct: "0", value: "25000.00" }, { date: "2026-06-02", pct: "4.0", value: "26000.00" }], buy_and_hold: null });
+    const marked = { ...invest, start_value_cad: "50000.00", gain_cad: "6200.00", sides: { CAD: side("CAD"), USD: side("USD") },
+      trade_marks: [{ date: "2026-06-02", side: "BUY", currency: "CAD" }, { date: "2026-06-03", side: "SELL", currency: "CAD" }, { date: "2026-06-02", side: "BUY", currency: "USD" }] };
+    const marks = () => document.querySelectorAll("[data-mark]").length;
+
+    it("has no switch when nothing traded", async () => {
+      setup([{ ...invest, trade_marks: [] }]);
+      await screen.findByRole("button", { name: "C$ value" });
+      expect(screen.queryByRole("button", { name: "Trades" })).toBeNull();
+    });
+
+    it("is off by default, then shows every mark on Combined", async () => {
+      setup([marked]);
+      const sw = await screen.findByRole("button", { name: "Trades" });
+      expect(sw).toHaveAttribute("aria-pressed", "false");
+      expect(marks()).toBe(0);
+      await userEvent.click(sw);
+      expect(marks()).toBe(3);
+      await userEvent.click(screen.getByRole("button", { name: "C$ value" }));
+      expect(marks()).toBe(3);
+    });
+
+    it("keeps only the side's currency and remembers the choice", async () => {
+      setup([marked]);
+      await userEvent.click(await screen.findByRole("button", { name: "Trades" }));
+      await userEvent.click(screen.getByRole("button", { name: "USD" }));
+      expect(marks()).toBe(1);
+      expect(loadRunPrefs().trades).toBe(true);
+    });
+
+    it("day replay: bars on Combined only", async () => {
+      const day = { ...dayRun, sides: { CAD: side("CAD"), USD: side("USD") }, days: [{ date: "2026-06-02", trades: 2, pnl_cad: "1" }, { date: "2026-06-03", trades: 0, pnl_cad: "0" }] };
+      setup([day]);
+      await userEvent.click(await screen.findByRole("button", { name: "Trades" }));
+      expect(document.querySelectorAll("[data-bar]").length).toBe(1);
+      await userEvent.click(screen.getByRole("button", { name: "CAD" }));
+      expect(document.querySelectorAll("[data-bar]").length).toBe(0);
+      expect(screen.getByRole("button", { name: "Trades" })).toBeInTheDocument();
+    });
+
+    it("day replay without trading days has no switch", async () => {
+      setup([{ ...dayRun, days: [] }]);
+      await screen.findByRole("button", { name: "C$ value" });
+      expect(screen.queryByRole("button", { name: "Trades" })).toBeNull();
+    });
+  });
 
   it("done investment run shows numbers, graph and both tables", async () => {
     setup([invest]);

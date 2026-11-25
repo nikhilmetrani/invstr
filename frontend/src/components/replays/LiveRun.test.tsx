@@ -11,7 +11,7 @@ const base = {
     { date: "2026-06-02", return_pct: "2", value_cad: "51000" },
     { date: "2026-06-03", return_pct: "4.8", value_cad: "52400" },
   ],
-  days: [], trade_marks: [{ date: "2026-06-02", side: "BUY" }],
+  days: [], trade_marks: [{ date: "2026-06-02", side: "BUY", currency: "CAD" }],
   recent_trades: [
     { date: "2026-06-03", side: "SELL", ticker: "SHOP", shares: "10", price: "120.5", currency: "CAD", result_pct: "6.2" },
     { date: "2026-06-02", side: "BUY", ticker: "AAPL", shares: "5.5", price: "190", currency: "USD", result_pct: null },

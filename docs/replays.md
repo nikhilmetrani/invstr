@@ -47,6 +47,10 @@ and **Rules** sit in a panel on the right; fold it with the › button to a thin
 again). The choice is remembered in this browser. On a phone the panel is a collapsed section
 "Measures and settings" after Trades.
 
+The **Trades** switch next to the graph's "% return / C$ value" switch (off by default, remembered in this
+browser) draws a triangle for each buy and sell on investment replays (on the CAD or USD side, only that
+currency's trades), or a bar of trades per day on day replays (Combined only).
+
 ## Returns by currency
 
 The switch **Combined C$ · CAD · USD** at the top right of the run heading picks what the headline

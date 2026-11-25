@@ -21,7 +21,7 @@ function Mode({ mode, onMode, valueLabel }: { mode: "pct" | "cad"; onMode(m: "pc
   );
 }
 
-function Graph({ r, side }: { r: ReplayRow; side: Side }) {
+function Graph({ r, side, trades, onTrades }: { r: ReplayRow; side: Side; trades: boolean; onTrades(on: boolean): void }) {
   const [mode, setMode] = useState<"pct" | "cad">("pct");
   const invest = r.kind === "INVESTING";
   const s = side === "COMBINED" ? null : r.sides?.[side] ?? null;
@@ -47,11 +47,24 @@ function Graph({ r, side }: { r: ReplayRow; side: Side }) {
       lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: pts(r.buy_and_hold.series) });
     }
   }
+  const tradeMarks = invest ? r.trade_marks ?? [] : [];
+  const tradeDays = invest ? [] : r.days.filter((d) => d.trades > 0);
+  const hasTrades = tradeMarks.length > 0 || tradeDays.length > 0;
+  const marks = invest && trades
+    ? tradeMarks.filter((m) => side === "COMBINED" || m.currency === side)
+      .map((m) => ({ x: x(m.date), kind: m.side === "BUY" ? "up" as const : "down" as const }))
+    : undefined;
+  const bars = !invest && trades && side === "COMBINED" ? tradeDays.map((d) => ({ x: x(d.date), n: d.trades })) : undefined;
   const valueFormat = usd ? (v: number) => wholeIn(String(v), "USD") : cadWhole;
   return (
     <>
       <Mode mode={mode} onMode={setMode} valueLabel={usd ? "US$ value" : "C$ value"} />
-      <LineChart lines={lines} xKind="date" zeroLine={mode === "pct"}
+      {hasTrades && (
+        <div className="seg inline" role="group" aria-label="Trade markers" style={{ marginLeft: 8 }}>
+          <button type="button" aria-pressed={trades} className={trades ? "on" : undefined} onClick={() => onTrades(!trades)}>Trades</button>
+        </div>
+      )}
+      <LineChart lines={lines} marks={marks} bars={bars} xKind="date" zeroLine={mode === "pct"}
         yFormat={mode === "pct" ? (v) => pctPoints(String(v)) : valueFormat}
         label={invest ? "Replay and buy-and-hold" : "Replay"} />
     </>
@@ -72,6 +85,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
   const phone = usePhone();
   const listNames = useListNames();
   const togglePanel = () => { const p = { ...prefs, panel: prefs.panel === "open" ? "closed" as const : "open" as const }; setPrefs(p); saveRunPrefs(p); };
+  const chooseTrades = (on: boolean) => { const p = { ...prefs, trades: on }; setPrefs(p); saveRunPrefs(p); };
   const chooseSide = (s: Side) => { const p = { ...prefs, side: s }; setPrefs(p); saveRunPrefs(p); };
   const q = useQuery({
     queryKey: ["replays", "one", id], queryFn: () => getReplay(id), retry: false,
@@ -114,7 +128,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       {hasResult && <RunHeadline replay={r} side={side} />}
       <div className={`run-grid${!phone && prefs.panel === "closed" ? " folded" : ""}`}>
         <div className="run-main">
-          {hasResult && <Graph key={r.id} r={r} side={side} />}
+          {hasResult && <Graph key={r.id} r={r} side={side} trades={prefs.trades} onTrades={chooseTrades} />}
           {hasResult && <ReplayTradesSection replay={r} />}
           {phone && <details className="run-details"><summary>Measures and settings</summary><RunLists replay={r} hasResult={hasResult} /></details>}
         </div>

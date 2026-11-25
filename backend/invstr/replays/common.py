@@ -562,8 +562,8 @@ def phase_of(rep: DayReplay) -> str | None:
 
 def live_details(trades: list[tuple[Trade, Symbol]], *, marks: bool) -> dict:
     """The last fills (newest first; a sell's result % is its price over the position's
-    average cost at the sell, else None) and, for investment replays, every fill's date and
-    side in order."""
+    average cost at the sell, else None) and, for investment replays, every fill's date,
+    side and currency in order."""
     recent = []
     for t, sym in reversed(trades[-RECENT_TRADES:]):
         res = None
@@ -574,8 +574,8 @@ def live_details(trades: list[tuple[Trade, Symbol]], *, marks: bool) -> dict:
                        "currency": sym.currency, "result_pct": res})
     out: dict = {"recent_trades": recent}
     if marks:
-        out["trade_marks"] = [{"date": t.fill_date.isoformat(), "side": t.side}
-                              for t, _ in trades]
+        out["trade_marks"] = [{"date": t.fill_date.isoformat(), "side": t.side, "currency": sym.currency}
+                              for t, sym in trades]
     return out
 
 
