@@ -55,6 +55,12 @@ function Copier() {
   return <><button onClick={() => copy(7)}>go</button>{ui}</>;
 }
 describe("copy toast and fallback", () => {
+  it("shows the error when the request can't be fetched", async () => {
+    vi.mocked(api.getResearchRequest).mockRejectedValue(new Error("Research is for investing accounts"));
+    render(<Copier />);
+    await userEvent.click(screen.getByText("go"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Research is for investing accounts");
+  });
   it("shows a status toast, then fades after 3 s", async () => {
     vi.mocked(api.getResearchRequest).mockResolvedValue({ text: "T" });
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });

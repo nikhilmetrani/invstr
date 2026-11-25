@@ -20,7 +20,13 @@ export default function Drawer({ title, onClose, actions, children }: {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Nested drawers: only the topmost one closes (portals append in mount order).
+      const all = document.querySelectorAll(".drawer");
+      if (all[all.length - 1] !== panel.current) return;
+      closeRef.current();
+    };
     document.addEventListener("keydown", onKey);
     const p = panel.current;
     (p?.querySelector<HTMLElement>(".drawer-body input, .drawer-body select, .drawer-body textarea")

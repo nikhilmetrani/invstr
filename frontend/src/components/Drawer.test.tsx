@@ -24,3 +24,14 @@ describe("Drawer", () => {
     expect(first).not.toHaveBeenCalled();
   });
 });
+
+it("Escape closes only the topmost of nested drawers", async () => {
+  const { default: D } = await import("./Drawer");
+  const { render, screen } = await import("@testing-library/react");
+  const userEvent = (await import("@testing-library/user-event")).default;
+  const a = vi.fn(), b = vi.fn();
+  render(<><D title="Under" onClose={a}><p>a</p></D><D title="Over" onClose={b}><p>b</p></D></>);
+  await userEvent.keyboard("{Escape}");
+  expect(b).toHaveBeenCalledTimes(1); expect(a).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "Over" })).toBeInTheDocument();
+});

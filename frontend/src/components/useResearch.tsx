@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getLatestResearch, type ResearchNote as Note } from "../api";
 import { copyResearchRequest } from "./copyRequest";
@@ -15,18 +15,28 @@ export interface ResearchApi {
 export function useCopyRequest(accountId: number): { copy: (symbolId: number) => void; ui: ReactNode } {
   const [toast, setToast] = useState<number | null>(null);
   const [text, setText] = useState<string | null>(null);
-  const [timer, setTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const copy = (symbolId: number) => {
     void copyResearchRequest(symbolId, accountId).then((r) => {
       if (!r.copied) { setText(r.text); return; }
-      setText(null);
-      if (timer) clearTimeout(timer);
+      setText(null); setFailed(null);
+      if (timer.current) clearTimeout(timer.current);
       setToast(symbolId);
-      setTimer(setTimeout(() => setToast(null), 3000));
-    }).catch(() => { setText(null); setToast(null); });
+      timer.current = setTimeout(() => setToast(null), 3000);
+    }).catch((e) => {
+      setText(null); setToast(null);
+      setFailed(e instanceof Error ? e.message : "Could not copy the research request");
+    });
   };
   const ui = (
     <>
+      {failed != null && (
+        <div className="toast wide" role="alert">
+          {failed} <button type="button" className="link" onClick={() => setFailed(null)}>Close</button>
+        </div>
+      )}
       {toast != null && <div className="toast" role="status">Copied. Paste it into Claude Desktop.</div>}
       {text != null && (
         <div className="toast wide">
