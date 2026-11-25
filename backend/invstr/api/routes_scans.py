@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 
+BUSY_MESSAGE = "The app is catching up and will scan as soon as it's free."
+
 
 def _live_account(s, account_id: int) -> None:
     try:
@@ -63,8 +65,8 @@ def retry_scan(request: Request, s: SessionDep):
     if not missing:
         raise HTTPException(422, "no market that needs a scan is open right now")
     if not DAY_LOCK.acquire():
-        raise HTTPException(409, "the day-trading loop is processing a minute, "
-                                 "try again shortly")
+        # The loop scans missing markets by itself once it's free; nothing to start.
+        return {"busy": True, "message": BUSY_MESSAGE}
     state = request.app.state
 
     def work() -> None:

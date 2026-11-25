@@ -224,3 +224,29 @@ def test_day_account_holder_links_to_the_day_page():
     h = next(i for i in build(runs, holders=holders) if i["key"].startswith("history"))
     assert [(a["label"], a["to"]) for a in h["actions"]] == [
         ("Open SHOP in TFSA", "/a/1#holding-7"), ("Open SHOP in Scalp", "/day/2")]
+
+
+def test_items_carry_when_they_happened():
+    [missed] = build(since=date(2026, 11, 13), latest=LATEST)
+    assert missed["at"] is None and missed["day"] == "2026-11-20"
+    gap = build([run(date(2026, 11, 13))], since=date(2026, 11, 13))
+    assert gap[0]["day"] == "2026-11-16" and gap[0]["at"] is None  # first day of the range
+
+    failed = run(THU, "FAILED", message="boom")
+    failed.finished_at = datetime(2026, 11, 20, 21, 5)
+    [n] = [i for i in build([run(MON), run(TUE), run(WED), failed, run(FRI)], since=MON)
+           if i["key"].startswith("failed:")]
+    assert n["at"] == "2026-11-20T21:05:00+00:00" and n["day"] is None
+    unfinished = run(THU, "FAILED")  # no finished_at: the start time
+    [n] = [i for i in build([run(MON), run(TUE), run(WED), unfinished, run(FRI)], since=MON)
+           if i["key"].startswith("failed:")]
+    assert n["at"] == "2026-11-20T00:00:00+00:00"
+
+
+def test_missing_and_late_items_use_their_runs_time():
+    partial = run(FRI, "PARTIAL", missing=["ABC"], late=True)
+    partial.finished_at = datetime(2026, 11, 21, 3, 30)
+    items = build([run(MON), run(TUE), run(WED), run(THU), partial], since=MON)
+    by = {i["key"].split(":")[0]: i for i in items}
+    assert by["missing"]["at"] == "2026-11-21T03:30:00+00:00"
+    assert by["late"]["at"] == "2026-11-21T03:30:00+00:00"

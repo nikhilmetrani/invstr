@@ -6,7 +6,7 @@ by itself. Each item has a key built from its content, so a changed problem is a
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -35,9 +35,20 @@ def _span(first: date, last: date) -> str:
     return f"{_day(first)}–{_day(last)}"
 
 
-def _item(key, tone, title, detail, actions=(), tickers=()) -> dict:
+def _iso(ts: datetime | None) -> str | None:
+    """A stored naive-UTC timestamp as ISO UTC, or None."""
+    return None if ts is None else ts.replace(tzinfo=UTC).isoformat()
+
+
+def _run_at(r: Run | None) -> str | None:
+    return None if r is None else _iso(r.finished_at or r.started_at)
+
+
+def _item(key, tone, title, detail, actions=(), tickers=(), *, at=None, day=None) -> dict:
+    """`at`: when it happened (ISO UTC) or None; `day`: the day it is about (YYYY-MM-DD)
+    when there is no time of day, else None."""
     return {"key": key, "tone": tone, "title": title, "detail": detail,
-            "tickers": list(tickers), "actions": list(actions)}
+            "tickers": list(tickers), "actions": list(actions), "at": at, "day": day}
 
 
 def _run_action(label: str) -> dict:
@@ -65,7 +76,8 @@ def _missed(window, runs, latest, since, retriable, running) -> list[tuple[date,
             f"missed:{first.isoformat()}:{last.isoformat()}", "bad",
             f"Prices weren't updated for {_span(first, last)}",
             f"{days} skipped while the app was off. Signals and stops for "
-            f"{'that day' if n == 1 else 'those days'} haven't run.", actions)))
+            f"{'that day' if n == 1 else 'those days'} haven't run.", actions,
+            day=first.isoformat())))
     return out
 
 
@@ -93,7 +105,7 @@ def _late(window, runs) -> list[tuple[date, dict]]:
         title = (f"{_day(first)} was processed late" if first == last
                  else f"{_span(first, last)} were processed late")
         out.append((last, _item(f"late:{first.isoformat()}:{last.isoformat()}", "info",
-                                title, "Nothing to do.")))
+                                title, "Nothing to do.", at=_run_at(runs[last]))))
     return out
 
 
@@ -117,7 +129,8 @@ def _stuck(window, runs) -> list[tuple[date, dict]]:
                 f"stuck:{ticker}:{streak[-1].isoformat()}", "warn",
                 f"{ticker} has had no price for {len(streak)} days",
                 "It may be delisted or renamed.",
-                [{"kind": "link", "label": "Open watchlists", "to": "/watchlists"}])))
+                [{"kind": "link", "label": "Open watchlists", "to": "/watchlists"}],
+                at=_run_at(runs[attempted[0]]))))
     return out
 
 
@@ -129,10 +142,11 @@ def _scan_item(failures: list[dict], today: date | None) -> dict | None:
     markets = sorted(f["market"] for f in failures)
     reasons = list(dict.fromkeys(f["reason"] for f in failures))
     actions = [{"kind": "scan", "label": "Try again"}] if any(f["open"] for f in failures) else []
+    at = max((f["at"] for f in failures if f.get("at")), default=None)  # the DATA event's time
     return _item(f"scan:{today.isoformat()}:{','.join(markets)}", "warn",
                  "Morning scan didn't run today",
                  f"{'; '.join(reasons)}. Accounts that use the scan buy from their "
-                 "watchlists only today.", actions)
+                 "watchlists only today.", actions, at=at, day=None if at else today.isoformat())
 
 
 def build_notifications(runs: dict[date, Run], latest: date | None, since: date | None, *,
@@ -161,7 +175,7 @@ def build_notifications(runs: dict[date, Run], latest: date | None, since: date 
             found.append((d, _item(
                 f"failed:{iso}", "bad", f"Couldn't update prices for {_day(d)}",
                 r.message or "The price update stopped with an error.",
-                [_run_action("Retry now")] if d in retriable else [])))
+                [_run_action("Retry now")] if d in retriable else [], at=_run_at(r))))
             continue
         missing = sorted(set(r.missing_symbols or []))
         if missing:
@@ -170,13 +184,13 @@ def build_notifications(runs: dict[date, Run], latest: date | None, since: date 
                 f"missing:{iso}:{','.join(missing)}", "warn", _missing_title(missing, d),
                 "Those stocks weren't checked for signals or stops that day."
                 + (" It retries on its own." if retry else ""),
-                [_run_action("Retry now")] if retry else [], missing)))
+                [_run_action("Retry now")] if retry else [], missing, at=_run_at(r))))
         fx_date, changed = run_issues(r.message)
         if fx_date is not None:
             found.append((d, _item(
                 f"fx:{iso}", "warn", f"The USD/CAD rate is from {_day(fx_date)}",
                 "Trades that day used that rate.",
-                [_run_action("Retry now")] if d in retriable else [])))
+                [_run_action("Retry now")] if d in retriable else [], at=_run_at(r))))
         for ticker in changed:
             links = [{"kind": "link", "label": f"Open {ticker} in {name}",
                       "to": (f"/a/{account_id}#holding-{symbol_id}" if kind == "INVESTING"
@@ -186,7 +200,7 @@ def build_notifications(runs: dict[date, Run], latest: date | None, since: date 
             found.append((d, _item(
                 f"history:{iso}:{ticker}", "warn", f"{ticker}'s price history changed",
                 f"Past prices were revised (often a split). Check that your {ticker} "
-                "shares and stop still look right.", links)))
+                "shares and stop still look right.", links, at=_run_at(r))))
     found.sort(key=lambda x: (_TONE_ORDER[x[1]["tone"]], -x[0].toordinal()))
     items = [item for _, item in found]
     if scan:

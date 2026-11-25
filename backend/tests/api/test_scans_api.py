@@ -114,8 +114,13 @@ def test_waiting_before_the_scan_then_not_run_after_1030(client):
     set_now(client, at(MON, 10, 29))
     assert get(client)["state"] == "WAITING"
     set_now(client, at(MON, 10, 30))
-    out = get(client)
+    out = get(client)  # the market is still open: the app can still scan
+    assert out["state"] == "LATE" and out["failed"] == [] and out["late"] == ["US", "CA"]
+    assert out["pending"] == ["US", "CA"]
+    set_now(client, at(MON, 16, 0))
+    out = get(client)  # the market has closed without a scan
     assert out["state"] == "NOT_RUN" and out["failed"][0]["reason"].startswith("It hadn't run")
+    assert out["failed"][0]["open"] is False and out["late"] == []
     assert get(client, date=FRI.isoformat())["state"] == "NOT_RUN"
 
 
@@ -145,6 +150,10 @@ def test_pending_lists_open_markets_not_yet_scanned_and_not_failed(client):
     out = get(client)
     assert out["state"] == "RAN" and out["failed"] == [] and out["pending"] == ["CA"]
     set_now(client, at(MON, 10, 30))
+    out = get(client)
+    assert out["state"] == "RAN" and out["failed"] == [] and out["pending"] == ["CA"]
+    assert out["late"] == ["CA"]
+    set_now(client, at(MON, 16, 0))
     out = get(client)
     assert out["pending"] == [] and [f["market"] for f in out["failed"]] == ["CA"]
 
@@ -253,7 +262,9 @@ def test_retry_busy_when_day_lock_held(client):
         r = client.post("/api/scans/retry")
     finally:
         DAY_LOCK.release()
-    assert r.status_code == 409
+    assert r.status_code == 202
+    assert r.json() == {"busy": True, "message": "The app is catching up and will scan as "
+                                                  "soon as it's free."}
     with db(client) as s:
         assert s.scalar(select(DayScan.id)) is None
 
@@ -313,11 +324,22 @@ def test_notification_has_no_action_after_the_close(client):
     assert n["actions"] == []
 
 
-def test_notification_for_a_scan_that_never_ran(client):
+def test_notification_for_a_scan_that_never_ran_waits_for_the_close(client):
     assert scan_notices(client, at(MON, 10, 29)) == []
-    [n] = scan_notices(client, at(MON, 10, 30))
+    assert scan_notices(client, at(MON, 10, 30)) == []  # late, but the app can still scan
+    assert scan_notices(client, at(MON, 15, 59)) == []
+    [n] = scan_notices(client, at(MON, 16, 0))
     assert n["key"] == "scan:2026-11-23:CA,US"
     assert n["detail"].startswith("It hadn't run by 10:30")
+    assert n["actions"] == [] and n["at"] is None and n["day"] == "2026-11-23"
+
+
+def test_a_failed_scan_notification_carries_its_event_time(client):
+    with db(client) as s:
+        event(s, MON, 9, 45, "DATA", unavailable_text("US", "no data"))
+        s.commit()
+    [n] = scan_notices(client, at(MON, 10, 0))
+    assert n["at"] == "2026-11-23T14:45:00+00:00" and n["day"] is None
 
 
 def test_no_notification_when_the_scan_ran_or_is_not_needed(client):

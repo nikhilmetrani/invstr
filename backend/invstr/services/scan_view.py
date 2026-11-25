@@ -58,21 +58,36 @@ def _events(s: Session, day: date, kind: str) -> list[DayEvent]:
         .order_by(DayEvent.ts, DayEvent.id)))
 
 
-def _failed_reasons(s: Session, day: date, markets: list[str]) -> dict[str, str]:
-    """Market -> the reason in its latest 'unavailable' DATA event of `day`."""
-    out: dict[str, str] = {}
+def _failed_events(s: Session, day: date, markets: list[str]) -> dict[str, tuple[str, datetime]]:
+    """Market -> (reason, time) of its latest 'unavailable' DATA event of `day`."""
+    out: dict[str, tuple[str, datetime]] = {}
     for ev in _events(s, day, "DATA"):
         for m in markets:
             prefix = unavailable_prefix(m)
             if ev.text.startswith(prefix):
-                out[m] = ev.text[len(prefix):].removesuffix(UNAVAILABLE_TAIL)
+                out[m] = (ev.text[len(prefix):].removesuffix(UNAVAILABLE_TAIL), ev.ts)
     return out
+
+
+def _failed_reasons(s: Session, day: date, markets: list[str]) -> dict[str, str]:
+    """Market -> the reason in its latest 'unavailable' DATA event of `day`."""
+    return {m: r for m, (r, _) in _failed_events(s, day, markets).items()}
 
 
 def _past_deadline(day: date, now: datetime) -> bool:
     """Whether 10:30 Toronto of `day` has passed at `now` (aware)."""
     local = now.astimezone(TORONTO)
     return day < local.date() or (day == local.date() and local.time() >= NOT_RUN_AFTER)
+
+
+def _is_late(market: str, day: date, now: datetime) -> bool:
+    """Past the 10:30 deadline while the market's session is still on: the app can still scan."""
+    return _past_deadline(day, now) and _session_on(market, day, now)
+
+
+def _not_run(market: str, day: date, now: datetime) -> bool:
+    """Past the deadline and the session is over: the scan can no longer happen today."""
+    return _past_deadline(day, now) and not _session_on(market, day, now)
 
 
 def _daily_run_done(s: Session, day: date) -> bool:
@@ -134,7 +149,7 @@ def _picks(s: Session, acc: Account, day: date, markets: list[str]) -> tuple[lis
 def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = False) -> dict:
     out = {"retrying": retrying, "date": day.isoformat(), "state": "OFF", "scanned_at": None, "sources": [],
            "markets": list(acc.scan_markets), "top_n": acc.scan_top_n, "failed": [],
-           "pending": [], "picks": [], "buy_signals": 0}
+           "pending": [], "late": [], "picks": [], "buy_signals": 0}
     if not acc.scan_on:
         return out
     if acc.id not in {a.id for a in scanning_accounts(s)}:
@@ -149,21 +164,23 @@ def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = F
     with_rows = {p["market"] for p in picks}
     reasons = _failed_reasons(s, day, markets)
     missing = [m for m in markets if m not in with_rows]
-    late = _past_deadline(day, now)
     failed = [{"market": m, "reason": reasons[m], "open": _session_on(m, day, now)}
               for m in missing if m in reasons]
-    failed += [{"market": m, "reason": NOT_RUN_REASON, "open": _session_on(m, day, now)}
-               for m in missing if m not in reasons and late]
+    failed += [{"market": m, "reason": NOT_RUN_REASON, "open": False}
+               for m in missing if m not in reasons and _not_run(m, day, now)]
     failed_markets = {f["market"] for f in failed}
+    late = [m for m in missing if m not in failed_markets and _is_late(m, day, now)]
     scans = _events(s, day, "SCAN")
     out.update(pending=[m for m in missing if m not in failed_markets], picks=picks, sources=sources, failed=failed,
-               buy_signals=sum(p["today"] == "BUY" for p in picks))
+               late=late, buy_signals=sum(p["today"] == "BUY" for p in picks))
     if scans:
         out["scanned_at"] = scans[-1].ts.replace(tzinfo=UTC).isoformat()
     if with_rows:
         out["state"] = "RAN"
     elif failed:
         out["state"] = "FAILED" if any(m in reasons for m in missing) else "NOT_RUN"
+    elif late:
+        out["state"] = "LATE"
     else:
         out["state"] = "WAITING"
     return out
@@ -176,21 +193,26 @@ def account_scan(s: Session, account_id: int, day: date, now: datetime,
 
 
 def failed_markets_today(s: Session, now: datetime) -> list[dict]:
-    """Needed markets with no picks today that failed or weren't run by 10:30:
-    `[{market, reason, open}]` (`open`: the market's session is on right now). `now` is aware."""
+    """Needed markets with no picks today that failed, or weren't run and the session is over:
+    `[{market, reason, open, at}]` (`open`: the session is on right now; `at`: the failure's
+    time, ISO UTC, or None for a scan that never ran). A market past 10:30 whose session is
+    still on and has no failure is only late, not listed. `now` is aware."""
     day = now.astimezone(TORONTO).date()
     markets = needed_markets(s, day)
     if not markets:
         return []
     have = set(s.scalars(select(DayScan.market).where(DayScan.date == day).distinct()))
-    reasons = _failed_reasons(s, day, markets)
-    late = _past_deadline(day, now)
+    events = _failed_events(s, day, markets)
     out = []
     for m in markets:
-        if m in have or (m not in reasons and not late):
+        if m in have:
             continue
-        out.append({"market": m, "reason": reasons.get(m, NOT_RUN_REASON),
-                    "open": _session_on(m, day, now)})
+        if m in events:
+            reason, ts = events[m]
+            out.append({"market": m, "reason": reason, "open": _session_on(m, day, now),
+                        "at": ts.replace(tzinfo=UTC).isoformat()})
+        elif _not_run(m, day, now):
+            out.append({"market": m, "reason": NOT_RUN_REASON, "open": False, "at": None})
     return out
 
 
