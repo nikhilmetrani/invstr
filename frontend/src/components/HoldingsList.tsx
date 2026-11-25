@@ -3,6 +3,8 @@ import ByClaude from "./ByClaude";
 import Icon from "./Icon";
 import type { Currency, PositionView, SellCheck } from "../api";
 import { price, qty } from "../format";
+import ResearchBadge, { CopyRequestLink } from "./ResearchBadge";
+import type { ResearchApi } from "./useResearch";
 
 const money = (v: string, c: Currency) => {
   const p = price(v.replace("-", ""));
@@ -26,10 +28,12 @@ export function sellCheckLines(p: PositionView): string[] {
   return lines;
 }
 
-export default function HoldingsList({ positions, selectedId, planSymbolIds = [], onSell, onPlan, onSaveStop }: {
+export default function HoldingsList({ positions, selectedId, planSymbolIds = [], research, onSell, onPlan, onSaveStop }: {
   positions: PositionView[]; selectedId: number | null;
   /** Stocks that have a holding plan. */
   planSymbolIds?: number[];
+  /** Research notes by stock; omitted = no research UI. */
+  research?: ResearchApi;
   onPlan: (p: PositionView) => void;
   onSell: (p: PositionView) => void;
   onSaveStop: (p: PositionView, stop: string | null) => Promise<unknown>;
@@ -71,6 +75,9 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
                 {pnl != null && <span className={`s ${Number(pnl) < 0 ? "dn" : "up"}`}>{signed(pnl, p.currency)}</span>}
               </span>
             </button>
+            {research && (research.latest[p.symbol_id]
+              ? <ResearchBadge note={research.latest[p.symbol_id]} onOpen={() => research.open(p.symbol_id, p.ticker)} />
+              : <CopyRequestLink ticker={p.ticker} onCopy={() => research.copy(p.symbol_id)} />)}
             <button type="button" className="kebab" aria-label={`Menu for ${p.ticker}`} aria-haspopup="menu"
               aria-expanded={menu === p.id} onClick={() => setMenu(menu === p.id ? null : p.id)}>⋯</button>
             {menu === p.id && (

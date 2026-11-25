@@ -3,6 +3,8 @@ import Icon from "./Icon";
 import { qty } from "../format";
 import { INDICATOR_LABELS } from "../strategyText";
 import type { Indicator } from "../api";
+import ResearchBadge from "./ResearchBadge";
+import type { ResearchApi } from "./useResearch";
 
 const label = (l: string) => INDICATOR_LABELS[l.toLowerCase() as Indicator] ?? l;
 
@@ -15,8 +17,9 @@ function detail(s: SignalRow): string {
   return parts.join(" · ");
 }
 
-export default function SignalList({ signals, selectedId, onOpen, onSkip, busy }: {
+export default function SignalList({ signals, selectedId, onOpen, onSkip, busy, research }: {
   signals: SignalRow[]; selectedId: number | null; busy: boolean;
+  research?: ResearchApi;
   onOpen: (s: SignalRow) => void; onSkip: (s: SignalRow) => void;
 }) {
   if (signals.length === 0) return <p className="muted small">No signals today. They appear after each daily price update.</p>;
@@ -28,6 +31,9 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy }
             <span><span className="t">{s.ticker}</span><span className="s">{detail(s)}</span></span>
             <span className={s.side === "BUY" ? "pill" : "pill o"}><Icon name={s.side === "BUY" ? "buy" : "sell"} />{s.side === "BUY" ? "Buy" : "Sell"}</span>
           </button>
+          {research?.latest[s.symbol_id] && (
+            <ResearchBadge note={research.latest[s.symbol_id]} onOpen={() => research.open(s.symbol_id, s.ticker)} />
+          )}
           <button type="button" className="link small" aria-label={`Skip ${s.ticker}`} disabled={busy}
             onClick={() => onSkip(s)}><Icon name="skip" />Skip</button>
         </div>

@@ -11,6 +11,7 @@ import OrderTicket, { type TicketSymbol } from "../components/OrderTicket";
 import ValueChart from "../components/ValueChart";
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
+import { useResearch } from "../components/useResearch";
 import AccountPanel from "../components/AccountPanel";
 import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
@@ -110,6 +111,11 @@ export default function Home() {
     },
   });
 
+  const investing = (accounts.data?.find((x) => x.id === accountId)?.kind ?? "INVESTING") === "INVESTING";
+  const holdResearch = useResearch(accountId, investing ? (dash.data?.positions ?? []).map((p) => p.symbol_id) : []);
+  const sigResearch = useResearch(accountId,
+    investing ? [...(dash.data?.buy_signals ?? []), ...(dash.data?.sell_signals ?? [])].map((s) => s.symbol_id) : []);
+
   if (!Number.isInteger(accountId)) return <Shell><p className="error" role="alert">Unknown account.</p></Shell>;
   if (dash.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
   if (dash.isError) return <Shell><p className="error" role="alert">Could not load the account: {dash.error.message}</p></Shell>;
@@ -203,7 +209,7 @@ export default function Home() {
           {a.auto_trade && (
             <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>
           )}
-          <SignalList signals={signals} selectedId={selectedSignal} busy={skip.isPending}
+          <SignalList research={investing ? sigResearch.api : undefined} signals={signals} selectedId={selectedSignal} busy={skip.isPending}
             onSkip={(s) => skip.mutate(s.id)}
             onOpen={(s) => setTicket({
               symbol: { id: s.symbol_id, ticker: s.ticker, currency: s.currency, exchange: s.exchange, last_close: s.close },
@@ -220,7 +226,7 @@ export default function Home() {
           <PlanCard accountId={accountId} items={d.plan_attention} usdCad={a.usd_cad}
             onBuy={buyPlanStep} onSell={sellPlanStock} />
           <h4>Holdings</h4>
-          <HoldingsList positions={d.positions} selectedId={selectedPosition} planSymbolIds={d.plan_symbol_ids}
+          <HoldingsList research={investing ? holdResearch.api : undefined} positions={d.positions} selectedId={selectedPosition} planSymbolIds={d.plan_symbol_ids}
             onPlan={(p) => setPlanFor({ symbolId: p.symbol_id, ticker: p.ticker })}
             onSaveStop={(p, price) => stop.mutateAsync({ id: p.id, price })}
             onSell={(p) => setTicket({
@@ -238,6 +244,8 @@ export default function Home() {
           signalId={ticket.signalId} positionId={ticket.positionId}
           initialShares={ticket.initialShares} initialStop={ticket.initialStop} planStepId={ticket.planStepId} onDone={done} onClose={() => setTicket(null)} />
       )}
+      {holdResearch.ui}
+      {sigResearch.ui}
       {settingsOpen && (
         <Drawer title={`${me?.name ?? "Account"} settings`} onClose={() => setSettingsOpen(false)}>
           <AccountPanel id={accountId} name={me?.name ?? "Account"} kind={me?.kind ?? "INVESTING"}

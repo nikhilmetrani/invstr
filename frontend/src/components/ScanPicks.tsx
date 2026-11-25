@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { getScan, type ScanPick, type ScanToday } from "../api";
 import Drawer from "./Drawer";
+import ResearchBadge, { CopyRequestLink } from "./ResearchBadge";
+import { useResearch } from "./useResearch";
 
 export const marketName = (m: string) => (m === "CA" ? "Canada" : m);
 
@@ -40,9 +42,11 @@ const rel = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)}×`);
 export default function ScanPicks({ accountId, date, onClose }: { accountId: number; date?: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ["scan", accountId, date ?? "today"], queryFn: () => getScan(accountId, date) });
   const d = q.data;
+  const research = useResearch(accountId, d ? d.picks.map((p) => p.symbol_id) : []);
   const title = d ? `${date ? "Picks" : "Today's picks"} · ${dayMonth(d.date)}` : "Today's picks";
   const markets = d ? d.markets.filter((m) => d.picks.some((p) => p.market === m)) : [];
   return (
+    <>
     <Drawer title={title} onClose={onClose}>
       {q.isPending && <p className="muted">Loading…</p>}
       {q.isError && <p className="error small" role="alert">Could not load the picks: {q.error.message}</p>}
@@ -66,7 +70,10 @@ export default function ScanPicks({ accountId, date, onClose }: { accountId: num
                   <tbody>
                     {rows.map((p) => (
                       <tr key={p.symbol_id}>
-                        <td>{p.rank}</td><td><b>{p.ticker}</b></td>
+                        <td>{p.rank}</td><td><b>{p.ticker}</b>{" "}
+                          {research.api.latest[p.symbol_id]
+                            ? <ResearchBadge note={research.api.latest[p.symbol_id]} onOpen={() => research.api.open(p.symbol_id, p.ticker)} />
+                            : <CopyRequestLink ticker={p.ticker} onCopy={() => research.api.copy(p.symbol_id)} />}</td>
                         <td className="num">{gap(p.gap_pct)}</td><td className="num">{rel(p.rel_volume)}</td>
                         <td><span className={tagClass(p)}>{todayLabel(p)}</span></td>
                       </tr>
@@ -79,5 +86,7 @@ export default function ScanPicks({ accountId, date, onClose }: { accountId: num
         </>
       )}
     </Drawer>
+      {research.ui}
+    </>
   );
 }

@@ -3,9 +3,11 @@ import Icon from "./Icon";
 import Drawer from "./Drawer";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-  getAccountSettings, placeOrder, previewOrder,
+  getAccountSettings, getLatestResearch, placeOrder, previewOrder,
   type Currency, type OrderRequest, type OrderSide, type OrderType, type PreviewHolding, type Tif,
 } from "../api";
+import ResearchBadge from "./ResearchBadge";
+import { useResearch } from "./useResearch";
 import { isQty, money, price, qty } from "../format";
 
 export interface TicketSymbol {
@@ -65,6 +67,11 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const [error, setError] = useState<string | null>(null);
 
   const settings = useQuery({ queryKey: ["account-settings", accountId], queryFn: () => getAccountSettings(accountId) });
+
+  const rq = useQuery({ queryKey: ["research-latest", [symbol.id]], queryFn: () => getLatestResearch([symbol.id]), retry: false });
+  const researchNote = rq.data?.[String(symbol.id)];
+  const research = useResearch(accountId, []);
+  const firstSentence = (t: string) => /^.*?[.!?](?=\s|$)/s.exec(t.trim())?.[0] ?? t.trim();
 
   const [holdings, setHoldings] = useState<PreviewHolding[]>([]);
   const selected = side === "SELL"
@@ -163,11 +170,19 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   );
 
   return (
+    <>
     <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`} onClose={onClose} actions={actions}>
       <div className="ticket">
         <div className="tk-s">{symbol.exchange}{lastLine}</div>
         {error && <div className="tk-warn" role="alert">{error}</div>}
         {note && <div className="note">{note}</div>}
+        {researchNote && (
+          <div className="research-box">
+            <ResearchBadge note={researchNote} onOpen={() => research.api.open(symbol.id, symbol.ticker)} />
+            <span className="research-first">{firstSentence(researchNote.summary)}</span>
+            <button type="button" className="link small" onClick={() => research.api.open(symbol.id, symbol.ticker)}>Read note</button>
+          </div>
+        )}
         <Seg label="Side" value={side} onChange={(v) => switchSide(v)}
           options={[{ value: "BUY", text: "Buy" }, { value: "SELL", text: "Sell", disabled: !canSell }]} />
         <Seg label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
@@ -253,5 +268,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
         )}
       </div>
     </Drawer>
+      {research.ui}
+    </>
   );
 }

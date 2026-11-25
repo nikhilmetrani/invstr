@@ -645,3 +645,17 @@ export interface ScanHistoryRow {
 }
 export const getScans = (a: number) => request<ScanHistoryRow[]>(`${acct(a)}/scans`);
 export const retryScan = () => post("/api/scans/retry");
+
+// --- research notes (written by Claude Desktop) ---
+export type Stance = "BULLISH" | "NEUTRAL" | "BEARISH";
+export interface ResearchNote {
+  id: number; symbol_id: number; ticker: string; created_at: string; stance: Stance; summary: string;
+  key_dates: { date: string; text: string }[]; risks: string[]; sources: { title: string; url: string }[];
+  context: string; created_by: string | null; reason: string | null;
+}
+export const getLatestResearch = (symbolIds: number[]) =>
+  request<Record<string, ResearchNote>>(`/api/research/latest?symbol_ids=${symbolIds.join(",")}`);
+export const getSymbolResearch = (symbolId: number) => request<ResearchNote[]>(`/api/symbols/${symbolId}/research`);
+export const deleteResearch = (id: number) => request<void>(`/api/research/${id}`, { method: "DELETE" });
+export const getResearchRequest = (symbolId: number, accountId: number) =>
+  request<{ text: string }>(`/api/research/request?symbol_id=${symbolId}&account_id=${accountId}`);
