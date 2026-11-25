@@ -339,8 +339,8 @@ def register_read_tools(server: MCPServer, state) -> None:
 
     @server.tool(annotations=READ_ONLY)
     def get_status() -> dict:
-        """The data gateway, the latest daily run (and whether one is running now) and any
-        run problems."""
+        """The data gateway, the latest daily run (and whether one is running now) and its
+        notifications (problems with the daily runs, with what to do about each)."""
         return run(lambda s: status_view(state, s))
 
     @server.tool(annotations=READ_ONLY)

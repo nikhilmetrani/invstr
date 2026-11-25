@@ -149,7 +149,7 @@ def test_get_stock_defaults_to_60_sessions_and_caps_at_400(server):
 def test_get_status(server):
     err, out = call(server, "get_status")
     assert not err
-    assert out["running"] is False and "problems" in out and "last_run" in out
+    assert out["running"] is False and "notifications" in out and "last_run" in out
 
 
 @pytest.mark.parametrize("name,args", [("get_trades", {"account_id": 99}),

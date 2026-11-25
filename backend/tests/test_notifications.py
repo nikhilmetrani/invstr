@@ -157,6 +157,12 @@ def test_late_run_info():
     assert [i["key"] for i in build(runs)] == ["failed:2026-11-20"]
 
 
+def test_failed_run_without_message_has_a_fallback_detail():
+    runs = [run(d) for d in (MON, TUE, WED, THU)] + [run(FRI, "FAILED")]
+    [n] = build(runs)
+    assert n["detail"] == "The price update stopped with an error."
+
+
 def test_order():
     runs = [run(MON, late=True), run(TUE, "PARTIAL", missing=["A"]), run(WED, late=True),
             run(THU, "PARTIAL", missing=["B"]), run(FRI, "FAILED", message="x")]

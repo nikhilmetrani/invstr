@@ -243,7 +243,9 @@ def test_dashboard_fresh_db(client):
     assert a["auto_trade"] is False
     assert d["last_run"] is None
     # The starting deposit is dated Friday's session (M8), which the first catch-up runs.
-    assert d["problems"] == ["missed: 2026-11-20 not processed yet"]
+    assert "problems" not in d
+    assert [n["key"] for n in client.get("/api/status").json()["notifications"]] == [
+        "missed:2026-11-20:2026-11-20"]
     assert d["buy_signals"] == d["sell_signals"] == d["positions"] == []
     assert d["pending_orders"] == [] and d["recent_closed"] == []
     assert d["gateway"] is None  # not checked yet; the dashboard never pings
@@ -649,7 +651,8 @@ def test_full_flow_run_then_buy_signal(tmp_path):
         c.app.state.run_thread.join(timeout=60)
         d = c.get(f"{A}/dashboard").json()
         assert d["last_run"]["status"] == "OK" and d["last_run"]["market_date"] == D_LAST.isoformat()
-        assert d["last_run"]["sources"] and d["problems"] == []
+        assert d["last_run"]["sources"]
+        assert c.get("/api/status").json()["notifications"] == []
         assert len(d["buy_signals"]) == 1
         sig = d["buy_signals"][0]
         assert sig["ticker"] == "AAA" and sig["fundable"] is True and sig["side"] == "BUY"
@@ -806,30 +809,32 @@ def test_runs_409_when_locked(client):
         daily_run.RUN_LOCK.release()
 
 
-def test_runs_list_and_problems_use_latest_attempt_per_day(client):
+def test_runs_list_and_notifications_use_latest_attempt_per_day(client):
     with db(client) as s:
         t = datetime(2026, 11, 20, 22, 0)
         s.add(Run(market_date=FRI, started_at=t, status="FAILED", message="boom"))
         s.commit()
     d = client.get("/api/accounts/1/dashboard").json()
     assert d["last_run"]["status"] == "FAILED" and d["last_run"]["started_at"].endswith("Z")
-    assert len(d["problems"]) == 1 and "boom" in d["problems"][0]
+    [n] = client.get("/api/status").json()["notifications"]
+    assert n["key"] == "failed:2026-11-20" and n["detail"] == "boom"
     with db(client) as s:
         s.add(Run(market_date=FRI, started_at=t, status="OK"))
         s.commit()
     d = client.get("/api/accounts/1/dashboard").json()
-    assert d["last_run"]["status"] == "OK" and d["problems"] == []
+    assert d["last_run"]["status"] == "OK"
+    assert client.get("/api/status").json()["notifications"] == []
     runs = client.get("/api/runs?limit=1").json()
     assert len(runs) == 1 and runs[0]["status"] == "OK"
 
 
-def test_runs_partial_reported_as_problem(client):
+def test_runs_partial_reported_as_notification(client):
     with db(client) as s:
         s.add(Run(market_date=FRI, started_at=datetime(2026, 11, 20, 22), status="PARTIAL",
                   message="stale FX rate from 2026-11-18"))
         s.commit()
-    p = client.get("/api/accounts/1/dashboard").json()["problems"]
-    assert len(p) == 1 and "stale FX" in p[0]
+    [n] = client.get("/api/status").json()["notifications"]
+    assert n["key"] == "fx:2026-11-20" and "18 Nov" in n["title"]
 
 
 def test_start_jobs_false_starts_no_scheduler(tmp_path):
@@ -859,25 +864,22 @@ def test_no_static_dir_means_plain_404(client):
     assert client.get("/").status_code == 404
 
 
-def test_problems_report_missed_days_after_app_start(client):
+def test_notifications_report_missed_days_after_app_start(client):
     with db(client) as s:
-        c = s.scalar(select(CashEntry))
-        c.date = date(2026, 11, 16)  # app started Monday; Mon-Fri never processed
-        s.commit()
-    p = client.get("/api/accounts/1/dashboard").json()["problems"]
-    assert p == [f"missed: 2026-11-{d} not processed yet" for d in (16, 17, 18, 19, 20)]
-    with db(client) as s:
+        # the app started Monday 16 Nov: that day ran, Tue-Fri never did
         s.add(Run(market_date=date(2026, 11, 16), started_at=datetime(2026, 11, 17), status="OK"))
         s.commit()
-    assert "missed: 2026-11-16 not processed yet" not in client.get(
-        "/api/accounts/1/dashboard").json()["problems"]
+    [n] = client.get("/api/status").json()["notifications"]
+    assert n["key"] == "missed:2026-11-17:2026-11-20"
+    assert n["title"] == "Prices weren't updated for 17–20 Nov"
 
 
-def test_problems_report_late_catch_up(client):
+def test_notifications_report_late_catch_up(client):
     with db(client) as s:
         s.add(Run(market_date=FRI, started_at=datetime(2026, 11, 21), status="OK", late=True))
         s.commit()
-    assert client.get("/api/accounts/1/dashboard").json()["problems"] == ["caught up late: 2026-11-20"]
+    assert [n["key"] for n in client.get("/api/status").json()["notifications"]] == [
+        "late:2026-11-20"]
 
 
 def test_ibkr_client_ids_are_distinct(tmp_path, monkeypatch):
@@ -1216,12 +1218,13 @@ def test_dashboard_change_pct_matches_accounts_list(tmp_path):  # Minor 3
         assert header == listed == "1.00"  # 1000 on 100000
 
 
-def test_status_reports_gateway_last_run_and_problems(client):
+def test_status_reports_gateway_last_run_and_notifications(client):
     st = client.get("/api/status").json()
     assert st["ibkr_enabled"] is True
     assert st["gateway"] is None  # not checked yet; status never pings
     assert st["last_run"] is None and st["running"] is False
-    assert st["problems"] == ["missed: 2026-11-20 not processed yet"]
+    assert [n["key"] for n in st["notifications"]] == ["missed:2026-11-20:2026-11-20"]
+    assert st["dismissed"] == [] and "problems" not in st
     client.app.state.monitor.check()
     assert client.get("/api/status").json()["gateway"]["connected"] is True
 

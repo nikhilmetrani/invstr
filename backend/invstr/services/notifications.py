@@ -5,6 +5,7 @@ by itself. Each item has a key built from its content, so a changed problem is a
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
@@ -12,10 +13,11 @@ from sqlalchemy.orm import Session
 
 from invstr.calendar import latest_completed_session, run_days
 from invstr.engine.daily_run import days_to_run, run_issues
-from invstr.models import Account, Position, Run, Symbol
+from invstr.models import Account, Position, Run, SettingKV, Symbol
 from invstr.services.status import PROBLEM_RUN_DAYS, latest_runs, recording_since
 
 _TONE_ORDER = {"bad": 0, "warn": 1, "info": 2}
+DISMISSED_KEY = "dismissed_notifications"
 STUCK_DAYS = 3
 MAX_HOLDER_LINKS = 3
 
@@ -113,7 +115,8 @@ def build_notifications(runs: dict[date, Run], latest: date | None, since: date 
         iso = d.isoformat()
         if r.status == "FAILED":
             found.append((d, _item(
-                f"failed:{iso}", "bad", f"Couldn't update prices for {_day(d)}", r.message,
+                f"failed:{iso}", "bad", f"Couldn't update prices for {_day(d)}",
+                r.message or "The price update stopped with an error.",
                 [_run_action("Retry now")] if d in retriable else [])))
             continue
         missing = sorted(set(r.missing_symbols or []))
@@ -167,3 +170,39 @@ def notifications_for(s: Session, now: datetime) -> list[dict]:
     return build_notifications(
         runs, latest_completed_session(now), recording_since(s, runs),
         holders=holders_by_ticker(s), retriable=set(days_to_run(s, now)))
+
+
+def _stored_dismissed(s: Session) -> list[str]:
+    row = s.get(SettingKV, DISMISSED_KEY)
+    try:
+        keys = json.loads(row.value) if row is not None else []
+    except ValueError:
+        return []
+    return [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
+
+
+def _split(active: list[dict], dismissed: list[str]) -> dict:
+    return {"notifications": [n for n in active if n["key"] not in dismissed],
+            "dismissed": [n for n in active if n["key"] in dismissed]}
+
+
+def notification_lists(s: Session, now: datetime) -> dict:
+    """`{"notifications": active and not dismissed, "dismissed": active and dismissed}`."""
+    return _split(notifications_for(s, now), _stored_dismissed(s))
+
+
+def set_dismissed(s: Session, now: datetime, keys: list[str], *, dismiss: bool) -> dict:
+    """Dismiss or restore `keys`, then store only the dismissed keys that are still active
+    (so the list can't grow with fixed problems). Caller commits."""
+    active = notifications_for(s, now)
+    live = {n["key"] for n in active}
+    stored = set(_stored_dismissed(s))
+    stored = stored | set(keys) if dismiss else stored - set(keys)
+    stored &= live
+    value = json.dumps(sorted(stored))
+    row = s.get(SettingKV, DISMISSED_KEY)
+    if row is None:
+        s.add(SettingKV(key=DISMISSED_KEY, value=value))
+    else:
+        row.value = value
+    return _split(active, stored)

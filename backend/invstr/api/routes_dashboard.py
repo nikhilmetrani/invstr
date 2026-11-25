@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invstr.api.deps import AccountDep, SessionDep, fx_fresh_on, now_of, today_of
+from invstr.api.deps import AccountDep, SessionDep, fx_fresh_on, today_of
 from invstr.api.schemas import (
     jsonable,
     open_position_views,
@@ -15,7 +15,7 @@ from invstr.api.schemas import (
     recent_closed_views,
     run_view,
 )
-from invstr.calendar import latest_completed_session, run_days
+from invstr.calendar import run_days
 from invstr.data.store import last_close_on_or_before
 from invstr.engine.signals import fundable_flags, visible_signals
 from invstr.models import (
@@ -31,7 +31,7 @@ from invstr.money import cash, px
 from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
 from invstr.paper.plans import attention
 from invstr.paper.valuation import account_value, since_start_pct
-from invstr.services.status import latest_runs, problems_for, recording_since, status_view
+from invstr.services.status import latest_runs, status_view
 from invstr.strategy.rules import StrategyDef
 
 router = APIRouter(prefix="/api")
@@ -97,7 +97,7 @@ def health():
 
 @router.get("/status")
 def status(request: Request, s: SessionDep):
-    """App-wide status for the sidebar: gateway, latest run, run problems. Never pings."""
+    """App-wide status for the sidebar: gateway, latest run, notifications. Never pings."""
     return status_view(request.app.state, s)
 
 
@@ -149,8 +149,6 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
         "gateway": gateway,
         "ibkr_enabled": request.app.state.ibkr_enabled,
         "last_run": None if last_run is None else run_view(last_run),
-        "problems": problems_for(runs, latest_completed_session(now_of(request)),
-                                 recording_since(s, runs)),
         "buy_signals": [r for r in rows if r["side"] == "BUY"],
         "sell_signals": [r for r in rows if r["side"] == "SELL"],
         "positions": open_position_views(s, today, account_id=account_id),
