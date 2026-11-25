@@ -563,9 +563,10 @@ class DayLive:
         stocks = {acc: day_stocks(s, acc, day) for acc in accounts}
         close_ts = {sid: session_close_ts(sym.currency, day) for sid, sym in syms.items()}
         every = sorted(new)
-        # The cap only applies during the session: once a market has closed, its whole
-        # backlog is processed now (the loop stops at 16:30) so the sweep can flatten it.
-        capped = not any(now_utc >= close_ts[sid] for sid in got.bars)
+        # The cap applies while any market is open; after the last close the whole backlog is
+        # processed now (the loop stops at 16:30) so the sweep can flatten it. A closed
+        # market's leftovers wait in `_backlog` (its sweep too) until then.
+        capped = any(now_utc < close_ts[sid] for sid in got.bars)  # any market still open
         todo = every[:MAX_MINUTES_PER_TICK] if capped else every  # the rest: next tick
         self._backlog = {syms[sid].currency for m in every[len(todo):] for sid in new[m]}
         for minute in todo:

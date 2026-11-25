@@ -868,3 +868,42 @@ def test_an_overdue_scan_is_not_run_after_the_market_closed(sf):
     clock = Clock("16:20")  # the US session ended at 16:00
     DayLive(sf, [src], clock=clock).tick()
     assert src.scans == []
+
+
+def test_the_cap_holds_while_another_market_is_still_open(sf):
+    """US half day: NYSE closed at 13:00 while the TSX trades on; the CAD backlog stays capped."""
+    fri = date(2026, 11, 27)
+    with sf() as s:
+        us, ca = symbol(s, "AAA", "USD"), symbol(s, "SHOP", "CAD")
+        watchlist(s, "Day", [us, ca])
+        st = close_above(s, "Above", 1e6, markets=("US", "CA"))
+        acc = day_account(s)
+        set_account_strategies(s, acc.id, [st.id])
+        s.commit()
+    src = FakeIntraday(bars={("AAA", fri): minutes(fri, "09:30", 210),
+                             ("SHOP", fri): minutes(fri, "09:30", 270)})
+    loop = DayLive(sf, [src], clock=Clock("14:05", day=fri))
+    loop.tick()
+    with sf() as s:
+        p = live.load_progress(s, fri)
+    done = (p.latest - utc("09:30", fri)) // timedelta(minutes=1) + 1
+    assert 0 < done <= live.MAX_MINUTES_PER_TICK  # the US close didn't lift the cap
+    assert "USD" not in p.closed  # its leftovers wait, and so does its sweep
+
+
+def test_a_start_at_1605_finishes_the_backlog_and_sweeps(sf, monkeypatch):
+    setup_watch(sf)
+    src = FakeIntraday(bars={("SHOP", MON): minutes(MON, "09:30", 390)})
+    runs, sweeps = [], []
+    real_run, real_close = live.run_minute, live.close_market
+    monkeypatch.setattr(live, "run_minute", lambda *a, **kw: (runs.append(1), real_run(*a, **kw))[1])
+    monkeypatch.setattr(live, "close_market", lambda s, acc, ccy, ts: (
+        sweeps.append((ccy, len(runs))), real_close(s, acc, ccy, ts))[1])
+    clock = Clock("16:05")
+    loop = DayLive(sf, [src], clock=clock)
+    for t in ("16:05", "16:06", "16:07"):
+        clock.set(t)
+        loop.tick()
+    assert len(runs) == 390
+    cad = [n for ccy, n in sweeps if ccy == "CAD"]
+    assert cad and all(n == 390 for n in cad)
