@@ -251,7 +251,7 @@ def sell_checks(s: Session, account_id: int, today: date) -> dict[int, list[dict
         checking: list[Strategy] = []
         if pos.strategy_id is not None:
             owner = s.get(Strategy, pos.strategy_id)
-            if owner is not None:
+            if owner is not None and owner.kind == "INVESTING":
                 checking.append(owner)
         elif pos.source == "IMPORT":
             checking = [active[i] for i in sorted(active)]
@@ -272,7 +272,8 @@ def sell_checks(s: Session, account_id: int, today: date) -> dict[int, list[dict
                 if left is None or right is None:
                     missing = True
                     break
-                conds.append({"text": describe_condition_is(raw), "value": _shown(left),
+                conds.append({"text": describe_condition_is(raw), "value": _shown(left) + (
+                                  f" vs {_shown(right)}" if c.right.kind == "indicator" else ""),
                               "triggered": bool(condition_mask(c, df).loc[d])})
             if not missing:
                 items.append({"kind": "rule", "strategy": st.name, "conditions": conds})

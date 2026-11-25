@@ -416,3 +416,21 @@ def test_sell_check_owned_position_uses_its_strategy_even_if_paused(s):
     pos = hold(s, sym, 5, "60", strategy_id=st.id)
     out = sell_checks(s, 1, days[-1])[pos.id]
     assert out[0]["kind"] == "rule" and out[0]["strategy"] == st.name
+
+
+def test_sell_check_day_strategy_owner_is_not_a_checker(s):
+    st, sym, days = _setup(s, RISE)
+    st.kind = "DAY"
+    pos = hold(s, sym, 5, "60", strategy_id=st.id)
+    assert sell_checks(s, 1, days[-1])[pos.id] == [{"kind": "none"}]
+
+
+def test_sell_check_indicator_right_side_shows_both_values(s):
+    st, sym, days = _setup(s, RISE)
+    st.definition = {**SEED_RSI_DEF, "sell_any": [{
+        "left": {"kind": "indicator", "indicator": "close"}, "op": "below",
+        "right": {"kind": "indicator", "indicator": "sma", "params": {"period": 5}}}]}
+    pos = _imported(s, sym, 1)
+    cond = sell_checks(s, 1, days[-1])[pos.id][0]["conditions"][0]
+    assert cond["text"] == "Close is below SMA 5"
+    assert " vs " in cond["value"] and cond["triggered"] is False
