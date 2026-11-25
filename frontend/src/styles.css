@@ -161,7 +161,6 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .confirm { text-align: center; }
 .note { font-size: 11px; color: var(--mute); margin-top: 8px; line-height: 1.4; }
 /* ---- home ---- */
-.ticket { padding: 0; }
 @media (min-width: 1100px) { .ticket-col { width: 300px; } }
 .hdr { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .chg { font-size: 12px; margin-top: 2px; }

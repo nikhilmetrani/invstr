@@ -164,94 +164,94 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
 
   return (
     <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`} onClose={onClose} actions={actions}>
-    <div className="ticket">
-      <div className="tk-s">{symbol.exchange}{lastLine}</div>
-      <Seg label="Side" value={side} onChange={(v) => switchSide(v)}
-        options={[{ value: "BUY", text: "Buy" }, { value: "SELL", text: "Sell", disabled: !canSell }]} />
-      <Seg label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
-        options={[{ value: "MARKET", text: "Market" }, { value: "LIMIT", text: "Limit" }]} />
+      <div className="ticket">
+        <div className="tk-s">{symbol.exchange}{lastLine}</div>
+        {error && <div className="tk-warn" role="alert">{error}</div>}
+        {note && <div className="note">{note}</div>}
+        <Seg label="Side" value={side} onChange={(v) => switchSide(v)}
+          options={[{ value: "BUY", text: "Buy" }, { value: "SELL", text: "Sell", disabled: !canSell }]} />
+        <Seg label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
+          options={[{ value: "MARKET", text: "Market" }, { value: "LIMIT", text: "Limit" }]} />
 
-      {orderType === "LIMIT" && (
-        <label className="fld"><span>Limit price</span>
-          <input type="number" min="0" step="0.01" inputMode="decimal" value={limit}
-            onChange={(e) => change(() => setLimit(e.target.value))()} /></label>
-      )}
-      {side === "SELL" && holdings.length > 1 && (
-        <label className="fld"><span>Holding</span>
-          <select value={chosen ?? ""} onChange={(e) => change(() => {
-            setChosen(e.target.value ? Number(e.target.value) : null); setTouched(false); setShares("");
-          })()}>
-            <option value="">Choose a holding</option>
-            {holdings.map((h) => <option key={h.id} value={h.id}>{holdingLabel(h)}</option>)}
-          </select></label>
-      )}
-      <label className="fld"><span>Shares</span>
-        <input type="number" min="0" step="any" inputMode="decimal" value={shares}
-          onChange={(e) => change(() => { setShares(e.target.value); setTouched(true); })()} /></label>
-      {side === "BUY" && p?.suggested_shares != null && (
-        <div className="hint">Risk rules suggest {qty(p.suggested_shares)}{p.max_shares != null && ` (max ${qty(p.max_shares)})`}</div>
-      )}
-      {side === "BUY" && (
-        <>
-          <label className="fld"><span>Stop loss</span>
-            <select value={stopChoice} onChange={(e) => change(() => {
-              setStopChoice(e.target.value as StopChoice); setStopValue("");
+        {orderType === "LIMIT" && (
+          <label className="fld"><span>Limit price</span>
+            <input type="number" min="0" step="0.01" inputMode="decimal" value={limit}
+              onChange={(e) => change(() => setLimit(e.target.value))()} /></label>
+        )}
+        {side === "SELL" && holdings.length > 1 && (
+          <label className="fld"><span>Holding</span>
+            <select value={chosen ?? ""} onChange={(e) => change(() => {
+              setChosen(e.target.value ? Number(e.target.value) : null); setTouched(false); setShares("");
             })()}>
-              <option value="DEFAULT">{defaultPct}</option>
-              <option value="PCT_CUSTOM">Custom %</option>
-              <option value="PRICE">Price</option>
-              <option value="NONE">None</option>
+              <option value="">Choose a holding</option>
+              {holdings.map((h) => <option key={h.id} value={h.id}>{holdingLabel(h)}</option>)}
             </select></label>
-          {stopChoice === "PCT_CUSTOM" && (
-            <label className="fld"><span>Stop %</span>
-              <input type="number" min="0" step="0.1" value={stopValue}
-                onChange={(e) => change(() => setStopValue(e.target.value))()} /></label>
-          )}
-          {stopChoice === "PRICE" && (
-            <label className="fld"><span>Stop price</span>
-              <input type="number" min="0" step="0.01" value={stopValue}
-                onChange={(e) => change(() => setStopValue(e.target.value))()} /></label>
-          )}
-        </>
-      )}
-      <label className="fld"><span>Good for</span>
-        <select value={tif} onChange={(e) => change(() => setTif(e.target.value as Tif))()}>
-          <option value="DAY">Day</option>
-          <option value="GTC">Until cancelled</option>
-        </select></label>
+        )}
+        <label className="fld"><span>Shares</span>
+          <input type="number" min="0" step="any" inputMode="decimal" value={shares}
+            onChange={(e) => change(() => { setShares(e.target.value); setTouched(true); })()} /></label>
+        {side === "BUY" && p?.suggested_shares != null && (
+          <div className="hint">Risk rules suggest {qty(p.suggested_shares)}{p.max_shares != null && ` (max ${qty(p.max_shares)})`}</div>
+        )}
+        {side === "BUY" && (
+          <>
+            <label className="fld"><span>Stop loss</span>
+              <select value={stopChoice} onChange={(e) => change(() => {
+                setStopChoice(e.target.value as StopChoice); setStopValue("");
+              })()}>
+                <option value="DEFAULT">{defaultPct}</option>
+                <option value="PCT_CUSTOM">Custom %</option>
+                <option value="PRICE">Price</option>
+                <option value="NONE">None</option>
+              </select></label>
+            {stopChoice === "PCT_CUSTOM" && (
+              <label className="fld"><span>Stop %</span>
+                <input type="number" min="0" step="0.1" value={stopValue}
+                  onChange={(e) => change(() => setStopValue(e.target.value))()} /></label>
+            )}
+            {stopChoice === "PRICE" && (
+              <label className="fld"><span>Stop price</span>
+                <input type="number" min="0" step="0.01" value={stopValue}
+                  onChange={(e) => change(() => setStopValue(e.target.value))()} /></label>
+            )}
+          </>
+        )}
+        <label className="fld"><span>Good for</span>
+          <select value={tif} onChange={(e) => change(() => setTif(e.target.value as Tif))()}>
+            <option value="DAY">Day</option>
+            <option value="GTC">Until cancelled</option>
+          </select></label>
 
-      {p && !preview.isPlaceholderData && (
-        <div className="sum">
-          <div><span>{side === "BUY" ? "Est. cost" : "Est. proceeds"}</span><span>{price(p.est_cost, p.currency)}</span></div>
-          {side === "BUY" && usd && (
-            <>
-              <div><span>Convert from CAD</span><span>{price(p.convert_cad, "CAD")}</span></div>
-              <div><span>FX fee</span><span>{price(p.fx_fee_cad, "CAD")}</span></div>
-            </>
-          )}
-          <div><b>{side === "BUY" ? "Total in CAD" : "Net proceeds in CAD"}</b>
-            <b>{price(side === "BUY" ? p.total_cad : p.total_cad.replace(/^-/, ""), "CAD")}</b></div>
-          <div><span>Buying power after</span><span>{money(p.buying_power_after_cad, "CAD")}</span></div>
-        </div>
-      )}
-      {preview.error && !preview.isFetching && (
-        <div className="tk-warn" role="alert">
-          {(preview.error as Error).message}{" "}
-          <button type="button" className="link" onClick={() => void preview.refetch()}><Icon name="refresh" />Try again</button>
-        </div>
-      )}
-      {warnings.length > 0 && (
-        <ul className="tk-warn plain">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-      )}
+        {p && !preview.isPlaceholderData && (
+          <div className="sum">
+            <div><span>{side === "BUY" ? "Est. cost" : "Est. proceeds"}</span><span>{price(p.est_cost, p.currency)}</span></div>
+            {side === "BUY" && usd && (
+              <>
+                <div><span>Convert from CAD</span><span>{price(p.convert_cad, "CAD")}</span></div>
+                <div><span>FX fee</span><span>{price(p.fx_fee_cad, "CAD")}</span></div>
+              </>
+            )}
+            <div><b>{side === "BUY" ? "Total in CAD" : "Net proceeds in CAD"}</b>
+              <b>{price(side === "BUY" ? p.total_cad : p.total_cad.replace(/^-/, ""), "CAD")}</b></div>
+            <div><span>Buying power after</span><span>{money(p.buying_power_after_cad, "CAD")}</span></div>
+          </div>
+        )}
+        {preview.error && !preview.isFetching && (
+          <div className="tk-warn" role="alert">
+            {(preview.error as Error).message}{" "}
+            <button type="button" className="link" onClick={() => void preview.refetch()}><Icon name="refresh" />Try again</button>
+          </div>
+        )}
+        {warnings.length > 0 && (
+          <ul className="tk-warn plain">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+        )}
 
-      {confirming && reviewed && (
-        <div className="note">
-          {qty(reviewed.shares)} shares{reviewed.limit_price ? ` at limit ${price(reviewed.limit_price)}` : " at market"}
-        </div>
-      )}
-      {error && <div className="tk-warn" role="alert">{error}</div>}
-      {note && <div className="note">{note}</div>}
-    </div>
+        {confirming && reviewed && (
+          <div className="note">
+            {qty(reviewed.shares)} shares{reviewed.limit_price ? ` at limit ${price(reviewed.limit_price)}` : " at market"}
+          </div>
+        )}
+      </div>
     </Drawer>
   );
 }

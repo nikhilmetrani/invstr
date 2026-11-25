@@ -198,7 +198,10 @@ describe("OrderTicket", () => {
         : base(u, i));
     await clickReview();
     await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
-    expect(await screen.findByText("shares must be positive")).toBeInTheDocument();
+    const alert = await screen.findByText("shares must be positive");
+    expect(alert).toBeInTheDocument();
+    // At the top of the body, before the form fields, so it is visible under the pinned actions.
+    expect(alert.compareDocumentPosition(screen.getByLabelText("Shares")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("blocks review while the preview fails, shows why, and retries", async () => {
