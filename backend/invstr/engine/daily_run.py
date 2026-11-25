@@ -20,6 +20,7 @@ the day, including on reruns of the day.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -48,6 +49,7 @@ log = logging.getLogger(__name__)
 FX_SYMBOL = "USD.CAD"
 IBKR_FALLBACK_NOTE = "IBKR unavailable, used fallback"
 STALE_FX = "stale FX rate from"
+HISTORY_CHANGED = "price history changed for {} — check position"
 PARTIAL_RETRY_DAYS = 5  # PARTIAL days are retried only within the last 5 run days
 _RECENT_SEARCH_DAYS = 20  # calendar days that always contain 5 run days
 
@@ -244,8 +246,7 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             problems.append(f"missing bars: {', '.join(missing)}")
         if fx.stale:
             problems.append(f"{STALE_FX} {fx.rate_date.isoformat()}")
-        problems += [f"price history changed for {sym.ticker} — check position"
-                     for sym in changed]
+        problems += [HISTORY_CHANGED.format(sym.ticker) for sym in changed]
         run = Run(
             market_date=d, started_at=started, finished_at=_utcnow(),
             status="PARTIAL" if problems else "OK", sources=used, late=late,
@@ -268,6 +269,23 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
             s.rollback()
             log.exception("could not record FAILED run for %s", d)
         raise
+
+
+def run_issues(message: str) -> tuple[date | None, list[str]]:
+    """(stale FX rate date, tickers whose price history changed) read from a run message."""
+    fx_date = None
+    changed = []
+    history = re.compile("^" + re.escape(HISTORY_CHANGED).replace(r"\{\}", "(.+)") + "$")
+    for part in (message or "").split("; "):
+        part = part.strip()
+        if part.startswith(STALE_FX):
+            try:
+                fx_date = date.fromisoformat(part[len(STALE_FX):].strip())
+            except ValueError:
+                pass
+        elif m := history.match(part):
+            changed.append(m.group(1))
+    return fx_date, changed
 
 
 def worth_retrying(run: Run) -> bool:

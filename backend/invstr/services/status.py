@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from invstr.api.schemas import jsonable, run_view
 from invstr.calendar import latest_completed_session, run_days
 from invstr.engine.daily_run import RUN_LOCK
-from invstr.models import CashEntry, Run
+from invstr.models import Account, CashEntry, Run
 
 PROBLEM_RUN_DAYS = 10
 
@@ -47,10 +47,12 @@ def problems_for(runs: dict, latest: date | None, since: date | None) -> list[st
 
 
 def recording_since(s: Session, runs: dict) -> date | None:
-    starts = [s.scalar(select(func.min(CashEntry.date)))]
-    starts.append(min(runs) if runs else None)
-    starts = [x for x in starts if x is not None]
-    return min(starts) if starts else None
+    """When the app started recording: the first run's market date, else the earliest cash
+    entry of a real (non-REPLAY) account. Hidden replay accounts hold backdated deposits."""
+    if runs:
+        return min(runs)
+    return s.scalar(select(func.min(CashEntry.date)).join(
+        Account, Account.id == CashEntry.account_id).where(Account.kind != "REPLAY"))
 
 
 def status_view(state, s: Session) -> dict:
