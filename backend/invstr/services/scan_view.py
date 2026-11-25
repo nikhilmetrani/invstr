@@ -231,10 +231,9 @@ def _prices(s: Session, day: date, picks: list[dict]) -> str | None:
     """Add `price`, `price_kind` ("minute" | "close" | None), `price_at`, `prev_close` and
     `change_pct` (against the previous daily close) to each pick, from stored data (see
     `quotes._stored`). Returns the latest minute's time (ISO UTC), or None."""
-    raw = quotes._stored(s, {p["symbol_id"] for p in picks}, day)
+    got = quotes.stored_quotes(s, {p["symbol_id"] for p in picks}, day)
     for p in picks:
-        q = quotes._shape("", raw.get(p["symbol_id"]), False)
-        p.update({k: q[k] for k in ("price", "price_kind", "price_at", "prev_close", "change_pct")})
+        p.update(got[p["symbol_id"]])
     ats = [p["price_at"] for p in picks if p["price_kind"] == "minute"]
     return max(ats) if ats else None
 

@@ -9,7 +9,7 @@ import {
 import ResearchBadge from "./ResearchBadge";
 import { useResearch } from "./useResearch";
 import { isQty, money, price, priceIn, qty } from "../format";
-import { asOf, moveClass, signedPct, useFlash } from "./quoteBits";
+import { asOf, moveClass, quotePollMs, signedPct, useFlash } from "./quoteBits";
 
 /** The price moves this much (percent) while the ticket is open before it says so. */
 const MOVED_PCT = 0.2;
@@ -74,14 +74,20 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
 
   const quote = useQuery({
     queryKey: ["quote", symbol.id], queryFn: () => getQuote(symbol.id), retry: false,
-    refetchInterval: (query) => (query.state.data?.market_open ? 15_000 : false),
+    refetchInterval: (query) => quotePollMs(query.state.data?.market_open),
   });
   const qd = quote.data?.price ? quote.data : undefined;
-  const flash = useFlash(qd?.price);
-  // The price when the ticket was first priced, to say how far it has moved since.
-  const [opened, setOpened] = useState<string | null>(null);
-  useEffect(() => { if (opened == null && qd?.price) setOpened(qd.price); }, [opened, qd?.price]);
-  const moved = qd?.price && opened && Number(opened) > 0 ? (Number(qd.price) / Number(opened) - 1) * 100 : 0;
+  // A cached quote from an earlier ticket is shown at once but is neither the baseline nor a
+  // reason to flash: only prices fetched after this ticket opened count.
+  const fresh = quote.isFetchedAfterMount && qd?.price ? qd : undefined;
+  const flash = useFlash(fresh?.price);
+  // The price when the ticket was first priced, to say how far it has moved since; it starts
+  // over when the quote changes from a close to a minute price (the market opened).
+  const [opened, setOpened] = useState<{ price: string; kind: string | null } | null>(null);
+  useEffect(() => {
+    if (fresh?.price && (opened == null || opened.kind !== fresh.price_kind)) setOpened({ price: fresh.price, kind: fresh.price_kind });
+  }, [opened, fresh?.price, fresh?.price_kind]);
+  const moved = fresh?.price && opened && Number(opened.price) > 0 ? (Number(fresh.price) / Number(opened.price) - 1) * 100 : 0;
 
   const settings = useQuery({ queryKey: ["account-settings", accountId], queryFn: () => getAccountSettings(accountId) });
 

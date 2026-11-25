@@ -52,6 +52,7 @@ def set_fetcher(fn: Fetcher | None) -> None:
 def clear_cache() -> None:
     with _lock:
         _cache.clear()
+        _inflight.clear()
 
 
 def market_open(currency: str, now: datetime) -> bool:
@@ -62,22 +63,31 @@ def market_open(currency: str, now: datetime) -> bool:
     return bool(opens and closes and opens <= at < closes)
 
 
-def _fresh(entry: tuple[float, MinuteBar | None] | None) -> bool:
-    return entry is not None and _clock() - entry[0] < CACHE_TTL
+_inflight: dict[int, threading.Lock] = {}  # per-symbol: one fetch at a time for a stock
+
+
+def _fresh(entry: tuple[float, MinuteBar | None] | None, max_age: float = CACHE_TTL) -> bool:
+    return entry is not None and _clock() - entry[0] < max_age
 
 
 def _cached(symbol_id: int) -> tuple[bool, MinuteBar | None]:
+    """A cache entry up to twice the TTL old (the preview must not drop to the close between
+    two polls); never waits on a fetch."""
     with _lock:
         entry = _cache.get(symbol_id)
-    return (True, entry[1]) if _fresh(entry) else (False, None)
+    return (True, entry[1]) if _fresh(entry, 2 * CACHE_TTL) else (False, None)
 
 
 def _on_demand(sym: Symbol, day: date, now: datetime) -> MinuteBar | None:
-    """The day's latest fetched bar at or before `now`; the lock is held across the fetch so
-    concurrent requests for a stock share one call. A failure is cached like a result."""
+    """The day's latest fetched bar at or before `now`. Concurrent requests for one stock share
+    a single call (a per-symbol lock); the global lock is never held across the network. A
+    failure is cached like a result."""
     at = now.astimezone(UTC).replace(tzinfo=None)
     with _lock:
-        entry = _cache.get(sym.id)
+        guard = _inflight.setdefault(sym.id, threading.Lock())
+    with guard:
+        with _lock:
+            entry = _cache.get(sym.id)
         if _fresh(entry):
             return entry[1]
         try:
@@ -85,7 +95,8 @@ def _on_demand(sym: Symbol, day: date, now: datetime) -> MinuteBar | None:
             bar = max(bars, key=lambda b: b.ts) if bars else None
         except Exception:  # noqa: BLE001 -- any failure falls back to the close
             bar = None
-        _cache[sym.id] = (_clock(), bar)
+        with _lock:
+            _cache[sym.id] = (_clock(), bar)
         return bar
 
 
@@ -124,6 +135,19 @@ def _stored(s: Session, ids: set[int], day: date) -> dict[int, dict]:
         if sid in out:
             before = [c for d, c in rows if d < out[sid]["day"]]
             out[sid]["prev_close"] = px(before[-1]) if before else None
+    return out
+
+
+def stored_quotes(s: Session, symbol_ids, day: date) -> dict[int, dict]:
+    """Price fields (`price`, `price_kind`, `price_at`, `prev_close`, `change_pct`) from stored
+    data as of Toronto date `day`; every id is present."""
+    ids = set(symbol_ids)
+    raw = _stored(s, ids, day)
+    keys = ("price", "price_kind", "price_at", "prev_close", "change_pct")
+    out = {}
+    for sid in ids:
+        q = _shape("", raw.get(sid), False)
+        out[sid] = {k: q[k] for k in keys}
     return out
 
 

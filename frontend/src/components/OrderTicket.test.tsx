@@ -104,14 +104,34 @@ describe("OrderTicket quote", () => {
     await act(async () => { await qc.invalidateQueries({ queryKey: ["quote"] }); });
     expect(await screen.findByText("US$100.50")).toHaveClass("flash-up");
   });
-  it.each([[true, 2], [false, 1]])("polls the quote every 15 s only while the market is open (open=%s -> %s calls)", async (open, expected) => {
+  // 2026-11-21 is a Saturday, 2026-11-23 a Monday (14:25Z = 9:25 Toronto, before the open)
+  it.each([
+    ["open", "2026-11-23T15:00:00Z", true, 2],
+    ["closed at the weekend", "2026-11-21T17:00:00Z", false, 1],
+    ["closed after the day's close", "2026-11-23T22:00:00Z", false, 1],
+    ["closed before the open on a weekday", "2026-11-23T14:25:00Z", false, 2],
+  ])("polls the quote: %s", async (_n, when, open, expected) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(when));
     try {
       const { calls } = setup({}, {}, amd, () => quote({ market_open: open }));
       await screen.findByText("US$142.10");
-      await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
-      expect(calls.filter((c) => c.url.endsWith("/quote"))).toHaveLength(expected);
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      expect(calls.filter((c) => c.url.endsWith("/quote")).length).toBeGreaterThanOrEqual(expected);
+      if (expected === 1) expect(calls.filter((c) => c.url.endsWith("/quote"))).toHaveLength(1);
     } finally { vi.useRealTimers(); }
+  });
+  it("a reopened ticket does not treat the cached quote as its baseline or flash", async () => {
+    let price = "100.40";
+    const { qc } = setup({}, {}, amd, () => quote({ price, market_open: true }));
+    qc.setQueryData(["quote", amd.id], quote({ price: "100.00", market_open: true }));
+    expect((await screen.findAllByText(/^US\$100\.(00|40)$/)).length).toBeGreaterThan(0);
+    expect(await screen.findByText("US$100.40")).not.toHaveClass("flash-up");
+    expect(screen.queryByText(/The price moved/)).toBeNull();
+  });
+  it("the ticket's change is coloured", async () => {
+    setup({}, {}, amd, () => quote({ change_pct: -1.5 }));
+    expect(await screen.findByText("−1.50% today")).toHaveClass("dn");
   });
 });
 

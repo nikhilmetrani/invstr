@@ -24,6 +24,19 @@ export function marketHours(now: Date = new Date()): boolean {
   return mins >= 9 * 60 + 30 && mins < 16 * 60;
 }
 
+/** How often a quote is looked up: every 15 s while the market is open; while closed, every
+ * minute until the day's close (so a ticket left open across the 9:30 open picks it up); never
+ * after the close or at the weekend. */
+export function quotePollMs(marketOpen: boolean | undefined, now: Date = new Date()): number | false {
+  if (marketOpen) return 15_000;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Toronto", weekday: "short", hour: "numeric", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (k: string) => parts.find((p) => p.type === k)?.value ?? "";
+  if (get("weekday") === "Sat" || get("weekday") === "Sun") return false;
+  return Number(get("hour")) * 60 + Number(get("minute")) < 16 * 60 ? 60_000 : false;
+}
+
 /** Whole minutes between a UTC instant and now, when that is 2 or more; else 0. */
 export function behind(iso: string, now: Date = new Date()): number {
   const t = new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);

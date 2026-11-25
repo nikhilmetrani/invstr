@@ -103,9 +103,11 @@ def test_on_demand_fetch_is_cached_for_a_minute_and_never_stored(s):
         assert len(calls) == 1
         # fetch=False reuses the fresh cache and never requests
         assert quotes.quote(s, x.id, at(MON, 10, 0), fetch=False)["price"] == "103.0000"
+        clock[0] += 61  # stale for a fetch, still fine for a no-fetch read (the preview)
+        assert quotes.quote(s, x.id, at(MON, 10, 1), fetch=False)["price"] == "103.0000"
         clock[0] += 61
-        assert quotes.quote(s, x.id, at(MON, 10, 1), fetch=False)["price_kind"] == "close"
-        quotes.quote(s, x.id, at(MON, 10, 1))
+        assert quotes.quote(s, x.id, at(MON, 10, 2), fetch=False)["price_kind"] == "close"
+        quotes.quote(s, x.id, at(MON, 10, 2))
         assert len(calls) == 2
         from sqlalchemy import func, select
 
@@ -180,3 +182,61 @@ def test_preview_prices_market_from_the_minute_not_limit(client):
     lim = client.post("/api/accounts/1/orders/preview",
                       json={**body, "order_type": "LIMIT", "limit_price": "52"}).json()
     assert Decimal(lim["price_basis"]) == Decimal(52) and lim["price_source"]["kind"] == "limit"
+
+
+def test_a_slow_fetch_does_not_block_other_reads(s, engine):
+    import threading
+
+    from invstr.db import make_session_factory
+    x, y = sym(s, "AAA"), sym(s, "BBB")
+    bar(s, x, FRI, 100.0)
+    bar(s, y, FRI, 50.0)
+    s.commit()
+    started, release = threading.Event(), threading.Event()
+
+    def slow(sy, d):
+        started.set()
+        release.wait(5)
+        return [MinuteBar(utc("9:50", MON), 1, 1, 1, 103.0, 1)]
+    quotes.set_fetcher(slow)
+    out = []
+
+    def run():
+        with make_session_factory(engine)() as s2:
+            out.append(quotes.quote(s2, x.id, at(MON, 10, 0)))
+    th = threading.Thread(target=run)
+    th.start()
+    assert started.wait(5)
+    # the preview path and another symbol answer while AAA's fetch is in flight
+    assert quotes.quote(s, x.id, at(MON, 10, 0), fetch=False)["price_kind"] == "close"
+    release.set()
+    th.join(5)
+    assert out[0]["price"] == "103.0000"
+
+
+def test_preview_never_fetches_but_uses_a_fresh_cache(client):
+    with db(client) as s:
+        x = sym(s, ccy="CAD")
+        bar(s, x, FRI, 50.0)
+        s.commit()
+        sid = x.id
+    calls = []
+    quotes.set_fetcher(lambda sy, d: calls.append(1) or [MinuteBar(utc("10:55", MON), 1, 1, 1, 56.0, 1)])
+    body = {"side": "BUY", "symbol_id": sid, "shares": 10}
+    m = client.post("/api/accounts/1/orders/preview", json=body).json()
+    assert calls == [] and m["price_source"]["kind"] == "close"
+    assert client.get(f"/api/symbols/{sid}/quote").json()["price"] == "56.0000"
+    m = client.post("/api/accounts/1/orders/preview", json=body).json()
+    assert len(calls) == 1 and m["price_source"]["kind"] == "minute"
+    assert Decimal(m["est_cost"]) == Decimal(560)
+
+
+def test_prev_close_after_the_close_and_on_a_holiday(s):
+    x = sym(s)
+    bar(s, x, THU, 90.0)
+    bar(s, x, FRI, 99.0)
+    q = quotes.quote(s, x.id, at(MON, 17, 0))
+    assert q["price_kind"] == "close" and q["prev_close"] == "90.0000" and q["change_pct"] == 10.0
+    bar(s, x, date(2026, 11, 25), 110.0)
+    q = quotes.quote(s, x.id, at(date(2026, 11, 26), 11, 0))  # US Thanksgiving
+    assert q["market_open"] is False and q["price"] == "110.0000" and q["prev_close"] == "99.0000"
