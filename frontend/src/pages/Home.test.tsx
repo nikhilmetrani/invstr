@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
@@ -31,7 +31,7 @@ function dash(over: Partial<Dashboard> = {}): Dashboard {
     gateway: null, ibkr_enabled: false,
     last_run: { id: 1, market_date: "2026-11-20", started_at: "", finished_at: "", status: "OK",
       sources: [{ symbol: "AMD", source: "ibkr" }], late: false, missing_symbols: [], message: "" },
-    problems: [], buy_signals: [sig()], sell_signals: [], positions: [pos()], pending_orders: [], recent_closed: [],
+    buy_signals: [sig()], sell_signals: [], positions: [pos()], pending_orders: [], recent_closed: [],
     plan_attention: [], plan_symbol_ids: [],
     ...over,
   };
@@ -42,12 +42,12 @@ function GoTo({ to }: { to: string }) {
   return <button type="button" onClick={() => nav(to)}>{`go ${to}`}</button>;
 }
 
-function setup(d: Dashboard) {
+function setup(d: Dashboard, path = "/a/1") {
   const calls: { url: string; method?: string; body?: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
-    if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, problems: [] });
+    if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
     if (url.endsWith("/dashboard")) return ok(d);
     if (url.includes("/history") || url.endsWith("/api/accounts") || url.endsWith("/plans")) return ok([]);
     return ok({ id: 1 });
@@ -55,7 +55,7 @@ function setup(d: Dashboard) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/a/1"]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes><Route path="/a/:accountId" element={<Home />} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -137,10 +137,21 @@ describe("Home", () => {
     expect(screen.getByTestId("ticket")).toHaveTextContent("AAPL|SELL||5");
   });
 
-  it("problems banner", async () => {
-    setup(dash({ problems: ["2026-11-19 run failed: boom"] }));
-    const banner = await screen.findByRole("alert");
-    expect(within(banner).getByText(/run failed: boom/)).toBeInTheDocument();
+  it("has no Needs attention banner (problems live in the notifications flyout)", async () => {
+    setup(dash());
+    await screen.findByText("$104,320.18");
+    expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
+  });
+
+  it("scrolls to and flashes the holding named in the hash", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    setup(dash(), "/a/1#holding-9");
+    await screen.findByRole("button", { name: /^AAPL/ });
+    const row = document.getElementById("holding-9")!;
+    await waitFor(() => expect(row).toHaveClass("flash"));
+    expect(scroll).toHaveBeenCalled();
+    await waitFor(() => expect(row).not.toHaveClass("flash"), { timeout: 3000 });
   });
 
   it("skip hides signal", async () => {
@@ -154,7 +165,7 @@ describe("Home", () => {
   it("switching accounts resets skipped signals and closes the ticket", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
-      if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, problems: [] });
+      if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
       if (url.endsWith("/dashboard")) return ok(dash());
       if (url.includes("/history") || url.endsWith("/api/accounts")) return ok([]);
       return ok({ id: 1 });

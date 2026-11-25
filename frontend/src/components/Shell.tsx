@@ -4,6 +4,7 @@ import { Link, NavLink, useMatch, useNavigate } from "react-router-dom";
 import { getAccounts } from "../api";
 import { setLastAccount } from "../account";
 import { price } from "../format";
+import { NoticeBell, NoticesProvider } from "./Notifications";
 import { StatusBlock, StatusPill } from "./Status";
 
 function AccountSwitcher({ currentId }: { currentId: number | null }) {
@@ -79,10 +80,14 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
     { to: "/settings", label: "Settings", short: "Settings", end: false, tab: false },
   ];
   return (
+    <NoticesProvider>
     <div className={aside ? "shell" : "shell no-aside"}>
       <header className="side">
         <div className="logo">invstr</div>
-        <AccountSwitcher currentId={currentId} />
+        <div className="acct-head">
+          <AccountSwitcher currentId={currentId} />
+          <NoticeBell />
+        </div>
         <nav className="side-nav" aria-label="Main">
           {links.map((l) => <NavLink key={l.label} to={l.to} end={l.end} className="nv">{l.label}</NavLink>)}
         </nav>
@@ -96,5 +101,6 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
         {links.filter((l) => l.tab !== false).map((l) => <NavLink key={l.label} to={l.to} end={l.end}>{l.short}</NavLink>)}
       </nav>
     </div>
+    </NoticesProvider>
   );
 }

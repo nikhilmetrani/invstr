@@ -97,7 +97,7 @@ export interface AccountDashboard {
 }
 export interface Dashboard {
   account: AccountDashboard; gateway: Gateway | null; ibkr_enabled: boolean;
-  last_run: LastRun | null; problems: string[];
+  last_run: LastRun | null;
   buy_signals: SignalRow[]; sell_signals: SignalRow[];
   positions: PositionView[]; pending_orders: OrderView[]; recent_closed: Trade[];
   plan_attention: PlanAttention[]; plan_symbol_ids: number[];
@@ -333,9 +333,19 @@ export const getSettings = () => request<AppSettings>("/api/settings");
 export const putSettings = (body: Partial<Record<keyof AppSettings, string | number>>) =>
   request<AppSettings>("/api/settings", json("PUT", body));
 export interface AppStatus {
-  ibkr_enabled: boolean; gateway: Gateway | null; last_run: LastRun | null; running: boolean; problems: string[];
+  ibkr_enabled: boolean; gateway: Gateway | null; last_run: LastRun | null; running: boolean;
+  notifications: Notice[]; dismissed: Notice[];
 }
+export type NoticeAction = { kind: "run"; label: string } | { kind: "link"; label: string; to: string };
+export interface Notice {
+  key: string; tone: "bad" | "warn" | "info"; title: string; detail: string; tickers: string[]; actions: NoticeAction[];
+}
+export type NoticeLists = Pick<AppStatus, "notifications" | "dismissed">;
 export const getStatus = () => request<AppStatus>("/api/status");
+export const dismissNotices = (keys: string[]) =>
+  request<NoticeLists>("/api/notifications/dismiss", json("POST", { keys }));
+export const restoreNotices = (keys: string[]) =>
+  request<NoticeLists>("/api/notifications/restore", json("POST", { keys }));
 export const getRuns = () => request<RunRow[]>("/api/runs?limit=30");
 export const startRun = () => post("/api/runs");
 export const upsertSymbol = (ref: SymbolRef) =>

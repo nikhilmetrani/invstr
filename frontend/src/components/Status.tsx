@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getStatus, startRun, type AppStatus } from "../api";
+import type { AppStatus } from "../api";
 import { ago, day, dateTime } from "../format";
 import Drawer, { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
+import { NoticeList, useNoticesOpen } from "./Notifications";
+import { useStatus, type RunMutation } from "./useStatus";
 
 type Tone = "ok" | "warn" | "bad";
-interface Line { tone: Tone; text: string; when: string }
+interface Line { tone: Tone; text: string; when: string; check?: boolean }
 
 export function statusLines(st: AppStatus): Line[] {
   const out: Line[] = [];
@@ -23,34 +24,24 @@ export function statusLines(st: AppStatus): Line[] {
   else if (r.status === "FAILED") out.push({ tone: "bad", text: "Price update failed", when: day(r.market_date) });
   else if (r.status !== "OK") out.push({ tone: "warn", text: "Price update incomplete", when: day(r.market_date) });
   else out.push({ tone: "ok", text: "Prices updated", when: day(r.market_date) });
-  if (st.problems.length > 0)
-    out.push({ tone: "warn", text: `${st.problems.length} ${st.problems.length === 1 ? "problem" : "problems"}`, when: "" });
+  const n = st.notifications.length;
+  if (n > 0)
+    out.push({ tone: st.notifications.some((x) => x.tone === "bad") ? "bad" : "warn", text: `${n} to check`, when: "", check: true });
   return out;
 }
 
 const worst = (lines: Line[]): Tone =>
   lines.some((l) => l.tone === "bad") ? "bad" : lines.some((l) => l.tone === "warn") ? "warn" : "ok";
 
-function useStatus() {
-  const qc = useQueryClient();
-  const status = useQuery({
-    queryKey: ["status"], queryFn: getStatus,
-    refetchInterval: (q) => (q.state.data?.running ? 3_000 : 30_000),
-  });
-  const run = useMutation({
-    mutationFn: startRun,
-    onSettled: () => { for (const k of ["status", "runs", "dashboard", "history"]) void qc.invalidateQueries({ queryKey: [k] }); },
-  });
-  return { status, run };
-}
-
-function Lines({ lines }: { lines: Line[] }) {
+function Lines({ lines, onCheck }: { lines: Line[]; onCheck?: () => void }) {
   return (
     <ul className="plain st-lines">
       {lines.map((l) => (
         <li key={l.text} className="st">
           <span className={`dot ${l.tone}`} aria-hidden="true" />
-          <span className="st-text">{l.text}</span>
+          {l.check && onCheck
+            ? <button type="button" className="st-text st-check" onClick={onCheck}>{l.text}</button>
+            : <span className="st-text">{l.text}</span>}
           {l.when && <small>{l.when}</small>}
         </li>
       ))}
@@ -58,19 +49,12 @@ function Lines({ lines }: { lines: Line[] }) {
   );
 }
 
-function Body({ st, run, problems }: { st: AppStatus; run: ReturnType<typeof useStatus>["run"]; problems: boolean }) {
-  const btn = (
-    <button type="button" className="st-run" disabled={run.isPending || st.running} onClick={() => run.mutate()}>
-      <Icon name="refresh" />{st.running ? "Updating…" : "Run now"}
-    </button>
-  );
+function RunButton({ st, run }: { st: AppStatus; run: RunMutation }) {
   return (
     <>
-      <Lines lines={statusLines(st)} />
-      {problems && st.problems.length > 0 && (
-        <ul className="st-problems">{st.problems.map((p) => <li key={p}>{p}</li>)}</ul>
-      )}
-      {problems ? <DrawerActions>{btn}</DrawerActions> : btn}
+      <button type="button" className="st-run" disabled={run.isPending || st.running} onClick={() => run.mutate()}>
+        <Icon name="refresh" />{st.running ? "Updating…" : "Run now"}
+      </button>
       {run.isError && <p className="error small" role="alert">{run.error.message}</p>}
     </>
   );
@@ -79,8 +63,14 @@ function Body({ st, run, problems }: { st: AppStatus; run: ReturnType<typeof use
 /** Pinned at the bottom of the desktop sidebar on every page. */
 export function StatusBlock() {
   const { status, run } = useStatus();
+  const { setOpen } = useNoticesOpen();
   if (!status.data) return null;
-  return <section className="stbox" aria-label="Status"><Body st={status.data} run={run} problems={false} /></section>;
+  return (
+    <section className="stbox" aria-label="Status">
+      <Lines lines={statusLines(status.data)} onCheck={() => setOpen(true)} />
+      <RunButton st={status.data} run={run} />
+    </section>
+  );
 }
 
 /** Phone top bar: a dot and a word; tapping opens the full status. */
@@ -89,12 +79,17 @@ export function StatusPill() {
   const [open, setOpen] = useState(false);
   if (!status.data) return null;
   const tone = worst(statusLines(status.data));
+  const count = status.data.notifications.length;
   return (
     <>
       <button type="button" className="spill" aria-label="Status" onClick={() => setOpen(true)}>
-        <span className={`dot ${tone}`} aria-hidden="true" />{tone === "ok" ? "OK" : tone === "warn" ? "Check" : "Problem"}
+        <span className={`dot ${tone}`} aria-hidden="true" />{count > 0 ? <>Check <span className="n">{count}</span></> : tone === "ok" ? "OK" : tone === "warn" ? "Check" : "Problem"}
       </button>
-      {open && <Drawer title="Status" onClose={() => setOpen(false)}><Body st={status.data} run={run} problems /></Drawer>}
+      {open && <Drawer title="Status" onClose={() => setOpen(false)}>
+        <Lines lines={statusLines(status.data)} />
+        <DrawerActions><RunButton st={status.data} run={run} /></DrawerActions>
+        <NoticeList status={status.data} run={run} onNavigate={() => setOpen(false)} dismissAll />
+      </Drawer>}
     </>
   );
 }

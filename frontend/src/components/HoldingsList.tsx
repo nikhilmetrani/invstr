@@ -36,7 +36,7 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
       {positions.map((p) => {
         const pnl = p.unrealized_pnl;
         return (
-          <div key={p.id} className={p.id === selectedId ? "hrow sel" : "hrow"}>
+          <div key={p.id} id={`holding-${p.symbol_id}`} className={p.id === selectedId ? "hrow sel" : "hrow"}>
             <button type="button" className="hrow-main" onClick={() => onSell(p)}>
               <span>
                 <span className="t">{p.ticker}</span>

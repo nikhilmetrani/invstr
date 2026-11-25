@@ -67,7 +67,43 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .st-lines { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .st { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; font-size: 13px; }
 .st small { width: 100%; padding-left: 16px; color: var(--mute); font-size: 11px; }
-.st-problems { margin: 0 0 12px; padding-left: 16px; font-size: 12px; color: var(--mute); }
+@keyframes flash { from { background: color-mix(in srgb, var(--warn) 30%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: no-preference) { .flash { animation: flash 2s ease-out; } }
+.st-check { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
+.spill .n { background: var(--warn); color: #fff; border-radius: 8px; font-size: 10px; font-weight: 700; padding: 0 5px; }
+.acct-head { display: contents; }
+.bellwrap { display: none; }
+.fly { position: fixed; top: 12px; left: 204px; width: 380px; max-height: 70vh; overflow-y: auto; z-index: 20;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .16); }
+.fh { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.fh .fx { margin-left: auto; background: none; border: 0; color: var(--mute); font-size: 18px; line-height: 1; cursor: pointer; }
+.bell { position: relative; width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel);
+  display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; color: var(--ink); }
+.bell.open { background: var(--soft); border-color: var(--ink); }
+.bell svg { width: 16px; height: 16px; }
+.badge { position: absolute; top: -5px; right: -5px; background: var(--warn); color: #fff; font-size: 10px; font-weight: 700;
+  border-radius: 9px; min-width: 17px; height: 17px; display: flex; align-items: center; justify-content: center; padding: 0 4px; border: 2px solid var(--bg); }
+.nhead { display: flex; align-items: center; padding: 4px 0 8px; }
+.nlink { background: none; border: 0; padding: 0; margin-left: auto; font: inherit; font-size: 12px; color: var(--mute); text-decoration: underline; cursor: pointer; }
+.nfoot .nlink { margin-left: 0; }
+.nitem { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.drawer-body .nitem { padding-left: 0; padding-right: 0; }
+.nitem .dot { margin-top: 6px; }
+.nbody { flex: 1; min-width: 0; }
+.nt { font-weight: 600; font-size: 13px; }
+.nd { font-size: 12.5px; color: var(--mute); margin-top: 2px; }
+.nacts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.nbtn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 14px; padding: 4px 11px;
+  font: inherit; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; align-self: flex-start; }
+.nbtn.pri { background: var(--btn); color: var(--btn-ink); border-color: var(--btn); }
+.nbtn:disabled { opacity: .6; cursor: default; }
+.ndis { background: none; border: 0; color: var(--mute); font-size: 15px; line-height: 1; align-self: flex-start; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
+.ndis:hover { background: var(--soft); }
+.nfoot { padding: 10px 14px; font-size: 12px; color: var(--mute); }
+.drawer-body .nfoot { padding-left: 0; }
+.nempty { padding: 26px 14px; text-align: center; color: var(--mute); font-size: 13px; }
+.nok { width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up);
+  display: inline-flex; align-items: center; justify-content: center; margin-bottom: 6px; font-weight: 700; }
 .st-run { width: 100%; background: transparent; border: 1px solid var(--line); border-radius: 16px; padding: 7px 12px; font-size: 12px; font-weight: 600; }
 .stbox { border-top: 1px solid var(--line); padding-top: 12px; }
 .stbox .st { font-size: 12px; }
@@ -90,7 +126,9 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
     position: sticky; top: 0; height: 100vh;
   }
   .logo { margin-bottom: 14px; }
-  .acctsw { flex: none; margin-bottom: 14px; }
+  .acct-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .bellwrap { display: block; flex: none; }
+  .acctsw { flex: 1; margin-bottom: 0; }
   .acctsw-menu { right: auto; width: 240px; }
   .side-nav { display: flex; flex-direction: column; gap: 4px; }
   .side-sp { display: block; flex: 1; }

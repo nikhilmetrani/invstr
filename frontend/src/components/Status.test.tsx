@@ -1,8 +1,9 @@
 import { statusLines } from "./Status";
-import type { AppStatus } from "../api";
+import type { AppStatus, Notice } from "../api";
+const notice = (key: string, tone: Notice["tone"]): Notice => ({ key, tone, title: key, detail: "", tickers: [], actions: [] });
 
 const base: AppStatus = {
-  ibkr_enabled: true, running: false, problems: [],
+  ibkr_enabled: true, running: false, notifications: [], dismissed: [],
   gateway: { connected: true, checked_at: new Date().toISOString(), last_connected_at: null,
     relogin_due_at: "2026-11-29T06:00:00Z", relogin_warning: false },
   last_run: { id: 1, market_date: "2026-11-20", started_at: "", finished_at: "", status: "OK", sources: [],
@@ -22,11 +23,11 @@ describe("statusLines", () => {
     expect(texts({ ...base, gateway: { ...base.gateway!, relogin_warning: true } })[0]).toBe("warn:IBKR re-login due");
     expect(texts({ ...base, gateway: null })[0]).toBe("warn:IBKR not checked yet");
   });
-  it("runs: running, none, failed, partial, plus problems", () => {
+  it("runs: running, none, failed, partial, plus notifications", () => {
     expect(texts({ ...base, running: true })[1]).toBe("warn:Updating prices…");
     expect(texts({ ...base, last_run: null })[1]).toBe("warn:No price update yet");
     expect(texts({ ...base, last_run: { ...base.last_run!, status: "FAILED" } })[1]).toBe("bad:Price update failed");
     expect(texts({ ...base, last_run: { ...base.last_run!, status: "PARTIAL" } })[1]).toBe("warn:Price update incomplete");
-    expect(texts({ ...base, problems: ["a", "b"] })[2]).toBe("warn:2 problems");
+    expect(texts({ ...base, notifications: [notice("a", "info"), notice("b", "warn")] })[2]).toBe("warn:2 to check");
   });
 });

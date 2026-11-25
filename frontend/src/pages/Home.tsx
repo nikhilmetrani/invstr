@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Icon from "../components/Icon";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError, cancelOrder, getAccounts, getDashboard, getHistory, searchSymbols, setStop, skipSignal, upsertSymbol,
@@ -82,6 +82,18 @@ export default function Home() {
   const dash = useQuery({ queryKey: ["dashboard", accountId], queryFn: () => getDashboard(accountId) });
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   const history = useQuery({ queryKey: ["history", accountId, range], queryFn: () => getHistory(accountId, range) });
+  // A notification can link to #holding-<symbol_id>: scroll to the row and flash it.
+  const { hash } = useLocation();
+  const loaded = dash.isSuccess;
+  useEffect(() => {
+    if (!loaded || !hash.startsWith("#holding-")) return;
+    const el = document.getElementById(hash.slice(1));
+    if (!el) return;
+    el.scrollIntoView?.({ block: "center" });
+    el.classList.add("flash");
+    const t = setTimeout(() => el.classList.remove("flash"), 2000);
+    return () => { clearTimeout(t); el.classList.remove("flash"); };
+  }, [hash, loaded]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["dashboard", accountId] });
   const refreshAll = () => Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["history", accountId] }),
     qc.invalidateQueries({ queryKey: ["plans", accountId] })]);
@@ -182,13 +194,6 @@ export default function Home() {
       {history.data && history.data.length > 1
         ? <ValueChart points={history.data} />
         : <div className="chart-empty">The chart fills in after a few daily price updates.</div>}
-
-      {d.problems.length > 0 && (
-        <div className="banner" role="alert">
-          <b>Needs attention</b>
-          <ul className="plain">{d.problems.map((p) => <li key={p}>{p}</li>)}</ul>
-        </div>
-      )}
 
       <div className="tiles">
         <div className="tile">CAD cash<b>{price(a.cad_cash)}</b></div>

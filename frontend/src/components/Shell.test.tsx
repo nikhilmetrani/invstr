@@ -10,7 +10,7 @@ const accounts = [
 ];
 
 const status = {
-  ibkr_enabled: true, running: false, problems: [],
+  ibkr_enabled: true, running: false, notifications: [], dismissed: [],
   gateway: { connected: true, checked_at: new Date().toISOString(), last_connected_at: null,
     relogin_due_at: "2026-11-29T06:00:00Z", relogin_warning: false },
   last_run: { id: 1, market_date: "2026-11-20", started_at: "", finished_at: "", status: "OK", sources: [],
