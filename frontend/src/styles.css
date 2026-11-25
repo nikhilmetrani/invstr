@@ -191,7 +191,7 @@ h4 { margin: 0 0 6px; font-size: 14px; } h4.gap { margin-top: 16px; }
 .hrow-main .right { text-align: right; }
 .tag { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 10px; background: var(--soft); color: var(--mute); }
 .by-claude { cursor: help; margin-left: 6px; }
-.s.up { color: var(--up); } .s.dn { color: var(--dn); }
+.s.up { color: var(--up); } .s.dn { color: var(--dn); } .s.warn { color: var(--warn); }
 .pill { font-size: 11px; padding: 4px 11px; border-radius: 14px; background: var(--btn); color: var(--btn-ink); }
 .pill.o { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
 .kebab { background: none; border: 0; color: var(--mute); font-size: 18px; padding: 0 6px; }
