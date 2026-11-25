@@ -163,11 +163,16 @@ describe("ScanPicks", () => {
   ];
   const ran = (o: Partial<AccountScan> = {}) => scan({
     state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["yahoo"], prices_as_of: "2026-11-25T19:59:00Z", picks, ...o });
+  it("leaves out 'behind' when the price is under 2 minutes old", async () => {
+    const at = new Date(Date.now() - 30_000).toISOString();
+    wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran({ prices_as_of: at }));
+    expect(await screen.findByText(/^Prices as of \d+:\d\d · updates every minute$/)).toBeInTheDocument();
+  });
   it("lists rows, not a table, with the header lines", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());
     const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
     expect(within(dlg).getByText(/Scanned 9:51 from Yahoo · ranked by relative volume/)).toBeInTheDocument();
-    expect(within(dlg).getByText("Prices as of 14:59 (15 min delayed) · updates every minute")).toBeInTheDocument();
+    expect(within(dlg).getByText(/^Prices as of 14:59 · about \d+ min behind · updates every minute$/)).toBeInTheDocument();
     expect(within(dlg).queryByRole("table")).toBeNull();
     expect(dlg.querySelectorAll(".pick")).toHaveLength(3); // US only, the first market with picks
     expect(within(dlg).getByText("Nvidia")).toBeInTheDocument();
@@ -229,7 +234,7 @@ describe("ScanPicks", () => {
   it("rows open the ticket on click and Enter, but not from the icon", async () => {
     const onPick = vi.fn();
     wrap(<ScanPicks accountId={1} withResearch onClose={() => {}} onPick={onPick} />, ran());
-    const row = await screen.findByRole("button", { name: "Buy NVDA" });
+    const row = await screen.findByRole("button", { name: /NVDA/ });
     await userEvent.click(row);
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: 1, ticker: "NVDA", currency: "USD" }));
     onPick.mockClear();
@@ -237,13 +242,17 @@ describe("ScanPicks", () => {
     await userEvent.keyboard("{Enter}");
     expect(onPick).toHaveBeenCalledTimes(1);
     onPick.mockClear();
+    await userEvent.keyboard(" ");
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ last_close: "120.5000" }));
+    onPick.mockClear();
     await userEvent.click(within(row).getByRole("button", { name: "Copy research request" }));
     expect(onPick).not.toHaveBeenCalled();
   });
   it("rows are not clickable without onPick", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());
     await screen.findByText("NVDA");
-    expect(screen.queryByRole("button", { name: /^Buy / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /NVDA/ })).toBeNull();
     expect(document.querySelector(".pick.clickable")).toBeNull();
   });
 });
@@ -254,7 +263,7 @@ describe("ScanStrip picks", () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} onPick={onPick} />, scan({
       state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks: [pick({ ticker: "NVDA", currency: "USD" })] }));
     await userEvent.click(await screen.findByRole("button", { name: "See all picks" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Buy NVDA" }));
+    await userEvent.click(await screen.findByRole("button", { name: /NVDA/ }));
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ ticker: "NVDA" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

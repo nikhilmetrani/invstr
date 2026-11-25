@@ -58,6 +58,13 @@ export function marketHours(now: Date = new Date()): boolean {
   return mins >= 9 * 60 + 30 && mins < 16 * 60;
 }
 
+/** Whole minutes between a UTC instant and now, when that is 2 or more; else 0. */
+function behind(iso: string, now: Date = new Date()): number {
+  const t = new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  const m = Math.floor((now.getTime() - t.getTime()) / 60_000);
+  return m >= 2 ? m : 0;
+}
+
 function CopyIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -95,7 +102,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
   };
   const pick = (p: ScanPick) => onPick?.({
     id: p.symbol_id, ticker: p.ticker, currency: (p.currency ?? "USD") as Ccy, exchange: p.exchange ?? "",
-    last_close: p.price_kind === "close" ? p.price ?? null : null,
+    last_close: p.price ?? null,
   });
   return (
     <>
@@ -111,7 +118,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
             {d.sources.length > 0 && ` from ${d.sources.map(sourceName).join(", ")}`} · ranked by relative volume
           </p>
           {!date && d.prices_as_of && (
-            <p className="muted small picks-meta">Prices as of {scanTime(d.prices_as_of)} (15 min delayed) · updates every minute</p>
+            <p className="muted small picks-meta">Prices as of {scanTime(d.prices_as_of)}{behind(d.prices_as_of) ? ` · about ${behind(d.prices_as_of)} min behind` : ""} · updates every minute</p>
           )}
           {d.markets.length > 1 && (
             <div className="picks-seg" role="group" aria-label="Market">
@@ -132,9 +139,9 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
                 const ccy = (p.currency ?? "USD") as Ccy;
                 const gapCls = p.gap_pct == null ? "" : p.gap_pct < 0 ? "dn" : "up";
                 const click = onPick ? {
-                  role: "button" as const, tabIndex: 0, "aria-label": `Buy ${p.ticker}`,
+                  role: "button" as const, tabIndex: 0, title: `Buy ${p.ticker}`,
                   onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest("button")) pick(p); },
-                  onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" && e.target === e.currentTarget) pick(p); },
+                  onKeyDown: (e: React.KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); pick(p); } },
                 } : {};
                 return (
                   <div key={p.symbol_id} className={`pick${onPick ? " clickable" : ""}`} {...click}>

@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from invstr.accounts import get_account
@@ -237,17 +237,22 @@ def _prices(s: Session, day: date, picks: list[dict]) -> str | None:
     minute: dict[int, tuple[datetime, float]] = {}
     if ids:
         lo, hi = day_bounds(day)
+        last = (select(IntradayBar.symbol_id.label("sid"), func.max(IntradayBar.ts).label("ts"))
+                .where(IntradayBar.symbol_id.in_(ids), IntradayBar.ts >= lo, IntradayBar.ts < hi)
+                .group_by(IntradayBar.symbol_id).subquery())
         for sid, ts, close in s.execute(
                 select(IntradayBar.symbol_id, IntradayBar.ts, IntradayBar.close)
-                .where(IntradayBar.symbol_id.in_(ids), IntradayBar.ts >= lo, IntradayBar.ts < hi)
-                .order_by(IntradayBar.ts)):
+                .join(last, (IntradayBar.symbol_id == last.c.sid) & (IntradayBar.ts == last.c.ts))):
             minute[sid] = (ts, close)
     daily: dict[int, float] = {}
     rest = ids - minute.keys()
     if rest:
+        lastd = (select(Bar.symbol_id.label("sid"), func.max(Bar.date).label("d"))
+                 .where(Bar.symbol_id.in_(rest), Bar.date <= day, Bar.date >= day - timedelta(days=10))
+                 .group_by(Bar.symbol_id).subquery())
         for sid, close in s.execute(
                 select(Bar.symbol_id, Bar.close)
-                .where(Bar.symbol_id.in_(rest), Bar.date <= day).order_by(Bar.date)):
+                .join(lastd, (Bar.symbol_id == lastd.c.sid) & (Bar.date == lastd.c.d))):
             daily[sid] = close
     for p in picks:
         sid = p["symbol_id"]
