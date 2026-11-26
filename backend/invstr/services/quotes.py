@@ -160,25 +160,64 @@ _STATES = {"PRE": "PRE", "PREPRE": "PRE", "POST": "POST", "POSTPOST": "POST",
            "REGULAR": "REGULAR", "CLOSED": "CLOSED"}
 
 
-def _extended(info: dict | None, base: Decimal | None) -> tuple[str | None, dict | None]:
-    """(market state, extended price) from Yahoo's info and the last regular close `base`;
-    (None, None) without usable info."""
+def _last_session(currency: str, day: date, now: datetime) -> tuple[date, datetime] | None:
+    """The latest session day on or before `day` whose close has passed at `now`, with its
+    close (naive UTC)."""
+    at = now.astimezone(UTC).replace(tzinfo=None)
+    for back in range(8):
+        d = day - timedelta(days=back)
+        close = session_close_ts(currency, d)
+        if close and close <= at:
+            return d, close
+    return None
+
+
+def _num(v) -> Decimal | None:
+    try:
+        d = Decimal(str(v))
+    except (ArithmeticError, ValueError):
+        return None
+    return px(d) if d.is_finite() and d > 0 else None
+
+
+def _epoch(v) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(int(v), UTC).replace(tzinfo=None)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _extended(info: dict | None, stored: tuple[date, Decimal] | None, last: tuple[date, datetime] | None,
+              now: datetime) -> tuple[str | None, dict | None, date | None]:
+    """(market state, extended price, close day) from Yahoo's info. The change base is the
+    stored close only when it is of the session that just closed (`last`); else Yahoo's regular
+    price of that session (or, for PRE, its previous close). Without a trustworthy base, or with
+    a stale or invalid extended price, the extended part is None."""
     state = _STATES.get(str((info or {}).get("marketState") or "").upper())
     if info is None or state is None:
-        return None, None
-    if state not in ("PRE", "POST") or not base:
-        return state, None
+        return None, None, None
+    if state not in ("PRE", "POST") or last is None:
+        return state, None, None
+    last_day, last_close = last
+    base = None
+    if stored is not None and stored[0] == last_day:
+        base = stored[1]
+    else:
+        when = _epoch(info.get("regularMarketTime"))
+        if when is not None and when.replace(tzinfo=UTC).astimezone(TORONTO).date() == last_day:
+            base = _num(info.get("regularMarketPrice"))
+        if base is None and state == "PRE":
+            base = _num(info.get("previousClose"))
+    if base is None:
+        return state, None, None
     key = "preMarket" if state == "PRE" else "postMarket"
-    try:
-        price = px(info[key + "Price"])
-        ts = int(info[key + "Time"])
-    except (KeyError, TypeError, ValueError, ArithmeticError):
-        return state, None
-    if price <= 0:
-        return state, None
+    price, ts = _num(info.get(key + "Price")), _epoch(info.get(key + "Time"))
+    at = now.astimezone(UTC).replace(tzinfo=None)
+    if price is None or ts is None or ts < last_close or at - ts > timedelta(hours=24):
+        return state, None, last_day
     return state, {"kind": state, "price": str(price), "change": str(cash(price - base)),
                    "change_pct": round(float(price / base * 100 - 100), 2),
-                   "at": datetime.fromtimestamp(ts, UTC).isoformat()}
+                   "at": ts.replace(tzinfo=UTC).isoformat()}, last_day
 
 
 def _bars(s: Session, ids: set[int], day: date) -> dict[int, list[tuple[date, float]]]:
@@ -275,10 +314,13 @@ def quotes_for(s: Session, symbol_ids, now: datetime) -> dict[int, dict]:
     return {sid: _shape(ccy.get(sid, ""), raw.get(sid), sid in live) for sid in ids}
 
 
-def quote(s: Session, symbol_id: int, now: datetime, *, fetch: bool = True) -> dict:
+def quote(s: Session, symbol_id: int, now: datetime, *, fetch: bool = True,
+          extended: bool = False) -> dict:
     """The stock's price, its previous close and today's change. Raises LookupError for an
     unknown symbol. With `fetch` a stock with no stored minute bar is fetched on demand while
-    its market is open; without, a still-fresh earlier fetch is used but nothing is requested."""
+    its market is open; without, a still-fresh earlier fetch is used but nothing is requested.
+    With `extended` (the stock page) outside the session, Yahoo is asked for the pre-market or
+    after-hours price (`extended`, `market_state`, `close_at`); never while the market is open."""
     sym = s.get(Symbol, symbol_id)
     if sym is None:
         raise LookupError("symbol not found")
@@ -299,9 +341,13 @@ def quote(s: Session, symbol_id: int, now: datetime, *, fetch: bool = True) -> d
     out = _shape(sym.currency, raw, open_now)
     closes = [d for d, _ in _bars(s, {sym.id}, day).get(sym.id, []) if open_now is False or d < day]
     out["close_at"] = closes[-1].isoformat() if closes else None
-    if sym.currency != "CAD":
-        base = raw["price"] if raw is not None and not open_now else None
-        state, ext = _extended(_extended_info(sym, fetch), base)
+    if extended and not open_now and sym.currency != "CAD":
+        last = _last_session(sym.currency, day, now)
+        stored = ((raw["day"], raw["price"]) if raw is not None and raw["kind"] in ("close", "minute")
+                  else None)
+        state, ext, close_day = _extended(_extended_info(sym, fetch), stored, last, now)
         if state is not None:
             out["market_state"], out["extended"] = state, ext
+            if close_day is not None:
+                out["close_at"] = close_day.isoformat()
     return out

@@ -280,7 +280,7 @@ def test_extended_post(s):
     bar(s, x, FRI, 149.30)
     _ext({"marketState": "POST", "postMarketPrice": 150.12,
           "postMarketTime": _epoch(at(FRI, 17, 0))})
-    q = quotes.quote(s, x.id, at(FRI, 17, 5))
+    q = quotes.quote(s, x.id, at(FRI, 17, 5), extended=True)
     assert q["extended"]["kind"] == "POST" and q["extended"]["price"] == "150.1200"
     assert q["extended"]["change"] == "0.82"
     assert q["extended"]["change_pct"] == 0.55
@@ -293,7 +293,7 @@ def test_extended_pre(s):
     bar(s, x, FRI, 100.0)
     _ext({"marketState": "PREPRE", "preMarketPrice": 98.0,
           "preMarketTime": _epoch(at(MON, 7, 0))})
-    q = quotes.quote(s, x.id, at(MON, 7, 5))
+    q = quotes.quote(s, x.id, at(MON, 7, 5), extended=True)
     assert q["extended"]["kind"] == "PRE" and q["extended"]["change_pct"] == -2.0
     assert q["market_state"] == "PRE" and q["close_at"] == "2026-11-20"
 
@@ -302,7 +302,7 @@ def test_extended_none_when_closed(s):
     x = sym(s)
     bar(s, x, FRI, 100.0)
     _ext({"marketState": "CLOSED", "postMarketPrice": 101.0, "postMarketTime": 1})
-    q = quotes.quote(s, x.id, at(MON, 2, 0))
+    q = quotes.quote(s, x.id, at(MON, 2, 0), extended=True)
     assert q["extended"] is None and q["market_state"] == "CLOSED"
 
 
@@ -310,7 +310,7 @@ def test_extended_none_for_cad(s):
     x = sym(s, "RY", "CAD")
     bar(s, x, FRI, 100.0)
     _ext({"marketState": "POST", "postMarketPrice": 101.0, "postMarketTime": 1})
-    q = quotes.quote(s, x.id, at(FRI, 17, 0))
+    q = quotes.quote(s, x.id, at(FRI, 17, 0), extended=True)
     assert q["extended"] is None and q["market_state"] == "CLOSED"
 
 
@@ -318,7 +318,7 @@ def test_extended_missing_fields(s):
     x = sym(s)
     bar(s, x, FRI, 100.0)
     _ext({"marketState": "POST"})
-    q = quotes.quote(s, x.id, at(FRI, 17, 0))
+    q = quotes.quote(s, x.id, at(FRI, 17, 0), extended=True)
     assert q["extended"] is None and q["market_state"] == "POST"
 
 
@@ -326,9 +326,9 @@ def test_extended_fetch_failure_falls_back(s):
     x = sym(s)
     bar(s, x, FRI, 100.0)
     _ext(RuntimeError("down"))
-    q = quotes.quote(s, x.id, at(FRI, 17, 0))
+    q = quotes.quote(s, x.id, at(FRI, 17, 0), extended=True)
     assert q["extended"] is None and q["market_state"] == "CLOSED"
-    q = quotes.quote(s, x.id, at(MON, 10, 0))
+    q = quotes.quote(s, x.id, at(MON, 10, 0), extended=True)
     assert q["market_state"] == "REGULAR"
 
 
@@ -339,11 +339,78 @@ def test_extended_cached_and_batch_skips_it(s):
 
     def fetch(sy):
         calls.append(1)
-        return {"marketState": "POST", "postMarketPrice": 101.0, "postMarketTime": 1}
+        return {"marketState": "POST", "postMarketPrice": 101.0,
+                "postMarketTime": _epoch(at(FRI, 17, 0))}
     quotes.set_extended_fetcher(fetch)
-    quotes.quote(s, x.id, at(FRI, 17, 0))
-    quotes.quote(s, x.id, at(FRI, 17, 0))
+    quotes.quote(s, x.id, at(FRI, 17, 0), extended=True)
+    quotes.quote(s, x.id, at(FRI, 17, 0), extended=True)
     assert len(calls) == 1
-    assert quotes.quote(s, x.id, at(FRI, 17, 0), fetch=False)["extended"]["kind"] == "POST"
+    assert quotes.quote(s, x.id, at(FRI, 17, 0), fetch=False, extended=True)["extended"]["kind"] == "POST"
     b = quotes.quotes_for(s, [x.id], at(FRI, 17, 0))[x.id]
     assert b["extended"] is None and len(calls) == 1
+
+
+def test_extended_is_opt_in_and_skipped_in_regular_hours(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    calls = []
+    quotes.set_extended_fetcher(lambda sy: calls.append(1) or {"marketState": "POST"})
+    q = quotes.quote(s, x.id, at(FRI, 17, 0))
+    assert q["extended"] is None and q["market_state"] == "CLOSED"
+    quotes.set_fetcher(lambda sy, d: [])
+    q = quotes.quote(s, x.id, at(MON, 10, 0), extended=True)
+    assert q["market_state"] == "REGULAR" and q["extended"] is None
+    assert calls == []
+
+
+def test_extended_base_from_yahoo_when_the_stored_close_is_older(s):
+    x = sym(s)
+    bar(s, x, THU, 90.0)
+    _ext({"marketState": "POST", "regularMarketPrice": 100.0,
+          "regularMarketTime": _epoch(at(FRI, 16, 0)),
+          "postMarketPrice": 101.0, "postMarketTime": _epoch(at(FRI, 17, 0))})
+    q = quotes.quote(s, x.id, at(FRI, 17, 5), extended=True)
+    assert q["extended"]["change"] == "1.00" and q["extended"]["change_pct"] == 1.0
+    assert q["close_at"] == "2026-11-20"
+
+
+def test_extended_no_trusted_base_is_none(s):
+    x = sym(s)
+    bar(s, x, THU, 90.0)
+    _ext({"marketState": "POST", "postMarketPrice": 101.0, "postMarketTime": _epoch(at(FRI, 17, 0))})
+    q = quotes.quote(s, x.id, at(FRI, 17, 5), extended=True)
+    assert q["extended"] is None and q["market_state"] == "POST"
+
+
+def test_extended_stale_timestamp_ignored(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    _ext({"marketState": "POST", "postMarketPrice": 101.0, "postMarketTime": _epoch(at(FRI, 15, 0))})
+    assert quotes.quote(s, x.id, at(FRI, 17, 5), extended=True)["extended"] is None
+    _ext({"marketState": "POST", "postMarketPrice": 101.0, "postMarketTime": _epoch(at(FRI, 17, 0))})
+    assert quotes.quote(s, x.id, at(MON, 8, 0), extended=True)["extended"] is None  # over 24 h old
+
+
+@pytest.mark.parametrize("bad", [float("nan"), "abc", None, -1, 0])
+def test_extended_invalid_price_is_none(s, bad):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    _ext({"marketState": "POST", "postMarketPrice": bad, "postMarketTime": _epoch(at(FRI, 17, 0))})
+    q = quotes.quote(s, x.id, at(FRI, 17, 5), extended=True)
+    assert q["extended"] is None and q["market_state"] == "POST"
+
+
+def test_extended_timeout_falls_back(s, monkeypatch):
+    from invstr.services import outside
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    monkeypatch.setattr(quotes, "EXTENDED_DEADLINE", 0.05)
+    import time
+    def slow(sym_):
+        time.sleep(0.5)
+        return {}
+    monkeypatch.setattr("yfinance.Ticker", lambda t: type("T", (), {"info": property(lambda self: slow(None))})())
+    quotes.set_extended_fetcher(None)
+    q = quotes.quote(s, x.id, at(FRI, 17, 5), extended=True)
+    assert q["extended"] is None and q["market_state"] == "CLOSED"
+    assert outside.FETCH_DEADLINE > 0.05
