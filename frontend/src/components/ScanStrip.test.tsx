@@ -276,7 +276,7 @@ describe("ScanPicks", () => {
   it("rows open the ticket on click and Enter, but not from the icon", async () => {
     const onPick = vi.fn();
     wrap(<ScanPicks accountId={1} withResearch onClose={() => {}} onPick={onPick} />, ran());
-    const row = await screen.findByRole("button", { name: /NVDA/ });
+    const row = await screen.findByRole("button", { name: "Buy NVDA" });
     await userEvent.click(row);
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: 1, ticker: "NVDA", currency: "USD" }));
     onPick.mockClear();
@@ -288,13 +288,13 @@ describe("ScanPicks", () => {
     expect(onPick).toHaveBeenCalledTimes(1);
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ last_close: "120.5000", price_label: "price at 14:59" }));
     onPick.mockClear();
-    await userEvent.click(within(row).getByRole("button", { name: "Copy research request" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Copy research request" })[0]);
     expect(onPick).not.toHaveBeenCalled();
   });
   it("rows are not clickable without onPick", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());
     await screen.findByText("NVDA");
-    expect(screen.queryByRole("button", { name: /NVDA/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Buy NVDA" })).toBeNull();
     expect(document.querySelector(".pick.clickable")).toBeNull();
   });
 });

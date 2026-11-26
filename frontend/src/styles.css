@@ -388,7 +388,7 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 .pick { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: var(--s1) var(--s3); align-items: center; padding: var(--s3) var(--s2); border-bottom: 1px solid var(--rule); }
 .pick:last-child { border-bottom: 0; }
 .pick.clickable { cursor: pointer; border-radius: 8px; }
-.pick.clickable:hover, .pick.clickable:focus-visible { background: var(--sunken); }
+.pick.clickable:hover, .pick.clickable:has(.pk-nums:focus-visible) { background: var(--sunken); }
 .pk-rk { width: 22px; height: 22px; border-radius: 7px; background: var(--sunken); font-size: 11.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
 .pk-nm { min-width: 0; }
 .pk-nm b { font-size: 14px; }

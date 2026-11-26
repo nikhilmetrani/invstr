@@ -122,16 +122,20 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
               {rows.map((p) => {
                 const note = withResearch ? research.api.latest[p.symbol_id] : undefined;
                 const ccy = (p.currency ?? "USD") as Ccy;
+                // The row is a plain container (it holds a link and buttons); the numbers are the keyboard-reachable "Buy" control.
                 const click = onPick ? {
-                  role: "button" as const, tabIndex: 0, title: `Buy ${p.ticker}`,
-                  onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest("button, a")) pick(p); },
-                  onKeyDown: (e: React.KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); pick(p); } },
+                  onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest("button, a, [role=button]")) pick(p); },
+                } : {};
+                const hit = onPick ? {
+                  role: "button" as const, tabIndex: 0, title: `Buy ${p.ticker}`, "aria-label": `Buy ${p.ticker}`,
+                  onClick: () => pick(p),
+                  onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p); } },
                 } : {};
                 return (
                   <div key={p.symbol_id} className={`pick${onPick ? " clickable" : ""}`} {...click}>
                     <span className="pk-rk">{p.rank}</span>
                     <div className="pk-nm"><b><TickerLink symbolId={p.symbol_id} ticker={p.ticker} /></b>{p.name && <span className="pk-co">{p.name}</span>}</div>
-                    <div className="pk-nums">
+                    <div className="pk-nums" {...hit}>
                       <PickPrice p={p} ccy={ccy} />
                       <div className="pk-rv">
                         {p.rel_volume != null && maxRel > 0 && (

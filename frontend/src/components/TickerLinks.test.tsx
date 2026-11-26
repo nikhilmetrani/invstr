@@ -21,7 +21,7 @@ it("holdings link the ticker beside the open button, never inside it", () => {
   const p = { id: 1, source: "APP", strategy_id: null, strategy_name: null, symbol_id: 7, ticker: "NVDA", currency: "USD", exchange: "NASDAQ",
     shares: "1", avg_cost: "10", stop_price: null, opened_on: "2026-11-20", last_price: "10", market_value: "10", unrealized_pnl: "0" } as unknown as PositionView;
   view(<HoldingsList positions={[p]} selectedId={null} onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}} />);
-  expect(screen.getByRole("link", { name: "NVDA" })).toHaveAttribute("href", "/stocks/7");
+  expect(screen.getByRole("link", { name: "View NVDA" })).toHaveAttribute("href", "/stocks/7");
   expect(screen.getByRole("button", { name: /^NVDA/ })).toBeInTheDocument();
   expect(document.querySelector("button a")).toBeNull();
 });

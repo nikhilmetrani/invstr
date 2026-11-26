@@ -165,8 +165,15 @@ describe("Home", () => {
   it("links tickers to the stock page without nesting a link in a button", async () => {
     setup(dash());
     await screen.findByRole("button", { name: /^AAPL/ });
-    expect(screen.getAllByRole("link", { name: "AAPL" })[0]).toHaveAttribute("href", "/stocks/9");
+    expect(screen.getByRole("link", { name: "View AAPL" })).toHaveAttribute("href", "/stocks/9");
     expect(document.querySelector("button a")).toBeNull();
+  });
+
+  it("links the ticker of an open order to the stock page", async () => {
+    setup(dash({ pending_orders: [{ id: 3, account_id: 1, strategy_id: null, symbol_id: 9, ticker: "AAPL", currency: "USD", side: "BUY", shares: "5",
+      order_type: "MARKET", limit_price: null, tif: "DAY", stop_mode: "PCT", stop_value: null, position_id: null, signal_id: null }] as never }));
+    const row = (await screen.findByRole("button", { name: "Cancel order AAPL" })).closest(".row") as HTMLElement;
+    expect(within(row).getByRole("link", { name: "AAPL" })).toHaveAttribute("href", "/stocks/9");
   });
 
   it("does not flash No account while a stale accounts list is refetching", async () => {

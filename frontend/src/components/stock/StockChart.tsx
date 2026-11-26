@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getStockBars, type Currency, type StockBars, type StockRange } from "../../api";
 import CandleChart, { sessionShades, volumeText, type CandleBar } from "../CandleChart";
 import LineChart from "../LineChart";
@@ -47,11 +47,19 @@ export default function StockChart({ symbolId, currency, closeDate }: { symbolId
     const t = setTimeout(() => setGaveUp(true), HISTORY_WAIT_MS);
     return () => clearTimeout(t);
   }, [symbolId]);
+  const qc = useQueryClient();
+  const waited = useRef(false);
   const q = useQuery<StockBars>({
     queryKey: ["stock-bars", symbolId, wanted], queryFn: () => getStockBars(symbolId, wanted), placeholderData: keepPreviousData,
-    refetchInterval: (query) => (query.state.data && query.state.data.bars.length === 0 && Date.now() - since.current < HISTORY_WAIT_MS ? HISTORY_POLL_MS : false),
+    refetchInterval: (query) => (query.state.data && query.state.data.bars.length === 0 && query.state.data.available.length === 0 && Date.now() - since.current < HISTORY_WAIT_MS ? HISTORY_POLL_MS : false),
   });
   const data = q.data;
+  if (data && data.bars.length === 0 && data.available.length === 0) waited.current = true;
+  const haveBars = (data?.bars.length ?? 0) > 0;
+  // The stock's summary (key numbers, hints) was computed without history: refresh it once history arrives.
+  useEffect(() => {
+    if (haveBars && waited.current) { waited.current = false; void qc.invalidateQueries({ queryKey: ["stock", symbolId] }); }
+  }, [haveBars, qc, symbolId]);
   const available = data?.available ?? [];
   // A listed range can turn out empty (1D without minute data): the server then drops it from `available`.
   const range: StockRange = data && available.length > 0 && !available.includes(wanted) ? nearest(available, wanted) : wanted;

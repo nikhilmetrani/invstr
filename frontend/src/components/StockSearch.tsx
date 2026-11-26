@@ -12,7 +12,7 @@ export default function StockSearch({
   onPick: (ref: SymbolRef) => void | Promise<unknown>;
   picked?: (ref: SymbolRef) => boolean; pickedLabel?: string;
   autoFocus?: boolean; width?: "fixed" | "full"; clearOnPick?: boolean;
-  /** A second action shown before the primary one (e.g. View). When set, Enter and a click on the result's name use it, and the primary action is its own button. */
+  /** A second action shown before the primary one (e.g. View). When set, a click on the result's name and Ctrl/Cmd+Enter use it; Enter and the primary button keep the primary action. */
   secondary?: { label: string; onPick: (ref: SymbolRef) => void | Promise<unknown> };
 }) {
   const [q, setQ] = useState("");
@@ -82,7 +82,7 @@ export default function StockSearch({
       setActive((a) => e.key === "ArrowDown" ? (a + 1) % results.length : (a <= 0 ? results.length - 1 : a - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (open && active >= 0 && results[active]) void pick(results[active], secondary?.onPick ?? onPick, !secondary);
+      if (open && active >= 0 && results[active]) void (secondary && (e.metaKey || e.ctrlKey) ? pick(results[active], secondary.onPick, false) : pick(results[active]));
       else run(q);
     }
   };
@@ -126,7 +126,7 @@ export default function StockSearch({
               return (
                 <div key={`${r.ticker}-${r.currency}-${r.exchange}-${r.con_id ?? i}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}
                   aria-disabled={off || undefined} className={["ss-opt", i === active && "on", off && "off"].filter(Boolean).join(" ")}
-                  onClick={() => void (secondary ? pick(r, secondary.onPick, false) : pick(r))}>
+                  onClick={() => { if (!secondary) void pick(r); else if (!done) void pick(r, secondary.onPick, false); }}>
                   <b>{r.ticker}</b>{" "}<span className="faint">{r.exchange} · {r.currency}</span>{" "}
                   {secondary && (
                     <button type="button" className="ss-opt-act ss-opt-btn" disabled={busy}
@@ -141,6 +141,7 @@ export default function StockSearch({
               );
             })}
           </div>}
+          {secondary && results.length > 0 && <p className="ss-hint faint small">Enter to {actionLabel.toLowerCase()} · ⌘/Ctrl+Enter to {secondary.label.toLowerCase()}</p>}
         </div>,
         document.body,
       )}

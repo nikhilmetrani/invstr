@@ -5,6 +5,7 @@ import {
   addWatchlistItem, createWatchlist, deleteWatchlist, getWatchlists, getWatchlistStocks, importCsv, upsertSymbol,
   removeWatchlistItem, type SymbolRef, type Watchlist, type WatchlistStock,
 } from "../api";
+import TickerLink from "../components/TickerLink";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
@@ -49,7 +50,7 @@ function StockRow({ s, onRemove, busy }: { s: WatchlistStock; onRemove: () => vo
   const move = s.change_pct;
   return (
     <tr>
-      <td>{s.ticker} <span className="faint">{s.exchange || "?"}</span></td>
+      <td><TickerLink symbolId={s.symbol_id} ticker={s.ticker} /> <span className="faint">{s.exchange || "?"}</span></td>
       <td className="n">{s.price != null ? priceIn(s.price, s.currency) : "-"}</td>
       <td className={`n ${move == null ? "" : move < 0 ? "dn" : "up"}`}>{move != null ? pctPoints(String(move)) : "-"}</td>
       <td>{s.buy_signals > 0 && <Tag tone="up">{s.buy_signals > 1 ? `Buy · ${s.buy_signals}` : "Buy"}</Tag>}</td>

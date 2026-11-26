@@ -204,18 +204,32 @@ describe("StockSearch", () => {
     expect(rule).toMatch(/text-align: left/);
   });
 
-  it("with a secondary action, Enter and the name use it, and the primary stays its own button", async () => {
+  it("with a secondary action: Enter keeps the primary, Cmd/Ctrl+Enter and the name view, with a hint", async () => {
     mockSearch();
     const secondary = vi.fn();
-    const { box, onPick } = setup({ secondary: { label: "View", onPick: secondary } });
+    const { box, onPick } = setup({ secondary: { label: "View", onPick: secondary }, actionLabel: "Add" });
     await userEvent.type(box, "AMD{Enter}");
     const opt = await screen.findByRole("option", { name: /AMD/ });
     expect(within(opt).getByRole("button", { name: "View AMD" })).toBeInTheDocument();
-    await userEvent.keyboard("{ArrowDown}{Enter}");
-    expect(secondary).toHaveBeenCalledWith(amd);
+    expect(screen.getByText("Enter to add · ⌘/Ctrl+Enter to view")).toBeInTheDocument();
+    await userEvent.keyboard("{ArrowDown}{Control>}{Enter}{/Control}");
+    expect(secondary).toHaveBeenCalledTimes(1);
     expect(onPick).not.toHaveBeenCalled();
     await userEvent.type(box, "AMD{Enter}");
-    await userEvent.click(await screen.findByRole("button", { name: "Use AMD" }));
+    await screen.findByRole("option", { name: /AMD/ });
+    await userEvent.keyboard("{ArrowDown}{Enter}");
     expect(onPick).toHaveBeenCalledWith(amd);
+    await userEvent.type(box, "AMD{Enter}");
+    await userEvent.click(within(await screen.findByRole("option", { name: /AMD/ })).getByText("AMD"));
+    expect(secondary).toHaveBeenCalledTimes(2);
+  });
+
+  it("an already added option ignores row clicks", async () => {
+    mockSearch();
+    const secondary = vi.fn();
+    const { box } = setup({ secondary: { label: "View", onPick: secondary }, picked: () => true });
+    await userEvent.type(box, "AMD{Enter}");
+    await userEvent.click(within(await screen.findByRole("option", { name: /AMD/ })).getByText("AMD"));
+    expect(secondary).not.toHaveBeenCalled();
   });
 });

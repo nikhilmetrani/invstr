@@ -35,6 +35,7 @@ function setup(extra: Routes_ = {}) {
 it("shows trades with their strategy, value and P&L, and cash without a repeated note", async () => {
   setup();
   expect(await screen.findByRole("link", { name: "AMD" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "AMD" }).closest(".row-title")).toHaveTextContent(/^Sold AMD/);
   expect(screen.getByText("RSI 2 pullback")).toBeInTheDocument();
   expect(screen.getByText("US$1,500.00")).toBeInTheDocument();
   expect(screen.getByText("P&L -US$42.50 · -2.8%")).toBeInTheDocument();

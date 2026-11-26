@@ -126,6 +126,18 @@ describe("StockChart style toggle in fallback", () => {
     expect(JSON.parse(localStorage.getItem("invstr.stockChart")!)).toEqual({ style: "candles", range: "1D" });
   });
 
+  it("does not poll for a stock that has history but an empty range", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      responses["1Y"] = { range: "1Y", bars: [], marks: [], available: ["1W"] };
+      renderChart();
+      await screen.findByRole("img", { name: /price/ }).catch(() => undefined);
+      const n = calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(calls.length).toBe(n);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("waits for history of an unstored stock: asks every 5 s for 2 minutes, then says it isn't available", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

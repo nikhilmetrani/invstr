@@ -5,6 +5,7 @@ import {
   cancelOrder, getAccounts, getDashboard, getHistory, setStop, skipSignal, upsertSymbol,
   type HistoryRange, type OrderSide, type OrderView,
 } from "../api";
+import TickerLink from "../components/TickerLink";
 import Shell from "../components/Shell";
 import OrderTicket, { type TicketSymbol } from "../components/OrderTicket";
 import ValueChart from "../components/ValueChart";
@@ -39,7 +40,7 @@ function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boo
       <SectionHead title="Open orders" count={orders.length} />
       {orders.map((o) => (
         <Row key={o.id}
-          title={`${o.ticker ?? "?"} · ${o.side === "BUY" ? "Buy" : "Sell"} ${qty(o.shares)}`}
+          title={<>{o.ticker ? <TickerLink symbolId={o.symbol_id} ticker={o.ticker} /> : "?"} · {o.side === "BUY" ? "Buy" : "Sell"} {qty(o.shares)}</>}
           meta={[o.order_type === "LIMIT" && o.limit_price ? `Limit ${price(o.limit_price)}` : "Market",
             o.tif === "GTC" ? "good till cancelled" : "day order"]}
           actions={<Button kind="quiet" size="sm" aria-label={`Cancel order ${o.ticker ?? ""}`} disabled={busy}

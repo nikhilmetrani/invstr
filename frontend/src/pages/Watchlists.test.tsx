@@ -105,15 +105,22 @@ describe("Watchlists", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
-  it("Enter searches at once; the Add button on the option adds it", async () => {
+  it("Enter searches at once and Enter on the active option adds it", async () => {
     const fn = mockFetch();
     renderWl();
     await screen.findByRole("table");
     const box = screen.getByRole("combobox", { name: "Add a stock" });
     await userEvent.type(box, "AMD{Enter}");
     await screen.findByRole("option", { name: /AMD/ });
-    await userEvent.click(screen.getByRole("button", { name: "Add AMD" }));
+    await userEvent.keyboard("{ArrowDown}{Enter}");
     await vi.waitFor(() => expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")).toBe(true));
+  });
+
+  it("links each stock's ticker to its page", async () => {
+    mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    expect(screen.getByRole("link", { name: "CNQ" })).toHaveAttribute("href", "/stocks/1");
   });
 
   it("View stores the stock without adding it to the list", async () => {

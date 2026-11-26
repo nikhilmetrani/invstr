@@ -47,7 +47,7 @@ export default function AllAccounts() {
     const target = inv ?? h.accounts[0];
     const ticker = <TickerLink symbolId={h.symbol_id} ticker={h.ticker} />;
     if (!target) return ticker;
-    return <>{ticker} <Link className="faint small" to={inv ? `/a/${inv.id}#holding-${h.symbol_id}` : `/a/${target.id}`} aria-label={`Open ${h.ticker} in ${(inv ?? target).name}`}>Holding</Link></>;
+    return <>{ticker} <Link className="faint small" to={inv ? `/a/${inv.id}#holding-${h.symbol_id}` : `/a/${target.id}`} aria-label={`Holding: ${h.ticker} in ${(inv ?? target).name}`}>Holding</Link></>;
   };
 
   const attention = [
