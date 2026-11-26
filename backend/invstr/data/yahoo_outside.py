@@ -79,9 +79,8 @@ def company_from(info: dict, next_earnings: Any = None) -> dict:
     }
 
 
-def _next_earnings(t, info: dict):
+def _next_earnings(t, info: dict, today: date):
     """First upcoming earnings date from the calendar, else the info timestamp."""
-    today = date.today()
     try:
         cal = t.calendar
         dates = cal.get("Earnings Date") if isinstance(cal, dict) else None
@@ -96,12 +95,12 @@ def _next_earnings(t, info: dict):
     return iso if iso and iso >= today.isoformat() else None
 
 
-def fetch_company(sym) -> dict:
+def fetch_company(sym, today: date | None = None) -> dict:
     t = _ticker(sym)
     info = t.info
     if not isinstance(info, dict) or not info:
         raise RuntimeError("yahoo: no company info")
-    return company_from(info, _next_earnings(t, info))
+    return company_from(info, _next_earnings(t, info, today or date.today()))
 
 
 def analysts_from(buckets_row: dict | None, targets: dict | None, changes: list[dict],
@@ -197,7 +196,7 @@ def fetch_news(sym) -> list[dict]:
     return news_from(_ticker(sym).get_news(count=30))
 
 
-def related_refs(payload: Any) -> list[dict]:
+def related_refs(payload: Any, exclude: str | None = None) -> list[dict]:
     """Yahoo recommendationsbysymbol JSON -> [{ticker, currency, exchange, yahoo}] for US and
     TSX symbols; anything else (and any unexpected shape) is dropped."""
     try:
@@ -207,7 +206,7 @@ def related_refs(payload: Any) -> list[dict]:
     out = []
     for r in recs if isinstance(recs, list) else []:
         s = r.get("symbol") if isinstance(r, dict) else None
-        if not isinstance(s, str) or not s:
+        if not isinstance(s, str) or not s or s == exclude:
             continue
         if s.endswith(".TO"):
             out.append({"ticker": s[:-3].replace("-", "."), "currency": "CAD", "exchange": "TSE",
@@ -232,25 +231,34 @@ def _fetch_recommendations(ysym: str) -> Any:
         return None
 
 
+def closes_from(df, yahoos: list[str]) -> dict[str, list[float]]:
+    """Closes per Yahoo symbol from a (Ticker, Price) MultiIndex frame; a missing or broken
+    column only loses that ticker."""
+    out: dict[str, list[float]] = {}
+    if df is None:
+        return out
+    for y in yahoos:
+        try:
+            out[y] = [float(v) for v in df[y]["Close"].dropna().tolist()]
+        except Exception:  # noqa: BLE001, S112
+            continue
+    return out
+
+
 def fetch_related(sym) -> list[dict]:
     import yfinance as yf
 
-    refs = related_refs(_fetch_recommendations(
-        yahoo_symbol(SymbolRef(sym.ticker, sym.currency, sym.exchange))))
+    own = yahoo_symbol(SymbolRef(sym.ticker, sym.currency, sym.exchange))
+    refs = related_refs(_fetch_recommendations(own), exclude=own)
     if not refs:
         return []
-    closes: dict[str, list[float]] = {}
     try:
         df = yf.download([r["yahoo"] for r in refs], period="1mo", interval="1d",
                          auto_adjust=True, progress=False, group_by="ticker", threads=False,
-                         timeout=TIMEOUT)
-        for r in refs:
-            col = df[r["yahoo"]]["Close"] if len(refs) > 1 else df["Close"]
-            if hasattr(col, "columns"):  # single ticker comes back as a frame
-                col = col.iloc[:, 0]
-            closes[r["yahoo"]] = [float(v) for v in col.dropna().tolist()]
+                         timeout=TIMEOUT, multi_level_index=True)
     except Exception:  # noqa: BLE001
-        closes = {}
+        df = None
+    closes = closes_from(df, [r["yahoo"] for r in refs])
     out = []
     for r in refs:
         spark = [round(v, 4) for v in closes.get(r["yahoo"], [])]

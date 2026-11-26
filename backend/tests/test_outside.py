@@ -1,6 +1,7 @@
 import threading
 from datetime import UTC, datetime, timedelta
 
+import pandas as pd
 import pytest
 
 from invstr.data import yahoo_outside as y
@@ -155,3 +156,30 @@ def test_news_filters_and_sorts():
                                         (3.6, "Sell"), (4.6, "Strong sell"), (None, None)])
 def test_consensus_mapping(mean, label):
     assert y.consensus(mean) == label
+
+
+def _frame(tickers):
+    cols = pd.MultiIndex.from_product([tickers, ["Close", "Volume"]])
+    return pd.DataFrame([[1.0 + i, 5] * len(tickers) for i in range(3)], columns=cols)
+
+
+def test_closes_from_one_and_three_tickers_one_missing():
+    assert y.closes_from(_frame(["AAA"]), ["AAA"]) == {"AAA": [1.0, 2.0, 3.0]}
+    got = y.closes_from(_frame(["AAA", "CCC"]), ["AAA", "BBB", "CCC"])
+    assert set(got) == {"AAA", "CCC"} and y.closes_from(None, ["AAA"]) == {}
+
+
+def test_related_excludes_source_before_cut():
+    recs = [{"symbol": s} for s in ("AAA", "B", "C", "D", "E", "F")]
+    refs = y.related_refs({"finance": {"result": [{"recommendedSymbols": recs}]}}, exclude="AAA")
+    assert [r["ticker"] for r in refs] == ["B", "C", "D", "E", "F"]
+
+
+def test_fetch_deadline_marks_unavailable(sf, sym, monkeypatch):
+    gate = threading.Event()
+    monkeypatch.setattr(outside, "FETCH_DEADLINE", 0.1)
+    outside.set_fetchers({"company": lambda s_: gate.wait(5) or {}})
+    assert get(sf, sym)[0] == 202
+    outside.wait_idle()
+    gate.set()
+    assert get(sf, sym) == (200, {"status": "unavailable"})

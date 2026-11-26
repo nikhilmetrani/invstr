@@ -28,6 +28,7 @@ def _yahoo_fetchers() -> dict[str, Callable]:
             "related": y.fetch_related}
 
 
+FETCH_DEADLINE = 10.0  # seconds; yfinance has no global timeout, so the budget is enforced here
 _fetchers: dict[str, Callable] | None = None
 _lock = threading.Lock()
 _inflight: dict[tuple[int, str], threading.Thread] = {}
@@ -55,6 +56,27 @@ def wait_idle(timeout: float = 5.0) -> None:
         t.join(timeout)
 
 
+def _run_with_deadline(fn: Callable, sym):
+    """Run fn(sym) in a daemon thread; past the deadline the part fails (the stuck call may
+    finish in the background and is ignored)."""
+    box: dict = {}
+
+    def target():
+        try:
+            box["value"] = fn(sym)
+        except BaseException as e:  # noqa: BLE001
+            box["error"] = e
+
+    th = threading.Thread(target=target, name="outside-fetch", daemon=True)
+    th.start()
+    th.join(FETCH_DEADLINE)
+    if th.is_alive():
+        raise TimeoutError(f"no answer within {FETCH_DEADLINE:g} s")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
 def _work(session_factory, symbol_id: int, part: str, at: datetime) -> None:
     try:
         payload, ok = {}, False
@@ -64,17 +86,20 @@ def _work(session_factory, symbol_id: int, part: str, at: datetime) -> None:
                 if sym is not None:
                     s.expunge(sym)
             if sym is not None:
-                payload, ok = _fetcher(part)(sym), True
+                payload, ok = _run_with_deadline(_fetcher(part), sym), True
         except Exception as e:  # noqa: BLE001 - any failure means unavailable until the TTL passes
             log.warning("outside %s for symbol %s failed: %s", part, symbol_id, e)
-        with session_factory() as s:
-            row = s.get(OutsideCache, (symbol_id, part))
-            if row is None:
-                s.add(OutsideCache(symbol_id=symbol_id, part=part, payload=payload,
-                                   fetched_at=at, ok=ok))
-            else:
-                row.payload, row.fetched_at, row.ok = payload, at, ok
-            s.commit()
+        try:
+            with session_factory() as s:
+                row = s.get(OutsideCache, (symbol_id, part))
+                if row is None:
+                    s.add(OutsideCache(symbol_id=symbol_id, part=part, payload=payload,
+                                       fetched_at=at, ok=ok))
+                else:
+                    row.payload, row.fetched_at, row.ok = payload, at, ok
+                s.commit()
+        except Exception as e:  # noqa: BLE001
+            log.warning("outside %s for symbol %s not saved: %s", part, symbol_id, e)
     finally:
         with _lock:
             _inflight.pop((symbol_id, part), None)
