@@ -3,7 +3,7 @@ import { Button, Seg } from "./ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
-import SymbolSearch from "./SymbolSearch";
+import StockSearch from "./StockSearch";
 import {
   placeBracket, previewBracket, upsertSymbol,
   type BracketRequest, type BracketStop, type BracketTarget, type SymbolView,
@@ -106,7 +106,7 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
         <div className="fld"><span><b>{symbol.ticker}</b> <span className="muted small">{symbol.exchange} · {symbol.currency}</span></span>
           <Button kind="quiet" size="sm" onClick={() => setSymbol(null)}><Icon name="search" />Change stock</Button></div>
       ) : (
-        <div className="fld"><SymbolSearch label="Find a stock" onPick={pick} /></div>
+        <div className="fld"><StockSearch actionLabel="Use" width="full" label="Find a stock" onPick={pick} /></div>
       )}
       {lookupError && <div className="tk-warn" role="alert">{lookupError}</div>}
 

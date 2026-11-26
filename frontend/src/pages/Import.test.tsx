@@ -71,9 +71,8 @@ describe("Import", () => {
   it("unmatched resolved via search", async () => {
     const calls = setup({ preview: [prow("AAPL", "UNMATCHED")] });
     await upload();
-    await userEvent.type(await screen.findByLabelText("Resolve AAPL"), "AAPL");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await userEvent.click(await screen.findByRole("button", { name: /AAPL NASDAQ/ }));
+    await userEvent.type(await screen.findByLabelText("Resolve AAPL"), "AAPL{Enter}");
+    await userEvent.click(await screen.findByRole("option", { name: /AAPL NASDAQ/ }));
     await screen.findByText("OK");
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByText("HOME");
@@ -97,9 +96,8 @@ describe("Import", () => {
   it("manual rows import", async () => {
     const calls = setup({ preview: [prow("AAPL", "OK", { symbol_id: 9 })] });
     await userEvent.click(screen.getByRole("tab", { name: "Type in" }));
-    await userEvent.type(screen.getByLabelText("Search symbol 1"), "AAPL");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await userEvent.click(await screen.findByRole("button", { name: /AAPL NASDAQ/ }));
+    await userEvent.type(screen.getByLabelText("Search symbol 1"), "AAPL{Enter}");
+    await userEvent.click(await screen.findByRole("option", { name: /AAPL NASDAQ/ }));
     await userEvent.type(screen.getByLabelText("Shares 1"), "10");
     await userEvent.type(screen.getByLabelText("Avg cost 1"), "150");
     await userEvent.click(screen.getByRole("button", { name: "Review" }));
@@ -121,9 +119,8 @@ describe("Import", () => {
       shares: "10.1234", note: "symbol not found; search for it" })] });
     await upload();
     expect(await screen.findByText("10.123456 → 10.1234", { exact: false })).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Resolve AAPL"), "AAPL");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await userEvent.click(await screen.findByRole("button", { name: /AAPL NASDAQ/ }));
+    await userEvent.type(screen.getByLabelText("Resolve AAPL"), "AAPL{Enter}");
+    await userEvent.click(await screen.findByRole("option", { name: /AAPL NASDAQ/ }));
     expect(await screen.findByText("Rounded")).toBeInTheDocument();
     expect(screen.getByText("10.123456 → 10.1234")).toBeInTheDocument();
     expect(screen.queryByText("OK")).not.toBeInTheDocument();

@@ -52,6 +52,8 @@ function setup(d: Dashboard, path = "/a/1") {
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+    if (url.startsWith("/api/symbols/search")) return ok([{ ticker: "AMD", currency: "USD", exchange: "NASDAQ", con_id: 1 }]);
+    if (url === "/api/symbols" && init?.method === "POST") return ok({ id: 7, ticker: "AMD", currency: "USD", exchange: "NASDAQ", con_id: 1, name: "" });
     if (url.includes("/scan")) return ok({ date: "2026-11-25", state: "OFF", scanned_at: null, sources: [], markets: [], top_n: 10, failed: [], picks: [], buy_signals: 0 });
     if (url.endsWith("/dashboard")) return ok(d);
     if (url.endsWith("/api/accounts")) return ok([{ id: 1, name: "TFSA", platform: "", kind: "INVESTING" }]);
@@ -104,7 +106,18 @@ describe("Home", () => {
     setup(dash());
     await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
     const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
-    expect(within(dlg).getByRole("searchbox", { name: "Search stocks" })).toBeInTheDocument();
+    const box = within(dlg).getByRole("combobox", { name: "Search stocks" });
+    expect(box).toHaveFocus();
+  });
+
+  it("picking a result in the Buy a stock drawer opens the ticket", async () => {
+    setup(dash());
+    await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
+    const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
+    await userEvent.type(within(dlg).getByRole("combobox", { name: "Search stocks" }), "AMD{Enter}");
+    await userEvent.click(await within(dlg).findByRole("option", { name: /AMD/ }));
+    expect(await screen.findByTestId("ticket")).toHaveTextContent("AMD|BUY");
+    expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
   });
 
   it("shows an alert for an account that does not exist, without loading its dashboard", async () => {
@@ -128,12 +141,16 @@ describe("Home", () => {
     expect((screen.getByText("Invested").closest(".stat") as HTMLElement).querySelector(".stat-value")).toHaveTextContent(/^\$0\.00$/);
   });
 
-  it("searching in the header opens Buy a stock with the query run", async () => {
+  it("typing in the header search lists results over the page, and picking one opens the order ticket", async () => {
     const calls = setup(dash());
-    await userEvent.type(await screen.findByRole("searchbox", { name: "Search stocks" }), "shop{Enter}");
-    const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
-    expect(within(dlg).getByRole("searchbox", { name: "Search stocks" })).toHaveValue("shop");
-    await waitFor(() => expect(calls.some((c) => c.url.includes("/api/symbols/search") || c.url.includes("search"))).toBe(true));
+    await userEvent.type(await screen.findByRole("combobox", { name: "Search stocks" }), "amd");
+    const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
+    expect(opt.closest(".ss-pop")).not.toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
+    await userEvent.click(opt);
+    expect(await screen.findByTestId("ticket")).toHaveTextContent("AMD|BUY");
+    expect(calls.filter((c) => c.url === "/api/symbols" && c.method === "POST")).toHaveLength(1);
+    expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
   });
 
   it("does not flash No account while a stale accounts list is refetching", async () => {

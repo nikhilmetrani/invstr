@@ -1,13 +1,14 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  addWatchlistItem, ApiError, createWatchlist, deleteWatchlist, getWatchlists, getWatchlistStocks, importCsv,
-  removeWatchlistItem, searchSymbols, type SymbolRef, type Watchlist, type WatchlistStock,
+  addWatchlistItem, createWatchlist, deleteWatchlist, getWatchlists, getWatchlistStocks, importCsv,
+  removeWatchlistItem, type SymbolRef, type Watchlist, type WatchlistStock,
 } from "../api";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
-import { Button, Empty, IconButton, Notice, OverflowMenu, Skeleton, Row, Tag, usePopover } from "../components/ui";
+import StockSearch from "../components/StockSearch";
+import { Button, Empty, IconButton, Notice, OverflowMenu, Skeleton, Row, Tag } from "../components/ui";
 import { pctPoints, plural, priceIn } from "../format";
 
 function ImportCsv({ wl, onInvalidate }: { wl: Watchlist; onInvalidate: () => void }) {
@@ -57,90 +58,13 @@ function StockRow({ s, onRemove, busy }: { s: WatchlistStock; onRemove: () => vo
   );
 }
 
-/** Add-stock combobox: searches as you type, results float over the table. */
+/** Add-stock box: the shared type-ahead; results float over the table. */
 function AddStock({ wl, have, onAdded }: { wl: Watchlist; have: Set<string>; onAdded: () => void }) {
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState<SymbolRef[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(-1);
-  const wrap = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const seq = useRef(0);
-  const last = useRef("");
-  const [none, setNone] = useState<string | null>(null);
-  const listId = useId();
-  const key = (r: SymbolRef) => `${r.ticker}|${r.currency}`;
-  const run = (text: string) => {
-    const term = text.trim();
-    if (!term) return;
-    const n = ++seq.current;
-    last.current = term;
-    searchSymbols(term).then((r) => {
-      if (n !== seq.current) return;
-      setResults(r); setError(null); setNone(r.length === 0 ? term : null); setActive(-1); setOpen(true);
-    }, (e: unknown) => {
-      if (n !== seq.current) return;
-      setResults([]); setNone(null);
-      setError(e instanceof ApiError && e.status === 503 ? "IBKR not connected, search unavailable" : e instanceof Error ? e.message : "Search failed");
-      setOpen(true);
-    });
-  };
-  useEffect(() => {
-    if (!q.trim() || q.trim() === last.current) return;
-    const t = setTimeout(() => { if (q.trim() !== last.current) run(q); }, 300);
-    return () => clearTimeout(t);
-  }, [q]);
-  const close = (refocus: boolean) => { setOpen(false); setActive(-1); if (refocus) input.current?.focus(); };
-  usePopover(open, close, [wrap]);
-  const add = useMutation({ mutationFn: (r: SymbolRef) => addWatchlistItem(wl.id, r), onSuccess: () => {
-    seq.current++; last.current = "";
-    setQ(""); setResults([]); setNone(null); setOpen(false); setActive(-1);
-    onAdded();
-    input.current?.focus();
-  } });
-  const pick = (r: SymbolRef) => { if (!have.has(key(r)) && !add.isPending) add.mutate(r); };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (!results.length) return;
-      e.preventDefault();
-      setOpen(true);
-      setActive((a) => e.key === "ArrowDown" ? (a + 1) % results.length : (a <= 0 ? results.length - 1 : a - 1));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      if (open && active >= 0 && results[active]) pick(results[active]);
-      else run(q);
-    }
-  };
-  const showPop = open && (error !== null || results.length > 0 || none !== null);
+  const add = useMutation({ mutationFn: (r: SymbolRef) => addWatchlistItem(wl.id, r), onSuccess: onAdded });
   return (
     <div className="wl-toolbar">
-      <div className="wl-combo" ref={wrap}>
-        <input ref={input} role="combobox" aria-label="Add a stock" aria-autocomplete="list" placeholder="Add a stock"
-          aria-expanded={showPop} aria-controls={results.length > 0 ? listId : undefined} aria-activedescendant={showPop && active >= 0 ? `${listId}-${active}` : undefined}
-          value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value.trim()) { seq.current++; last.current = ""; setResults([]); setError(null); setNone(null); setOpen(false); } }}
-          onKeyDown={onKey} onFocus={() => { if (results.length || error || none) setOpen(true); }} />
-        {showPop && (
-          <div className="wl-pop" onMouseDown={(e) => e.preventDefault()}>
-            {error && <p className="error" role="status">{error}</p>}
-            {!error && none !== null && results.length === 0 && <p className="wl-none" role="status">No matches for "{none}"</p>}
-            {results.length > 0 && <div role="listbox" id={listId} aria-label="Search results">
-              {results.map((r, i) => {
-                const added = have.has(key(r));
-                return (
-                  <div key={`${r.ticker}-${r.currency}-${r.exchange}-${r.con_id ?? i}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}
-                    aria-disabled={added || undefined} className={["wl-opt", i === active && "on", added && "off"].filter(Boolean).join(" ")}
-                    onClick={() => pick(r)}>
-                    <b>{r.ticker}</b><span className="faint">{r.exchange} · {r.currency}</span>
-                    <span className="wl-opt-act">{added ? "Added" : "Add"}</span>
-                  </div>
-                );
-              })}
-            </div>}
-          </div>
-        )}
-      </div>
-      {add.isError && <p className="error">{add.error.message}</p>}
+      <StockSearch label="Add a stock" actionLabel="Add" pickedLabel="Added"
+        picked={(r) => have.has(`${r.ticker}|${r.currency}`)} onPick={(r) => add.mutateAsync(r)} />
     </div>
   );
 }

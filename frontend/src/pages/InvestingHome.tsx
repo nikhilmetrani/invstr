@@ -8,7 +8,8 @@ import {
 import Shell from "../components/Shell";
 import OrderTicket, { type TicketSymbol } from "../components/OrderTicket";
 import ValueChart from "../components/ValueChart";
-import BuySearch from "../components/BuySearch";
+import BuySearch, { ticketSymbol } from "../components/BuySearch";
+import StockSearch from "../components/StockSearch";
 import { Button, Notice, Range, Row, SectionHead, Skeleton, StatStrip, Stat } from "../components/ui";
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
@@ -56,8 +57,7 @@ export default function InvestingHome() {
   const [range, setRange] = useState<HistoryRange>("1M");
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
-  const [buying, setBuying] = useState<string | null>(null);
-  const [hq, setHq] = useState("");
+  const [buying, setBuying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [planFor, setPlanFor] = useState<{ symbolId: number; ticker: string } | null>(null);
 
@@ -127,11 +127,12 @@ export default function InvestingHome() {
     <Shell>
       <PageHeader title={me?.name ?? "Account"}
         sub={me?.platform ? `${me.platform} · paper copy, nothing is really traded` : "Paper trading, nothing is really traded"}>
-        <form className="hdr-search" role="search" onSubmit={(e) => { e.preventDefault(); if (hq.trim()) { setBuying(hq.trim()); setHq(""); } }}>
-          <input type="search" aria-label="Search stocks" placeholder="Search stocks" value={hq} onChange={(e) => setHq(e.target.value)} />
-        </form>
+        <div className="hdr-search" role="search">
+          <StockSearch label="Search stocks" actionLabel="Buy"
+            onPick={async (r) => { const symbol = await ticketSymbol(r); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
+        </div>
         <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
-        <Button kind="primary" icon="buy" onClick={() => setBuying("")}>Buy</Button>
+        <Button kind="primary" icon="buy" onClick={() => setBuying(true)}>Buy</Button>
       </PageHeader>
 
       <div className="home">
@@ -195,9 +196,9 @@ export default function InvestingHome() {
         </div>
       </div>
       </div>
-      {buying !== null && (
-        <BuySearch key={buying} initialQuery={buying} onClose={() => setBuying(null)}
-          onPick={(symbol) => { setBuying(null); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
+      {buying && (
+        <BuySearch onClose={() => setBuying(false)}
+          onPick={(symbol) => { setBuying(false); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
       )}
       {planFor && <PlanEditor accountId={accountId} symbolId={planFor.symbolId} ticker={planFor.ticker}
         onClose={() => setPlanFor(null)}

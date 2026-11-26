@@ -92,7 +92,7 @@ describe("Watchlists", () => {
     const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
     expect(box).toHaveAttribute("aria-expanded", "true");
     expect(box).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
-    expect(opt.closest(".wl-pop")).not.toBeNull();
+    expect(opt.closest(".ss-pop")).not.toBeNull();
     expect(opt.closest(".tbl-wrap")).toBeNull();
     await userEvent.click(opt);
     const call = fn.mock.calls.find(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")!;
@@ -152,7 +152,7 @@ describe("Watchlists", () => {
     await screen.findByRole("table");
     await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "XYZ{Enter}");
     const msg = await screen.findByText("IBKR not connected, search unavailable");
-    expect(msg.closest(".wl-pop")).not.toBeNull();
+    expect(msg.closest(".ss-pop")).not.toBeNull();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByText("IBKR not connected, search unavailable")).not.toBeInTheDocument();

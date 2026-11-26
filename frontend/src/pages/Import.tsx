@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Icon from "../components/Icon";
-import SymbolSearch from "../components/SymbolSearch";
+import StockSearch from "../components/StockSearch";
 import { qty } from "../format";
 import {
   ApiError, getAccountSettings, getDashboard, importCommit, importIbkr, importPreview, importWealthsimple,
@@ -210,7 +210,7 @@ export default function Import() {
               {r.ref ? (
                 <span><b>{r.ref.ticker}</b> <span className="muted small">{r.ref.exchange}</span>{" "}
                   <Button kind="quiet" size="sm" onClick={() => setRow(r.key, { ref: null, symbolId: null })}><Icon name="edit" />change</Button></span>
-              ) : <SymbolSearch label={`Search symbol ${r.key + 1}`} onPick={(ref) => pickTyped.mutate({ key: r.key, ref })} />}
+              ) : <StockSearch actionLabel="Use" label={`Search symbol ${r.key + 1}`} onPick={(ref) => pickTyped.mutate({ key: r.key, ref })} />}
               <input type="number" aria-label={`Shares ${r.key + 1}`} placeholder="Shares" value={r.shares}
                 onChange={(e) => setRow(r.key, { shares: e.target.value })} />
               <input type="number" aria-label={`Avg cost ${r.key + 1}`} placeholder="Avg cost" value={r.avg_cost}
@@ -265,7 +265,7 @@ export default function Import() {
                         <Tag>{BADGE[status]}</Tag>{" "}
                         {note && <span className="muted small">{note}</span>}
                         {unmatched && !it.excluded && (
-                          <SymbolSearch label={`Resolve ${it.p.row.ticker}`}
+                          <StockSearch actionLabel="Use" width="full" label={`Resolve ${it.p.row.ticker}`}
                             onPick={(ref) => resolve.mutate({ key: it.key, ref })} />
                         )}
                       </td>

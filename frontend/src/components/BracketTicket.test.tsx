@@ -29,9 +29,8 @@ function setup(preview: BracketPreview = okPreview, placeStatus = 201) {
 }
 
 async function pickAmd() {
-  await userEvent.type(screen.getByLabelText("Find a stock"), "AMD");
-  await userEvent.click(screen.getByRole("button", { name: /Search/ }));
-  await userEvent.click(await screen.findByRole("button", { name: /AMD/ }));
+  await userEvent.type(screen.getByRole("combobox", { name: "Find a stock" }), "AMD{Enter}");
+  await userEvent.click(await screen.findByRole("option", { name: /AMD/ }));
 }
 
 describe("BracketTicket", () => {

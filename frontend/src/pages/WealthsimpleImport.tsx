@@ -10,7 +10,7 @@ import Drawer from "../components/Drawer";
 import Icon from "../components/Icon";
 import { qty } from "../format";
 import PageHeader from "../components/PageHeader";
-import SymbolSearch from "../components/SymbolSearch";
+import StockSearch from "../components/StockSearch";
 
 interface Row { key: number; p: ImportPreviewRow; symbolId: number | null; label?: string; excluded: boolean }
 interface Acct {
@@ -94,7 +94,7 @@ function AccountCard({ a, set }: { a: Acct; set: (patch: Partial<Acct>) => void 
                           <Tag>{BADGE[status]}</Tag>
                           {r.p.status === "INVALID" && <span className="muted small"> {r.p.note}</span>}
                           {unmatched && !r.excluded && (
-                            <SymbolSearch label={`Resolve ${r.p.row.ticker}`} onPick={(ref) => resolve.mutate({ key: r.key, ref })} />
+                            <StockSearch actionLabel="Use" width="full" label={`Resolve ${r.p.row.ticker}`} onPick={(ref) => resolve.mutate({ key: r.key, ref })} />
                           )}
                         </td>
                         <td>{r.p.status !== "INVALID" && (
