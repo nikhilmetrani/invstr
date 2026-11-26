@@ -68,7 +68,7 @@ describe("WealthsimpleImport", () => {
     await upload();
     const n = await screen.findByRole("region", { name: "Non-registered (…N1)" });
     await userEvent.type(within(n).getByLabelText("Resolve ANT"), "ANT{Enter}");
-    await userEvent.click(await within(n).findByRole("option", { name: /NASDAQ/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /NASDAQ/ }));
     const go = screen.getByRole("button", { name: "Import 2 accounts" });
     await screen.findByText(/ANT NASDAQ/);
     expect(go).toBeEnabled();

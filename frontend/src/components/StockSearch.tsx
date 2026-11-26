@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { ApiError, searchSymbols, type SymbolRef } from "../api";
 import { usePopover } from "./ui";
 
@@ -21,6 +22,8 @@ export default function StockSearch({
   const [busy, setBusy] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>({});
   const seq = useRef(0);
   const last = useRef("");
   const alive = useRef(true);
@@ -48,7 +51,7 @@ export default function StockSearch({
     return () => clearTimeout(t);
   }, [q]);
   const close = (refocus: boolean) => { setOpen(false); setActive(-1); if (refocus) input.current?.focus(); };
-  usePopover(open, close, [wrap]);
+  usePopover(open, close, [wrap, pop]);
 
   const reset = () => {
     seq.current++; last.current = "";
@@ -82,15 +85,36 @@ export default function StockSearch({
     }
   };
   const showPop = open && (error !== null || results.length > 0 || none !== null);
+  // The popover is portaled to <body> and fixed under the input, so no scroll container or drawer clips it.
+  useLayoutEffect(() => {
+    if (!showPop) return;
+    const place = () => {
+      const el = input.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+      const width = Math.min(Math.max(r.width, 320), vw - 32);
+      const left = Math.max(16, Math.min(r.left, vw - 16 - width));
+      const below = vh - r.bottom - 8, above = r.top - 8;
+      const flip = below < 160 && above > below;
+      setPos(flip
+        ? { left, width, bottom: vh - r.top + 4, maxHeight: Math.min(320, above) }
+        : { left, width, top: r.bottom + 4, maxHeight: Math.min(320, Math.max(below, 80)) });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [showPop, results.length, error, none]);
   return (
     <div className={`stock-search${width === "full" ? " full" : ""}`} ref={wrap}>
-      <input ref={input} role="combobox" aria-label={label} aria-autocomplete="list" placeholder={placeholder ?? label}
+      <input ref={input} className="ss-input" role="combobox" aria-label={label} aria-autocomplete="list" placeholder={placeholder ?? label}
         autoFocus={autoFocus} aria-expanded={showPop} aria-controls={results.length > 0 ? listId : undefined}
         aria-activedescendant={showPop && active >= 0 ? `${listId}-${active}` : undefined} aria-busy={busy || undefined}
         value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value.trim()) { reset(); } }}
         onKeyDown={onKey} onFocus={() => { if (results.length || error || none) setOpen(true); }} />
-      {showPop && (
-        <div className="ss-pop" onMouseDown={(e) => e.preventDefault()}>
+      {showPop && createPortal(
+        <div className="ss-pop" ref={pop} style={pos} onMouseDown={(e) => e.preventDefault()}>
           {error && <p className="error" role="status">{error}</p>}
           {!error && none !== null && results.length === 0 && <p className="ss-none" role="status">No matches for "{none}"</p>}
           {results.length > 0 && <div role="listbox" id={listId} aria-label="Search results">
@@ -107,7 +131,8 @@ export default function StockSearch({
               );
             })}
           </div>}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

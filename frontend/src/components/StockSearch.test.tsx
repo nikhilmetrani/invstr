@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import StockSearch from "./StockSearch";
+import ledgerCss from "../ledger.css?raw";
 import type { SymbolRef } from "../api";
 
 const amd: SymbolRef = { ticker: "AMD", currency: "USD", exchange: "NASDAQ", con_id: 1 };
@@ -153,5 +154,53 @@ describe("StockSearch", () => {
     release();
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByRole("option", { name: /SLOW/ })).not.toBeInTheDocument();
+  });
+
+  it("renders the popover in a portal on document.body, fixed under the input", async () => {
+    mockSearch();
+    const { box } = setup();
+    await userEvent.type(box, "AMD{Enter}");
+    const opt = await screen.findByRole("option", { name: /AMD/ });
+    const pop = opt.closest(".ss-pop") as HTMLElement;
+    expect(pop.parentElement).toBe(document.body);
+    expect(box.closest(".stock-search")!.contains(pop)).toBe(false);
+    expect(pop.style.left).not.toBe("");
+    expect(box).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
+  });
+
+  it("a click inside the portaled popover is not outside; one elsewhere closes it", async () => {
+    mockSearch([amd, { ...amd, ticker: "AMDL" }]);
+    const { box, onPick } = setup({ clearOnPick: false });
+    await userEvent.type(box, "AMD{Enter}");
+    await userEvent.click((await screen.findAllByRole("option"))[1]);
+    expect(onPick).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "outside" }));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("repositions on scroll and removes its listeners on close and unmount", async () => {
+    mockSearch();
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    const { box } = setup();
+    await userEvent.type(box, "AMD{Enter}");
+    await screen.findByRole("listbox");
+    expect(add.mock.calls.some(([t, , c]) => t === "scroll" && c === true)).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(remove.mock.calls.some(([t, , c]) => t === "scroll" && c === true)).toBe(true);
+    await userEvent.type(box, "{Enter}");
+    await screen.findByRole("listbox");
+    remove.mockClear();
+    cleanup();
+    expect(remove.mock.calls.some(([t, , c]) => t === "scroll" && c === true)).toBe(true);
+    expect(document.querySelector(".ss-pop")).toBeNull();
+    add.mockRestore(); remove.mockRestore();
+  });
+
+  it("the input rule beats .fld and drawer rules: full width, left-aligned", () => {
+    const rule = /\.stock-search input\.ss-input\.ss-input\[role="combobox"\] \{([^}]*)\}/.exec(ledgerCss)![1];
+    expect(rule).toMatch(/width: 100%/);
+    expect(rule).toMatch(/max-width: none/);
+    expect(rule).toMatch(/text-align: left/);
   });
 });

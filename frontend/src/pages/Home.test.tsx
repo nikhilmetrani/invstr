@@ -106,7 +106,7 @@ describe("Home", () => {
     setup(dash());
     await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
     const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
-    const box = within(dlg).getByRole("combobox", { name: "Search stocks" });
+    const box = within(dlg).getByRole("combobox", { name: "Search stocks to buy" });
     expect(box).toHaveFocus();
   });
 
@@ -114,8 +114,8 @@ describe("Home", () => {
     setup(dash());
     await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
     const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
-    await userEvent.type(within(dlg).getByRole("combobox", { name: "Search stocks" }), "AMD{Enter}");
-    await userEvent.click(await within(dlg).findByRole("option", { name: /AMD/ }));
+    await userEvent.type(within(dlg).getByRole("combobox", { name: "Search stocks to buy" }), "AMD{Enter}");
+    await userEvent.click(await screen.findByRole("option", { name: /AMD/ }));
     expect(await screen.findByTestId("ticket")).toHaveTextContent("AMD|BUY");
     expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
   });

@@ -106,7 +106,7 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
         <div className="fld"><span><b>{symbol.ticker}</b> <span className="muted small">{symbol.exchange} · {symbol.currency}</span></span>
           <Button kind="quiet" size="sm" onClick={() => setSymbol(null)}><Icon name="search" />Change stock</Button></div>
       ) : (
-        <div className="fld"><StockSearch actionLabel="Use" width="full" label="Find a stock" onPick={pick} /></div>
+        <div className="tk-find"><StockSearch actionLabel="Use" width="full" label="Find a stock" onPick={pick} /></div>
       )}
       {lookupError && <div className="tk-warn" role="alert">{lookupError}</div>}
 

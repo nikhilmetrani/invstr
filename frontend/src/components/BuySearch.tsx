@@ -13,7 +13,7 @@ export async function ticketSymbol(r: SymbolRef): Promise<TicketSymbol> {
 export default function BuySearch({ onPick, onClose }: { onPick: (symbol: TicketSymbol) => void; onClose: () => void }) {
   return (
     <Drawer title="Buy a stock" onClose={onClose}>
-      <StockSearch label="Search stocks" actionLabel="Buy" width="full" autoFocus clearOnPick={false}
+      <StockSearch label="Search stocks to buy" actionLabel="Buy" width="full" autoFocus clearOnPick={false}
         onPick={async (r) => onPick(await ticketSymbol(r))} />
     </Drawer>
   );
