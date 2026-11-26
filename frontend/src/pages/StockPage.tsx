@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, getAccounts, getStock, getStockQuote, type StockQuote, type StockSummary } from "../api";
 import { getLastAccount } from "../account";
@@ -67,7 +67,7 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
       <section className="stock-keys" aria-label="Key numbers"><KeyNumbers k={s.key_numbers} currency={sym.currency} /></section>
       <section className="stock-tabs">
         <StockTabs hints={s.hints} value={tab} onChange={pick} />
-        <div role="tabpanel" aria-label={tab}>
+        <div role="tabpanel" id={`stock-tab-panel-${tab}`} aria-labelledby={`stock-tab-${tab}`}>
           {tab === "for-you" && (
             <ForYouTab s={s} accountId={accountId} accountName={accountName} all={all} onAll={onAll}
               onBuy={() => setTicket("BUY")} onPlan={() => setPlanOpen(true)}
@@ -106,7 +106,7 @@ export default function StockPage() {
   const [all, setAll] = useState(false);
   const summary = useQuery({
     queryKey: ["stock", symbolId, accountId, all], queryFn: () => getStock(symbolId, accountId!, all),
-    placeholderData: keepPreviousData, enabled: accountId !== undefined && Number.isInteger(symbolId), retry: false,
+    placeholderData: (prev) => (prev?.account.id === accountId ? prev : undefined), enabled: accountId !== undefined && Number.isInteger(symbolId), retry: false,
   });
 
   let body;
@@ -118,6 +118,6 @@ export default function StockPage() {
       ? <NotFound text="Unknown stock" />
       : <Notice tone="bad" title="Could not load the stock">{summary.error.message}</Notice>;
   } else if (!summary.data) body = <Skeleton lines={6} />;
-  else body = <StockBody s={summary.data} accountId={accountId!} accountName={account?.name ?? null} all={all} onAll={setAll} />;
+  else body = <StockBody key={summary.data.account.id} s={summary.data} accountId={summary.data.account.id} accountName={account?.name ?? null} all={all} onAll={setAll} />;
   return <Shell>{body}</Shell>;
 }

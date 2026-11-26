@@ -5,7 +5,7 @@ import {
   getStockHistory, sellNow, setStop, type BuyCheck, type PositionView, type StockHistory, type StockStrategy, type StockSummary,
 } from "../../api";
 import { setLastAccount } from "../../account";
-import { gainIn, pctPoints, priceIn, qty } from "../../format";
+import { gainIn, money, pctPoints, priceIn, qty } from "../../format";
 import { sellCheckLines } from "../HoldingsList";
 import { useDayLive } from "../day/useDayLive";
 import { Button, Empty, Notice, OverflowMenu, Row, SectionHead, Skeleton, Tag } from "../ui";
@@ -71,7 +71,10 @@ function DayRows({ s, accountId, onBuy }: { s: StockSummary; accountId: number; 
   const live = useDayLive(accountId);
   const sell = useMutation({
     mutationFn: (id: number) => sellNow(accountId, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["day-live", accountId] }),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ["day-live", accountId] }),
+      qc.invalidateQueries({ queryKey: ["stock", s.symbol.id] }),
+    ]),
   });
   if (live.isPending) return <Skeleton lines={2} />;
   if (live.isError) return <p className="error small" role="alert">{live.error.message}</p>;
@@ -191,9 +194,9 @@ export default function ForYouTab({ s, accountId, accountName, all, onAll, onBuy
             ))}
             {plan && (
               <Row title="Holding plan"
-                meta={[plan.max_value_cad ? `cap C$${qty(plan.max_value_cad)}` : "no cap", plan.room_cad ? `room C$${qty(plan.room_cad)}` : "",
+                meta={[plan.max_value_cad ? `cap ${money(plan.max_value_cad, "CAD")}` : "no cap", plan.room_cad ? `room ${money(plan.room_cad, "CAD")}` : "",
                   plan.exit_price ? `hard exit ${priceIn(plan.exit_price, sym.currency)}` : "no hard exit",
-                  plan.next_step ? `next: ${plan.next_step.status.toLowerCase()} add of ${plan.next_step.amount}` : "no steps left"].filter(Boolean)}
+                  plan.next_step ? `next: ${plan.next_step.status.toLowerCase()} add of ${plan.next_step.amount_kind === "CAD" ? money(plan.next_step.amount, "CAD") : `${qty(plan.next_step.amount)} sh`}` : "no steps left"].filter(Boolean)}
                 actions={<Button kind="quiet" size="sm" icon="list" onClick={onPlan}>Open plan</Button>} />
             )}
           </>

@@ -117,6 +117,30 @@ describe("For you", () => {
   });
 });
 
+describe("Tab wiring and account switch", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("ties tabs and panel together", async () => {
+    mock(() => summary());
+    renderPage();
+    const tab = await screen.findByRole("tab", { name: /For you/ });
+    const panel = screen.getByRole("tabpanel");
+    expect(tab.id).toBe("stock-tab-for-you");
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", tab.id);
+  });
+
+  it("never shows the old account's summary after switching", async () => {
+    const fn = mock((url) => (url.includes("account_id=2")
+      ? new Promise(() => undefined) : summary({ held_elsewhere: [{ account_id: 2, account_name: "RRSP", shares: "5" }] })));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Switch to that account" }));
+    await waitFor(() => expect(fn.mock.calls.some(([u]) => String(u).includes("account_id=2"))).toBe(true));
+    expect(screen.queryByText(/Held in RRSP/)).not.toBeInTheDocument();
+  });
+});
+
 describe("Tabs", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.unstubAllGlobals());

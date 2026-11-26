@@ -66,7 +66,8 @@ describe("StockPage", () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "NVDA" })).toBeInTheDocument();
     expect(screen.getByText("NASDAQ · USD")).toBeInTheDocument();
-    expect(screen.getAllByText("Held").length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("tablist")).getByText("Held")).toBeInTheDocument();
+    expect(screen.getAllByText("Held")).toHaveLength(2);
     expect(screen.getByText("Research · bullish")).toBeInTheDocument();
     expect(screen.getByText("NVIDIA Corporation")).toBeInTheDocument();
     expect(screen.getByText("on Tech watchlist · in today's US scan picks")).toBeInTheDocument();

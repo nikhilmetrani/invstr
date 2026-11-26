@@ -32,5 +32,5 @@ export default function StockTabs({ hints, value, onChange }: {
     { value: "company", label: <>Company{hints.earnings_in_days != null && hints.earnings_in_days >= 0 && hints.earnings_in_days <= 14
       && <> {hint(`· ${earnings(hints.earnings_in_days)}`)}</>}</> },
   ];
-  return <Tabs label="Stock sections" value={value} tabs={tabs} onChange={onChange} />;
+  return <Tabs label="Stock sections" value={value} tabs={tabs} onChange={onChange} idPrefix="stock-tab" />;
 }
