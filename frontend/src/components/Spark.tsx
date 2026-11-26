@@ -11,7 +11,7 @@ export default function Spark({ values }: { values: string[] }) {
   const up = nums[nums.length - 1] >= nums[0];
   return (
     <svg className="spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">
-      <polyline points={pts.join(" ")} fill="none" stroke={up ? "var(--up)" : "var(--dn)"} strokeWidth="1.5"
+      <polyline points={pts.join(" ")} fill="none" stroke={up ? "var(--up)" : "var(--down)"} strokeWidth="1.5"
         strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );

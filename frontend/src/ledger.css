@@ -185,3 +185,33 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .ticket .skeleton { margin-top: 16px; }
 .drawer-foot .tk-paper { flex: 1 1 100%; text-align: center; }
 .drawer-foot > .btn-block { flex: 1 1 100%; }
+
+/* Ledger table (.tbl): used by All accounts */
+.tbl-wrap { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--t-small); }
+.tbl th { text-align: left; font-size: var(--t-label); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+.tbl td, .tbl tbody th { padding: 9px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.tbl tbody th { font-size: var(--t-small); letter-spacing: 0; text-transform: none; color: var(--ink); }
+.tbl .n, .tbl th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl tr.grp th, .tbl tr.grp td { background: var(--sunken); font-weight: 600; }
+.tbl a { color: var(--ink); font-weight: 600; text-decoration: none; }
+.tbl a:hover { text-decoration: underline; }
+.tbl .up { color: var(--up); } .tbl .dn { color: var(--down); }
+.tbl .dot { margin-left: 6px; }
+.tbl .sortbtn, .tbl .groupbtn { background: none; border: 0; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.tbl .n .sortbtn { text-align: right; }
+.attn-list { list-style: none; margin: var(--s3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.attn-list .notice a { color: var(--ink); font-weight: 600; text-decoration: none; }
+.attn-list .notice a:hover { text-decoration: underline; }
+.attn-list .dot { flex: none; }
+.all-sec { margin-top: var(--s5); }
+@media (max-width: 640px) {
+  /* Accounts: each row is two lines, the name with the value, then today's change under the value. Roles stay explicit in the markup. */
+  .accounts-tbl .hide-phone { display: none; }
+  .accounts-tbl, .accounts-tbl thead, .accounts-tbl tbody { display: block; }
+  .accounts-tbl tr { display: grid; grid-template-columns: 1fr 110px; align-items: baseline; border-bottom: 1px solid var(--rule); }
+  .accounts-tbl th, .accounts-tbl td { border-bottom: 0; white-space: normal; }
+  .accounts-tbl tr > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .accounts-tbl tr > .col-total { grid-column: 2; grid-row: 1; }
+  .accounts-tbl tr > .col-today { grid-column: 2; grid-row: 2; font-size: var(--t-meta); padding-top: 0; }
+}

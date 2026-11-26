@@ -99,7 +99,7 @@ it("filters to day accounts and refetches the chart for DAY", async () => {
   expect(screen.getByRole("link", { name: "Day A" })).toBeInTheDocument();
   expect(screen.getAllByText("$30,000.00")).toHaveLength(2); // the headline and the group subtotal
   // Holdings and Needs attention are not filtered by the toggle.
-  expect(screen.getByText("T1")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "T1" })).toBeInTheDocument();
   expect(screen.getByText(/RRSP: 2 plan items/)).toBeInTheDocument();
   await vi.waitFor(() => expect(urls.some((u) => u.endsWith("range=1M&kind=DAY"))).toBe(true));
   expect(localStorage.getItem("all.kind")).toBe("DAY");
@@ -114,21 +114,51 @@ it("writes status text for each kind", async () => {
   expect(screen.getByText("Loss limit hit")).toBeInTheDocument();
 });
 
-it("lists holdings across accounts, top 6 with Show all", async () => {
+it("lists holdings in an aligned table, top 6 with Show all", async () => {
   const user = userEvent.setup();
   setup();
-  const sec = (await screen.findByRole("heading", { name: "Holdings across accounts" })).parentElement as HTMLElement;
-  expect(within(sec).getAllByRole("listitem")).toHaveLength(6);
-  await user.click(within(sec).getByRole("button", { name: "Show all 8" }));
-  expect(within(sec).getAllByRole("listitem")).toHaveLength(8);
+  const table = await screen.findByRole("table", { name: "Holdings across accounts" });
+  for (const h of ["Stock", "Held in", "Shares", "Value", "Today"]) expect(within(table).getByRole("columnheader", { name: h })).toBeInTheDocument();
+  expect(within(table).getAllByRole("row")).toHaveLength(7); // header + 6
+  expect(within(table).getAllByRole("row")[1]).toHaveTextContent(/T1.*TFSA.*10.*\$999\.00.*\+0\.5%/);
+  await user.click(screen.getByRole("button", { name: "Show all 8" }));
+  expect(within(table).getAllByRole("row")).toHaveLength(9);
 });
 
-it("lists needs-attention items from notifications, plan items and loss limits, each naming its account", async () => {
+it("puts needs-attention items above the accounts table, from notifications, plan items and loss limits", async () => {
   setup();
-  const sec = (await screen.findByRole("heading", { name: "Needs attention" })).parentElement as HTMLElement;
+  const head = await screen.findByRole("heading", { name: "Needs attention" });
+  const sec = head.parentElement?.parentElement as HTMLElement;
   expect(await within(sec).findByText("Prices missing")).toBeInTheDocument();
   expect(within(sec).getByText(/RRSP/)).toHaveTextContent("2 plan items");
   expect(within(sec).getByText(/Day B/)).toHaveTextContent("Loss limit hit");
+  const accountsTable = screen.getByRole("table", { name: "Accounts" });
+  expect(head.compareDocumentPosition(accountsTable) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("has no Needs attention section when nothing needs attention", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (url === "/api/overview") return ok({ ...overview, accounts: [accounts[0]] });
+    if (url.startsWith("/api/overview/history")) return ok([]);
+    if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+    return new Response("{}", { status: 404 });
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><AllAccounts /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("link", { name: "TFSA" });
+  expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull();
+  expect(screen.queryByText(/Nothing needs attention/)).toBeNull();
+});
+
+it("filters with a pressed-button group in the header", async () => {
+  setup();
+  const group = await screen.findByRole("group", { name: "Show accounts" });
+  expect(within(group).getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+  expect(within(group).getByRole("button", { name: "Investing" })).toHaveAttribute("aria-pressed", "false");
 });
 
 it("opens an account from its row", async () => {
@@ -144,7 +174,7 @@ describe("Spark", () => {
     rerender(<Spark values={["1", "2"]} />);
     expect(container.querySelector("polyline")).toHaveAttribute("stroke", "var(--up)");
     rerender(<Spark values={["2", "1"]} />);
-    expect(container.querySelector("polyline")).toHaveAttribute("stroke", "var(--dn)");
+    expect(container.querySelector("polyline")).toHaveAttribute("stroke", "var(--down)");
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 });
@@ -163,7 +193,7 @@ it("keeps a notification's link, and says 1 account", async () => {
       <MemoryRouter><AllAccounts /></MemoryRouter>
     </QueryClientProvider>,
   );
-  expect(await screen.findByText("1 account")).toBeInTheDocument();
+  expect(await screen.findByText(/^1 account/)).toBeInTheDocument();
   expect(await screen.findByRole("link", { name: "Prices missing" })).toHaveAttribute("href", "/a/1#holding-5");
   expect(await screen.findByText(/Could not load the chart/)).toBeInTheDocument();
   expect(screen.queryByText(/chart fills in/)).toBeNull();

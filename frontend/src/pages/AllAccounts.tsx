@@ -6,7 +6,8 @@ import AccountsTable from "../components/overview/AccountsTable";
 import PageHeader from "../components/PageHeader";
 import { useStatus } from "../components/useStatus";
 import ValueChart from "../components/ValueChart";
-import { Change, RANGES } from "../components/valueBits";
+import { Change } from "../components/valueBits";
+import { Button, Empty, Range, SectionHead, Seg, Skeleton } from "../components/ui";
 import { pctPoints, plural, price, qty, signedPrice } from "../format";
 
 type Filter = "ALL" | AccountKind;
@@ -52,34 +53,26 @@ export default function AllAccounts() {
 
   return (
     <>
-      <PageHeader title="All accounts" sub={o ? plural(o.accounts.length, "account") : ""}>
-        <div className="tabs" role="group" aria-label="Show accounts">
-          {FILTERS.map((f) => (
-            <button key={f.value} type="button" aria-pressed={f.value === filter} className={f.value === filter ? "on" : undefined}
-              onClick={() => choose(f.value)}>{f.label}</button>
-          ))}
-        </div>
+      <PageHeader title="All accounts" sub={o ? `${plural(o.accounts.length, "account")} · CAD` : ""}>
+        <Seg label="Show accounts" value={filter} options={FILTERS} onChange={choose} />
       </PageHeader>
       {ov.isError && <p className="error" role="alert">Could not load the accounts: {ov.error.message}</p>}
-      {ov.isPending && <p className="muted">Loading…</p>}
+      {ov.isPending && <Skeleton lines={4} />}
       {o && totals && (
         <>
-          <div className="value">
-            <div className="big">{price(totals.total_cad)}</div>
-            <div className="chg">
-              <span className={Number(totals.today_change_cad) < 0 ? "dn" : Number(totals.today_change_cad) > 0 ? "up" : undefined}>
-                {signedPrice(totals.today_change_cad)} today</span>{" · "}
-              <Change cad={totals.since_start_cad} suffix={pct == null ? undefined : ` (${pct < 0 ? "-" : "+"}${Math.abs(pct).toFixed(2)}%)`} />
-              {" since start"}
+          <div className="hero-head">
+            <div>
+              <div className="hero-value">{price(totals.total_cad)}</div>
+              <div className="hero-sub">
+                <Change cad={totals.since_start_cad} suffix={pct == null ? undefined : ` (${pct < 0 ? "-" : "+"}${Math.abs(pct).toFixed(2)}%)`} />
+                {" since start"}
+                <span className="mute">
+                  <span className={Number(totals.today_change_cad) < 0 ? "dn" : Number(totals.today_change_cad) > 0 ? "up" : undefined}>
+                    {signedPrice(totals.today_change_cad)}</span> today
+                </span>
+              </div>
             </div>
-          </div>
-          <div className="chart-head">
-            <div className="tabs" role="group" aria-label="Chart range">
-              {RANGES.map((r) => (
-                <button key={r.value} type="button" aria-pressed={r.value === range} className={r.value === range ? "on" : undefined}
-                  onClick={() => setRange(r.value)}>{r.label}</button>
-              ))}
-            </div>
+            <Range value={range} onChange={setRange} />
           </div>
           {history.data && history.data.length > 1
             ? <ValueChart points={history.data} />
@@ -87,45 +80,59 @@ export default function AllAccounts() {
             : history.isError ? <div className="chart-empty error" role="alert">Could not load the chart: {history.error.message}</div>
             : <div className="chart-empty">The chart fills in after a few daily price updates.</div>}
 
-          <AccountsTable accounts={shown} groups={o.groups} kinds={kinds} />
-
-          <section>
-            <h4>Holdings across accounts</h4>
-            {holdings.length === 0 ? <p className="muted">No holdings.</p> : (
-              <ul className="plain allholdings">
-                {holdingRows.map((h) => (
-                  <li key={h.symbol_id}>
-                    <span className="t">{h.ticker}</span>
-                    <span className="s">{qty(h.shares)} shares · {h.accounts.map((a) => a.name).join(", ")}</span>
-                    <span className="num">{h.value_cad ? price(h.value_cad) : "n/a"}</span>
-                    {h.day_change_pct != null && <span className={`num ${Number(h.day_change_pct) < 0 ? "dn" : Number(h.day_change_pct) > 0 ? "up" : ""}`}>{pctPoints(h.day_change_pct)}</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {holdings.length > 6 && (
-              <button type="button" className="link" onClick={() => setAllHoldings(!allHoldings)}>
-                {allHoldings ? "Show fewer" : `Show all ${holdings.length}`}
-              </button>
-            )}
-          </section>
-
-          <section>
-            <h4>Needs attention</h4>
-            {attention.length === 0 ? <p className="muted">Nothing needs attention.</p> : (
-              <ul className="plain allattn">
+          {attention.length > 0 && (
+            <div className="sec all-sec">
+              <SectionHead title="Needs attention" count={attention.length} />
+              <ul className="attn-list">
                 {attention.map((n) => (
-                  <li key={n.key}>
+                  <li key={n.key} className={n.tone === "bad" ? "notice bad" : n.tone === "warn" ? "notice warn" : "notice"}>
                     <span className={`dot ${n.tone}`} aria-hidden="true" />
-                    <span>
-                      {n.to ? <Link to={n.to}>{n.title}</Link> : <span className="t">{n.title}</span>}
-                      {n.detail && <span className="s"> {n.detail}</span>}
-                    </span>
+                    <div className="body">
+                      {n.to ? <Link to={n.to}>{n.title}</Link> : <b>{n.title}</b>}
+                      {n.detail && <span className="mute"> {n.detail}</span>}
+                    </div>
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+
+          <div className="sec all-sec">
+            <SectionHead title="Accounts" />
+            <AccountsTable accounts={shown} groups={o.groups} kinds={kinds} />
+          </div>
+
+          <div className="sec all-sec">
+            <SectionHead title="Holdings across accounts" count={holdings.length || undefined}>
+              {holdings.length > 6 && (
+                <Button kind="quiet" size="sm" onClick={() => setAllHoldings(!allHoldings)}>
+                  {allHoldings ? "Show fewer" : `Show all ${holdings.length}`}
+                </Button>
+              )}
+            </SectionHead>
+            {holdings.length === 0 ? <Empty title="No holdings" /> : (
+              <div className="tbl-wrap">
+                <table className="tbl" aria-label="Holdings across accounts">
+                  <thead>
+                    <tr><th scope="col">Stock</th><th scope="col">Held in</th><th scope="col" className="n">Shares</th>
+                      <th scope="col" className="n">Value</th><th scope="col" className="n">Today</th></tr>
+                  </thead>
+                  <tbody>
+                    {holdingRows.map((h) => (
+                      <tr key={h.symbol_id}>
+                        <td>{h.accounts[0] ? <Link to={`/a/${h.accounts[0].id}#holding-${h.symbol_id}`}>{h.ticker}</Link> : h.ticker}</td>
+                        <td className="mute">{h.accounts.map((a) => a.name).join(", ")}</td>
+                        <td className="n">{qty(h.shares)}</td>
+                        <td className="n">{h.value_cad ? price(h.value_cad) : "n/a"}</td>
+                        <td className={`n ${h.day_change_pct == null ? "" : Number(h.day_change_pct) < 0 ? "dn" : Number(h.day_change_pct) > 0 ? "up" : ""}`}>
+                          {h.day_change_pct == null ? "" : pctPoints(h.day_change_pct)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </section>
+          </div>
         </>
       )}
     </>

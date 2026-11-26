@@ -573,34 +573,4 @@ td.up { color: var(--up); } td.dn { color: var(--dn); }
   .act-right { max-width: none; }
 }
 
-/* All accounts page */
-.alltable { width: 100%; border-collapse: collapse; font-size: 13px; margin: 14px 0 20px; }
-.alltable th, .alltable td { padding: 8px 6px; text-align: left; border-bottom: 1px solid var(--line, rgba(128,128,128,.2)); font-weight: normal; }
-.alltable thead th { font-size: 11px; color: var(--mute); }
-.alltable .num { text-align: right; font-variant-numeric: tabular-nums; }
-.alltable .up, .allholdings .up { color: var(--up); } .alltable .dn, .allholdings .dn { color: var(--dn); }
-.alltable .grouprow th, .alltable .grouprow td { font-weight: 600; background: color-mix(in srgb, var(--mute) 8%, transparent); }
-.alltable tbody th a { font-weight: 600; }
-.alltable .dot { margin-left: 6px; }
-.sortbtn, .groupbtn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
-.alltable .num .sortbtn { text-align: right; }
 .spark { display: block; }
-.allholdings, .allattn { list-style: none; padding: 0; margin: 0 0 8px; }
-.allholdings li { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid rgba(128,128,128,.2); }
-.allholdings .s { grid-column: 1; color: var(--mute); font-size: 12px; }
-.allholdings .t { grid-column: 1; font-weight: 600; }
-.allholdings .num { grid-row: 1; text-align: right; }
-.allholdings .num + .num { grid-column: 3; }
-.allattn li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; }
-.allattn .dot { margin-top: 5px; }
-@media (max-width: 640px) {
-  /* Status, Since start and 30 days are hidden; each row is two lines: name (and attention dot) with the value,
-     then today's change under the value. Parts keep explicit roles in the markup, so grid display keeps table semantics. */
-  .alltable .hide-phone { display: none; }
-  .alltable, .alltable thead, .alltable tbody { display: block; }
-  .alltable tr { display: grid; grid-template-columns: 1fr 110px; align-items: baseline; border-bottom: 1px solid rgba(128,128,128,.2); }
-  .alltable th, .alltable td { border-bottom: 0; }
-  .alltable tr > :nth-child(1) { grid-column: 1; grid-row: 1; }
-  .alltable tr > .col-total { grid-column: 2; grid-row: 1; }
-  .alltable tr > .col-today { grid-column: 2; grid-row: 2; font-size: 12px; padding-top: 0; }
-}

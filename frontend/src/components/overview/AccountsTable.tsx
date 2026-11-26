@@ -44,13 +44,13 @@ export default function AccountsTable({ accounts, groups, kinds }: {
   });
 
   return (
-    <table className="alltable" role="table">
+    <div className="tbl-wrap"><table className="tbl accounts-tbl" role="table" aria-label="Accounts">
       <thead role="rowgroup">
         <tr role="row">
           <th scope="col" role="columnheader">Account</th>
           <th scope="col" role="columnheader" className="hide-phone">Status</th>
           {HEADS.map((h) => (
-            <th key={h.key} scope="col" role="columnheader" className={`num col-${h.key} ${h.cls}`}
+            <th key={h.key} scope="col" role="columnheader" className={`n col-${h.key} ${h.cls}`}
               aria-sort={sort.key === h.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
               <button type="button" className="sortbtn"
                 onClick={() => setSort(sort.key === h.key ? { key: h.key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key: h.key, dir: "desc" })}>
@@ -68,17 +68,17 @@ export default function AccountsTable({ accounts, groups, kinds }: {
         const open = !collapsed.has(g.kind);
         return (
           <tbody key={g.kind} role="rowgroup">
-            <tr className="grouprow" role="row">
-              <th scope="rowgroup" role="rowheader">
+            <tr className="grp" role="row">
+              <th scope="rowgroup" role="rowheader" className="grp-name">
                 <button type="button" className="groupbtn" aria-expanded={open} onClick={() => toggle(g.kind)}>
                   <span aria-hidden="true">{open ? "▾" : "▸"}</span> {g.label}<span className="sr-only">, {plural(sub.count, "account")}</span>
-                  <span className="muted" aria-hidden="true"> {sub.count}</span>
+                  <span className="faint" aria-hidden="true"> {sub.count}</span>
                 </button>
               </th>
               <td role="cell" className="hide-phone" />
-              <td role="cell" className="num col-total">{price(sub.total_cad)}</td>
-              <td role="cell" className={`num col-today ${tone(sub.today_change_cad)}`}>{signedPrice(sub.today_change_cad)}</td>
-              <td role="cell" className={`num hide-phone ${tone(sub.since_start_cad)}`}>{signedPrice(sub.since_start_cad)}</td>
+              <td role="cell" className="n col-total">{price(sub.total_cad)}</td>
+              <td role="cell" className={`n col-today ${tone(sub.today_change_cad)}`}>{signedPrice(sub.today_change_cad)}</td>
+              <td role="cell" className={`n hide-phone ${tone(sub.since_start_cad)}`}>{signedPrice(sub.since_start_cad)}</td>
               <td role="cell" className="hide-phone" />
             </tr>
             {open && order(rows).map((a) => (
@@ -88,16 +88,16 @@ export default function AccountsTable({ accounts, groups, kinds }: {
                   {g.kind === "DAY" && live && <><span className="dot" aria-hidden="true" /><span className="sr-only"> live</span></>}
                   {(a.plan_items > 0 || a.day?.loss_hit) && <><span className="dot warn" aria-hidden="true" /><span className="sr-only"> needs attention</span></>}
                 </th>
-                <td role="cell" className="hide-phone muted">{statusText(a)}</td>
-                <td role="cell" className="num col-total">{price(a.total_cad)}</td>
-                <td role="cell" className={`num col-today ${tone(a.today_change_cad)}`}>{signedPrice(a.today_change_cad)}</td>
-                <td role="cell" className={`num hide-phone ${tone(a.since_start_cad)}`}>{signedPrice(a.since_start_cad)}</td>
+                <td role="cell" className="hide-phone mute">{statusText(a)}</td>
+                <td role="cell" className="n col-total">{price(a.total_cad)}</td>
+                <td role="cell" className={`n col-today ${tone(a.today_change_cad)}`}>{signedPrice(a.today_change_cad)}</td>
+                <td role="cell" className={`n hide-phone ${tone(a.since_start_cad)}`}>{signedPrice(a.since_start_cad)}</td>
                 <td role="cell" className="hide-phone"><Spark values={a.spark} /></td>
               </tr>
             ))}
           </tbody>
         );
       })}
-    </table>
+    </table></div>
   );
 }
