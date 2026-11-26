@@ -56,7 +56,7 @@ def wait_idle(timeout: float = 5.0) -> None:
         t.join(timeout)
 
 
-def _run_with_deadline(fn: Callable, sym):
+def _run_with_deadline(fn: Callable, sym, deadline: float | None = None):
     """Run fn(sym) in a daemon thread; past the deadline the part fails (the stuck call may
     finish in the background and is ignored)."""
     box: dict = {}
@@ -69,9 +69,10 @@ def _run_with_deadline(fn: Callable, sym):
 
     th = threading.Thread(target=target, name="outside-fetch", daemon=True)
     th.start()
-    th.join(FETCH_DEADLINE)
+    limit = FETCH_DEADLINE if deadline is None else deadline
+    th.join(limit)
     if th.is_alive():
-        raise TimeoutError(f"no answer within {FETCH_DEADLINE:g} s")
+        raise TimeoutError(f"no answer within {limit:g} s")
     if "error" in box:
         raise box["error"]
     return box["value"]

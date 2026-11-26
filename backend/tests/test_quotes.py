@@ -261,3 +261,89 @@ def test_prev_close_after_the_close_and_on_a_holiday(s):
     bar(s, x, date(2026, 11, 25), 110.0)
     q = quotes.quote(s, x.id, at(date(2026, 11, 26), 11, 0))  # US Thanksgiving
     assert q["market_open"] is False and q["price"] == "110.0000" and q["prev_close"] == "99.0000"
+
+
+def _ext(info):
+    def fetch(sy):
+        if isinstance(info, Exception):
+            raise info
+        return info
+    quotes.set_extended_fetcher(fetch)
+
+
+def _epoch(dt):
+    return int(dt.timestamp())
+
+
+def test_extended_post(s):
+    x = sym(s)
+    bar(s, x, FRI, 149.30)
+    _ext({"marketState": "POST", "postMarketPrice": 150.12,
+          "postMarketTime": _epoch(at(FRI, 17, 0))})
+    q = quotes.quote(s, x.id, at(FRI, 17, 5))
+    assert q["extended"]["kind"] == "POST" and q["extended"]["price"] == "150.1200"
+    assert q["extended"]["change"] == "0.82"
+    assert q["extended"]["change_pct"] == 0.55
+    assert q["extended"]["at"].startswith("2026-11-20T22:00:00")
+    assert q["market_state"] == "POST" and q["close_at"] == "2026-11-20"
+
+
+def test_extended_pre(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    _ext({"marketState": "PREPRE", "preMarketPrice": 98.0,
+          "preMarketTime": _epoch(at(MON, 7, 0))})
+    q = quotes.quote(s, x.id, at(MON, 7, 5))
+    assert q["extended"]["kind"] == "PRE" and q["extended"]["change_pct"] == -2.0
+    assert q["market_state"] == "PRE" and q["close_at"] == "2026-11-20"
+
+
+def test_extended_none_when_closed(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    _ext({"marketState": "CLOSED", "postMarketPrice": 101.0, "postMarketTime": 1})
+    q = quotes.quote(s, x.id, at(MON, 2, 0))
+    assert q["extended"] is None and q["market_state"] == "CLOSED"
+
+
+def test_extended_none_for_cad(s):
+    x = sym(s, "RY", "CAD")
+    bar(s, x, FRI, 100.0)
+    _ext({"marketState": "POST", "postMarketPrice": 101.0, "postMarketTime": 1})
+    q = quotes.quote(s, x.id, at(FRI, 17, 0))
+    assert q["extended"] is None and q["market_state"] == "CLOSED"
+
+
+def test_extended_missing_fields(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    _ext({"marketState": "POST"})
+    q = quotes.quote(s, x.id, at(FRI, 17, 0))
+    assert q["extended"] is None and q["market_state"] == "POST"
+
+
+def test_extended_fetch_failure_falls_back(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    _ext(RuntimeError("down"))
+    q = quotes.quote(s, x.id, at(FRI, 17, 0))
+    assert q["extended"] is None and q["market_state"] == "CLOSED"
+    q = quotes.quote(s, x.id, at(MON, 10, 0))
+    assert q["market_state"] == "REGULAR"
+
+
+def test_extended_cached_and_batch_skips_it(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    calls = []
+
+    def fetch(sy):
+        calls.append(1)
+        return {"marketState": "POST", "postMarketPrice": 101.0, "postMarketTime": 1}
+    quotes.set_extended_fetcher(fetch)
+    quotes.quote(s, x.id, at(FRI, 17, 0))
+    quotes.quote(s, x.id, at(FRI, 17, 0))
+    assert len(calls) == 1
+    assert quotes.quote(s, x.id, at(FRI, 17, 0), fetch=False)["extended"]["kind"] == "POST"
+    b = quotes.quotes_for(s, [x.id], at(FRI, 17, 0))[x.id]
+    assert b["extended"] is None and len(calls) == 1

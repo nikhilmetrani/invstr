@@ -13,6 +13,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -22,12 +23,15 @@ from invstr.data.types import SymbolRef
 from invstr.day.data import MinuteBar
 from invstr.day.limits import day_bounds
 from invstr.models import Bar, IntradayBar, Symbol
-from invstr.money import px
+from invstr.money import cash, px
 
 CACHE_TTL = 60.0
 BAR_WINDOW_DAYS = 14
 
+EXTENDED_DEADLINE = 4.0  # seconds; quotes are on the request path, so shorter than outside data
+
 Fetcher = Callable[[Symbol, date], list[MinuteBar]]
+ExtendedFetcher = Callable[[Symbol], dict | None]
 
 
 def _yahoo_fetch(sym: Symbol, day: date) -> list[MinuteBar]:
@@ -37,7 +41,25 @@ def _yahoo_fetch(sym: Symbol, day: date) -> list[MinuteBar]:
         SymbolRef(sym.ticker, sym.currency, sym.exchange, sym.con_id), day)
 
 
+def _yahoo_extended(sym: Symbol) -> dict | None:
+    import yfinance as yf
+
+    from invstr.data.yahoo import yahoo_symbol
+    from invstr.services.outside import _run_with_deadline
+
+    ref = SymbolRef(sym.ticker, sym.currency, sym.exchange, sym.con_id)
+
+    def info(_sym) -> dict:
+        return dict(yf.Ticker(yahoo_symbol(ref)).info or {})
+
+    return _run_with_deadline(info, sym, EXTENDED_DEADLINE)
+
+
 _fetcher: Fetcher = _yahoo_fetch
+_extended_fetcher: ExtendedFetcher = _yahoo_extended
+# symbol id -> (fetched at, Yahoo info dict or None when the fetch failed)
+_ext_cache: dict[int, tuple[float, dict | None]] = {}
+_ext_inflight: dict[int, threading.Lock] = {}
 _clock: Callable[[], float] = time.monotonic
 _lock = threading.Lock()
 # symbol id -> (fetched at, the day's latest bar or None when the fetch failed or was empty)
@@ -51,9 +73,18 @@ def set_fetcher(fn: Fetcher | None) -> None:
     clear_cache()
 
 
+def set_extended_fetcher(fn: ExtendedFetcher | None) -> None:
+    """Replace the extended-hours fetcher (tests); None restores Yahoo. Clears the cache."""
+    global _extended_fetcher
+    _extended_fetcher = fn or _yahoo_extended
+    clear_cache()
+
+
 def clear_cache() -> None:
     with _lock:
         _cache.clear()
+        _ext_cache.clear()
+        _ext_inflight.clear()
         _inflight.clear()
 
 
@@ -100,6 +131,54 @@ def _on_demand(sym: Symbol, day: date, now: datetime) -> MinuteBar | None:
         with _lock:
             _cache[sym.id] = (_clock(), bar)
         return bar
+
+
+def _extended_info(sym: Symbol, fetch: bool) -> dict | None:
+    """Yahoo's market state and pre/post fields, cached 60 s (a failure is cached too). Without
+    `fetch` only a cache entry up to twice the TTL old is used."""
+    if not fetch:
+        with _lock:
+            entry = _ext_cache.get(sym.id)
+        return entry[1] if _fresh(entry, 2 * CACHE_TTL) else None
+    with _lock:
+        guard = _ext_inflight.setdefault(sym.id, threading.Lock())
+    with guard:
+        with _lock:
+            entry = _ext_cache.get(sym.id)
+        if _fresh(entry):
+            return entry[1]
+        try:
+            info = _extended_fetcher(sym)
+        except Exception:  # noqa: BLE001 -- any failure falls back to the local clock
+            info = None
+        with _lock:
+            _ext_cache[sym.id] = (_clock(), info)
+        return info
+
+
+_STATES = {"PRE": "PRE", "PREPRE": "PRE", "POST": "POST", "POSTPOST": "POST",
+           "REGULAR": "REGULAR", "CLOSED": "CLOSED"}
+
+
+def _extended(info: dict | None, base: Decimal | None) -> tuple[str | None, dict | None]:
+    """(market state, extended price) from Yahoo's info and the last regular close `base`;
+    (None, None) without usable info."""
+    state = _STATES.get(str((info or {}).get("marketState") or "").upper())
+    if info is None or state is None:
+        return None, None
+    if state not in ("PRE", "POST") or not base:
+        return state, None
+    key = "preMarket" if state == "PRE" else "postMarket"
+    try:
+        price = px(info[key + "Price"])
+        ts = int(info[key + "Time"])
+    except (KeyError, TypeError, ValueError, ArithmeticError):
+        return state, None
+    if price <= 0:
+        return state, None
+    return state, {"kind": state, "price": str(price), "change": str(cash(price - base)),
+                   "change_pct": round(float(price / base * 100 - 100), 2),
+                   "at": datetime.fromtimestamp(ts, UTC).isoformat()}
 
 
 def _bars(s: Session, ids: set[int], day: date) -> dict[int, list[tuple[date, float]]]:
@@ -172,7 +251,9 @@ def stored_quotes(s: Session, symbol_ids, day: date, now: datetime) -> dict[int,
 
 def _shape(sym_ccy: str, raw: dict | None, open_now: bool) -> dict:
     out = {"price": None, "price_kind": None, "price_at": None, "prev_close": None,
-           "change_pct": None, "currency": sym_ccy, "market_open": open_now}
+           "change_pct": None, "currency": sym_ccy, "market_open": open_now,
+           "extended": None, "market_state": "REGULAR" if open_now else "CLOSED",
+           "close_at": None}
     if raw is None:
         return out
     price, prev = raw["price"], raw.get("prev_close")
@@ -215,4 +296,12 @@ def quote(s: Session, symbol_id: int, now: datetime, *, fetch: bool = True) -> d
             before = px(earlier[-1]) if earlier else None
             raw = {"price": px(bar.close), "kind": "minute", "at": bar.ts, "day": day,
                    "prev_close": before}
-    return _shape(sym.currency, raw, open_now)
+    out = _shape(sym.currency, raw, open_now)
+    closes = [d for d, _ in _bars(s, {sym.id}, day).get(sym.id, []) if open_now is False or d < day]
+    out["close_at"] = closes[-1].isoformat() if closes else None
+    if sym.currency != "CAD":
+        base = raw["price"] if raw is not None and not open_now else None
+        state, ext = _extended(_extended_info(sym, fetch), base)
+        if state is not None:
+            out["market_state"], out["extended"] = state, ext
+    return out

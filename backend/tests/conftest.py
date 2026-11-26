@@ -30,6 +30,11 @@ def _no_quote_network():
     def refuse(sym, day):
         raise RuntimeError("no network in tests")
 
+    def refuse_extended(sym):
+        raise RuntimeError("no network in tests")
+
     quotes.set_fetcher(refuse)
+    quotes.set_extended_fetcher(refuse_extended)
     yield
     quotes.set_fetcher(None)
+    quotes.set_extended_fetcher(None)
