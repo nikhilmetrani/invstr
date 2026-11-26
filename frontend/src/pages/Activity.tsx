@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import {
@@ -9,6 +9,7 @@ import { day, pctPoints, priceIn, qty } from "../format";
 import ByClaude from "../components/ByClaude";
 import Icon, { type IconName } from "../components/Icon";
 import PageHeader from "../components/PageHeader";
+import { Button, Empty, Row, Seg, Skeleton, Stat, StatStrip, Tag } from "../components/ui";
 import ScanPicks, { sourceName } from "../components/ScanPicks";
 import { buildTimeline, byDay, matches, splitSummary, type Item, type ItemKind } from "./activityTimeline";
 
@@ -44,7 +45,7 @@ function Ico({ name, claude }: { name: IconName; claude?: boolean }) {
 }
 
 /** Both currencies when both are non-zero, else the one that is (CAD when neither). */
-function perCcy(v: Record<Currency, string>, signed = false): { text: string; tone: string } {
+function perCcy(v: Record<Currency, string>, signed = false): { text: string; tone: "up" | "down" | undefined } {
   const fmt = (x: string, c: Currency) => {
     const s = priceIn(x, c);
     return signed && Number(x) > 0 ? `+${s}` : s;
@@ -52,35 +53,25 @@ function perCcy(v: Record<Currency, string>, signed = false): { text: string; to
   const nz = (["CAD", "USD"] as Currency[]).filter((c) => Number(v[c]) !== 0);
   const text = nz.length === 0 ? fmt("0", "CAD") : nz.map((c) => fmt(v[c], c)).join(" · ");
   const sign = nz.length === 1 ? Math.sign(Number(v[nz[0]])) : 0;
-  return { text, tone: !signed || sign === 0 ? "" : sign < 0 ? "dn" : "up" };
+  return { text, tone: !signed || sign === 0 ? undefined : sign < 0 ? "down" : "up" };
 }
 
-function Summary({ accountId }: { accountId: number }) {
-  const [period, setPeriod] = useState<Period>("30d");
+function Summary({ accountId, period }: { accountId: number; period: Period }) {
   const since = sinceOf(period);
   const q = useQuery({ queryKey: ["activity-summary", accountId, since],
     queryFn: () => getActivitySummary(accountId, since) });
   const d: ActivitySummary | undefined = q.data;
   const pnl = d && perCcy(d.realized_pnl, true);
+  const trades = d ? d.buys + d.sells : 0;
   return (
-    <section aria-label="Summary" className="act-summary">
-      <div className="seg inline" role="group" aria-label="Period">
-        {PERIODS.map(([k, label]) => (
-          <button key={k} className={period === k ? "on" : ""} aria-pressed={period === k}
-            onClick={() => setPeriod(k)}>{label}</button>
-        ))}
-      </div>
-      <div className="act-tiles">
-        <div className="act-tile"><span className="s">Net deposits</span>
-          <b>{d ? (d.net_deposits_cad == null ? "—" : priceIn(d.net_deposits_cad, "CAD")) : "…"}</b></div>
-        <div className="act-tile"><span className="s">Realized P&amp;L</span>
-          <b className={pnl?.tone}>{pnl ? pnl.text : "…"}</b></div>
-        <div className="act-tile"><span className="s">Commissions + FX fees</span>
-          <b>{d ? perCcy(d.fees).text : "…"}</b></div>
-        <div className="act-tile"><span className="s">Trades</span>
-          <b>{d ? d.buys + d.sells : "…"}{d && d.buys + d.sells > 0 &&
-            <span className="s inline"> {d.buys} {d.buys === 1 ? "buy" : "buys"} · {d.sells} {d.sells === 1 ? "sell" : "sells"}</span>}</b></div>
-      </div>
+    <section aria-label="Summary">
+      <StatStrip>
+        <Stat label="Net deposits" value={d ? (d.net_deposits_cad == null ? "—" : priceIn(d.net_deposits_cad, "CAD")) : "…"} />
+        <Stat label="Realized P&L" value={pnl ? pnl.text : "…"} tone={pnl?.tone} />
+        <Stat label="Fees" value={d ? perCcy(d.fees).text : "…"} sub="commissions + FX" />
+        <Stat label="Trades" value={d ? trades : "…"}
+          sub={d && trades > 0 ? `${d.buys} ${d.buys === 1 ? "buy" : "buys"} · ${d.sells} ${d.sells === 1 ? "sell" : "sells"}` : undefined} />
+      </StatStrip>
       {q.isError && <p className="error" role="alert">Could not load the totals: {q.error.message}</p>}
     </section>
   );
@@ -92,47 +83,30 @@ function TradeRow({ r }: { r: LedgerRow }) {
   const value = r.value;
   const why = TRADE_REASON[r.reason ?? ""] ?? r.reason;
   return (
-    <>
-      <Ico name={r.side === "SELL" ? "sell" : "buy"} />
-      <div className="act-main">
-        <span className="t">
-          {r.side === "SELL" ? "Sold" : "Bought"} {r.ticker}
-          <span className="tag">{r.strategy_name ?? "No strategy"}</span>
-          {r.created_by === "claude" && <ByClaude reason={r.created_reason} />}
-        </span>
-        <span className="s">{qty(r.shares ?? "0")} sh @ {priceIn(r.price ?? "0", ccy)}{why ? ` · ${why}` : ""}</span>
-      </div>
-      <div className="act-right">
-        {value && <span className="t num">{priceIn(value, ccy)}</span>}
-        {pnl != null && <span className={`s ${Number(pnl) < 0 ? "dn" : "up"}`}>
-          P&amp;L {Number(pnl) > 0 ? "+" : ""}{priceIn(pnl, ccy)}{r.pnl_pct != null ? ` · ${pctPoints(r.pnl_pct)}` : ""}
-        </span>}
-      </div>
-    </>
+    <Row lead={<Ico name={r.side === "SELL" ? "sell" : "buy"} />}
+      title={<>{r.side === "SELL" ? "Sold" : "Bought"} {r.ticker}
+        <Tag>{r.strategy_name ?? "No strategy"}</Tag>
+        {r.created_by === "claude" && <ByClaude reason={r.created_reason} />}</>}
+      meta={[`${qty(r.shares ?? "0")} sh @ ${priceIn(r.price ?? "0", ccy)}${why ? ` · ${why}` : ""}`]}
+      num={value ? priceIn(value, ccy) : undefined}
+      sub={pnl != null ? <span className={Number(pnl) < 0 ? "dn" : "up"}>
+        P&amp;L {Number(pnl) > 0 ? "+" : ""}{priceIn(pnl, ccy)}{r.pnl_pct != null ? ` · ${pctPoints(r.pnl_pct)}` : ""}
+      </span> : undefined} />
   );
 }
 
 function CashRow({ r }: { r: LedgerRow }) {
   if (r.type === "flow") {
-    return (
-      <>
-        <Ico name="box" />
-        <div className="act-main"><span className="t">{FLOW_LABEL[r.kind ?? ""] ?? r.kind}</span></div>
-        <div className="act-right"><span className="t num">{priceIn(r.amount_cad ?? "0", "CAD")}</span></div>
-      </>
-    );
+    return <Row lead={<Ico name="box" />} title={FLOW_LABEL[r.kind ?? ""] ?? r.kind} num={priceIn(r.amount_cad ?? "0", "CAD")} />;
   }
   const label = CASH_LABEL[r.kind ?? ""] ?? r.kind ?? "";
   const note = r.note && r.note.trim().toLowerCase() !== label.toLowerCase() ? r.note : "";
+  const amount = Number(r.amount ?? 0);
+  const text = priceIn(r.amount ?? "0", (r.currency ?? "CAD") as Currency);
   return (
-    <>
-      <Ico name={CASH_ICON[r.kind ?? ""] ?? (Number(r.amount) < 0 ? "cashOut" : "cashIn")} />
-      <div className="act-main">
-        <span className="t">{label}</span>
-        {note && <span className="s">{note}</span>}
-      </div>
-      <div className="act-right"><span className="t num">{priceIn(r.amount ?? "0", (r.currency ?? "CAD") as Currency)}</span></div>
-    </>
+    <Row lead={<Ico name={CASH_ICON[r.kind ?? ""] ?? (amount < 0 ? "cashOut" : "cashIn")} />}
+      title={label} meta={note ? [note] : undefined}
+      num={amount === 0 ? text : <span className={amount < 0 ? "dn" : "up"}>{amount > 0 ? `+${text}` : text}</span>} />
   );
 }
 
@@ -154,16 +128,12 @@ function ScanRow({ r, onOpen }: { r: ScanHistoryRow; onOpen: () => void }) {
   const k = r.buy_signals;
   const hit = ran && r.checked && k > 0;
   return (
-    <>
-      <Ico name="scan" />
-      <div className={`act-main${ran && r.checked && k === 0 ? " quiet" : ""}`}>
-        <span className="t">Morning scan{ran ? ` · ${r.count} ${r.count === 1 ? "pick" : "picks"}` : ""}</span>
-        <span className={`s${l.warn ? " warn" : ""}`}>
-          {l.text}{hit && <>{l.text ? " · " : ""}<b className="up">{k} {k === 1 ? "buy signal" : "buy signals"}</b></>}
-        </span>
-      </div>
-      {ran && <div className="act-right"><button className="act-btn" onClick={onOpen}>See picks</button></div>}
-    </>
+    <Row lead={<Ico name="scan" />} selected={hit}
+      title={`Morning scan${ran ? ` · ${r.count} ${r.count === 1 ? "pick" : "picks"}` : ""}`}
+      meta={[<span key="s" className={l.warn ? "warn" : undefined}>
+        {l.text}{hit && <>{l.text ? " · " : ""}<b className="up">{k} {k === 1 ? "buy signal" : "buy signals"}</b></>}
+      </span>]}
+      actions={ran ? <Button size="sm" onClick={onOpen}>See picks</Button> : undefined} />
   );
 }
 
@@ -171,23 +141,16 @@ function ClaudeRow({ a, strategy }: { a: ClaudeAction; strategy?: StrategyRow })
   const { title, detail } = splitSummary(a.summary);
   const t = new Date(a.created_at);
   const time = Number.isNaN(t.getTime()) ? "" : `${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
+  const lines: ReactNode[] = [];
+  if (a.reason) {
+    lines.push(<details key="why" className="act-why"><summary>Why{time && ` · ${time}`}</summary><p>{a.reason}</p></details>);
+  } else if (time) lines.push(time);
   return (
-    <>
-      <Ico name="spark" claude />
-      <div className="act-main">
-        <span className="t">{title}<span className="tag by-claude">Claude</span></span>
-        {detail && <span className="s act-detail">{detail}</span>}
-        {a.reason
-          ? <details className="act-why"><summary className="s">Why{time && ` · ${time}`}</summary><p>{a.reason}</p></details>
-          : time && <span className="s">{time}</span>}
-      </div>
-      {strategy && (
-        <div className="act-right">
-          <span className={`tag${strategy.locked ? " warn" : ""}`}>{strategy.locked ? "Rules locked" : "Rules editable"}</span>
-          <Link className="s" to="/strategies">Open strategy</Link>
-        </div>
-      )}
-    </>
+    <Row lead={<Ico name="spark" claude />}
+      title={<>{title}<Tag tone="claude">Claude</Tag></>}
+      meta={detail ? [detail] : undefined} lines={lines}
+      num={strategy ? <Tag tone={strategy.locked ? "warn" : "neutral"}>{strategy.locked ? "Rules locked" : "Rules editable"}</Tag> : undefined}
+      sub={strategy ? <Link to="/strategies">Open strategy</Link> : undefined} />
   );
 }
 
@@ -197,6 +160,7 @@ function dayLabel(d: string): string {
 
 export default function Activity() {
   const accountId = Number(useParams().accountId);
+  const [period, setPeriod] = useState<Period>("30d");
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [pages, setPages] = useState(1);
@@ -236,38 +200,30 @@ export default function Activity() {
   return (
     <div className="activity">
       <PageHeader title="Activity">
-        <a className="act-btn" href={ledgerCsvUrl(accountId)} download><Icon name="download" />Export CSV</a>
+        <Seg label="Period" value={period} options={PERIODS.map(([value, label]) => ({ value, label }))} onChange={setPeriod} />
+        <a className="btn btn-secondary" href={ledgerCsvUrl(accountId)} download><Icon name="download" />Export CSV</a>
       </PageHeader>
-      <Summary accountId={accountId} />
+      <Summary accountId={accountId} period={period} />
       <div className="act-tools">
-        <div className="seg inline" role="group" aria-label="Show" style={{ margin: 0 }}>
-          {FILTERS.map(([k, label]) => (
-            <button key={k} className={filter === k ? "on" : ""} aria-pressed={filter === k}
-              onClick={() => setFilter(k)}>{label}{k !== "all" && counts[k] > 0 && <span className="n">{counts[k]}</span>}</button>
-          ))}
-        </div>
+        <Seg label="Show" value={filter} onChange={setFilter}
+          options={FILTERS.map(([value, label]) => ({ value, label, count: value !== "all" && counts[value] > 0 ? counts[value] : undefined }))} />
         <label className="act-search">
           <Icon name="search" />
           <input type="search" placeholder="Search ticker" aria-label="Search ticker" value={search}
             onChange={(e) => setSearch(e.target.value)} />
         </label>
       </div>
-      {ledger.isPending ? <p className="muted">Loading…</p>
+      {ledger.isPending ? <Skeleton lines={4} />
         : ledger.isError ? <p className="error" role="alert">Could not load activity: {ledger.error.message}</p>
-        : shown.length === 0 ? <p className="muted">{search.trim() ? "Nothing matches." : "Nothing here yet."}</p>
+        : shown.length === 0 ? <Empty title={search.trim() ? "Nothing matches." : "Nothing here yet."} />
         : byDay(shown).map(([d, group]) => (
           <section key={d} aria-label={day(d)} className="act-day">
             <h3>{dayLabel(d)}</h3>
-            <ul className="plain">
-              {group.map((it) => (
-                <li key={it.key} className={`act-row${it.kind === "scans" && it.scan.checked && it.scan.buy_signals > 0 ? " hit" : ""}`}
-                  data-kind={it.kind}>{row(it)}</li>
-              ))}
-            </ul>
+            {group.map((it) => <Fragment key={it.key}>{row(it)}</Fragment>)}
           </section>
         ))}
       {more && !ledger.isPending && (
-        <div className="act-more"><button className="act-btn" onClick={() => setPages((p) => p + 1)}>Show older</button></div>
+        <div className="act-more"><Button onClick={() => setPages((p) => p + 1)}>Show older</Button></div>
       )}
       {picks && <ScanPicks accountId={accountId} date={picks} withResearch={investing} onClose={() => setPicks(null)} />}
     </div>

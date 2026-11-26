@@ -39,9 +39,9 @@ it("shows trades with their strategy, value and P&L, and cash without a repeated
   expect(screen.getByText("US$1,500.00")).toBeInTheDocument();
   expect(screen.getByText("P&L -US$42.50 · -2.8%")).toBeInTheDocument();
   expect(screen.getByText("10 sh @ US$150.00 · stop hit")).toBeInTheDocument();
-  const dep = screen.getByText("Deposit").closest("li")!;
+  const dep = screen.getByText("Deposit").closest(".row") as HTMLElement;
   expect(within(dep).queryAllByText("Deposit")).toHaveLength(1);
-  expect(within(dep).getByText("$5,000.00")).toBeInTheDocument();
+  expect(within(dep).getByText("+$5,000.00")).toHaveClass("up");
   expect(screen.getByRole("region", { name: "Fri 20 Nov" })).toBeInTheDocument();
 });
 
@@ -65,9 +65,13 @@ it("shows the period summary and refetches for another period", async () => {
   const urls = setup();
   const sec = within(await screen.findByRole("region", { name: "Summary" }));
   expect(await sec.findByText("$5,000.00")).toBeInTheDocument();
-  expect(sec.getByText("-US$42.50")).toHaveClass("dn");
+  expect(sec.getByText("-US$42.50")).toHaveClass("down");
   expect(sec.getByText("$4.95")).toBeInTheDocument();
-  await userEvent.click(sec.getByRole("button", { name: "All time" }));
+  const head = within(document.querySelector(".phdr") as HTMLElement);
+  expect(head.getByRole("group", { name: "Period" })).toHaveClass("seg-l");
+  expect(head.getByRole("link", { name: /Export CSV/ })).toHaveClass("btn", "btn-secondary");
+  expect(screen.getByRole("group", { name: "Show" })).toHaveClass("seg-l");
+  await userEvent.click(head.getByRole("button", { name: "All time" }));
   expect(urls).toContain("/api/accounts/3/activity/summary");
   expect(urls.some((u) => u.startsWith("/api/accounts/3/activity/summary?since="))).toBe(true);
   expect(screen.getByRole("link", { name: /Export CSV/ })).toHaveAttribute("href", "/api/accounts/3/ledger.csv");
@@ -104,7 +108,7 @@ it("lists Claude's actions in the timeline with a short title, the reason and th
       reason: "Too many whipsaws", account_id: null, strategy_id: 7, plan_id: null }] },
     "/api/strategies": [{ id: 7, name: "RSI 25/70", locked: true }],
   });
-  const row = (await screen.findByText('Created strategy "RSI 25/70"')).closest("li")!;
+  const row = (await screen.findByText('Created strategy "RSI 25/70"')).closest(".row") as HTMLElement;
   expect(within(row).getByText("Buy when RSI 14 < 25")).toBeInTheDocument();
   expect(within(row).getByText("Too many whipsaws")).toBeInTheDocument();
   expect(await within(row).findByText("Rules locked")).toBeInTheDocument();
@@ -130,7 +134,7 @@ it("lists morning scans and opens the picks for a date", async () => {
       markets: ["US"], top_n: 6, retrying: false, failed: [], pending: [], picks: [], buy_signals: 0 },
   });
   expect(await screen.findByText("1 buy signal")).toHaveClass("up");
-  expect(screen.getByText("1 buy signal").closest("li")).toHaveClass("hit");
+  expect(screen.getByText("1 buy signal").closest(".row")).toHaveClass("sel");
   expect(screen.getByText("IBKR · buy signals checked at the close")).toBeInTheDocument();
   expect(screen.getByText("Yahoo · no buy signals")).toBeInTheDocument();
   expect(screen.getByText("Didn't run · No market data")).toBeInTheDocument();
