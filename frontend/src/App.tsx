@@ -6,7 +6,6 @@ import { getLastAccount } from "./account";
 import Shell from "./components/Shell";
 import Accounts from "./pages/Accounts";
 import Activity from "./pages/Activity";
-import DayTrading, { DayRoot } from "./pages/DayTrading";
 import Home from "./pages/Home";
 import Import from "./pages/Import";
 import Replays from "./pages/Replays";
@@ -33,10 +32,14 @@ function HomeRoute() {
   return <Home key={accountId} />;
 }
 
-/** Keyed by account so switching accounts closes the ticket. */
-function DayTradingRoute() {
+/** Old day-trading links: `/day/:id` goes to Home, `/day` to the first day account. */
+function DayRedirect() {
   const { accountId } = useParams();
-  return <DayTrading key={accountId} />;
+  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
+  if (accountId) return <Navigate to={`/a/${accountId}`} replace />;
+  if (accounts.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
+  const first = accounts.data?.find((a) => a.kind === "DAY");
+  return <Navigate to={first ? `/a/${first.id}` : "/accounts"} replace />;
 }
 
 const page = (el: ReactNode) => <Shell>{el}</Shell>;
@@ -47,8 +50,8 @@ export default function App() {
       <Route path="/" element={<RootRedirect />} />
       <Route path="/a/:accountId" element={<HomeRoute />} />
       <Route path="/a/:accountId/activity" element={page(<Activity />)} />
-      <Route path="/day" element={page(<DayRoot />)} />
-      <Route path="/day/:accountId" element={page(<DayTradingRoute />)} />
+      <Route path="/day" element={<DayRedirect />} />
+      <Route path="/day/:accountId" element={<DayRedirect />} />
       <Route path="/accounts" element={page(<Accounts />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
       <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />

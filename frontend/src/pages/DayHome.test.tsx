@@ -1,0 +1,146 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import Home from "./Home";
+import { marketOpen } from "../market";
+import type { DayLive } from "../api";
+
+vi.mock("../components/ValueChart", () => ({ default: () => <div data-testid="chart" /> }));
+
+const accounts = [
+  { id: 1, name: "TFSA", platform: "", total_cad: "1", change_pct: null, kind: "INVESTING" },
+  { id: 7, name: "Day Test", platform: "", total_cad: "1", change_pct: null, kind: "DAY" },
+];
+
+function live(over: Partial<DayLive> = {}): DayLive {
+  return {
+    as_of: "2026-11-23T19:59:00", as_of_local: "14:59", delayed: true, source: "yahoo", pnl_cad: "212.40",
+    limits: { daily_loss: { used: "0.00", limit: "500.00" }, trades: { used: 4, limit: 10 }, open: { used: 2, limit: 5 } },
+    cash: { CAD: "38120.00", USD: "1000.00" }, sell_at_close: true,
+    positions: [
+      { id: 11, symbol_id: 1, ticker: "AMD", currency: "USD", strategy_id: 2, strategy: "ORB + VWAP", shares: "60",
+        entry: "152.10", last: "153.40", stop: "150.80", target: "154.70", pnl: "78.00", opened_at: null },
+      { id: 12, symbol_id: 2, ticker: "SHOP", currency: "CAD", strategy_id: null, strategy: null, shares: "45",
+        entry: "98.20", last: "97.90", stop: "97.40", target: null, pnl: "-13.50", opened_at: null },
+    ],
+    trades: [
+      { id: 1, time: "09:41", symbol_id: 3, ticker: "PLTR", currency: "USD", shares: "24", buy: "24.10", sell: "24.85", reason: "TARGET", pnl: "187.50" },
+      { id: 2, time: "09:52", symbol_id: 4, ticker: "RIVN", currency: "USD", shares: "10", buy: "13.05", sell: "12.80", reason: "STOP", pnl: "-62.50" },
+    ],
+    scan: [],
+    events: [
+      { id: 2, at: "", time: "09:52", kind: "SELL", text: "RIVN stop hit, sold at 12.80", symbol_id: 4, strategy_id: null },
+    ],
+    ...over,
+  };
+}
+
+const dashboard = {
+  account: { total_cad: "51234.50", cad_cash: "1", usd_cash: "1", buying_power: { CAD: "1", USD: "1" }, fx_fees_cad: "0",
+    change_pct: "2.47", today_change_cad: "0", since_start_cad: "1234.50", usd_cad: "1.37", stale_fx: false, auto_trade: false },
+  gateway: null, ibkr_enabled: false, last_run: null, buy_signals: [], sell_signals: [], positions: [],
+  pending_orders: [], recent_closed: [], plan_attention: [], plan_symbol_ids: [],
+};
+
+function setup(payload: DayLive = live()) {
+  const calls: { url: string; method?: string }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    calls.push({ url, method: init?.method });
+    if (url === "/api/accounts") return ok(accounts);
+    if (url === "/api/accounts/7/dashboard") return ok(dashboard);
+    if (url.startsWith("/api/accounts/7/history")) return ok([]);
+    if (url === "/api/day/accounts/7/live") return ok(payload);
+    if (url.startsWith("/api/accounts/7/scan")) return ok({ date: "2026-11-23", state: "OFF", scanned_at: null, sources: [], markets: [], top_n: 10, failed: [], picks: [], buy_signals: 0 });
+    if (url === "/api/day/accounts/7/positions/11/sell") return ok({ id: 9 }, 201);
+    if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+    return ok({}, 404);
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/a/7"]}>
+        <Routes><Route path="/a/:accountId" element={<Home />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+
+beforeEach(() => { localStorage.clear(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("DayHome", () => {
+  it("renders a day account on /a/:id with its value, today's P&L, strip, positions, trades and log", async () => {
+    setup();
+    expect(await screen.findByRole("heading", { name: "Day Test" })).toBeInTheDocument();
+    expect(screen.getByText("DAY")).toBeInTheDocument();
+    expect(await screen.findByText("$51,234.50")).toBeInTheDocument();
+    expect(await screen.findByText(/\+\$212 today/)).toBeInTheDocument();
+    expect(screen.getByText("Daily loss limit")).toBeInTheDocument();
+    expect(screen.getByText("$0 CAD / $500 CAD")).toBeInTheDocument();
+    expect(screen.getByText("4 / 10")).toBeInTheDocument();
+    expect(screen.getByText("Open positions")).toBeInTheDocument();
+    expect(screen.getByText("Today's trades")).toBeInTheDocument();
+    const amd = screen.getByRole("row", { name: /AMD ORB \+ VWAP/ });
+    expect(within(amd).getByRole("img", { name: /67% of the way/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /RIVN/ })).getByText("stop")).toHaveClass("tag");
+    const log = screen.getByRole("complementary", { name: "What happened" });
+    expect(within(log).getByText("RIVN stop hit, sold at 12.80")).toBeInTheDocument();
+    expect(screen.queryByText("Sell at close")).toBeInTheDocument();
+  });
+
+  it("shows the price line as the subtitle", async () => {
+    setup();
+    expect(await screen.findByText("Prices as of 14:59 (15 min delayed) from Yahoo (stand-in)")).toBeInTheDocument();
+  });
+
+  it("opens the bracket ticket from Buy", async () => {
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
+    expect(await screen.findByRole("dialog", { name: "Buy with a stop and target" })).toBeInTheDocument();
+  });
+
+  it("charts the 1W range by default", async () => {
+    const calls = setup();
+    await screen.findByRole("heading", { name: "Day Test" });
+    await waitFor(() => expect(calls.map((c) => c.url)).toContain("/api/accounts/7/history?range=1W"));
+    expect(screen.getByRole("button", { name: "1W" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("the log collapses and remembers", async () => {
+    setup();
+    const log = await screen.findByRole("complementary", { name: "What happened" });
+    await userEvent.click(screen.getByRole("button", { name: "Hide log" }));
+    expect(localStorage.getItem("day.logOpen")).toBe("false");
+    expect(log).toHaveClass("closed");
+  });
+
+  it("Sell now calls the endpoint", async () => {
+    const calls = setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Sell now AMD" }));
+    await waitFor(() => expect(calls).toContainEqual({ url: "/api/day/accounts/7/positions/11/sell", method: "POST" }));
+  });
+
+  it("starts refetching once the market opens, even if the page was opened before", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-11-23T14:29:30Z")); // Mon 09:29:30 Toronto
+    const calls = setup();
+    const lives = () => calls.filter((c) => c.url.endsWith("/live")).length;
+    expect(await screen.findByText(/Prices as of 14:59/)).toBeInTheDocument();
+    expect(lives()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(lives()).toBeGreaterThan(1);
+  });
+});
+
+describe("marketOpen", () => {
+  it("is Toronto weekdays 09:30 to 16:30", () => {
+    expect(marketOpen(new Date("2026-11-23T15:00:00Z"))).toBe(true);
+    expect(marketOpen(new Date("2026-11-23T14:00:00Z"))).toBe(false);
+    expect(marketOpen(new Date("2026-11-23T22:00:00Z"))).toBe(false);
+    expect(marketOpen(new Date("2026-11-22T15:00:00Z"))).toBe(false);
+  });
+});

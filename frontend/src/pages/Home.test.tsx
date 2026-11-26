@@ -76,6 +76,12 @@ function setup(d: Dashboard, path = "/a/1") {
 }
 
 describe("Home", () => {
+  it("routes an investing account to the investing layout", async () => {
+    setup(dash());
+    expect(await screen.findByRole("heading", { name: /^Signals/ })).toBeInTheDocument();
+    expect(screen.queryByText("DAY")).not.toBeInTheDocument();
+  });
+
   it("shows total and since-start change", async () => {
     setup(dash());
     expect(await screen.findByText("$104,320.18")).toBeInTheDocument();
