@@ -186,16 +186,16 @@ function Card({ r, rules, universe, replay, onEdit, onTest, onReplay, testLabel 
     : [
       r.locked ? { label: "Rename", icon: "edit", onSelect: onEdit } : { label: "Edit rules", icon: "edit", onSelect: onEdit },
       { label: r.locked ? "Duplicate to change" : "Duplicate", icon: "copy", onSelect: duplicate },
-      { label: testLabel, icon: "flask", onSelect: onTest },
+      { label: testLabel, icon: testLabel === "Run it live" ? "play" : "flask", onSelect: onTest },
       "sep",
       { label: "Archive", icon: "archive", onSelect: () => act.mutate(() => archiveStrategy(r.id)) },
       ...(r.locked ? [] : [{ label: "Delete…", icon: "trash" as const, danger: true, onSelect: () => setAsking(true) }]),
     ];
-  const traded = r.stats.closed > 0 || r.open_value_cad != null;
+  const traded = r.locked || r.stats.closed > 0 || Number(r.open_value_cad ?? 0) > 0;
   return (
     <article className={r.accounts.length || r.archived ? "strat-card" : "strat-card unused"} aria-label={r.name}>
       <div className="top">
-        <h4>{r.name}{r.created_by === "claude" && <ByClaude reason={r.reason} />}</h4>
+        <h3>{r.name}{r.created_by === "claude" && <ByClaude reason={r.reason} />}</h3>
         {!r.archived && (
           <button type="button" role="switch" className="switch" aria-checked={r.active} aria-label={`Pause ${r.name}`}
             onClick={() => act.mutate(() => updateStrategy(r.id, { active: !r.active }))}>
@@ -268,7 +268,7 @@ function CompareTable({ rows, perDay = false }: { rows: CompareRow[]; perDay?: b
               <td className="n">{dash(r.stats.avg_gain_pct, pctPoints)}</td>
               <td className="n">{dash(r.stats.avg_loss_pct, pctPoints)}</td>
               <td className="n">{dash(r.invested_pct, (v) => `${Number(v).toFixed(1)}%`)}</td>
-              {perDay && <td>{dash(r.trades_per_day, (v) => Number(v).toFixed(1))}</td>}
+              {perDay && <td className="n">{dash(r.trades_per_day, (v) => Number(v).toFixed(1))}</td>}
             </tr>
           ))}
         </tbody>
@@ -413,7 +413,7 @@ export default function Strategies() {
   const cur = isDay ? dayList : list;
   const rows: CardRow[] = cur.data ?? [];
   const used = rows.filter((r) => r.accounts.length > 0).length;
-  const keep = (r: CardRow) => show === "all" || (show === "used") === (r.accounts.length > 0);
+  const keep = (r: CardRow) => archived || show === "all" || (show === "used") === (r.accounts.length > 0);
   const shown = rows.filter(keep);
   const empty = archived ? "No archived strategies." : "No strategies yet.";
   const replay = (id: number) => navigate(`/replays?new=1&strategy=${id}`);
@@ -429,10 +429,10 @@ export default function Strategies() {
           { value: "investing", label: <>Investing{list.data && <> <span className="faint">{list.data.length}</span></>}</> },
           { value: "day", label: <>Day trading{dayList.data && <> <span className="faint">{dayList.data.length}</span></>}</> },
         ]} />
-        <Seg label="Show" value={show} onChange={setShow} options={[
+        {!archived && <Seg label="Show" value={show} onChange={setShow} options={[
           { value: "all", label: "All" }, { value: "used", label: "In use", count: used },
           { value: "unused", label: "Not assigned", count: rows.length - used },
-        ]} />
+        ]} />}
       </div>
       {cur.isPending ? <p className="muted">Loading…</p>
         : cur.isError ? <p className="error" role="alert">Could not load strategies: {cur.error.message}</p>

@@ -13,7 +13,7 @@ const stats = { closed: 0, win_rate: null, avg_gain_pct: null, avg_loss_pct: nul
 
 const seed = {
   id: 1, name: "RSI swing", definition: DEF, active: true, archived: false,
-  locked: false, accounts: [{ id: 1, name: "TFSA", stocks: 24, scan_on: true, scan_top_n: 10 }, { id: 2, name: "Test RSI", stocks: 41, scan_on: false, scan_top_n: 10 }], stats, open_value_cad: null,
+  locked: false, accounts: [{ id: 1, name: "TFSA", stocks: 24, scan_on: true, scan_top_n: 10 }, { id: 2, name: "Test RSI", stocks: 41, scan_on: false, scan_top_n: 10 }], stats, open_value_cad: "0.00",
 };
 const locked = {
   ...seed, id: 2, name: "Traded one", locked: true, accounts: [],
@@ -116,6 +116,21 @@ describe("Strategies page", () => {
     const menu = await openMenu("RSI swing");
     expect(menu.getAllByRole("menuitem").map((m) => m.textContent))
       .toEqual(["Edit rules", "Duplicate", "Test in a new account", "Archive", "Delete…"]);
+  });
+
+  it("a locked strategy with a replay still shows its trade stats", async () => {
+    setup([seed, { ...locked, open_value_cad: "0.00" }], [], noScore, [replayRow({ strategy_id: 2 })]);
+    const b = await card("Traded one");
+    expect(b.getByText("Closed trades")).toBeInTheDocument();
+    expect(b.queryByText("Replay 6 mo")).not.toBeInTheDocument();
+  });
+
+  it("hides the Show filter on archived strategies", async () => {
+    setup();
+    await card("RSI swing");
+    await userEvent.click(screen.getByRole("button", { name: "Archived" }));
+    await card("Old one");
+    expect(screen.queryByRole("group", { name: "Show" })).not.toBeInTheDocument();
   });
 
   it("shows the latest finished replay against buy-and-hold in the footer", async () => {
