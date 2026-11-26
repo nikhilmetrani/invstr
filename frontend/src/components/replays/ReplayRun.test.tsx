@@ -294,9 +294,12 @@ describe("ReplayRun", () => {
     expect(screen.getByText("$25,000 CAD")).toBeInTheDocument();
   });
 
-  it("failed run shows the error", async () => {
+  it("failed run shows the error and only Settings used, no Trades section", async () => {
     setup([{ ...invest, status: "FAILED", message: "No prices" }]);
     expect(await screen.findByText("No prices")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Settings used" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Trades" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No trades in this replay.")).not.toBeInTheDocument();
   });
 });
 

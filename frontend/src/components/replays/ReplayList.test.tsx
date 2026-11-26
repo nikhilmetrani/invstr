@@ -40,3 +40,16 @@ describe("ReplayList growing rows", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 });
+
+describe("ReplayList busy row lines", () => {
+  it("status and timing are separate elements", () => {
+    render(<ReplayList rows={[row({ started_at: "2026-11-24T10:00:00" })]} {...props} />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^Replaying · day 74 of 126$/);
+    const line = status.parentElement!;
+    expect(line).toHaveClass("row-meta");
+    expect(line).toHaveTextContent(/^Replaying · day 74 of 126$/);
+    expect(line.nextElementSibling).toHaveClass("row-meta");
+    expect(line.nextElementSibling).toHaveTextContent(/^Running for/);
+  });
+});

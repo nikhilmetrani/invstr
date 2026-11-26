@@ -47,20 +47,16 @@ export default function ReplayList({ rows, openId, ticked, onOpen, onTick, onSto
             {r.kind === "DAY" && <span className="small muted">Day</span>}
           </>
         );
-        const status = busy ? (
-          <>
-            <span className="warn" role="status">
-              {replaying && <><span className="live-dot" aria-hidden="true" />{" "}</>}
-              {replaying ? `${r.stop_requested ? "Stopping…" : `Replaying · day ${r.step_done ?? 0} of ${r.step_total ?? 0}`}`
-                : r.status === "QUEUED" ? "Waiting" : `${r.stop_requested ? "Stopping…" : r.message} · ${r.progress}%`}
-            </span>
-            <span>{timing(r, Date.now())}</span>
-            {!replaying && <progress max={100} value={r.progress} aria-label={`Progress of ${name}`} />}
-          </>
-        ) : <span className={r.status === "FAILED" ? "dn" : undefined}>{periodLine(r)}</span>;
+        const statusText = replaying ? (r.stop_requested ? "Stopping…" : `Replaying · day ${r.step_done ?? 0} of ${r.step_total ?? 0}`)
+          : r.status === "QUEUED" ? "Waiting" : `${r.stop_requested ? "Stopping…" : r.message} · ${r.progress}%`;
+        const lines: React.ReactNode[] = busy ? [
+          <span key="s" className="warn" role="status">{replaying && <><span className="live-dot" aria-hidden="true" />{" "}</>}{statusText}</span>,
+          <span key="t">{timing(r, Date.now())}</span>,
+          ...(!replaying ? [<progress key="p" max={100} value={r.progress} aria-label={`Progress of ${name}`} />] : []),
+        ] : [<span key="p" className={r.status === "FAILED" ? "dn" : undefined}>{periodLine(r)}</span>];
         return (
           <li key={r.id} onClick={() => onOpen(r.id)}>
-            <Row compact selected={openId === r.id && ticked.length === 0} title={title} lines={[status]}
+            <Row compact selected={openId === r.id && ticked.length === 0} title={title} lines={lines}
               lead={<input type="checkbox" checked={at >= 0} disabled={busy} aria-label={`Select ${name} to compare`}
                 onClick={(e) => e.stopPropagation()} onChange={() => onTick(r.id)} />}
               mid={busy ? (replaying ? <Spark points={r.spark} color="var(--series-1)" pending={left} /> : undefined) : <Spark points={r.spark} color={color} />}

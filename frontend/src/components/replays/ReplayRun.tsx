@@ -117,7 +117,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       {r.status === "STOPPED" && <p className="note">{r.message}</p>}
       {hasResult && <RunHeadline replay={r} side={side} />}
       {hasResult && <Graph key={r.id} r={r} side={side} trades={prefs.trades} onTrades={chooseTrades} />}
-      <ReplayTradesSection replay={r} settings={<RunLists replay={r} hasResult={hasResult} />} />
+      <ReplayTradesSection replay={r} hasResult={hasResult} settings={<RunLists replay={r} hasResult={hasResult} />} />
       {r.source_note && <p className="note">{r.source_note}</p>}
       {invest && r.broader && <p className="note">The broader list is today's index members, so it still favours stocks that survived.</p>}
       {hasResult && <p className="note">Estimate.{invest && " Dividends are left out of both sides."}</p>}

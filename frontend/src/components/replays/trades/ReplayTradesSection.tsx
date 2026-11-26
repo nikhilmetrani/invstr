@@ -12,10 +12,10 @@ const TRADE_TABS: Tab[] = ["Summary", "Table", "Timeline"];
 const SEG_LABEL = { ALL: "All", WIN: "Winners", LOSS: "Losers", OPEN: "Still open" } as const;
 
 /** The trades of one replay (Summary, Table and Timeline tabs over one list of positions) and, beside them, the "Settings used" tab. */
-export default function ReplayTradesSection({ replay, settings }: { replay: ReplayRow; settings: ReactNode }) {
+export default function ReplayTradesSection({ replay, settings, hasResult = true }: { replay: ReplayRow; settings: ReactNode; hasResult?: boolean }) {
   const [tab, setTab] = useState<Tab>("Summary");
   const [filter, setFilter] = useState<Filter>({ seg: "ALL", symbolId: null });
-  const ready = replay.status !== "QUEUED" && replay.status !== "RUNNING";
+  const ready = hasResult && replay.status !== "QUEUED" && replay.status !== "RUNNING";
   const q = useQuery({ queryKey: ["replays", "positions", replay.id], queryFn: () => getReplayPositions(replay.id), enabled: ready });
 
   const trades = q.data ?? [];
