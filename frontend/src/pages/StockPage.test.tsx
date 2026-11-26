@@ -66,7 +66,7 @@ describe("StockPage", () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "NVDA" })).toBeInTheDocument();
     expect(screen.getByText("NASDAQ · USD")).toBeInTheDocument();
-    expect(screen.getByText("Held")).toBeInTheDocument();
+    expect(screen.getAllByText("Held").length).toBeGreaterThan(0);
     expect(screen.getByText("Research · bullish")).toBeInTheDocument();
     expect(screen.getByText("NVIDIA Corporation")).toBeInTheDocument();
     expect(screen.getByText("on Tech watchlist · in today's US scan picks")).toBeInTheDocument();
@@ -76,7 +76,7 @@ describe("StockPage", () => {
     mockFetch();
     const { unmount } = renderPage();
     await screen.findByRole("heading", { name: "NVDA" });
-    expect(screen.getByRole("button", { name: "Buy" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Buy" }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Sell" })).not.toBeInTheDocument();
     unmount();
     mockFetch(summary({ positions: [heldPos(3)] }));

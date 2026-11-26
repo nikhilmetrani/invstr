@@ -1,13 +1,16 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, getAccounts, getStock, getStockQuote, type StockQuote, type StockSummary } from "../api";
 import { getLastAccount } from "../account";
 import BracketTicket from "../components/BracketTicket";
 import Drawer from "../components/Drawer";
 import OrderTicket from "../components/OrderTicket";
+import PlanEditor from "../components/PlanEditor";
 import Shell from "../components/Shell";
 import KeyNumbers from "../components/stock/KeyNumbers";
+import ForYouTab from "../components/stock/ForYouTab";
+import StockTabs, { readStockTab, writeStockTab, type StockTab } from "../components/stock/StockTabs";
 import StockChart from "../components/stock/StockChart";
 import PriceBlock from "../components/stock/PriceBlock";
 import StockHeader from "../components/stock/StockHeader";
@@ -38,8 +41,14 @@ function NotFound({ text }: { text: string }) {
   );
 }
 
-function StockBody({ s, accountId }: { s: StockSummary; accountId: number }) {
+function StockBody({ s, accountId, accountName, all, onAll }: {
+  s: StockSummary; accountId: number; accountName: string | null; all: boolean; onAll: (v: boolean) => void;
+}) {
   const [ticket, setTicket] = useState<"BUY" | "SELL" | null>(null);
+  const [sellId, setSellId] = useState<number | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [tab, setTab] = useState<StockTab>(readStockTab);
+  const pick = (v: StockTab) => { setTab(v); writeStockTab(v); };
   const sym = s.symbol;
   // The summary's quote is the first one; while the market is open (or in extended hours) it is refetched.
   const live = useQuery<StockQuote>({
@@ -52,15 +61,29 @@ function StockBody({ s, accountId }: { s: StockSummary; accountId: number }) {
   const day = s.account.kind === "DAY";
   return (
     <div className="stock-page">
-      <StockHeader s={s} accountId={accountId} onBuy={() => setTicket("BUY")} onSell={() => setTicket("SELL")} />
+      <StockHeader s={s} accountId={accountId} onBuy={() => setTicket("BUY")} onSell={() => { setSellId(null); setTicket("SELL"); }} />
       <section className="stock-price" aria-label="Price"><PriceBlock quote={quote} currency={sym.currency} /></section>
       <section className="stock-chart" aria-label="Chart"><StockChart symbolId={sym.id} currency={sym.currency} closeDate={quote.close_at} /></section>
       <section className="stock-keys" aria-label="Key numbers"><KeyNumbers k={s.key_numbers} currency={sym.currency} /></section>
-      <section className="stock-tabs">{/* Tasks 8-11: tabs */}</section>
+      <section className="stock-tabs">
+        <StockTabs hints={s.hints} value={tab} onChange={pick} />
+        <div role="tabpanel" aria-label={tab}>
+          {tab === "for-you" && (
+            <ForYouTab s={s} accountId={accountId} accountName={accountName} all={all} onAll={onAll}
+              onBuy={() => setTicket("BUY")} onPlan={() => setPlanOpen(true)}
+              onSell={(p) => { setSellId(p.id); setTicket("SELL"); }} />
+          )}
+          {/* Task 9: Market, Research and Company panels */}
+        </div>
+      </section>
+      {planOpen && !day && (
+        <PlanEditor accountId={accountId} symbolId={sym.id} ticker={sym.ticker} positions={s.positions}
+          onClose={() => setPlanOpen(false)} onExit={() => { setPlanOpen(false); setSellId(null); setTicket("SELL"); }} />
+      )}
       {ticket && !day && (
-        <OrderTicket key={ticket} accountId={accountId}
+        <OrderTicket key={`${ticket}-${sellId}`} accountId={accountId}
           symbol={{ id: sym.id, ticker: sym.ticker, currency: sym.currency, exchange: sym.exchange, last_close: lastClose }}
-          side={ticket} positionId={ticket === "SELL" && s.positions.length === 1 ? s.positions[0].id : null}
+          side={ticket} positionId={ticket === "SELL" ? (sellId ?? (s.positions.length === 1 ? s.positions[0].id : null)) : null}
           onDone={() => setTicket(null)} onClose={() => setTicket(null)} />
       )}
       {ticket === "BUY" && day && (
@@ -80,9 +103,10 @@ export default function StockPage() {
   const last = getLastAccount();
   const account = accounts.data ? (accounts.data.find((a) => a.id === last) ?? accounts.data[0]) : undefined;
   const accountId = account?.id;
+  const [all, setAll] = useState(false);
   const summary = useQuery({
-    queryKey: ["stock", symbolId, accountId], queryFn: () => getStock(symbolId, accountId!),
-    enabled: accountId !== undefined && Number.isInteger(symbolId), retry: false,
+    queryKey: ["stock", symbolId, accountId, all], queryFn: () => getStock(symbolId, accountId!, all),
+    placeholderData: keepPreviousData, enabled: accountId !== undefined && Number.isInteger(symbolId), retry: false,
   });
 
   let body;
@@ -94,6 +118,6 @@ export default function StockPage() {
       ? <NotFound text="Unknown stock" />
       : <Notice tone="bad" title="Could not load the stock">{summary.error.message}</Notice>;
   } else if (!summary.data) body = <Skeleton lines={6} />;
-  else body = <StockBody s={summary.data} accountId={accountId!} />;
+  else body = <StockBody s={summary.data} accountId={accountId!} accountName={account?.name ?? null} all={all} onAll={setAll} />;
   return <Shell>{body}</Shell>;
 }
