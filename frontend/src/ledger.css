@@ -1,5 +1,5 @@
-/* Ledger parts. Imported before the old rules in styles.css, so rules that share a name with an old
-   one (.seg, .tabs, .tag) are doubled (.seg.seg etc.) to win; old modifiers (.on, .tag.buy) still apply. */
+/* Ledger parts. Imported before the old rules in styles.css. Seg and Tabs emit marker classes (seg-l, tabs-l)
+   so old .seg/.tabs markup is untouched; .tag is doubled to win. */
 
 /* buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: var(--r-pill);
@@ -15,22 +15,21 @@
 .btn-icon:hover { background: var(--sunken); color: var(--ink); }
 .btn-block { width: 100%; height: 42px; font-size: var(--t-body); }
 .btn[disabled] { opacity: .45; cursor: default; }
-.btn:focus-visible, .seg button:focus-visible, .tabs button:focus-visible, .range button:focus-visible, .menu button:focus-visible, .row-main:focus-visible {
+.btn:focus-visible, .seg-l button:focus-visible, .tabs-l button:focus-visible, .range button:focus-visible, .menu button:focus-visible, .row-main:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* segmented control, tabs, range */
-.seg.seg { display: inline-flex; background: var(--sunken); border-radius: var(--r-pill); padding: 3px; gap: 2px; }
-.seg.seg button { flex: none; border: 0; background: transparent; padding: 5px 12px; border-radius: var(--r-pill); font-size: var(--t-meta); font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
-.seg.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--rule-strong); font-weight: 600; }
-.seg .n { margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.seg.seg.seg-block { display: flex; } .seg.seg-block button { flex: 1; padding: 7px; }
-.tabs.tabs { display: flex; gap: var(--s5); border-bottom: 1px solid var(--rule); font-size: var(--t-small); }
-.tabs.tabs button { border: 0; background: none; padding: 8px 0; margin-bottom: -1px; font-size: var(--t-small); color: var(--ink-2); border-bottom: 2px solid transparent; cursor: pointer; }
-.tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+.seg.seg-l { display: inline-flex; background: var(--sunken); border-radius: var(--r-pill); padding: 3px; gap: 2px; }
+.seg.seg-l button { flex: none; border: 0; background: transparent; padding: 5px 12px; border-radius: var(--r-pill); font-size: var(--t-meta); font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.seg.seg-l button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--rule-strong); font-weight: 600; }
+.seg.seg-l .n { margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.seg.seg-l.seg-block { display: flex; } .seg.seg-l.seg-block button { flex: 1; padding: 7px; }
+.tabs.tabs-l { display: flex; gap: var(--s5); border-bottom: 1px solid var(--rule); font-size: var(--t-small); }
+.tabs.tabs-l button { border: 0; background: none; padding: 8px 0; margin-bottom: -1px; font-size: var(--t-small); color: var(--ink-2); border-bottom: 2px solid transparent; cursor: pointer; }
+.tabs.tabs-l button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
 .range { display: inline-flex; gap: 2px; }
 .range button { border: 0; background: none; font-size: var(--t-meta); color: var(--ink-3); padding: 3px 8px; border-radius: var(--r-ctl); cursor: pointer; font-variant-numeric: tabular-nums; }
 .range button[aria-pressed="true"] { background: var(--sunken); color: var(--ink); font-weight: 600; }
-.chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s2); gap: var(--s2); flex-wrap: wrap; }
 
 /* tags */
 .tag.tag { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: var(--r-pill); font-size: var(--t-label); font-weight: 600;
@@ -69,9 +68,9 @@
 button.row-main { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; border-radius: var(--r-ctl); }
 .row-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .row-title { display: flex; align-items: center; gap: 6px; font-weight: 600; flex-wrap: wrap; }
-.row-meta { font-size: var(--t-meta); color: var(--ink-2); overflow-wrap: anywhere; }
+.row-meta { display: block; font-size: var(--t-meta); color: var(--ink-2); overflow-wrap: anywhere; }
 .row-meta .sep { color: var(--ink-3); margin: 0 4px; }
-.row-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row-num { display: block; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row-num b { display: block; font-weight: 600; }
 .row-num small { display: block; font-size: var(--t-meta); }
 .row-act { display: flex; gap: 2px; align-items: center; }
@@ -98,9 +97,10 @@ button.row-main { border: 0; background: none; padding: 0; font: inherit; color:
 .menu button:hover:not([disabled]) { background: var(--sunken); }
 .menu button[disabled] { opacity: .45; cursor: default; }
 .menu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; }
-.menu .danger { color: var(--down); }
+.menu button.danger { background: none; color: var(--down); border: 0; border-radius: var(--r-ctl); padding: 8px 10px; font-weight: inherit; }
+.menu button.danger:hover:not([disabled]) { background: color-mix(in srgb, var(--down) 10%, transparent); }
 .menu .icon { width: 14px; height: 14px; color: var(--ink-3); vertical-align: 0; }
-.menu .danger .icon { color: var(--down); }
+.menu button.danger .icon { color: var(--down); }
 
 @media (max-width: 700px) {
   .btn-sm, .btn-icon { height: 36px; }

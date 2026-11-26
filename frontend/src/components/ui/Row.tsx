@@ -6,21 +6,21 @@ export function Row({ title, meta, num, sub, actions, lead, selected, id, onOpen
 }) {
   const main = (
     <>
-      <div className="row-id">
-        <div className="row-title">{title}</div>
+      <span className="row-id">
+        <span className="row-title">{title}</span>
         {meta && meta.length > 0 && (
-          <div className="row-meta">
+          <span className="row-meta">
             {meta.map((m, i) => (
               <Fragment key={i}>{i > 0 && <span className="sep" aria-hidden="true">·</span>}{m}</Fragment>
             ))}
-          </div>
+          </span>
         )}
-      </div>
+      </span>
       {(num !== undefined || sub !== undefined) && (
-        <div className="row-num">
+        <span className="row-num">
           {num !== undefined && <b>{num}</b>}
           {sub !== undefined && <small>{sub}</small>}
-        </div>
+        </span>
       )}
     </>
   );

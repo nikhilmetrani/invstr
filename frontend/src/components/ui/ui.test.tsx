@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import css from "../../ledger.css?raw";
 import { describe, expect, it, vi } from "vitest";
 import { Button, IconButton, OverflowMenu, Range, Row, Seg, Stat, Tabs, Tag, Notice, Empty, Skeleton } from ".";
 
@@ -114,5 +115,22 @@ describe("OverflowMenu", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+describe("scoping against the old stylesheet", () => {
+  it("Seg and Tabs carry marker classes so old .seg/.tabs markup is untouched", () => {
+    const { container } = render(<>
+      <Seg label="S" value="a" onChange={() => {}} options={[{ value: "a", label: "A" }]} block />
+      <Tabs label="T" value="x" onChange={() => {}} tabs={[{ value: "x", label: "X" }]} />
+    </>);
+    expect(container.querySelector(".seg")).toHaveClass("seg-l", "seg-block");
+    expect(container.querySelector(".tabs")).toHaveClass("tabs-l");
+  });
+  it("ledger.css never styles bare .seg or .tabs, and restyles danger menu items", () => {
+    expect(css).not.toMatch(/^\.seg(\.seg)?\s*[{ ]/m);
+    expect(css).not.toMatch(/^\.tabs(\.tabs)?\s*[{ ]/m);
+    const rule = css.match(/\.menu button\.danger \{([^}]*)\}/);
+    expect(rule?.[1]).toContain("background: none");
   });
 });
