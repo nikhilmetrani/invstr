@@ -31,3 +31,13 @@ def test_outside_route_404_and_422(client):  # noqa: F811
     assert client.get("/api/stocks/9999/outside?part=company").status_code == 404
     assert client.get(f"/api/stocks/{sid}/outside?part=bogus").status_code == 422
     assert client.get(f"/api/stocks/{sid}/outside").status_code == 422
+
+
+def test_bars_route(client):  # noqa: F811
+    with db(client) as s:
+        sid = symbol(s, "AAA", "USD").id
+        s.commit()
+    assert client.get("/api/stocks/9999/bars?range=1W").status_code == 404
+    assert client.get(f"/api/stocks/{sid}/bars?range=7Y").status_code == 422
+    r = client.get(f"/api/stocks/{sid}/bars?range=1W")
+    assert r.status_code == 200 and r.json() == {"range": "1W", "bars": [], "marks": [], "available": []}

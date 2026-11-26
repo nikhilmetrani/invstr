@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from invstr.api.deps import SessionDep, now_of
 from invstr.models import Symbol
-from invstr.services import outside
+from invstr.services import outside, stock_page
 
 router = APIRouter(prefix="/api")
 
@@ -22,3 +22,12 @@ def outside_part(request: Request, response: Response, s: SessionDep, symbol_id:
                                   now_of(request))
     response.status_code = code
     return body
+
+
+@router.get("/stocks/{symbol_id}/bars")
+def stock_bars(request: Request, s: SessionDep, symbol_id: int, range: str = "1Y") -> dict:
+    if range != "1D" and range not in stock_page.RANGES:
+        raise HTTPException(422, f"range must be one of 1D, {', '.join(stock_page.RANGES)}")
+    if s.get(Symbol, symbol_id) is None:
+        raise HTTPException(404, "unknown stock")
+    return stock_page.bars_for(s, symbol_id, range, now_of(request))

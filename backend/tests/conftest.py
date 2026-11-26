@@ -33,8 +33,12 @@ def _no_quote_network():
     def refuse_extended(sym):
         raise RuntimeError("no network in tests")
 
+    from invstr.services import stock_page
+
+    stock_page.set_minute_fetcher(refuse)
     quotes.set_fetcher(refuse)
     quotes.set_extended_fetcher(refuse_extended)
     yield
     quotes.set_fetcher(None)
+    stock_page.set_minute_fetcher(None)
     quotes.set_extended_fetcher(None)
