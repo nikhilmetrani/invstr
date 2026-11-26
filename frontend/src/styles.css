@@ -48,7 +48,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .acctsw-btn .acct-n { display: none; grid-column: 1; grid-row: 3; min-width: 0; font-size: var(--t-meta); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .acct-n .up, .sw-nums .up { color: var(--up); } .acct-n .dn, .sw-nums .dn { color: var(--down); }
 .acctsw-menu {
-  position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); min-width: 220px;
+  position: fixed; z-index: 40; box-sizing: border-box; overflow-y: auto;
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); padding: var(--s2);
   box-shadow: var(--shadow-pop);
 }
@@ -128,13 +128,12 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
   .side {
     flex-direction: column; align-items: stretch; gap: var(--s1); padding: var(--s4) var(--s3);
     border-bottom: 0; border-right: 1px solid var(--rule);
-    position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    position: sticky; top: 0; height: 100vh; overflow-y: auto; overflow-x: hidden;
   }
   .side .logo { display: flex; align-items: center; justify-content: space-between; font-family: var(--serif); font-size: 21px; padding: 0 var(--s2); margin-bottom: var(--s3); }
   .fly { display: block; }
   .acctsw { flex: none; margin-bottom: var(--s3); }
   .acctsw-btn .acct-n { display: block; }
-  .acctsw-menu { right: auto; width: 240px; }
   .side-nav { display: flex; flex-direction: column; gap: 2px; }
   .side-sp { display: block; flex: 1; }
   .side-status { display: block; padding: 0 var(--s2); }
@@ -142,16 +141,16 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
   .main { padding: 0 var(--s5) var(--s5); }
   .ticket-col {
     display: flex; flex-direction: column; border-left: 1px solid var(--rule); background: var(--surface); padding: var(--s5) var(--s4);
-    position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    position: sticky; top: 0; height: 100vh; overflow-y: auto; overflow-x: hidden;
   }
   .tabbar { display: none; }
   .side .logo-tools { display: flex; align-items: center; gap: 2px; }
   .side-resizer { position: absolute; top: 0; bottom: 0; right: 0; width: 8px; cursor: col-resize; z-index: 5; touch-action: none; outline: 0; }
   .side-resizer:hover, .side-resizer:focus-visible, .side-resizer.dragging { box-shadow: inset -2px 0 0 var(--accent); }
   .nv-l { min-width: 0; }
-  .side-collapsed .side { padding: var(--s4) var(--s2); align-items: center; overflow: visible; }
+  .side-collapsed .side { padding: var(--s4) var(--s2); align-items: center; overflow-x: hidden; }
   .side-collapsed .side .logo { flex-direction: column; gap: var(--s2); padding: 0; margin-bottom: var(--s2); }
-  .side-collapsed .side .logo-tools { flex-direction: column; }
+  .side-collapsed .side .logo-tools { flex-direction: column-reverse; }
   .side-collapsed .acctsw { width: 44px; }
   .side-collapsed .acctsw-btn { grid-template-columns: 1fr; padding: var(--s2) 2px; justify-items: center; }
   .side-collapsed .acctsw-btn small, .side-collapsed .acctsw-btn b, .side-collapsed .acctsw-btn .icon, .side-collapsed .acctsw-btn .acct-n { display: none; }

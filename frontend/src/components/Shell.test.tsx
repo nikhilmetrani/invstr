@@ -239,6 +239,46 @@ describe("Shell", () => {
   });
 });
 
+describe("Shell switcher menu", () => {
+  const open = async () => {
+    await screen.findByText(/Paper account/);
+    const card = screen.getByRole("button", { name: "Switch account" });
+    await userEvent.click(card);
+    return card;
+  };
+  it("renders in a portal outside the sidebar", async () => {
+    setup();
+    await open();
+    const menu = screen.getByRole("menu");
+    expect(menu.closest(".side")).toBeNull();
+    expect(menu.parentElement).toBe(document.body);
+  });
+  it("closes on a press outside, and on choosing", async () => {
+    setup();
+    await open();
+    await userEvent.click(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await open();
+    await userEvent.click(screen.getByRole("menuitem", { name: /RSI swing/ }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/a/2");
+  });
+  it("Escape closes after clicking outside and returns focus to the card", async () => {
+    setup();
+    const card = await open();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(card).toHaveFocus();
+    await userEvent.click(card);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+  it("hides horizontal overflow on the sidebar", () => {
+    expect(css).toMatch(/height: 100vh; overflow-y: auto; overflow-x: hidden;/);
+  });
+});
+
 describe("Shell switcher label", () => {
   it("says Choose account when there are no accounts and not on /all", async () => {
     setup("/watchlists", []);
@@ -291,6 +331,7 @@ describe("Shell sidebar (desktop)", () => {
     const expand = screen.getByRole("button", { name: "Expand sidebar" });
     expect(expand).toHaveAttribute("aria-expanded", "false");
     expect(expand).toHaveFocus();
+    expect(screen.getAllByRole("button", { name: /sidebar$/ })).toHaveLength(1);
     expect(screen.queryByRole("separator")).not.toBeInTheDocument();
     const link = within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Strategies" });
     expect(link).toHaveAttribute("title", "Strategies");
@@ -307,6 +348,7 @@ describe("Shell sidebar (desktop)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Expand sidebar" }));
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveFocus();
+    expect(screen.getAllByRole("button", { name: /sidebar$/ })).toHaveLength(1);
     expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "250");
     expect(JSON.parse(localStorage.getItem("invstr.sidebar")!)).toEqual({ width: 250, collapsed: false });
   });

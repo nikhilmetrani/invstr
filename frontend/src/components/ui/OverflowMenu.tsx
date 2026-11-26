@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Icon, { type IconName } from "../Icon";
 import { IconButton } from "./Button";
+import { usePopover } from "./usePopover";
 
 export type MenuItem = { label: string; icon?: IconName; onSelect: () => void; danger?: boolean; disabled?: boolean };
 
@@ -11,15 +12,6 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
   const menuId = useId();
 
   useEffect(() => {
-    if (!open) return;
-    const down = (e: MouseEvent) => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", down);
-    return () => document.removeEventListener("mousedown", down);
-  }, [open]);
-
-  useEffect(() => {
     if (open) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus();
   }, [open]);
 
@@ -27,10 +19,10 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
     setOpen(false);
     if (refocus) trigger.current?.focus();
   };
+  usePopover(open, close, [wrap]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!open) return;
-    if (e.key === "Escape") { e.stopPropagation(); close(true); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
       const els = Array.from(wrap.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []);
       if (!els.length) return;
@@ -42,15 +34,8 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
     }
   };
 
-  const onBlur = (e: React.FocusEvent) => {
-    if (!open) return;
-    const to = e.relatedTarget as Node | null;
-    if (to && wrap.current?.contains(to)) return;
-    if (to) setOpen(false);
-  };
-
   return (
-    <span className="menu-wrap" ref={wrap} onKeyDown={onKeyDown} onBlur={onBlur}>
+    <span className="menu-wrap" ref={wrap} onKeyDown={onKeyDown}>
       <IconButton ref={trigger} icon="more" label={label} aria-haspopup="menu" aria-expanded={open}
         aria-controls={open ? menuId : undefined} onClick={() => setOpen((o) => !o)} />
       {open && (

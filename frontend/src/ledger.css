@@ -249,19 +249,24 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 
 /* Watchlists: lists pane and stocks pane */
 .wl-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s6); align-items: start; }
-.wl-pick { display: none; width: 100%; }
-.wl-search { display: flex; gap: var(--s1); align-items: center; }
-.wl-search input { width: 200px; }
+.wl-toolbar { margin-bottom: var(--s3); }
+.wl-combo { position: relative; max-width: 360px; }
+.wl-combo input { width: 100%; box-sizing: border-box; }
+.wl-pop { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 320px; overflow-y: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); box-shadow: var(--shadow-pop); padding: 6px; }
+.wl-pop .error { margin: var(--s2) var(--s3); }
+.wl-opt { display: flex; gap: var(--s3); align-items: baseline; padding: var(--s2) var(--s3); border-radius: var(--r-ctl); cursor: pointer; font-size: var(--t-small); }
+.wl-opt:hover, .wl-opt.on { background: var(--sunken); }
+.wl-opt.off { cursor: default; color: var(--ink-3); }
+.wl-opt .faint { flex: 1; min-width: 0; }
+.wl-opt-act { color: var(--accent); font-weight: 600; }
+.wl-opt.off .wl-opt-act { color: var(--ink-3); font-weight: 400; }
+.wl-pickrow { display: flex; gap: var(--s2); align-items: center; }
+.wl-pick { flex: 1; min-width: 0; }
 .wl-confirm { display: flex; gap: var(--s1); }
-.wl-results { margin: var(--s2) 0; }
 .wl-used { padding-top: var(--s3); margin: 0; }
 @media (max-width: 699.98px) {
   .wl-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
-  .wl-lists { display: none; }
-  .wl-pick { display: block; }
-  .wl-search { flex: 1 1 100%; }
-  .wl-search input { flex: 1; min-width: 0; width: auto; }
-  .sec-head:has(.wl-search) { flex-wrap: wrap; }
+  .wl-combo { max-width: none; }
 }
 
 /* Form rows (.fld): a label on the left and its control on the right. Used by drawers, tickets and Settings. */

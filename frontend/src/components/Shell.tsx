@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { getAccounts, type AccountSummary } from "../api";
@@ -10,7 +11,7 @@ import MoreSheet from "./MoreSheet";
 import { NoticeBell, NoticesProvider } from "./Notifications";
 import { StatusBlock, StatusDot, StatusPill } from "./Status";
 import SideResizer from "./SideResizer";
-import { IconButton } from "./ui";
+import { IconButton, usePopover } from "./ui";
 import { SIDE_RAIL, useDesktop, useSidebar } from "./useSidebar";
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
@@ -42,10 +43,35 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
   const shown = all.length > 8 && needle ? all.filter((a) => a.name.toLowerCase().includes(needle)) : all;
   const investing = shown.filter((a) => a.kind !== "DAY");
   const day = shown.filter((a) => a.kind === "DAY");
-  const close = () => { setOpen(false); setQ(""); };
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const close = useCallback((refocus = false) => {
+    setOpen(false); setQ("");
+    if (refocus) btn.current?.focus();
+  }, []);
+  usePopover(open, close, [btn, menu]);
+  // Fixed to the card, outside the sidebar's clipping: below it, or to its right in the collapsed rail.
+  const place = useCallback(() => {
+    const el = btn.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const width = rail ? 260 : Math.min(Math.max(r.width, 260), Math.max(260, vw - 32));
+    const top = rail ? r.top : r.bottom + 4;
+    const left = rail ? r.right + 8 : Math.max(8, Math.min(r.left, vw - width - 16));
+    setPos({ top, left, width, maxHeight: Math.max(160, vh - top - 16) });
+  }, [rail]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [open, place]);
   const choose = (id: number) => {
     setLastAccount(id);
-    close();
+    close(true);
     navigate(`/a/${id}`);
   };
   const group = (label: string, rows: AccountSummary[]) => rows.length > 0 && (
@@ -56,8 +82,8 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
   );
   const chg = current?.today_change_cad;
   return (
-    <div className="acctsw" onKeyDown={(e) => { if (e.key === "Escape" && open) { close(); } }}>
-      <button type="button" className="acctsw-btn" aria-haspopup="menu" aria-expanded={open}
+    <div className="acctsw">
+      <button type="button" className="acctsw-btn" ref={btn} aria-haspopup="menu" aria-expanded={open}
         aria-label="Switch account" title={rail ? (allPage ? "All accounts" : current?.name) : undefined} onClick={() => (open ? close() : setOpen(true))}>
         {rail && <span className="acct-ini" aria-hidden="true">{allPage ? "All" : current ? initials(current.name) : "?"}</span>}
         <small>{allPage ? "Overview" : current ? (current.kind === "DAY" ? "Day trading" : "Investing") : "Account"}</small>
@@ -69,22 +95,23 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
           </span>
         )}
       </button>
-      {open && (
-        <div className="acctsw-menu" role="menu">
+      {open && createPortal(
+        <div className="acctsw-menu" role="menu" ref={menu} style={pos}>
           {all.length > 8 && (
             <input type="search" role="searchbox" className="acctsw-search" aria-label="Search accounts"
               placeholder="Search accounts" value={q} onChange={(e) => setQ(e.target.value)} />
           )}
           <button type="button" role="menuitem" className={allPage ? "on" : undefined}
-            onClick={() => { close(); navigate("/all"); }}>
+            onClick={() => { close(true); navigate("/all"); }}>
             <span>All accounts</span>
           </button>
           {group("Investing", investing)}
           {group("Day trading", day)}
           <div className="sep" />
-          <Link to="/accounts" role="menuitem" onClick={close}>+ New account</Link>
-          <Link to="/accounts" role="menuitem" onClick={close}>Manage accounts</Link>
-        </div>
+          <Link to="/accounts" role="menuitem" onClick={() => close(true)}>+ New account</Link>
+          <Link to="/accounts" role="menuitem" onClick={() => close(true)}>Manage accounts</Link>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -120,14 +147,6 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
   const desktop = useDesktop();
   const sb = useSidebar();
   const rail = desktop && sb.collapsed;
-  const refocus = useRef(false);
-  const toggleSide = () => { refocus.current = true; sb.toggle(); };
-  // The toggle button is replaced by its counterpart; keep keyboard focus on the new one.
-  useEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
-    document.querySelector<HTMLElement>(`.side button[aria-label="${rail ? "Expand" : "Collapse"} sidebar"]`)?.focus();
-  }, [rail]);
   const sideW = rail ? `${SIDE_RAIL}px` : `${sb.width}px`;
   // The notification flyout is portaled to body, so it reads the width from the root element.
   useEffect(() => {
@@ -151,7 +170,8 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
           <span>{rail ? "i" : "invstr"}</span>
           <span className="logo-tools">
             <NoticeBell />
-            {desktop && !rail && <IconButton icon="collapse" label="Collapse sidebar" aria-expanded={true} onClick={toggleSide} />}
+            {desktop && <IconButton icon={rail ? "expand" : "collapse"} label={rail ? "Expand sidebar" : "Collapse sidebar"}
+              aria-expanded={!rail} onClick={sb.toggle} />}
           </span>
         </div>
         <AccountSwitcher current={current} allPage={allPage} all={all} rail={rail} />
@@ -170,7 +190,6 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
         </nav>
         <div className="side-sp" />
         <div className="side-status">{rail ? <StatusDot /> : <StatusBlock />}</div>
-        {rail && <IconButton icon="expand" label="Expand sidebar" aria-expanded={false} onClick={toggleSide} />}
         {desktop && !rail && <SideResizer width={sb.width} onWidth={sb.setWidth} onReset={sb.reset} />}
         <div className="top-status"><StatusPill /></div>
       </header>

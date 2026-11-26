@@ -46,7 +46,9 @@ describe("Watchlists", () => {
   it("lists the watchlists with their stock counts and the corrected subtitle", async () => {
     mockFetch();
     renderWl();
-    const pane = within((await screen.findByRole("heading", { name: "Lists" })).closest(".sec") as HTMLElement);
+    await screen.findByRole("table");
+    expect(screen.queryByRole("heading", { name: "Lists" })).not.toBeInTheDocument();
+    const pane = within(document.querySelector(".wl-lists") as HTMLElement);
     expect(pane.getByText("2 stocks")).toBeInTheDocument();
     expect(pane.getByText("0 stocks")).toBeInTheDocument();
     expect(screen.getByText("Accounts choose which lists their strategies may buy from.")).toBeInTheDocument();
@@ -69,7 +71,8 @@ describe("Watchlists", () => {
     expect(within(nvda).getByText("-3.9%")).toBeInTheDocument();
     expect(within(nvda).getByText("Buy")).toBeInTheDocument();
     expect(within(nvda).queryByText("Held")).not.toBeInTheDocument();
-    expect(screen.getByText("Used by Main and RRSP.")).toBeInTheDocument();
+    expect(screen.getByText("3 stocks · Used by Main and RRSP.")).toBeInTheDocument();
+    expect(screen.queryByText(/Main · /)).not.toBeInTheDocument();
   });
 
   it("removes a stock with its own button", async () => {
@@ -79,15 +82,81 @@ describe("Watchlists", () => {
     expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items/2" && (i as RequestInit).method === "DELETE")).toBe(true);
   });
 
-  it("adds a stock from search", async () => {
+  it("adds a stock from the combobox: results float, add clears, refocuses and closes", async () => {
     const fn = mockFetch();
     renderWl();
     await screen.findByRole("table");
-    await userEvent.type(screen.getByLabelText("Search symbols"), "AMD");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Add AMD" }));
+    const box = screen.getByRole("combobox", { name: "Add a stock" });
+    expect(box).toHaveAttribute("aria-expanded", "false");
+    await userEvent.type(box, "AMD");
+    const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
+    expect(box).toHaveAttribute("aria-expanded", "true");
+    expect(box).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
+    expect(opt.closest(".wl-pop")).not.toBeNull();
+    expect(opt.closest(".tbl-wrap")).toBeNull();
+    await userEvent.click(opt);
     const call = fn.mock.calls.find(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")!;
     expect(String((call[1] as RequestInit).body)).toContain("AMD");
+    await vi.waitFor(() => expect(box).toHaveValue(""));
+    expect(box).toHaveFocus();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("Enter searches at once and Enter on the active option adds it", async () => {
+    const fn = mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    const box = screen.getByRole("combobox", { name: "Add a stock" });
+    await userEvent.type(box, "AMD{Enter}");
+    await screen.findByRole("option", { name: /AMD/ });
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await vi.waitFor(() => expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")).toBe(true));
+  });
+
+  it("closes the results on Escape, on an outside click and when the input is cleared", async () => {
+    mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    const box = screen.getByRole("combobox", { name: "Add a stock" });
+    await userEvent.type(box, "AMD{Enter}");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.type(box, "{Enter}");
+    await screen.findByRole("listbox");
+    await userEvent.click(document.body);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.type(box, "{Enter}");
+    await screen.findByRole("listbox");
+    await userEvent.clear(box);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("marks stocks already in the list as Added", async () => {
+    const fn = mockFetch();
+    const inner = fn.getMockImplementation()!;
+    fn.mockImplementation(async (url: string, init?: RequestInit) => url.startsWith("/api/symbols/search")
+      ? new Response(JSON.stringify([{ ticker: "CNQ", currency: "CAD", exchange: "TSE", con_id: 1 }]), { status: 200 })
+      : inner(url, init));
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "CNQ{Enter}");
+    const opt = await screen.findByRole("option", { name: /CNQ/ });
+    expect(opt).toHaveAttribute("aria-disabled", "true");
+    expect(opt).toHaveTextContent("Added");
+  });
+
+  it("puts the list menu on each list row, not in the toolbar", async () => {
+    mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    const lists = within(document.querySelector(".wl-lists") as HTMLElement);
+    expect(lists.getByRole("button", { name: "More for Core" })).toBeInTheDocument();
+    expect(lists.getByRole("button", { name: "More for Spare" })).toBeInTheDocument();
+    expect(document.querySelector(".wl-toolbar")!.querySelector("[aria-haspopup]")).toBeNull();
+    await userEvent.click(lists.getByRole("button", { name: "More for Spare" }));
+    expect(screen.getByRole("menuitem", { name: "Import CSV" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
   });
 
   it("New watchlist opens a panel at the top, not a form under the list", async () => {
@@ -102,8 +171,7 @@ describe("Watchlists", () => {
     mockFetch();
     renderWl();
     await screen.findByRole("table");
-    await userEvent.type(screen.getByLabelText("Search symbols"), "XYZ");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "XYZ{Enter}");
     expect(await screen.findByText("IBKR not connected, search unavailable")).toBeInTheDocument();
   });
 
@@ -146,7 +214,7 @@ describe("Watchlists", () => {
     });
     renderWl();
     await screen.findByRole("table");
-    const pane = () => within(screen.getByRole("heading", { name: "Lists" }).closest(".sec") as HTMLElement);
+    const pane = () => within(document.querySelector(".wl-lists") as HTMLElement);
     expect(pane().getByText("Core")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "More for Core" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));

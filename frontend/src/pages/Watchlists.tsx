@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addWatchlistItem, ApiError, createWatchlist, deleteWatchlist, getWatchlists, getWatchlistStocks, importCsv,
@@ -7,7 +7,7 @@ import {
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
-import { Button, Empty, IconButton, Notice, OverflowMenu, Row, SectionHead, Skeleton, Tag } from "../components/ui";
+import { Button, Empty, IconButton, Notice, OverflowMenu, Skeleton, Row, Tag, usePopover } from "../components/ui";
 import { pctPoints, plural, priceIn } from "../format";
 
 function ImportCsv({ wl, onInvalidate }: { wl: Watchlist; onInvalidate: () => void }) {
@@ -57,61 +57,115 @@ function StockRow({ s, onRemove, busy }: { s: WatchlistStock; onRemove: () => vo
   );
 }
 
-function Detail({ wl, onDeleted }: { wl: Watchlist; onDeleted: () => void }) {
+/** Add-stock combobox: searches as you type, results float over the table. */
+function AddStock({ wl, have, onAdded }: { wl: Watchlist; have: Set<string>; onAdded: () => void }) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<SymbolRef[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const wrap = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const seq = useRef(0);
+  const listId = useId();
+  const key = (r: SymbolRef) => `${r.ticker}|${r.currency}`;
+  const run = (text: string) => {
+    const term = text.trim();
+    if (!term) return;
+    const n = ++seq.current;
+    searchSymbols(term).then((r) => {
+      if (n !== seq.current) return;
+      setResults(r); setError(null); setActive(-1); setOpen(true);
+    }, (e: unknown) => {
+      if (n !== seq.current) return;
+      setResults([]);
+      setError(e instanceof ApiError && e.status === 503 ? "IBKR not connected, search unavailable" : e instanceof Error ? e.message : "Search failed");
+      setOpen(true);
+    });
+  };
+  useEffect(() => {
+    if (!q.trim()) return;
+    const t = setTimeout(() => run(q), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const close = (refocus: boolean) => { setOpen(false); setActive(-1); if (refocus) input.current?.focus(); };
+  usePopover(open, close, [wrap]);
+  const add = useMutation({ mutationFn: (r: SymbolRef) => addWatchlistItem(wl.id, r), onSuccess: () => {
+    seq.current++;
+    setQ(""); setResults([]); setOpen(false); setActive(-1);
+    onAdded();
+    input.current?.focus();
+  } });
+  const pick = (r: SymbolRef) => { if (!have.has(key(r)) && !add.isPending) add.mutate(r); };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!results.length) return;
+      e.preventDefault();
+      setOpen(true);
+      setActive((a) => e.key === "ArrowDown" ? (a + 1) % results.length : (a <= 0 ? results.length - 1 : a - 1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (open && active >= 0 && results[active]) pick(results[active]);
+      else run(q);
+    }
+  };
+  const showPop = open && (error !== null || results.length > 0);
+  return (
+    <div className="wl-toolbar">
+      <div className="wl-combo" ref={wrap}>
+        <input ref={input} role="combobox" aria-label="Add a stock" aria-autocomplete="list" placeholder="Add a stock"
+          aria-expanded={showPop} aria-controls={listId} aria-activedescendant={showPop && active >= 0 ? `${listId}-${active}` : undefined}
+          value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value.trim()) { seq.current++; setResults([]); setError(null); setOpen(false); } }}
+          onKeyDown={onKey} onFocus={() => { if (results.length || error) setOpen(true); }} />
+        {showPop && (
+          <div className="wl-pop" onMouseDown={(e) => e.preventDefault()}>
+            {error && <p className="error">{error}</p>}
+            <div role="listbox" id={listId} aria-label="Search results">
+              {results.map((r, i) => {
+                const added = have.has(key(r));
+                return (
+                  <div key={`${r.ticker}-${r.currency}-${r.exchange}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}
+                    aria-disabled={added || undefined} className={["wl-opt", i === active && "on", added && "off"].filter(Boolean).join(" ")}
+                    onClick={() => pick(r)}>
+                    <b>{r.ticker}</b><span className="faint">{r.exchange} · {r.currency}</span>
+                    <span className="wl-opt-act">{added ? "Added" : "Add"}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+      {add.isError && <p className="error">{add.error.message}</p>}
+    </div>
+  );
+}
+
+function Detail({ wl, confirming, onCancel, onDelete, deleting, deleteError }: {
+  wl: Watchlist; confirming: boolean; onCancel: () => void; onDelete: () => void; deleting: boolean; deleteError: string | null;
+}) {
   const qc = useQueryClient();
   const inval = () => {
     void qc.invalidateQueries({ queryKey: ["watchlists"] });
     void qc.invalidateQueries({ queryKey: ["watchlist-stocks", wl.id] });
   };
-  const [q, setQ] = useState("");
-  const [importing, setImporting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const stocks = useQuery({ queryKey: ["watchlist-stocks", wl.id], queryFn: () => getWatchlistStocks(wl.id) });
-  const search = useMutation({ mutationFn: searchSymbols });
-  const add = useMutation({ mutationFn: (r: SymbolRef) => addWatchlistItem(wl.id, r), onSuccess: inval });
   const remove = useMutation({ mutationFn: (id: number) => removeWatchlistItem(wl.id, id), onSuccess: inval });
-  const del = useMutation({ mutationFn: () => deleteWatchlist(wl.id), onSuccess: () => {
-    qc.setQueryData<Watchlist[]>(["watchlists"], (old) => old?.filter((w) => w.id !== wl.id));
-    void qc.invalidateQueries({ queryKey: ["watchlists"] });
-    onDeleted();
-  } });
-  const searchError = search.error instanceof ApiError && search.error.status === 503
-    ? "IBKR not connected, search unavailable" : search.error?.message;
-  const count = wl.items.length;
   const rows = stocks.data?.stocks ?? [];
   const usedBy = stocks.data?.used_by ?? [];
+  const have = new Set(wl.items.map((i) => `${i.ticker}|${i.currency}`));
   return (
     <div className="sec">
-      <SectionHead title={wl.name} count={plural(count, "stock")}>
-        <form className="wl-search" onSubmit={(e: FormEvent) => { e.preventDefault(); if (q.trim()) search.mutate(q.trim()); }}>
-          <input aria-label="Search symbols" placeholder="Add a stock" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Button type="submit" size="sm" icon="search">Search</Button>
-        </form>
-        <OverflowMenu label={`More for ${wl.name}`} items={[
-          { label: "Import CSV", icon: "upload", onSelect: () => setImporting(true) },
-          "sep",
-          { label: "Delete…", icon: "trash", danger: true, onSelect: () => setConfirmDelete(true) },
-        ]} />
-      </SectionHead>
-      {confirmDelete && (
+      {confirming && (
         <Notice tone="warn" title={`Delete "${wl.name}"?`} action={(
           <span className="wl-confirm">
-            <Button kind="danger" size="sm" disabled={del.isPending} onClick={() => del.mutate()}>Delete {wl.name}</Button>
-            <Button size="sm" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+            <Button kind="danger" size="sm" disabled={deleting} onClick={onDelete}>Delete {wl.name}</Button>
+            <Button size="sm" onClick={onCancel}>Cancel</Button>
           </span>
         )}>Accounts that chose it stop buying from it. The stocks stay in your other lists.</Notice>
       )}
-      {del.isError && <p className="error">{del.error.message}</p>}
-      {searchError && <p className="error">{searchError}</p>}
-      {(search.data ?? []).length > 0 && (
-        <div className="wl-results">
-          {search.data!.map((r) => (
-            <Row key={`${r.ticker}-${r.currency}-${r.exchange}`} compact title={r.ticker} meta={[`${r.exchange} · ${r.currency}`]}
-              actions={<Button size="sm" icon="plus" aria-label={`Add ${r.ticker}`} onClick={() => add.mutate(r)}>Add</Button>} />
-          ))}
-        </div>
-      )}
-      {add.isError && <p className="error">{add.error.message}</p>}
+      {deleteError && <p className="error">{deleteError}</p>}
+      <AddStock wl={wl} have={have} onAdded={inval} />
       {remove.isError && <p className="error">{remove.error.message}</p>}
       {stocks.isError ? <p className="error" role="alert">Could not load the stocks: {stocks.error.message}</p>
         : stocks.isPending ? <Skeleton lines={4} />
@@ -127,12 +181,9 @@ function Detail({ wl, onDeleted }: { wl: Watchlist; onDeleted: () => void }) {
           </div>
         )}
       {stocks.data && (
-        <p className="row-meta wl-used">{usedBy.length === 0 ? "No account uses this list yet." : `Used by ${names(usedBy)}.`}</p>
-      )}
-      {importing && (
-        <Drawer title={`Import CSV into ${wl.name}`} onClose={() => setImporting(false)}>
-          <ImportCsv wl={wl} onInvalidate={inval} />
-        </Drawer>
+        <p className="row-meta wl-used">
+          {plural(rows.length, "stock")} · {usedBy.length === 0 ? "Not used by any account" : `Used by ${names(usedBy)}.`}
+        </p>
       )}
     </div>
   );
@@ -157,12 +208,47 @@ function NewWatchlist({ onDone }: { onDone: (id: number) => void }) {
   );
 }
 
+function useNarrow(): boolean {
+  const Q = "(max-width: 699px)";
+  const get = () => typeof window.matchMedia === "function" && window.matchMedia(Q).matches;
+  const [on, setOn] = useState(get);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(Q);
+    const h = () => setOn(mq.matches);
+    mq.addEventListener?.("change", h);
+    return () => mq.removeEventListener?.("change", h);
+  }, []);
+  return on;
+}
+
 export default function Watchlists() {
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
   const [pickedId, setPickedId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState<Watchlist | null>(null);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const narrow = useNarrow();
   const lists = q.data ?? [];
   const open = lists.find((w) => w.id === pickedId) ?? lists[0];
+  const inval = (id: number) => {
+    void qc.invalidateQueries({ queryKey: ["watchlists"] });
+    void qc.invalidateQueries({ queryKey: ["watchlist-stocks", id] });
+  };
+  const del = useMutation({ mutationFn: (id: number) => deleteWatchlist(id), onSuccess: (_r, id) => {
+    qc.setQueryData<Watchlist[]>(["watchlists"], (old) => old?.filter((w) => w.id !== id));
+    void qc.invalidateQueries({ queryKey: ["watchlists"] });
+    setConfirmId(null);
+    setPickedId(null);
+  } });
+  const menu = (w: Watchlist) => (
+    <OverflowMenu label={`More for ${w.name}`} items={[
+      { label: "Import CSV", icon: "upload", onSelect: () => { setPickedId(w.id); setImporting(w); } },
+      "sep",
+      { label: "Delete…", icon: "trash", danger: true, onSelect: () => { setPickedId(w.id); del.reset(); setConfirmId(w.id); } },
+    ]} />
+  );
 
   return (
     <div>
@@ -174,19 +260,32 @@ export default function Watchlists() {
         : lists.length === 0 ? <Empty title="No watchlists yet">Create one to group the stocks your accounts may buy.</Empty>
         : (
           <div className="wl-grid">
-            <div className="sec wl-lists">
-              <SectionHead title="Lists" count={lists.length} />
-              {lists.map((w) => (
-                <Row key={w.id} compact selected={w.id === open?.id} title={w.name}
-                  meta={[plural(w.items.length, "stock")]} openLabel={w.name} onOpen={() => setPickedId(w.id)} />
-              ))}
-            </div>
-            <select className="wl-pick" aria-label="Watchlist" value={open?.id} onChange={(e) => setPickedId(Number(e.target.value))}>
-              {lists.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.items.length})</option>)}
-            </select>
-            {open && <Detail key={open.id} wl={open} onDeleted={() => setPickedId(null)} />}
+            {narrow ? (
+              <div className="wl-pickrow">
+                <select className="wl-pick" aria-label="Watchlist" value={open?.id} onChange={(e) => setPickedId(Number(e.target.value))}>
+                  {lists.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.items.length})</option>)}
+                </select>
+                {open && menu(open)}
+              </div>
+            ) : (
+              <div className="sec wl-lists">
+                {lists.map((w) => (
+                  <Row key={w.id} compact selected={w.id === open?.id} title={w.name}
+                    meta={[plural(w.items.length, "stock")]} openLabel={w.name} onOpen={() => setPickedId(w.id)} actions={menu(w)} />
+                ))}
+              </div>
+            )}
+            {open && (
+              <Detail key={open.id} wl={open} confirming={confirmId === open.id} onCancel={() => setConfirmId(null)}
+                onDelete={() => del.mutate(open.id)} deleting={del.isPending} deleteError={del.isError ? del.error.message : null} />
+            )}
           </div>
         )}
+      {importing && (
+        <Drawer title={`Import CSV into ${importing.name}`} onClose={() => setImporting(null)}>
+          <ImportCsv wl={importing} onInvalidate={() => inval(importing.id)} />
+        </Drawer>
+      )}
       {creating && (
         <Drawer title="New watchlist" onClose={() => setCreating(false)}>
           <NewWatchlist onDone={(id) => { setCreating(false); setPickedId(id); }} />
