@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  cancelOrder, getAccounts, getDashboard, getHistory, setStop, skipSignal,
+  cancelOrder, getAccounts, getDashboard, getHistory, setStop, skipSignal, upsertSymbol,
   type HistoryRange, type OrderSide, type OrderView,
 } from "../api";
 import Shell from "../components/Shell";
@@ -129,6 +129,7 @@ export default function InvestingHome() {
         sub={me?.platform ? `${me.platform} · paper copy, nothing is really traded` : "Paper trading, nothing is really traded"}>
         <div className="hdr-search" role="search">
           <StockSearch label="Search stocks" actionLabel="Buy"
+            secondary={{ label: "View", onPick: async (r) => { const s = await upsertSymbol(r); navigate(`/stocks/${s.id}`); } }}
             onPick={async (r) => { const symbol = await ticketSymbol(r); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
         </div>
         <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>

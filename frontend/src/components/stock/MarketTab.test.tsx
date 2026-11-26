@@ -74,4 +74,56 @@ describe("MarketTab", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByText("Related companies")).not.toBeInTheDocument();
   });
+
+  it("skips the now marker and the from-now text when the price is unknown", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const part = /part=(\w+)/.exec(url)![1];
+      return part === "analysts" ? ok(analysts) : ok([]);
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter><MarketTab symbolId={7} price="" currency="USD" /></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText(/Target 130\.00 USD – 260\.00 USD, mean 215\.00 USD$/)).toBeInTheDocument();
+    expect(screen.queryByText(/from now/)).toBeNull();
+    expect(document.querySelector(".target-mark.now")).toBeNull();
+  });
+
+  it("drops unsafe news links and guards invalid dates", async () => {
+    setup((p) => (p === "analysts" ? ok({ ...analysts, count: 0 }) : p === "news"
+      ? ok([{ title: "Bad", publisher: null, url: "javascript:alert(1)", published_at: "nope" }]) : ok([])));
+    expect(await screen.findByText("Bad")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Bad" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/NaN/);
+  });
+
+  it("shows an error line when a related stock can't be opened, and ignores double clicks while busy", async () => {
+    let release!: () => void;
+    const fn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/symbols" && init?.method === "POST") {
+        await new Promise<void>((r) => { release = r; });
+        return new Response(JSON.stringify({ detail: "no" }), { status: 500 });
+      }
+      const part = /part=(\w+)/.exec(url)![1];
+      return part === "related" ? ok(rel) : ok(part === "news" ? [] : { ...analysts, count: 0 });
+    });
+    vi.stubGlobal("fetch", fn);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter><MarketTab symbolId={7} price="149.30" currency="USD" /></MemoryRouter></QueryClientProvider>);
+    const card = await screen.findByRole("button", { name: /AMD/ });
+    await userEvent.click(card);
+    expect(card).toBeDisabled();
+    await userEvent.click(card);
+    release();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not open AMD");
+    expect(fn.mock.calls.filter(([u]) => u === "/api/symbols")).toHaveLength(1);
+  });
+
+  it("stops polling once it has given up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fn = setup((p) => (p === "related" ? loading() : ok(p === "news" ? [] : { ...analysts, count: 0 })));
+    await screen.findByText("No recent headlines.");
+    await act(async () => { await vi.advanceTimersByTimeAsync(34_000); });
+    const n = fn.mock.calls.filter(([u]) => String(u).includes("part=related")).length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(fn.mock.calls.filter(([u]) => String(u).includes("part=related")).length).toBe(n);
+  });
 });

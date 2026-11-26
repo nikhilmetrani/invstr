@@ -141,8 +141,11 @@ it("links a holding to its first investing account, or to a day account without 
       <MemoryRouter><AllAccounts /></MemoryRouter>
     </QueryClientProvider>,
   );
-  expect(await screen.findByRole("link", { name: "DAYFIRST" })).toHaveAttribute("href", "/a/2#holding-1");
-  expect(screen.getByRole("link", { name: "DAYONLY" })).toHaveAttribute("href", "/a/7");
+  expect(await screen.findByRole("link", { name: "DAYFIRST" })).toHaveAttribute("href", "/stocks/1");
+  expect(screen.getByRole("link", { name: "Open DAYFIRST in RRSP" })).toHaveAttribute("href", "/a/2#holding-1");
+  expect(screen.getByRole("link", { name: "DAYONLY" })).toHaveAttribute("href", "/stocks/2");
+  expect(screen.getByRole("link", { name: "Open DAYONLY in Day A" })).toHaveAttribute("href", "/a/7");
+  expect(document.querySelector("button a")).toBeNull();
 });
 
 it("puts needs-attention items above the accounts table, from notifications, plan items and loss limits", async () => {

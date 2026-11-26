@@ -34,7 +34,7 @@ function setup(extra: Routes_ = {}) {
 
 it("shows trades with their strategy, value and P&L, and cash without a repeated note", async () => {
   setup();
-  expect(await screen.findByText("Sold AMD")).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "AMD" })).toBeInTheDocument();
   expect(screen.getByText("RSI 2 pullback")).toBeInTheDocument();
   expect(screen.getByText("US$1,500.00")).toBeInTheDocument();
   expect(screen.getByText("P&L -US$42.50 · -2.8%")).toBeInTheDocument();
@@ -47,16 +47,16 @@ it("shows trades with their strategy, value and P&L, and cash without a repeated
 
 it("filters by kind, with counts, and searches by ticker", async () => {
   setup();
-  await screen.findByText("Sold AMD");
+  await screen.findByRole("link", { name: "AMD" });
   await userEvent.click(screen.getByRole("button", { name: /^Trades/ }));
-  expect(screen.getByText("Sold AMD")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "AMD" })).toBeInTheDocument();
   expect(screen.queryByText("Deposit")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /^Cash/ }));
-  expect(screen.queryByText("Sold AMD")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "AMD" })).not.toBeInTheDocument();
   expect(screen.getByText("Deposit")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "All" }));
   await userEvent.type(screen.getByRole("searchbox", { name: "Search ticker" }), "amd");
-  expect(screen.getByText("Sold AMD")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "AMD" })).toBeInTheDocument();
   expect(screen.queryByText("Deposit")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Trades/ })).toHaveTextContent("Trades1");
 });

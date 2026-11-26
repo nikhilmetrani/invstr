@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getStockBars, type Currency, type StockBars, type StockRange } from "../../api";
 import CandleChart, { sessionShades, volumeText, type CandleBar } from "../CandleChart";
@@ -32,11 +32,25 @@ const ms = (t: string) => Date.parse(t);
 const DAYS: Record<StockRange, number> = { "1D": 1, "1W": 7, "1M": 30, "3M": 90, "1Y": 365, "5Y": 1825, ALL: 10_000 };
 const torontoDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(d);
 
+export const HISTORY_POLL_MS = 5_000;
+export const HISTORY_WAIT_MS = 120_000;
+
 export default function StockChart({ symbolId, currency, closeDate }: { symbolId: number; currency: Currency; closeDate?: string | null }) {
   const [saved] = useState(readSaved);
   const [style, setStyle] = useState<Style>(saved.style);
   const [wanted, setWanted] = useState<StockRange>(saved.range);
-  const q = useQuery<StockBars>({ queryKey: ["stock-bars", symbolId, wanted], queryFn: () => getStockBars(symbolId, wanted), placeholderData: keepPreviousData });
+  // A stock with no stored bars yet is being fetched in the background: ask again every 5 s, for 2 minutes at most.
+  const since = useRef(Date.now());
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    since.current = Date.now(); setGaveUp(false);
+    const t = setTimeout(() => setGaveUp(true), HISTORY_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [symbolId]);
+  const q = useQuery<StockBars>({
+    queryKey: ["stock-bars", symbolId, wanted], queryFn: () => getStockBars(symbolId, wanted), placeholderData: keepPreviousData,
+    refetchInterval: (query) => (query.state.data && query.state.data.bars.length === 0 && Date.now() - since.current < HISTORY_WAIT_MS ? HISTORY_POLL_MS : false),
+  });
   const data = q.data;
   const available = data?.available ?? [];
   // A listed range can turn out empty (1D without minute data): the server then drops it from `available`.
@@ -67,7 +81,7 @@ export default function StockChart({ symbolId, currency, closeDate }: { symbolId
   let body;
   if (q.isError) body = <p className="muted">Could not load the price history.</p>;
   else if (!shown || (fallback && fallbackQ.isPending)) body = <p className="muted">Loading the chart…</p>;
-  else if (bars.length === 0) body = <p className="muted">Getting price history…</p>;
+  else if (bars.length === 0) body = <p className="muted">{gaveUp ? "Price history isn't available yet." : "Getting price history…"}</p>;
   else if (style === "candles") body = <CandleChart bars={candles} yFormat={yFormat} label={label} height={300} xFormat={fmtX} marks={marks} />;
   else {
     const line = {

@@ -5,6 +5,7 @@ import { price, qty } from "../format";
 import ResearchBadge from "./ResearchBadge";
 import type { ResearchApi } from "./useResearch";
 import { Button, Empty, OverflowMenu, Row, SectionHead, Tag } from "./ui";
+import TickerLink from "./TickerLink";
 
 const money = (v: string, c: Currency) => {
   const p = price(v.replace("-", ""));
@@ -72,6 +73,7 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
         return (
           <Fragment key={p.id}>
             <Row id={first ? `holding-${p.symbol_id}` : undefined} selected={p.id === selectedId} onOpen={() => onSell(p)}
+              titleAction={<TickerLink symbolId={p.symbol_id} ticker={p.ticker} icon />}
               title={<>
                 {p.ticker}
                 {p.source !== "APP" && <Tag>Imported</Tag>}

@@ -262,6 +262,15 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .ss-opt.off { cursor: default; color: var(--ink-3); }
 .ss-opt .faint { flex: 1; min-width: 0; }
 .ss-opt-act { color: var(--accent); font-weight: 600; }
+.ss-opt-btn { border: 0; background: none; padding: 0 var(--s1); font: inherit; font-weight: 600; cursor: pointer; border-radius: var(--r-ctl); }
+.ss-opt-btn:disabled { color: var(--ink-3); font-weight: 400; cursor: default; }
+.row-tact { align-self: start; color: var(--ink-2); }
+.ticker-icon { display: inline-flex; padding: 2px; border-radius: var(--r-ctl); color: var(--ink-2); }
+.ticker-icon:hover { color: var(--ink); text-decoration: none; }
+.row.row-l.has-tact { grid-template-columns: auto minmax(0, 1fr) auto; }
+.row.row-l.has-lead.has-tact { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+.ticker-link { color: inherit; font-weight: 600; text-decoration: none; }
+.ticker-link:hover { text-decoration: underline; }
 .ss-opt.off .ss-opt-act { color: var(--ink-3); font-weight: 400; }
 .wl-pickrow { display: flex; gap: var(--s2); align-items: center; }
 .wl-pick { flex: 1; min-width: 0; }

@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { upsertSymbol, type Currency } from "../../api";
 import { day, plural } from "../../format";
 import Spark from "../Spark";
+import { safeUrl } from "../ResearchNote";
 import { Empty, SectionHead, Skeleton, Tag } from "../ui";
 import { useOutside, type Analysts, type NewsItem, type Related } from "./useOutside";
 
@@ -22,27 +24,27 @@ function AnalystsBlock({ symbolId, price, fmt }: { symbolId: number; price: numb
   if (!a || a.count === 0) return <Empty title="No analyst coverage on Yahoo." />;
   const label = `Ratings: ${BUCKETS.map(([k, n]) => `${a.buckets[k]} ${n}`).join(", ")}`;
   const t = a.target;
+  const known = price > 0;
+  const fromNow = (mean: number) => known ? ` (${mean / price - 1 >= 0 ? "+" : ""}${Math.round((mean / price - 1) * 100)}% from now)` : "";
   const hasRange = t && t.low != null && t.high != null && t.mean != null;
   let range: React.ReactNode = null;
   if (t && hasRange) {
-    const lo = Math.min(t.low!, price), hi = Math.max(t.high!, price);
+    const lo = known ? Math.min(t.low!, price) : t.low!, hi = known ? Math.max(t.high!, price) : t.high!;
     const at = (v: number) => `${hi === lo ? 50 : ((v - lo) / (hi - lo)) * 100}%`;
-    const upside = price > 0 ? Math.round((t.mean! / price - 1) * 100) : 0;
     range = (
       <div className="target">
         <div className="target-bar">
           <span className="target-span" style={{ left: at(t.low!), width: `calc(${at(t.high!)} - ${at(t.low!)})` }} />
           <span className="target-mark mean" style={{ left: at(t.mean!) }} title="Mean target" />
-          <span className="target-mark now" style={{ left: at(price) }} title="Now" />
+          {known && <span className="target-mark now" style={{ left: at(price) }} title="Now" />}
         </div>
         <p className="small muted">
-          Target {fmt(t.low!)} – {fmt(t.high!)}, mean {fmt(t.mean!)} ({upside >= 0 ? "+" : ""}{upside}% from now)
+          Target {fmt(t.low!)} – {fmt(t.high!)}, mean {fmt(t.mean!)}{fromNow(t.mean!)}
         </p>
       </div>
     );
   } else if (t?.mean != null) {
-    const upside = price > 0 ? Math.round((t.mean / price - 1) * 100) : 0;
-    range = <p className="small muted">Mean target {fmt(t.mean)} ({upside >= 0 ? "+" : ""}{upside}% from now)</p>;
+    range = <p className="small muted">Mean target {fmt(t.mean)}{fromNow(t.mean)}</p>;
   }
   return (
     <div className="analysts">
@@ -72,7 +74,9 @@ function AnalystsBlock({ symbolId, price, fmt }: { symbolId: number; price: numb
 
 /** "5 min ago", "3 h ago", "2 d ago". */
 export function relTime(iso: string, now = new Date()): string {
-  const mins = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60000));
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const mins = Math.max(0, Math.round((now.getTime() - then) / 60000));
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins} min ago`;
   if (mins < 24 * 60) return `${Math.round(mins / 60)} h ago`;
@@ -88,8 +92,8 @@ function NewsBlock({ symbolId }: { symbolId: number }) {
     <ul className="news-list">
       {items.map((n, i) => (
         <li key={i}>
-          <a href={n.url} target="_blank" rel="noopener noreferrer">{n.title}</a>
-          <span className="small faint"> {n.publisher ? `${n.publisher} · ` : ""}{relTime(n.published_at)}</span>
+          {safeUrl(n.url) ? <a href={safeUrl(n.url)} target="_blank" rel="noopener noreferrer">{n.title}</a> : <span>{n.title}</span>}
+          <span className="small faint"> {[n.publisher, relTime(n.published_at)].filter(Boolean).join(" · ")}</span>
         </li>
       ))}
     </ul>
@@ -99,21 +103,26 @@ function NewsBlock({ symbolId }: { symbolId: number }) {
 function RelatedBlock({ symbolId }: { symbolId: number }) {
   const o = useOutside<Related[]>(symbolId, "related");
   const nav = useNavigate();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   if (o.status === "loading") return <Skeleton lines={2} />;
   const items = (o.data ?? []).slice(0, 5);
   if (items.length === 0) return null;
   const open = async (r: Related) => {
+    if (busy) return;
+    setBusy(r.ticker); setFailed(null);
     try {
       const s = await upsertSymbol({ ticker: r.ticker, currency: r.currency as Currency, exchange: r.exchange, con_id: null });
       nav(`/stocks/${s.id}`);
-    } catch { /* the card stays; nothing to open */ }
+    } catch { setFailed(r.ticker); } finally { setBusy(null); }
   };
   return (
     <>
       <SectionHead title="Related companies" />
+      {failed && <p className="error small" role="alert">Could not open {failed}</p>}
       <div className="related-cards">
         {items.map((r) => (
-          <button key={`${r.ticker}-${r.exchange}`} type="button" className="related-card" onClick={() => void open(r)}>
+          <button key={`${r.ticker}-${r.exchange}`} type="button" className="related-card" disabled={busy !== null} aria-busy={busy === r.ticker || undefined} onClick={() => void open(r)}>
             <b>{r.ticker}</b>
             {r.name && <span className="small muted">{r.name}</span>}
             <span className="num">{r.price != null ? r.price.toFixed(2) : "—"}</span>

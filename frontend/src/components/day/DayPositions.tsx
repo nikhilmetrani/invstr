@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { sellNow, type DayPosition } from "../../api";
 import { Button, Empty, SectionHead } from "../ui";
+import TickerLink from "../TickerLink";
 import { price, qty } from "../../format";
 import { signed, tone } from "./dayFormat";
 
@@ -44,7 +45,7 @@ export default function DayPositions({ rows, accountId, onBuy }: { rows: DayPosi
           <thead><tr><th>Stock</th><th>Strategy</th><th>Shares</th><th>Entry</th><th>Now</th><th>Stop → Target</th><th>P&amp;L</th><th><span className="sr-only">Sell</span></th></tr></thead>
           <tbody>{rows.map((p) => (
             <tr key={p.id}>
-              <td><b>{p.ticker}</b></td><td>{p.strategy ?? "Manual"}</td><td>{qty(p.shares)}</td>
+              <td><b><TickerLink symbolId={p.symbol_id} ticker={p.ticker} /></b></td><td>{p.strategy ?? "Manual"}</td><td>{qty(p.shares)}</td>
               <td>{price(p.entry)}</td><td>{p.last ? price(p.last) : "n/a"}</td>
               <td><StopTarget p={p} /></td>
               <td className={tone(p.pnl)}>{signed(p.pnl)}</td>

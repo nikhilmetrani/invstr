@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import OrderTicket from "./OrderTicket";
 import type { Currency, OrderPreview, PreviewHolding, Quote } from "../api";
+import { MemoryRouter } from "react-router-dom";
+
+const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 const amd = { id: 7, ticker: "AMD", currency: "USD" as Currency, exchange: "NASDAQ", last_close: "142.10" };
 const shop = { id: 8, ticker: "SHOP", currency: "CAD" as Currency, exchange: "TSX", last_close: "100.00" };
@@ -40,7 +43,7 @@ function setup(
   vi.stubGlobal("fetch", fetchFn);
   const onDone = vi.fn(); const onClose = vi.fn();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  renderR(
     <QueryClientProvider client={qc}>
       <OrderTicket accountId={1} symbol={symbol} onDone={onDone} onClose={onClose} {...props} />
     </QueryClientProvider>,
@@ -60,6 +63,12 @@ async function summaryReady() {
 const held = (rows: PreviewHolding[]) => ({ holdings: rows });
 
 describe("OrderTicket quote", () => {
+  it("the title's ticker links to the stock page", async () => {
+    setup();
+    expect(await screen.findByRole("link", { name: "AMD" })).toHaveAttribute("href", "/stocks/7");
+    expect(screen.getByRole("dialog", { name: "Buy AMD" })).toBeInTheDocument();
+  });
+
   it("shows the live quote block instead of the last close line", async () => {
     setup({}, {}, amd, () => quote({ price: "142.10", change_pct: 7.18 }));
     expect(await screen.findByText("US$142.10")).toBeInTheDocument();

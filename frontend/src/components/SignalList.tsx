@@ -5,6 +5,7 @@ import { INDICATOR_LABELS } from "../strategyText";
 import ResearchBadge from "./ResearchBadge";
 import type { ResearchApi } from "./useResearch";
 import { Button, Empty, OverflowMenu, Row, SectionHead, Tag, type MenuItem } from "./ui";
+import TickerLink from "./TickerLink";
 
 const label = (l: string) => INDICATOR_LABELS[l.toLowerCase() as Indicator] ?? l;
 const money = (v: string, currency: string) => `${currency === "USD" ? "US" : ""}${price(v)}`;
@@ -41,7 +42,7 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy, 
         return (
           <Row key={s.id} selected={s.id === selectedId}
             title={<>
-              <span className={room ? undefined : "faint"}>{s.ticker}</span>
+              <span className={room ? undefined : "faint"}><TickerLink symbolId={s.symbol_id} ticker={s.ticker} /></span>
               {!room && <Tag tone="warn">No room</Tag>}
               {note && <ResearchBadge note={note} onOpen={() => research.open(s.symbol_id, s.ticker)} />}
             </>}

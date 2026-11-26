@@ -12,8 +12,8 @@ export function DrawerActions({ children }: { children: ReactNode }) {
 
 /** A side panel on desktop, a bottom sheet on phones. Closes on Escape, the backdrop or ×.
  * The title row stays at the top and the action footer at the bottom while the content scrolls. */
-export default function Drawer({ title, onClose, actions, children }: {
-  title: string; onClose: () => void; actions?: ReactNode; children: ReactNode;
+export default function Drawer({ title, heading, onClose, actions, children }: {
+  title: string; /** Shown in place of the title text (the title stays the dialog's label). */ heading?: ReactNode; onClose: () => void; actions?: ReactNode; children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -41,7 +41,7 @@ export default function Drawer({ title, onClose, actions, children }: {
       <div ref={panel} className="drawer" role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-top">
           <div className="drawer-head">
-            <h3>{title}</h3>
+            <h3>{heading ?? title}</h3>
             <IconButton icon="x" label="Close" className="drawer-x" onClick={onClose} />
           </div>
         </div>

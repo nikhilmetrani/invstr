@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReplayPosition, ReplayRow } from "../../../api";
 import ReplayTradesSection from "./ReplayTradesSection";
+import { MemoryRouter } from "react-router-dom";
+
+const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 let n = 0;
 const pos = (o: Partial<ReplayPosition>): ReplayPosition => ({
@@ -22,7 +25,7 @@ const replay = { id: 1, kind: "INVESTING", status: "DONE", start: "2026-05-01", 
 function setup(rows: ReplayPosition[], r: ReplayRow = replay) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => { calls.push(url); return new Response(JSON.stringify(rows), { status: 200 }); }));
-  render(
+  renderR(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ReplayTradesSection replay={r} settings={<p>Settings text</p>} />
     </QueryClientProvider>,
@@ -44,6 +47,13 @@ describe("ReplayTradesSection", () => {
     expect(screen.getByText("Best trades")).toBeInTheDocument();
     expect(screen.getByText("Worst trades")).toBeInTheDocument();
     expect(screen.getAllByText("Stop")).not.toHaveLength(0);
+  });
+
+  it("links tickers in the Table to the stock page", async () => {
+    setup(base);
+    await openTable();
+    expect(screen.getAllByRole("link", { name: "AAA" })[0]).toHaveAttribute("href", "/stocks/1");
+    expect(document.querySelector("button a")).toBeNull();
   });
 
   it("clicking a stock in Summary opens Table filtered to it", async () => {

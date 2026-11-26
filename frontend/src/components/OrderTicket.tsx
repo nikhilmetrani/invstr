@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Icon from "./Icon";
+import TickerLink from "./TickerLink";
 import Drawer from "./Drawer";
 import { Button, Seg, Skeleton, Tag } from "./ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -187,7 +188,8 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
 
   return (
     <>
-    <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`} onClose={onClose} actions={footer}>
+    <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`}
+      heading={<>{side === "BUY" ? "Buy" : "Sell"} <TickerLink symbolId={symbol.id} ticker={symbol.ticker} /></>} onClose={onClose} actions={footer}>
       <div className="ticket">
         <div className="tk-s">
           <Tag>{symbol.exchange} · {symbol.currency}</Tag>{lastLine}

@@ -1,6 +1,9 @@
 import { render } from "@testing-library/react";
 import type { PositionView } from "../api";
 import HoldingsList from "./HoldingsList";
+import { MemoryRouter } from "react-router-dom";
+
+const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 const pos = (id: number, symbol_id: number, ticker: string): PositionView => ({
   id, source: "APP", strategy_id: null, strategy_name: null, symbol_id, ticker, currency: "CAD", exchange: "TSX",
@@ -9,7 +12,7 @@ const pos = (id: number, symbol_id: number, ticker: string): PositionView => ({
 } as PositionView);
 
 it("puts id holding-<symbol_id> only on the first row of a stock", () => {
-  const { container } = render(
+  const { container } = renderR(
     <HoldingsList positions={[pos(1, 7, "SHOP"), pos(2, 8, "RY"), pos(3, 7, "SHOP")]} selectedId={null}
       onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}} />);
   expect(container.querySelectorAll("#holding-7")).toHaveLength(1);
@@ -19,7 +22,7 @@ it("puts id holding-<symbol_id> only on the first row of a stock", () => {
 });
 
 it("nests no focusable element inside the open button, and keeps Claude's reason as text", () => {
-  const { container } = render(
+  const { container } = renderR(
     <HoldingsList positions={[{ ...pos(1, 7, "SHOP"), created_by: "claude", reason: "Dip" } as PositionView]} selectedId={null}
       onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}} />);
   expect(container.querySelector("button [tabindex]")).toBeNull();
@@ -28,7 +31,7 @@ it("nests no focusable element inside the open button, and keeps Claude's reason
 
 describe("sell check", () => {
   const withCheck = (sell_check: PositionView["sell_check"]) => ({ ...pos(1, 7, "NVDA"), sell_check });
-  const show = (sell_check: PositionView["sell_check"]) => render(
+  const show = (sell_check: PositionView["sell_check"]) => renderR(
     <HoldingsList positions={[withCheck(sell_check)]} selectedId={null}
       onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}} />);
 

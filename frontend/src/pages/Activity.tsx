@@ -10,6 +10,7 @@ import ByClaude from "../components/ByClaude";
 import Icon, { type IconName } from "../components/Icon";
 import PageHeader from "../components/PageHeader";
 import { Button, Empty, Row, Seg, Skeleton, Stat, StatStrip, Tag } from "../components/ui";
+import TickerLink from "../components/TickerLink";
 import ScanPicks, { sourceName } from "../components/ScanPicks";
 import { buildTimeline, byDay, matches, splitSummary, type Item, type ItemKind } from "./activityTimeline";
 
@@ -84,7 +85,7 @@ function TradeRow({ r }: { r: LedgerRow }) {
   const why = TRADE_REASON[r.reason ?? ""] ?? r.reason;
   return (
     <Row lead={<Ico name={r.side === "SELL" ? "sell" : "buy"} />}
-      title={<>{r.side === "SELL" ? "Sold" : "Bought"} {r.ticker}
+      title={<>{r.side === "SELL" ? "Sold" : "Bought"} {r.symbol_id != null && r.ticker ? <TickerLink symbolId={r.symbol_id} ticker={r.ticker} /> : r.ticker}
         <Tag>{r.strategy_name ?? "No strategy"}</Tag>
         {r.created_by === "claude" && <ByClaude reason={r.created_reason} />}</>}
       meta={[`${qty(r.shares ?? "0")} sh @ ${priceIn(r.price ?? "0", ccy)}${why ? ` · ${why}` : ""}`]}

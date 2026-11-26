@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -124,5 +124,22 @@ describe("StockChart style toggle in fallback", () => {
     await screen.findByRole("img", { name: /1W price/ });
     await userEvent.click(screen.getByRole("button", { name: "Candles" }));
     expect(JSON.parse(localStorage.getItem("invstr.stockChart")!)).toEqual({ style: "candles", range: "1D" });
+  });
+
+  it("waits for history of an unstored stock: asks every 5 s for 2 minutes, then says it isn't available", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      responses["1Y"] = { range: "1Y", bars: [], marks: [], available: [] };
+      renderChart();
+      expect(await screen.findByText("Getting price history…")).toBeInTheDocument();
+      const n0 = calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
+      expect(calls.length).toBeGreaterThanOrEqual(n0 + 3);
+      await act(async () => { await vi.advanceTimersByTimeAsync(110_000); });
+      expect(screen.getByText("Price history isn't available yet.")).toBeInTheDocument();
+      const n1 = calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(calls.length).toBe(n1);
+    } finally { vi.useRealTimers(); }
   });
 });

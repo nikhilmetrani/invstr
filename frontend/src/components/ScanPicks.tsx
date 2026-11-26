@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Seg } from "./ui";
+import TickerLink from "./TickerLink";
 import { useQuery } from "@tanstack/react-query";
 import { getScan, type ScanPick, type ScanToday } from "../api";
 import Drawer from "./Drawer";
@@ -123,13 +124,13 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
                 const ccy = (p.currency ?? "USD") as Ccy;
                 const click = onPick ? {
                   role: "button" as const, tabIndex: 0, title: `Buy ${p.ticker}`,
-                  onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest("button")) pick(p); },
+                  onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest("button, a")) pick(p); },
                   onKeyDown: (e: React.KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); pick(p); } },
                 } : {};
                 return (
                   <div key={p.symbol_id} className={`pick${onPick ? " clickable" : ""}`} {...click}>
                     <span className="pk-rk">{p.rank}</span>
-                    <div className="pk-nm"><b>{p.ticker}</b>{p.name && <span className="pk-co">{p.name}</span>}</div>
+                    <div className="pk-nm"><b><TickerLink symbolId={p.symbol_id} ticker={p.ticker} /></b>{p.name && <span className="pk-co">{p.name}</span>}</div>
                     <div className="pk-nums">
                       <PickPrice p={p} ccy={ccy} />
                       <div className="pk-rv">

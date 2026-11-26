@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PlanCard from "./PlanCard";
 import type { HoldingPlan, PlanAttention } from "../api";
+import { MemoryRouter } from "react-router-dom";
+
+const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 const plan: HoldingPlan = {
   id: 3, account_id: 1, symbol_id: 7, ticker: "AMD", name: "AMD", currency: "CAD",
@@ -28,7 +31,7 @@ function setup(list: PlanAttention[] = items) {
   }));
   const onBuy = vi.fn(); const onSell = vi.fn();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
+  const view = renderR(
     <QueryClientProvider client={qc}>
       <PlanCard accountId={1} items={list} usdCad="1.37" onBuy={onBuy} onSell={onSell} />
     </QueryClientProvider>,
@@ -40,6 +43,13 @@ describe("PlanCard", () => {
   it("renders nothing without items", () => {
     const { view } = setup([]);
     expect(view.container).toBeEmptyDOMElement();
+  });
+
+  it("links the ticker of each item to the stock page", async () => {
+    setup();
+    const links = await screen.findAllByRole("link", { name: "AMD" });
+    expect(links).toHaveLength(4);
+    for (const l of links) expect(l).toHaveAttribute("href", "/stocks/7");
   });
 
   it("Exit now opens a sell for the stock", async () => {

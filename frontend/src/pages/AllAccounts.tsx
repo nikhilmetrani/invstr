@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import TickerLink from "../components/TickerLink";
 import { Link } from "react-router-dom";
 import { getOverview, getOverviewHistory, type AccountKind, type HistoryRange } from "../api";
 import AccountsTable from "../components/overview/AccountsTable";
@@ -44,8 +45,9 @@ export default function AllAccounts() {
   const holdingLink = (h: (typeof holdings)[number]) => {
     const inv = h.accounts.find((a) => kindOf.get(a.id) === "INVESTING");
     const target = inv ?? h.accounts[0];
-    if (!target) return h.ticker;
-    return <Link to={inv ? `/a/${inv.id}#holding-${h.symbol_id}` : `/a/${target.id}`}>{h.ticker}</Link>;
+    const ticker = <TickerLink symbolId={h.symbol_id} ticker={h.ticker} />;
+    if (!target) return ticker;
+    return <>{ticker} <Link className="faint small" to={inv ? `/a/${inv.id}#holding-${h.symbol_id}` : `/a/${target.id}`} aria-label={`Open ${h.ticker} in ${(inv ?? target).name}`}>Holding</Link></>;
   };
 
   const attention = [

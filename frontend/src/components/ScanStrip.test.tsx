@@ -5,6 +5,9 @@ import * as api from "../api";
 import type { AccountScan, ScanPick } from "../api";
 import ScanStrip from "./ScanStrip";
 import ScanPicks, { marketHours } from "./ScanPicks";
+import { MemoryRouter } from "react-router-dom";
+
+const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()), getScan: vi.fn(), retryScan: vi.fn(), getLatestResearch: vi.fn().mockResolvedValue({}),
@@ -23,7 +26,7 @@ function wrap(ui: React.ReactNode, s: AccountScan) {
   vi.mocked(api.getScan).mockResolvedValue(s);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   lastQc = qc;
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+  return renderR(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 }
 afterEach(() => vi.clearAllMocks());
 
@@ -147,6 +150,11 @@ describe("RAN", () => {
       { ...ran, failed: [{ market: "CA", reason: "No data source could scan Canada stocks", open: true }] });
     expect(await screen.findByText("Canada didn't run: No data source could scan Canada stocks")).toBeInTheDocument();
   });
+  it("chips link to the stock page", async () => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, ran);
+    expect(await screen.findByRole("link", { name: "BUYME" })).toHaveAttribute("href", "/stocks/20");
+    expect(document.querySelector("button a")).toBeNull();
+  });
   it("See all picks opens the drawer", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, ran);
     await userEvent.click(await screen.findByRole("button", { name: "See all picks" }));
@@ -164,6 +172,11 @@ describe("ScanPicks", () => {
   ];
   const ran = (o: Partial<AccountScan> = {}) => scan({
     state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["yahoo"], prices_as_of: "2026-11-25T19:59:00Z", picks, ...o });
+  it("links each pick's ticker to the stock page without nesting it in a button", async () => {
+    wrap(<ScanPicks accountId={1} onClose={() => {}} onPick={() => {}} />, ran());
+    expect(await screen.findByRole("link", { name: "NVDA" })).toHaveAttribute("href", "/stocks/1");
+    expect(document.querySelector("button a")).toBeNull();
+  });
   it("leaves out 'behind' when the price is under 2 minutes old", async () => {
     const at = new Date(Date.now() - 30_000).toISOString();
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran({ prices_as_of: at }));

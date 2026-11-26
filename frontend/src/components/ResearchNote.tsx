@@ -21,7 +21,7 @@ const TONE = { BULLISH: "up", NEUTRAL: "neutral", BEARISH: "down" } as const;
 const STANCE = { BULLISH: "Bullish", NEUTRAL: "Neutral", BEARISH: "Bearish" } as const;
 
 /** Only http(s) links are made clickable. */
-const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : undefined);
+export const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : undefined);
 
 function Body({ n }: { n: Note }) {
   return (

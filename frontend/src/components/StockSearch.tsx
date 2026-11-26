@@ -6,12 +6,14 @@ import { usePopover } from "./ui";
 /** The one stock search: type to search (debounced), results float over the page, arrow keys and Enter pick.
  *  `onPick` may return a promise: the options are disabled while it runs and its error shows in the popover. */
 export default function StockSearch({
-  label, placeholder, actionLabel, onPick, picked, pickedLabel = "Added", autoFocus, width = "fixed", clearOnPick = true,
+  label, placeholder, actionLabel, onPick, picked, pickedLabel = "Added", autoFocus, width = "fixed", clearOnPick = true, secondary,
 }: {
   label: string; placeholder?: string; actionLabel: string;
   onPick: (ref: SymbolRef) => void | Promise<unknown>;
   picked?: (ref: SymbolRef) => boolean; pickedLabel?: string;
   autoFocus?: boolean; width?: "fixed" | "full"; clearOnPick?: boolean;
+  /** A second action shown before the primary one (e.g. View). When set, Enter and a click on the result's name use it, and the primary action is its own button. */
+  secondary?: { label: string; onPick: (ref: SymbolRef) => void | Promise<unknown> };
 }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SymbolRef[]>([]);
@@ -57,11 +59,11 @@ export default function StockSearch({
     seq.current++; last.current = "";
     setQ(""); setResults([]); setError(null); setNone(null); setOpen(false); setActive(-1);
   };
-  const pick = async (r: SymbolRef) => {
-    if (busy || picked?.(r)) return;
+  const pick = async (r: SymbolRef, action: (ref: SymbolRef) => void | Promise<unknown> = onPick, check = true) => {
+    if (busy || (check && picked?.(r))) return;
     setBusy(true);
     try {
-      await onPick(r);
+      await action(r);
       if (!alive.current) return;
       if (clearOnPick) { reset(); input.current?.focus(); }
     } catch (e) {
@@ -80,7 +82,7 @@ export default function StockSearch({
       setActive((a) => e.key === "ArrowDown" ? (a + 1) % results.length : (a <= 0 ? results.length - 1 : a - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (open && active >= 0 && results[active]) void pick(results[active]);
+      if (open && active >= 0 && results[active]) void pick(results[active], secondary?.onPick ?? onPick, !secondary);
       else run(q);
     }
   };
@@ -124,9 +126,17 @@ export default function StockSearch({
               return (
                 <div key={`${r.ticker}-${r.currency}-${r.exchange}-${r.con_id ?? i}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}
                   aria-disabled={off || undefined} className={["ss-opt", i === active && "on", off && "off"].filter(Boolean).join(" ")}
-                  onClick={() => void pick(r)}>
+                  onClick={() => void (secondary ? pick(r, secondary.onPick, false) : pick(r))}>
                   <b>{r.ticker}</b>{" "}<span className="faint">{r.exchange} · {r.currency}</span>{" "}
-                  <span className="ss-opt-act">{done ? pickedLabel : actionLabel}</span>
+                  {secondary && (
+                    <button type="button" className="ss-opt-act ss-opt-btn" disabled={busy}
+                      aria-label={`${secondary.label} ${r.ticker}`}
+                      onClick={(e) => { e.stopPropagation(); void pick(r, secondary.onPick, false); }}>{secondary.label}</button>
+                  )}{" "}
+                  {secondary
+                    ? <button type="button" className="ss-opt-act ss-opt-btn" disabled={off} aria-label={`${actionLabel} ${r.ticker}`}
+                        onClick={(e) => { e.stopPropagation(); void pick(r); }}>{done ? pickedLabel : actionLabel}</button>
+                    : <span className="ss-opt-act">{done ? pickedLabel : actionLabel}</span>}
                 </div>
               );
             })}

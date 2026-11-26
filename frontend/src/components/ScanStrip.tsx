@@ -4,6 +4,7 @@ import { getScan, type AccountScan, type ScanPick } from "../api";
 import { useRetryScan } from "./useRetryScan";
 import type { TicketSymbol } from "./OrderTicket";
 import { Button, Notice, Tag } from "./ui";
+import TickerLink from "./TickerLink";
 import ScanPicks, { dayMonth, marketName, scanIsLate, scanTime, sourceName } from "./ScanPicks";
 
 const MAX_CHIPS = 8;
@@ -21,7 +22,7 @@ function Chips({ picks }: { picks: ScanPick[] }) {
   return (
     <div className="chips">
       {shown.map((p) => (
-        <Tag key={p.symbol_id} tone={p.today === "BUY" ? "up" : p.held ? "line" : "neutral"}>{p.ticker}</Tag>
+        <Tag key={p.symbol_id} tone={p.today === "BUY" ? "up" : p.held ? "line" : "neutral"}><TickerLink symbolId={p.symbol_id} ticker={p.ticker} /></Tag>
       ))}
       {sorted.length > shown.length && <span className="muted small">+{sorted.length - shown.length} more</span>}
     </div>

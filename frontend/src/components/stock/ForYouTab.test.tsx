@@ -33,7 +33,10 @@ function mock(sum: (url: string) => unknown, kind = "INVESTING") {
     if (url.startsWith("/api/stocks/7/history")) return ok({ rows: [
       { at: "2026-10-01", account_id: 1, account_name: "Main", kind: "BUY", shares: "10", price: "100", amount: "1000", currency: "USD" }],
       replays: [{ replay_id: 4, name: "RSI 30/70", months: 6, trades: 3, return_pct: "4.2" }] });
-    if (url.startsWith("/api/stocks/7?")) return ok(sum(url));
+    if (url.startsWith("/api/stocks/7?")) {
+      const r = sum(url);
+      return r instanceof Promise ? (r as Promise<Response>) : ok(r);
+    }
     if (url === "/api/accounts/1/plans") return ok([]);
     if (url === "/api/day/accounts/1/live") return ok({ as_of: null, as_of_local: null, delayed: false, source: null, pnl_cad: null,
       limits: {}, cash: {}, sell_at_close: false, scan: [], events: [],

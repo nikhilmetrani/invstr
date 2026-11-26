@@ -70,7 +70,7 @@ function setup(d: Dashboard, path = "/a/1") {
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
-        <Routes><Route path="/a/:accountId" element={<Home />} /><Route path="/" element={<p>at root</p>} /></Routes>
+        <Routes><Route path="/a/:accountId" element={<Home />} /><Route path="/" element={<p>at root</p>} /><Route path="/stocks/:id" element={<p>at stock</p>} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -115,7 +115,7 @@ describe("Home", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
     const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
     await userEvent.type(within(dlg).getByRole("combobox", { name: "Search stocks to buy" }), "AMD{Enter}");
-    await userEvent.click(await screen.findByRole("option", { name: /AMD/ }));
+    await userEvent.click(within(await screen.findByRole("option", { name: /AMD/ })).getByRole("button", { name: "Buy AMD" }));
     expect(await screen.findByTestId("ticket")).toHaveTextContent("AMD|BUY");
     expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
   });
@@ -147,10 +147,26 @@ describe("Home", () => {
     const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
     expect(opt.closest(".ss-pop")).not.toBeNull();
     expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
-    await userEvent.click(opt);
+    await userEvent.click(within(opt).getByRole("button", { name: "Buy AMD" }));
     expect(await screen.findByTestId("ticket")).toHaveTextContent("AMD|BUY");
     expect(calls.filter((c) => c.url === "/api/symbols" && c.method === "POST")).toHaveLength(1);
     expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
+  });
+
+  it("View in the header search stores the stock and opens its page", async () => {
+    const calls = setup(dash());
+    await userEvent.type(await screen.findByRole("combobox", { name: "Search stocks" }), "amd");
+    const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
+    await userEvent.click(within(opt).getByRole("button", { name: "View AMD" }));
+    expect(await screen.findByText("at stock")).toBeInTheDocument();
+    expect(calls.filter((c) => c.url === "/api/symbols" && c.method === "POST")).toHaveLength(1);
+  });
+
+  it("links tickers to the stock page without nesting a link in a button", async () => {
+    setup(dash());
+    await screen.findByRole("button", { name: /^AAPL/ });
+    expect(screen.getAllByRole("link", { name: "AAPL" })[0]).toHaveAttribute("href", "/stocks/9");
+    expect(document.querySelector("button a")).toBeNull();
   });
 
   it("does not flash No account while a stale accounts list is refetching", async () => {

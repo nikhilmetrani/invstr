@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type ChangeEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  addWatchlistItem, createWatchlist, deleteWatchlist, getWatchlists, getWatchlistStocks, importCsv,
+  addWatchlistItem, createWatchlist, deleteWatchlist, getWatchlists, getWatchlistStocks, importCsv, upsertSymbol,
   removeWatchlistItem, type SymbolRef, type Watchlist, type WatchlistStock,
 } from "../api";
 import Drawer, { DrawerActions } from "../components/Drawer";
@@ -60,10 +61,12 @@ function StockRow({ s, onRemove, busy }: { s: WatchlistStock; onRemove: () => vo
 
 /** Add-stock box: the shared type-ahead; results float over the table. */
 function AddStock({ wl, have, onAdded }: { wl: Watchlist; have: Set<string>; onAdded: () => void }) {
+  const navigate = useNavigate();
   const add = useMutation({ mutationFn: (r: SymbolRef) => addWatchlistItem(wl.id, r), onSuccess: onAdded });
   return (
     <div className="wl-toolbar">
       <StockSearch label="Add a stock" actionLabel="Add" pickedLabel="Added"
+        secondary={{ label: "View", onPick: async (r) => { const s = await upsertSymbol(r); navigate(`/stocks/${s.id}`); } }}
         picked={(r) => have.has(`${r.ticker}|${r.currency}`)} onPick={(r) => add.mutateAsync(r)} />
     </div>
   );

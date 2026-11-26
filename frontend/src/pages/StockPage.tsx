@@ -113,7 +113,7 @@ export default function StockPage() {
   const [all, setAll] = useState(false);
   const summary = useQuery({
     queryKey: ["stock", symbolId, accountId, all], queryFn: () => getStock(symbolId, accountId!, all),
-    placeholderData: (prev) => (prev?.account.id === accountId ? prev : undefined), enabled: accountId !== undefined && Number.isInteger(symbolId), retry: false,
+    placeholderData: (prev) => (prev?.account?.id === accountId ? prev : undefined), enabled: accountId !== undefined && Number.isInteger(symbolId), retry: false,
   });
 
   let body;

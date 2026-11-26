@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import StockSearch from "./StockSearch";
 import ledgerCss from "../ledger.css?raw";
@@ -202,5 +202,20 @@ describe("StockSearch", () => {
     expect(rule).toMatch(/width: 100%/);
     expect(rule).toMatch(/max-width: none/);
     expect(rule).toMatch(/text-align: left/);
+  });
+
+  it("with a secondary action, Enter and the name use it, and the primary stays its own button", async () => {
+    mockSearch();
+    const secondary = vi.fn();
+    const { box, onPick } = setup({ secondary: { label: "View", onPick: secondary } });
+    await userEvent.type(box, "AMD{Enter}");
+    const opt = await screen.findByRole("option", { name: /AMD/ });
+    expect(within(opt).getByRole("button", { name: "View AMD" })).toBeInTheDocument();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(secondary).toHaveBeenCalledWith(amd);
+    expect(onPick).not.toHaveBeenCalled();
+    await userEvent.type(box, "AMD{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: "Use AMD" }));
+    expect(onPick).toHaveBeenCalledWith(amd);
   });
 });

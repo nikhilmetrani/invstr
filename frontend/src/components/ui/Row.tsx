@@ -1,8 +1,10 @@
 import { Fragment, type ReactNode } from "react";
 
-export function Row({ title, meta, lines, num, sub, actions, lead, mid, compact, selected, id, onOpen, openLabel }: {
+export function Row({ title, meta, lines, num, sub, actions, lead, mid, compact, selected, id, onOpen, openLabel, titleAction }: {
   title: ReactNode; meta?: ReactNode[]; /** Extra meta lines under the first. */ lines?: ReactNode[]; num?: ReactNode; sub?: ReactNode; actions?: ReactNode; lead?: ReactNode; /** Between the title and the number (a spark). */ mid?: ReactNode; compact?: boolean;
   selected?: boolean; id?: string; onOpen?: () => void; openLabel?: string;
+  /** Shown before the title area, outside the open button (a link must not sit inside a button). */
+  titleAction?: ReactNode;
 }) {
   const main = (
     <>
@@ -27,8 +29,9 @@ export function Row({ title, meta, lines, num, sub, actions, lead, mid, compact,
     </>
   );
   return (
-    <div id={id} className={["row", "row-l", lead && "has-lead", compact && "compact", selected && "sel"].filter(Boolean).join(" ")}>
+    <div id={id} className={["row", "row-l", lead && "has-lead", titleAction && "has-tact", compact && "compact", selected && "sel"].filter(Boolean).join(" ")}>
       {lead && <div className="row-lead">{lead}</div>}
+      {titleAction && <div className="row-tact">{titleAction}</div>}
       {onOpen
         ? <button type="button" className="row-main" aria-label={openLabel} aria-current={selected ? "true" : undefined} onClick={onOpen}>{main}</button>
         : <div className="row-main">{main}</div>}

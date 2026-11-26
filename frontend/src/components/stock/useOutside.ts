@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getStockOutside, type OutsidePartName } from "../../api";
 
@@ -22,14 +22,16 @@ export interface Outside<T> { status: "loading" | "ok" | "unavailable"; data?: T
 
 /** One outside (Yahoo) part: polled every 2 s while loading, and "unavailable" after 30 s of waiting. */
 export function useOutside<T>(symbolId: number, part: OutsidePartName): Outside<T> {
+  const gaveUpRef = useRef(false);
   const q = useQuery({
     queryKey: ["stock-outside", symbolId, part],
     queryFn: () => getStockOutside<T>(symbolId, part),
-    refetchInterval: (query) => (query.state.data?.status === "loading" ? POLL_MS : false),
+    refetchInterval: (query) => (query.state.data?.status === "loading" && !gaveUpRef.current ? POLL_MS : false),
     retry: false,
   });
   const loading = q.isPending || q.data?.status === "loading";
   const [gaveUp, setGaveUp] = useState(false);
+  gaveUpRef.current = gaveUp;
   useEffect(() => {
     if (!loading) return;
     const t = setTimeout(() => setGaveUp(true), GIVE_UP_MS);

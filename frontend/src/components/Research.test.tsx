@@ -9,6 +9,9 @@ import ResearchNote from "./ResearchNote";
 import HoldingsList from "./HoldingsList";
 import SignalList from "./SignalList";
 import { useCopyRequest } from "./useResearch";
+import { MemoryRouter } from "react-router-dom";
+
+const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
@@ -57,14 +60,14 @@ function Copier() {
 describe("copy toast and fallback", () => {
   it("shows the error when the request can't be fetched", async () => {
     vi.mocked(api.getResearchRequest).mockRejectedValue(new Error("Research is for investing accounts"));
-    render(<Copier />);
+    renderR(<Copier />);
     await userEvent.click(screen.getByText("go"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Research is for investing accounts");
   });
   it("shows a status toast, then fades after 3 s", async () => {
     vi.mocked(api.getResearchRequest).mockResolvedValue({ text: "T" });
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
-    render(<Copier />);
+    renderR(<Copier />);
     await userEvent.click(screen.getByText("go"));
     expect(await screen.findByRole("status")).toHaveTextContent("Copied. Paste it into Claude Desktop.");
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull(), { timeout: 4000 });
@@ -72,7 +75,7 @@ describe("copy toast and fallback", () => {
   it("shows a read-only textarea when the clipboard is unavailable", async () => {
     vi.mocked(api.getResearchRequest).mockResolvedValue({ text: "T" });
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("no")) } });
-    render(<Copier />);
+    renderR(<Copier />);
     await userEvent.click(screen.getByText("go"));
     const ta = await screen.findByRole("textbox");
     expect(ta).toHaveValue("T"); expect(ta).toHaveAttribute("readonly");
@@ -81,7 +84,7 @@ describe("copy toast and fallback", () => {
 
 function wrap(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+  return renderR(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 }
 
 describe("note drawer", () => {
@@ -137,7 +140,7 @@ describe("lists", () => {
   const pos = { id: 1, source: "APP", strategy_id: null, strategy_name: null, symbol_id: 7, ticker: "SHOP", currency: "CAD",
     exchange: "TSX", shares: "1", avg_cost: "10", stop_price: null, opened_on: "2026-11-20", last_price: "10",
     market_value: "10", unrealized_pnl: "0" } as unknown as api.PositionView;
-  const holdings = (r: ReturnType<typeof research>) => render(
+  const holdings = (r: ReturnType<typeof research>) => renderR(
     <HoldingsList positions={[pos, { ...pos, id: 2, symbol_id: 8, ticker: "RY" }]} selectedId={null} research={r}
       onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}} />);
   it("holdings: badge where a note exists, Copy research request in the row menu", async () => {
@@ -154,7 +157,7 @@ describe("lists", () => {
     const s = (id: number, symbol_id: number, ticker: string) => ({ id, symbol_id, ticker, side: "BUY", indicator_label: "rsi",
       indicator_value: null, fundable: true, suggested_shares: "1" }) as unknown as api.SignalRow;
     const r = research({ "7": note() });
-    render(<SignalList signals={[s(1, 7, "SHOP"), s(2, 8, "RY")]} selectedId={null} busy={false}
+    renderR(<SignalList signals={[s(1, 7, "SHOP"), s(2, 8, "RY")]} selectedId={null} busy={false}
       research={r} onOpen={() => {}} onSkip={() => {}} />);
     expect(screen.getAllByText(/✦ Research/)).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "More for SHOP" }));
@@ -164,7 +167,7 @@ describe("lists", () => {
     expect(r.copy).toHaveBeenCalledWith(8);
   });
   it("signals: empty text names the run's date, or keeps the old text with no run", () => {
-    const { rerender } = render(<SignalList signals={[]} runDate="2026-11-24" selectedId={null} busy={false} onOpen={() => {}} onSkip={() => {}} />);
+    const { rerender } = renderR(<SignalList signals={[]} runDate="2026-11-24" selectedId={null} busy={false} onOpen={() => {}} onSkip={() => {}} />);
     expect(screen.getByText("No signals from the 24 Nov update. New ones appear after each daily price update.")).toBeInTheDocument();
     rerender(<SignalList signals={[]} selectedId={null} busy={false} onOpen={() => {}} onSkip={() => {}} />);
     expect(screen.getByText("No signals today. They appear after each daily price update.")).toBeInTheDocument();
@@ -172,7 +175,7 @@ describe("lists", () => {
   it("signals: no research prop, no research UI", () => {
     const s = { id: 1, symbol_id: 7, ticker: "SHOP", side: "BUY", indicator_label: "rsi",
       indicator_value: null, fundable: true, suggested_shares: "1" } as unknown as api.SignalRow;
-    render(<SignalList signals={[s]} selectedId={null} busy={false} onOpen={() => {}} onSkip={() => {}} />);
+    renderR(<SignalList signals={[s]} selectedId={null} busy={false} onOpen={() => {}} onSkip={() => {}} />);
     expect(screen.queryByRole("button", { name: /Copy research request/ })).toBeNull();
   });
 });

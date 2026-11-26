@@ -2,6 +2,9 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Watchlists from "./Watchlists";
+import { MemoryRouter } from "react-router-dom";
+
+const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 const sym = (id: number, ticker: string) => ({ id, ticker, currency: "CAD", exchange: "TSX", con_id: null, name: ticker });
 const lists = [
@@ -39,7 +42,7 @@ function mockFetch(importBody: unknown = { added: 1, skipped: [{ row: 3, reason:
 
 function renderWl() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}><Watchlists /></QueryClientProvider>);
+  return renderR(<QueryClientProvider client={qc}><Watchlists /></QueryClientProvider>);
 }
 
 describe("Watchlists", () => {
@@ -94,7 +97,7 @@ describe("Watchlists", () => {
     expect(box).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
     expect(opt.closest(".ss-pop")).not.toBeNull();
     expect(opt.closest(".tbl-wrap")).toBeNull();
-    await userEvent.click(opt);
+    await userEvent.click(within(opt).getByRole("button", { name: "Add AMD" }));
     const call = fn.mock.calls.find(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")!;
     expect(String((call[1] as RequestInit).body)).toContain("AMD");
     await vi.waitFor(() => expect(box).toHaveValue(""));
@@ -102,15 +105,26 @@ describe("Watchlists", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
-  it("Enter searches at once and Enter on the active option adds it", async () => {
+  it("Enter searches at once; the Add button on the option adds it", async () => {
     const fn = mockFetch();
     renderWl();
     await screen.findByRole("table");
     const box = screen.getByRole("combobox", { name: "Add a stock" });
     await userEvent.type(box, "AMD{Enter}");
     await screen.findByRole("option", { name: /AMD/ });
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Add AMD" }));
     await vi.waitFor(() => expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")).toBe(true));
+  });
+
+  it("View stores the stock without adding it to the list", async () => {
+    const fn = mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "AMD");
+    await userEvent.click(within(await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 })).getByRole("button", { name: "View AMD" }));
+    await vi.waitFor(() => expect(fn.mock.calls.some(([u, i]) => u === "/api/symbols" && (i as RequestInit).method === "POST")).toBe(true));
+    expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")).toBe(false);
+    expect(document.querySelector("button a")).toBeNull();
   });
 
   it("closes the results on Escape, on an outside click and when the input is cleared", async () => {
