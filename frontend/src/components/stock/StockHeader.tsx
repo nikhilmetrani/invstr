@@ -71,7 +71,7 @@ export default function StockHeader({ s, accountId, onBuy, onSell, hideTrade = f
         {held && <Tag tone="info">Held</Tag>}
         {s.hints.stance && <Tag tone={stanceTone[s.hints.stance]}>Research · {s.hints.stance.toLowerCase()}</Tag>}
       </div>
-      <div className="stock-name">{sym.name}</div>
+      {sym.name && sym.name.trim().toUpperCase() !== sym.ticker.toUpperCase() && <div className="stock-name">{sym.name}</div>}
       {sub && <div className="stock-sub muted small">{sub}</div>}
       <div className="stock-actions">
         {!hideTrade && <Button kind="primary" icon="buy" onClick={onBuy}>Buy</Button>}

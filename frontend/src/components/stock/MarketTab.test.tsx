@@ -82,7 +82,7 @@ describe("MarketTab", () => {
     }));
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}><MemoryRouter><MarketTab symbolId={7} price="" currency="USD" /></MemoryRouter></QueryClientProvider>);
-    expect(await screen.findByText(/Target 130\.00 USD – 260\.00 USD, mean 215\.00 USD$/)).toBeInTheDocument();
+    expect(await screen.findByText(/Target US\$130\.00 – US\$260\.00 · mean US\$215\.00$/)).toBeInTheDocument();
     expect(screen.queryByText(/from now/)).toBeNull();
     expect(document.querySelector(".target-mark.now")).toBeNull();
   });

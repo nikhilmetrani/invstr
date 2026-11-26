@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { upsertSymbol, type Currency } from "../../api";
-import { day, plural } from "../../format";
+import { day, plural, priceIn } from "../../format";
 import Spark from "../Spark";
 import { safeUrl } from "../ResearchNote";
 import { Empty, SectionHead, Skeleton, Tag } from "../ui";
@@ -25,7 +25,7 @@ function AnalystsBlock({ symbolId, price, fmt }: { symbolId: number; price: numb
   const label = `Ratings: ${BUCKETS.map(([k, n]) => `${a.buckets[k]} ${n}`).join(", ")}`;
   const t = a.target;
   const known = price > 0;
-  const fromNow = (mean: number) => known ? ` (${mean / price - 1 >= 0 ? "+" : ""}${Math.round((mean / price - 1) * 100)}% from now)` : "";
+  const fromNow = (mean: number) => known ? ` · ${mean / price - 1 >= 0 ? "+" : ""}${Math.round((mean / price - 1) * 100)}% from now` : "";
   const hasRange = t && t.low != null && t.high != null && t.mean != null;
   let range: React.ReactNode = null;
   if (t && hasRange) {
@@ -39,7 +39,7 @@ function AnalystsBlock({ symbolId, price, fmt }: { symbolId: number; price: numb
           {known && <span className="target-mark now" style={{ left: at(price) }} title="Now" />}
         </div>
         <p className="small muted">
-          Target {fmt(t.low!)} – {fmt(t.high!)}, mean {fmt(t.mean!)}{fromNow(t.mean!)}
+          Target {fmt(t.low!)} – {fmt(t.high!)} · mean {fmt(t.mean!)}{fromNow(t.mean!)}
         </p>
       </div>
     );
@@ -138,7 +138,7 @@ function RelatedBlock({ symbolId }: { symbolId: number }) {
 /** Analysts, news and related companies, each hiding or emptying on its own. */
 export default function MarketTab({ symbolId, price, currency }: { symbolId: number; price: string; currency: Currency }) {
   const p = Number(price);
-  const fmt = (n: number) => `${n.toFixed(2)} ${currency}`;
+  const fmt = (n: number) => priceIn(n.toFixed(2), currency);
   return (
     <div className="stock-market">
       <SectionHead title="Analysts" />

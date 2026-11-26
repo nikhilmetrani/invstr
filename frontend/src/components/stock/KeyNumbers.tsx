@@ -4,6 +4,7 @@ import { Stat, StatStrip } from "../ui";
 
 const DASH = "—";
 const p = (v: string | null, c: Currency) => (v === null ? DASH : priceIn(v, c));
+const fx = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = new Intl.NumberFormat("en-US");
 
 function trend(k: StockKeyNumbers): { value: string; sub: string } {
@@ -19,7 +20,7 @@ function trend(k: StockKeyNumbers): { value: string; sub: string } {
  *  Anything without enough history reads "—". */
 export default function KeyNumbers({ k, currency }: { k: StockKeyNumbers; currency: Currency }) {
   const t = trend(k);
-  const range = (lo: string | null, hi: string | null) => (lo === null || hi === null ? DASH : `${lo} – ${hi}`);
+  const range = (lo: string | null, hi: string | null) => (lo === null || hi === null ? DASH : `${fx.format(Number(lo))} – ${fx.format(Number(hi))}`);
   return (
     <StatStrip>
       <Stat label="Open" value={p(k.open, currency)} sub={k.prev_close !== null ? `Prev close ${priceIn(k.prev_close, currency)}` : DASH} />

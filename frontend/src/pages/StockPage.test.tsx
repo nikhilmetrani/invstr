@@ -96,6 +96,7 @@ describe("StockPage", () => {
     expect(within(bar).getByRole("button", { name: "Sell" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Buy" })).toHaveLength(1);
     expect(screen.getByRole("tablist", { name: "Stock sections" }).closest(".stock-tabs")).not.toBeNull();
+    expect(screen.getByRole("tablist", { name: "Stock sections" })).toHaveClass("tabs-l");
   });
 
   it("on a phone without a holding: Buy only", async () => {
@@ -105,6 +106,13 @@ describe("StockPage", () => {
     await screen.findByRole("heading", { name: "NVDA" });
     const bar = screen.getByRole("group", { name: "Trade" });
     expect(within(bar).queryByRole("button", { name: "Sell" })).not.toBeInTheDocument();
+  });
+
+  it("leaves out the name line when the stored name is the ticker", async () => {
+    mockFetch(summary({ symbol: { id: 7, ticker: "NVDA", name: "NVDA", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA" } }));
+    renderPage();
+    await screen.findByRole("heading", { name: "NVDA" });
+    expect(document.querySelector(".stock-name")).toBeNull();
   });
 
   it("toggles watchlist membership from the menu", async () => {
@@ -151,12 +159,14 @@ describe("StockPage", () => {
 
   it("fills the key numbers when there is history", async () => {
     mockFetch(summary({ key_numbers: { ...nulls, open: "150.00", prev_close: "155.36", day_low: "148.10", day_high: "151.00",
-      low_52w: "86.60", high_52w: "212.20", pos_52w: 0.5, volume: 1234567, volume_ratio: 1.4, rsi14: 41.2, volatility20: 38.5,
+      low_52w: "86.60", high_52w: "1212.2", pos_52w: 0.5, volume: 1234567, volume_ratio: 1.4, rsi14: 41.2, volatility20: 38.5,
       above_sma50: false, above_sma200: true } }));
     renderPage();
     expect(await screen.findByText("1,234,567")).toBeInTheDocument();
     expect(screen.getByText("1.4× the 20-day average")).toBeInTheDocument();
     expect(screen.getByText("Prev close US$155.36")).toBeInTheDocument();
+    expect(screen.getByText("148.10 – 151.00")).toBeInTheDocument();
+    expect(screen.getByText("86.60 – 1,212.20")).toBeInTheDocument();
     expect(screen.getByText("Below SMA 50, above SMA 200")).toBeInTheDocument();
     expect(screen.getByText("RSI 14 41.2 · volatility 38.5%")).toBeInTheDocument();
   });

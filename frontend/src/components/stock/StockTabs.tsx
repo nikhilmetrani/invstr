@@ -27,7 +27,7 @@ export default function StockTabs({ hints, value, onChange, consensus }: {
       {hints.signal === "BUY" ? <Tag tone="up">Buy signal</Tag>
         : hints.signal === "SELL" ? <Tag tone="down">Sell signal</Tag>
         : hints.held ? <Tag>Held</Tag> : null}</> },
-    { value: "market", label: <>Market{consensus && <> {hint(`· ${consensus.toLowerCase()}`)}</>}{typeof hints.news_24h === "number" && hints.news_24h > 0 && <> {hint(`· ${hints.news_24h} news`)}</>}</> },
+    { value: "market", label: <>Market{consensus && <> {hint(`· ${consensus}`)}</>}{typeof hints.news_24h === "number" && hints.news_24h > 0 && <> {hint(`· ${hints.news_24h} news`)}</>}</> },
     { value: "research", label: <>Research {hint(hints.stance ? `· ${hints.stance.toLowerCase()}` : "· none yet")}</> },
     { value: "company", label: <>Company{hints.earnings_in_days != null && hints.earnings_in_days >= 0 && hints.earnings_in_days <= 14
       && <> {hint(`· ${earnings(hints.earnings_in_days)}`)}</>}</> },

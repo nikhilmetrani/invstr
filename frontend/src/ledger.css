@@ -343,9 +343,9 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .stock-tabs .tabs.tabs-l { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
 .stock-tabs .tabs.tabs-l button { white-space: nowrap; flex: none; }
 .stock-bar {
-  position: fixed; left: 0; right: 0; bottom: calc(44px + var(--s2) + var(--s4)); z-index: 9; display: flex; gap: var(--s2);
+  position: fixed; left: 0; right: 0; bottom: calc(44px + var(--s2) + var(--s4) + 1px); z-index: 9; display: flex; gap: var(--s2);
   background: var(--paper); border-top: 1px solid var(--rule);
-  padding: var(--s3) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom, 0px));
+  padding: var(--s3) var(--s4);
 }
 .stock-bar .btn { flex: 1 1 0; }
 .stock-page.has-bar { padding-bottom: calc(44px + var(--s6)); }
