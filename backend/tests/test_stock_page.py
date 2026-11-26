@@ -12,6 +12,7 @@ from tests.paper.helpers import symbol
 
 TODAY = date(2026, 11, 25)  # a Wednesday
 NOW = datetime(2026, 11, 25, 18, 0, tzinfo=UTC)
+NIGHT = datetime(2026, 11, 26, 3, 0, tzinfo=UTC)  # 22:00 ET: no optimistic 1D
 
 
 def series(s, sym, n, *, end=TODAY, close=lambda i: 100.0 + i, adj=None, volume=lambda i: 1000 + i):
@@ -36,7 +37,7 @@ def test_adjusted_ohlc(s):
 def test_ranges_available(s):
     x = symbol(s, "AAA", "USD")
     series(s, x, 300)
-    out = stock_page.bars_for(s, x.id, "1M", NOW)
+    out = stock_page.bars_for(s, x.id, "1M", NIGHT)
     assert out["available"] == ["1W", "1M", "3M", "ALL"]
     assert len(out["bars"]) == 32  # 31 days back, inclusive
 
@@ -93,7 +94,7 @@ def test_marks_exclude_replay(s):
     _trade(s, x, rid)
     marks = stock_page.bars_for(s, x.id, "1M", NOW)["marks"]
     assert len(marks) == 1 and marks[0]["kind"] == "up"
-    assert marks[0]["label"].startswith("Buy 12 sh at US$118.4000 · ")
+    assert marks[0]["label"].startswith("Buy 12 sh at US$118.40 · ")
 
 
 def test_1d_sessions(s):
@@ -114,4 +115,15 @@ def test_1d_sessions(s):
 def test_1d_absent_without_minutes(s):
     x = symbol(s, "AAA", "USD")
     series(s, x, 5)
-    assert "1D" not in stock_page.bars_for(s, x.id, "1W", NOW)["available"]
+    assert "1D" not in stock_page.bars_for(s, x.id, "1W", NIGHT)["available"]
+
+
+def test_non_1d_range_never_fetches_minutes(s):
+    x = symbol(s, "AAA", "USD")
+    series(s, x, 40)
+    calls = []
+    stock_page.set_minute_fetcher(lambda sym, day: calls.append(1) or [])
+    out = stock_page.bars_for(s, x.id, "1M", NOW)
+    assert calls == [] and "1D" in out["available"]  # optimistic on a session day
+    out = stock_page.bars_for(s, x.id, "1D", NOW)
+    assert calls == [1] and out["bars"] == [] and "1D" not in out["available"]

@@ -13,6 +13,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from sqlalchemy import select
@@ -24,7 +25,7 @@ from invstr.data.types import SymbolRef
 from invstr.day.data import MinuteBar, in_regular_hours, local_date
 from invstr.day.limits import day_bounds
 from invstr.models import Account, Bar, IntradayBar, Position, Symbol, Trade
-from invstr.money import px
+from invstr.money import cash, px
 
 RANGES: dict[str, int | None] = {"1W": 7, "1M": 31, "3M": 92, "1Y": 366, "5Y": 1827, "ALL": None}
 MINUTE_TTL = 60.0
@@ -91,8 +92,30 @@ def _fetch_minutes(sym: Symbol, day: date) -> list[MinuteBar]:
     except Exception:  # noqa: BLE001 -- any failure means no 1D
         bars = []
     with _lock:
+        for k in [k for k in _cache if k[1] != day]:
+            del _cache[k]
         _cache[key] = (_clock(), bars)
     return bars
+
+
+def _peek_minutes(sym: Symbol, day: date) -> bool:
+    """Whether a fresh cache entry holds minute rows for the day (never fetches)."""
+    with _lock:
+        hit = _cache.get((sym.id, day))
+    return hit is not None and _clock() - hit[0] < MINUTE_TTL and bool(hit[1])
+
+
+def _maybe_1d(s: Session, sym: Symbol, day: date, now: datetime) -> bool:
+    """Whether to offer 1D without fetching: stored minutes, a fresh cached fetch, or
+    optimistically a session day between 04:00 and 20:00 ET."""
+    lo, hi = day_bounds(day)
+    if s.scalar(select(IntradayBar.symbol_id).where(
+            IntradayBar.symbol_id == sym.id, IntradayBar.ts >= lo, IntradayBar.ts < hi).limit(1)) \
+            is not None or _peek_minutes(sym, day):
+        return True
+    if session_open_ts(sym.currency, day) is None:
+        return False
+    return 4 <= now.astimezone(ZoneInfo("America/New_York")).hour < 20
 
 
 def _session(ts: datetime) -> str:
@@ -134,7 +157,7 @@ def _label(t: Trade, ccy: str, account: str) -> str:
     prefix = "US$" if ccy == "USD" else "C$"
     shares = format(t.shares.normalize(), "f")
     verb = "Buy" if t.side == "BUY" else "Sell"
-    return f"{verb} {shares} sh at {prefix}{px(t.price)} · {account}"
+    return f"{verb} {shares} sh at {prefix}{cash(t.price)} · {account}"
 
 
 def _marks(s: Session, sym: Symbol, start: date, end: date) -> list[dict]:
@@ -160,8 +183,8 @@ def bars_for(s: Session, symbol_id: int, range_: str, now: datetime) -> dict:
     daily = _daily(s, symbol_id, today)
     latest = daily[-1].date if daily else None
     available: list[str] = []
-    minutes = _minute_rows(s, sym, today)
-    if minutes:
+    minutes = _minute_rows(s, sym, today) if range_ == "1D" else []
+    if minutes if range_ == "1D" else _maybe_1d(s, sym, today, now):
         available.append("1D")
     if daily:
         for name, days in RANGES.items():
