@@ -1,4 +1,4 @@
-import { money, pct, pctPoints, day, dateTime, ago, qty, isQty, noticeWhen, signedPrice } from "./format";
+import { money, pct, pctPoints, day, dateTime, ago, qty, isQty, noticeWhen, signedPrice, cadCompact } from "./format";
 
 test("money formats CAD", () => {
   expect(money("10110.4", "CAD")).toBe("$10,110 CAD");
@@ -64,4 +64,14 @@ test("signedPrice signs gains and losses and leaves zero neutral", () => {
   expect(signedPrice("-3.5")).toBe("-$3.50");
   expect(signedPrice("0.00")).toBe("$0.00");
   expect(signedPrice("-0")).toBe("$0.00");
+});
+
+describe("cadCompact", () => {
+  it("shortens chart labels", () => {
+    expect(cadCompact(66534)).toBe("C$67k");
+    expect(cadCompact(1_234_000)).toBe("C$1.2M");
+    expect(cadCompact(-3000)).toBe("-C$3k");
+    expect(cadCompact(950)).toBe("C$950");
+    expect(cadCompact(3500)).toBe("C$3.5k");
+  });
 });

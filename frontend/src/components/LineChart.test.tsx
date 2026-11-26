@@ -67,6 +67,22 @@ describe("LineChart", () => {
   });
 });
 
+describe("LineChart y axis and end dot", () => {
+  const line: ChartLine = { id: "a", label: "A", color: "var(--up)", points: [{ x: 1, y: 1 }, { x: 2, y: 5 }] };
+  const fmt = (v: number) => `${v}`;
+  it("puts y labels left of the plot, right aligned", () => {
+    const { container } = render(<LineChart lines={[line]} xKind="index" yFormat={fmt} label="g" />);
+    const t = [...container.querySelectorAll("text")].filter((n) => n.getAttribute("text-anchor") === "end" && Number(n.getAttribute("x")) < 56);
+    expect(t.length).toBeGreaterThan(2);
+  });
+  it("draws the end dot only when asked", () => {
+    const { container, rerender } = render(<LineChart lines={[line]} xKind="index" yFormat={fmt} label="g" />);
+    expect(container.querySelector("circle[data-end]")).toBeNull();
+    rerender(<LineChart lines={[line]} xKind="index" yFormat={fmt} label="g" endDot />);
+    expect(container.querySelector("circle[data-end]")).not.toBeNull();
+  });
+});
+
 describe("niceTicks", () => {
   it("returns round steps covering the range", () => {
     const t = niceTicks(0, 13);

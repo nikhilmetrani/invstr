@@ -13,4 +13,17 @@ describe("ValueChart", () => {
     expect(svg.tagName.toLowerCase()).toBe("svg");
     expect(container.textContent).toContain("C$");
   });
+
+  const draw = (a: string, b: string) => render(<ValueChart points={[
+    { date: "2026-11-01", total_cad: a }, { date: "2026-11-20", total_cad: b },
+  ] as HistoryPoint[]} />).container;
+
+  it("draws a falling period in the down colour", () => {
+    expect(draw("100", "90").querySelector("polyline")?.getAttribute("stroke")).toBe("var(--down)");
+  });
+  it("draws a flat period in the up colour with an end dot", () => {
+    const c = draw("100", "100");
+    expect(c.querySelector("polyline")?.getAttribute("stroke")).toBe("var(--up)");
+    expect(c.querySelector("circle[data-end]")).not.toBeNull();
+  });
 });
