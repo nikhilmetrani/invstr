@@ -35,6 +35,8 @@ const PATHS = {
   cashOut: <><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></>,
   swap: <><path d="M4 8h14l-3-3" /><path d="M20 16H6l3 3" /></>,
   box: <><path d="M3 7l9-4 9 4v10l-9 4-9-4z" /><path d="M3 7l9 4 9-4" /><path d="M12 11v10" /></>,
+  more: <><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></>,
+  chevronDown: <path d="M6 9l6 6 6-6" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;

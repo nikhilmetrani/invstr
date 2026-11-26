@@ -1,0 +1,36 @@
+import { Fragment, type ReactNode } from "react";
+
+export function Row({ title, meta, num, sub, actions, lead, selected, id, onOpen, openLabel }: {
+  title: ReactNode; meta?: ReactNode[]; num?: ReactNode; sub?: ReactNode; actions?: ReactNode; lead?: ReactNode;
+  selected?: boolean; id?: string; onOpen?: () => void; openLabel?: string;
+}) {
+  const main = (
+    <>
+      <div className="row-id">
+        <div className="row-title">{title}</div>
+        {meta && meta.length > 0 && (
+          <div className="row-meta">
+            {meta.map((m, i) => (
+              <Fragment key={i}>{i > 0 && <span className="sep" aria-hidden="true">·</span>}{m}</Fragment>
+            ))}
+          </div>
+        )}
+      </div>
+      {(num !== undefined || sub !== undefined) && (
+        <div className="row-num">
+          {num !== undefined && <b>{num}</b>}
+          {sub !== undefined && <small>{sub}</small>}
+        </div>
+      )}
+    </>
+  );
+  return (
+    <div id={id} className={["row", "row-l", lead && "has-lead", selected && "sel"].filter(Boolean).join(" ")}>
+      {lead && <div className="row-lead">{lead}</div>}
+      {onOpen
+        ? <button type="button" className="row-main" aria-label={openLabel} onClick={onOpen}>{main}</button>
+        : <div className="row-main">{main}</div>}
+      {actions && <div className="row-act">{actions}</div>}
+    </div>
+  );
+}

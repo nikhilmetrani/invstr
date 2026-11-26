@@ -1,0 +1,118 @@
+import { useState } from "react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { Button, IconButton, OverflowMenu, Range, Row, Seg, Stat, Tabs, Tag, Notice, Empty, Skeleton } from ".";
+
+describe("Seg", () => {
+  it("marks only the chosen option pressed and reports a click", async () => {
+    const onChange = vi.fn();
+    render(<Seg label="Kind" value="a" onChange={onChange} options={[{ value: "a", label: "A" }, { value: "b", label: "B", count: 3 }]} />);
+    expect(screen.getByRole("button", { name: "A" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^B/ })).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(onChange).toHaveBeenCalledWith("b");
+    expect(screen.getByRole("group", { name: "Kind" })).toBeInTheDocument();
+  });
+});
+
+describe("Range", () => {
+  it("lists the chart ranges", async () => {
+    const onChange = vi.fn();
+    render(<Range value="1M" onChange={onChange} />);
+    expect(screen.getByRole("button", { name: "1M" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(onChange).toHaveBeenCalledWith("ALL");
+  });
+});
+
+describe("Tabs", () => {
+  it("selects with aria-selected", async () => {
+    const onChange = vi.fn();
+    render(<Tabs label="View" value="x" onChange={onChange} tabs={[{ value: "x", label: "X" }, { value: "y", label: "Y" }]} />);
+    expect(screen.getByRole("tab", { name: "X" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(screen.getByRole("tab", { name: "Y" }));
+    expect(onChange).toHaveBeenCalledWith("y");
+  });
+});
+
+describe("Tag, Button, Stat", () => {
+  it("Tag claude has its tone class", () => {
+    render(<Tag tone="claude">Claude</Tag>);
+    expect(screen.getByText("Claude")).toHaveClass("tag", "tag-claude");
+  });
+  it("Button defaults to a secondary type=button", () => {
+    render(<><Button>Go</Button><IconButton icon="more" label="More" /></>);
+    expect(screen.getByRole("button", { name: "Go" })).toHaveClass("btn", "btn-secondary");
+    expect(screen.getByRole("button", { name: "Go" })).toHaveAttribute("type", "button");
+    expect(screen.getByRole("button", { name: "More" })).toHaveClass("btn-icon");
+  });
+  it("Stat meter turns amber at 75% by default and stays plain below", () => {
+    const { container, rerender } = render(<Stat label="Risk" value="80%" meter={{ pct: 80 }} />);
+    expect(container.querySelector(".meter")).toHaveClass("warn");
+    rerender(<Stat label="Risk" value="50%" meter={{ pct: 50 }} />);
+    expect(container.querySelector(".meter")).not.toHaveClass("warn");
+    rerender(<Stat label="Risk" value="50%" meter={{ pct: 50, warnAt: 40 }} />);
+    expect(container.querySelector(".meter")).toHaveClass("warn");
+  });
+});
+
+describe("Row", () => {
+  it("exposes the open area as a named button", async () => {
+    const onOpen = vi.fn();
+    render(<Row title="AAPL" meta={["10 sh", "US"]} num="$100" onOpen={onOpen} openLabel="Open AAPL" />);
+    await userEvent.click(screen.getByRole("button", { name: "Open AAPL" }));
+    expect(onOpen).toHaveBeenCalled();
+  });
+  it("is plain without onOpen", () => {
+    render(<Row title="AAPL" num="$1" />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("Notice, Empty, Skeleton", () => {
+  it("uses alert for bad and status otherwise", () => {
+    render(<><Notice tone="bad" title="Failed" /><Notice title="Fine" /></>);
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed");
+    expect(screen.getByRole("status")).toHaveTextContent("Fine");
+  });
+  it("Empty and Skeleton render", () => {
+    render(<><Empty title="Nothing">here</Empty><Skeleton lines={2} /></>);
+    expect(screen.getByText("Nothing")).toBeInTheDocument();
+    expect(screen.getByLabelText("Loading")).toHaveAttribute("aria-busy", "true");
+  });
+});
+
+describe("OverflowMenu", () => {
+  function Setup({ onSelect }: { onSelect: () => void }) {
+    const [n, setN] = useState(0);
+    return <div><span>outside {n}</span><OverflowMenu label="More actions" items={[
+      { label: "Edit", onSelect: () => { onSelect(); setN(1); } }, "sep", { label: "Delete", danger: true, onSelect: () => {} }]} /></div>;
+  }
+  it("opens, closes on Escape and returns focus", async () => {
+    render(<Setup onSelect={() => {}} />);
+    const btn = screen.getByRole("button", { name: "More actions" });
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(btn);
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(btn).toHaveFocus();
+  });
+  it("closes on outside click", async () => {
+    render(<Setup onSelect={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(screen.getByText(/outside/));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+  it("selects, closes and marks danger", async () => {
+    const onSelect = vi.fn();
+    render(<Setup onSelect={onSelect} />);
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveClass("danger");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
