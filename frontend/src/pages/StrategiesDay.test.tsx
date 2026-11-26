@@ -31,6 +31,7 @@ function setup() {
     if (url.startsWith("/api/compare") && url.includes("kind=DAY")) return ok([dcmp]);
     if (url.startsWith("/api/compare")) return ok([]);
     if (url === "/api/claude/scorecard") return ok({ since: null, positions: { claude: stats, owner: stats }, strategies: { claude: [], owner: [], mixed: [] } });
+    if (url.startsWith("/api/replays")) return ok([]);
     if (url === "/api/strategies?archived=false") return ok([invRow]);
     if (url === "/api/strategies?archived=false&kind=DAY") return ok([dayRow]);
     if (url === "/api/watchlists") return ok([]);
@@ -52,11 +53,11 @@ describe("Strategies: day trading tab", () => {
     const calls = setup();
     await screen.findByRole("article", { name: "RSI swing" });
     expect(screen.queryByRole("article", { name: "ORB + VWAP" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Day trading" }));
+    await userEvent.click(screen.getByRole("tab", { name: /Day trading/ }));
     const a = within(await screen.findByRole("article", { name: "ORB + VWAP" }));
     expect(screen.queryByRole("article", { name: "RSI swing" })).not.toBeInTheDocument();
-    expect(a.getByText(/Buy when Close crosses above Opening range high 5 min/)).toBeInTheDocument();
-    expect(a.getByText(/Markets: US and TSX/)).toBeInTheDocument();
+    expect(a.getByText(/Close crosses above Opening range high 5 min/)).toBeInTheDocument();
+    expect(a.getByText("US and TSX")).toBeInTheDocument();
     expect(localStorage.getItem("strategies.tab")).toBe("day");
     expect(calls.some((c) => c.url === "/api/strategies?archived=false&kind=DAY")).toBe(true);
   });
@@ -76,7 +77,8 @@ describe("Strategies: day trading tab", () => {
     localStorage.setItem("strategies.tab", "day");
     const calls = setup();
     const a = within(await screen.findByRole("article", { name: "ORB + VWAP" }));
-    await userEvent.click(a.getByRole("button", { name: "Run it live" }));
+    await userEvent.click(a.getByRole("button", { name: "More for ORB + VWAP" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Run it live" }));
     const dlg = screen.getByRole("dialog", { name: "Run it live" });
     expect(within(dlg).queryByLabelText("Starting cash")).not.toBeInTheDocument();
     expect(within(dlg).getByText(/paused. Running it live resumes it/)).toBeInTheDocument();

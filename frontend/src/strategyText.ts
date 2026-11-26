@@ -23,11 +23,17 @@ function operand(o: Operand): string {
 
 const condition = (c: Condition) => `${operand(c.left)} ${OP_LABELS[c.op]} ${operand(c.right)}`;
 
+/** The labelled rules of a card: [["Buy", "RSI 14 < 30"], ["Sell", "RSI 14 > 70"], ["Stop", "10%"]]. */
+export function strategyRules(def: StrategyDef): [string, string][] {
+  return [
+    ["Buy", def.buy_all.map(condition).join(" and ")],
+    ["Sell", def.sell_any.map(condition).join(" or ")],
+    ["Stop", `${def.stop_pct}%`],
+  ];
+}
+
 /** "Buy when RSI 14 < 30 · Sell when RSI 14 > 70 · Stop 10%" */
 export function describeStrategy(def: StrategyDef): string {
-  return [
-    `Buy when ${def.buy_all.map(condition).join(" and ")}`,
-    `Sell when ${def.sell_any.map(condition).join(" or ")}`,
-    `Stop ${def.stop_pct}%`,
-  ].join(" · ");
+  const [buy, sell, stop] = strategyRules(def);
+  return [`Buy when ${buy[1]}`, `Sell when ${sell[1]}`, `Stop ${stop[1]}`].join(" · ");
 }

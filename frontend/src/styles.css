@@ -280,17 +280,6 @@ a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px;
 .ws-cash input { width: 120px; margin-left: 6px; }
 
 /* ---- strategies ---- */
-.strat { border-top: 1px solid var(--line); padding: 12px 2px; }
-.strat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.strat-head h3 { margin: 0; }
-.strat-rules { margin: 4px 0; }
-.strat-meta { font-size: 12px; color: var(--mute); margin: 2px 0; }
-.strat-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
-.switch { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font-size: 12px; color: var(--mute); }
-.switch i { width: 30px; height: 18px; border-radius: 10px; background: var(--line); position: relative; display: inline-block; }
-.switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); transition: left .12s; }
-.switch[aria-checked="true"] i { background: var(--btn); }
-.switch[aria-checked="true"] i::after { left: 14px; }
 .cond { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 .cond input[type="number"] { width: 64px; }
 .cond select { max-width: 130px; }
@@ -301,9 +290,6 @@ a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px;
 .cmp-table { font-size: 12px; }
 .cmp-table th { text-align: left; font-weight: 500; color: var(--mute); padding: 4px 10px 4px 0; white-space: nowrap; }
 .cmp-table td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); white-space: nowrap; }
-.cmp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
-.cmp-head h2 { margin: 0; }
-.cmp-all { font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
 
 /* ---- holding plans ---- */
 .plan-card { margin-bottom: 18px; }

@@ -35,13 +35,19 @@ const noScore = { since: null, positions: {
 
 function Where() { const l = useLocation(); return <p data-testid="where">{l.pathname}{l.search}</p>; }
 
-function setup(rows: object[] = [seed, locked], compare: unknown[] = [], score: unknown = noScore) {
+const replayRow = (over: object = {}) => ({
+  id: 70, kind: "INVESTING", strategy_id: 2, status: "DONE", months: 6, start: "2026-05-01", end: "2026-11-01",
+  return_pct: "12.20", buy_and_hold: { return_pct: "1.10" }, ...over,
+});
+
+function setup(rows: object[] = [seed, locked], compare: unknown[] = [], score: unknown = noScore, replays: object[] = []) {
   const calls: { url: string; method?: string; body?: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.startsWith("/api/compare")) return ok(compare);
     if (url === "/api/claude/scorecard") return ok(score);
+    if (url.startsWith("/api/replays")) return ok(replays);
     if (url === "/api/strategies?archived=false") return ok(rows);
     if (url === "/api/strategies?archived=true") return ok([old]);
     if (url === "/api/watchlists") return ok([{ id: 5, name: "Tech", items: [] }, { id: 6, name: "Banks", items: [] }]);
@@ -58,19 +64,69 @@ function setup(rows: object[] = [seed, locked], compare: unknown[] = [], score: 
 }
 
 const card = async (name: string) => within(await screen.findByRole("article", { name }));
+/** Opens a card's "More for <name>" menu and returns the menu. */
+const openMenu = async (name: string) => {
+  await userEvent.click(within(await screen.findByRole("article", { name })).getByRole("button", { name: `More for ${name}` }));
+  return within(screen.getByRole("menu", { name: `More for ${name}` }));
+};
 
 describe("Strategies page", () => {
   it("lists strategies with rules, lists, accounts and results", async () => {
     setup();
     const a = await card("RSI swing");
-    expect(a.getByText("Buy when RSI 14 < 30 · Sell when RSI 14 > 70 · Stop 10%")).toBeInTheDocument();
-    expect(a.getByText("Accounts: TFSA (24 stocks + scan), Test RSI (41 stocks)")).toBeInTheDocument();
-    expect(a.queryByText(/Stocks:/)).not.toBeInTheDocument();
-    expect(a.getByText(/No closed trades yet/)).toBeInTheDocument();
+    expect(a.getByText("RSI 14 < 30")).toBeInTheDocument();
+    expect(a.getByText("RSI 14 > 70")).toBeInTheDocument();
+    expect(a.getByText("10%")).toBeInTheDocument();
+    expect(a.getByText("TFSA · 24 stocks + scan")).toBeInTheDocument();
+    expect(a.getByText("Test RSI · 41 stocks")).toBeInTheDocument();
+    expect(a.getByText("Closed trades")).toBeInTheDocument();
+    expect(a.queryByText("Not assigned to an account")).not.toBeInTheDocument();
     const b = await card("Traded one");
-    expect(b.getByText("Accounts: none")).toBeInTheDocument();
-    expect(b.getByText(/3 closed/)).toBeInTheDocument();
-    expect(b.getByText(/67% won/)).toBeInTheDocument();
+    expect(b.getByText("Not assigned to an account")).toBeInTheDocument();
+    expect(b.getByText("67%")).toBeInTheDocument();
+    expect(b.getByText("3")).toBeInTheDocument();
+  });
+
+  it("shows Rules locked as a warn tag and counts kinds and usage", async () => {
+    setup();
+    const b = await card("Traded one");
+    expect(b.getByText("Rules locked")).toHaveClass("tag-warn");
+    expect(screen.getByRole("tab", { name: "Investing 2" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "In use1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Not assigned1" })).toBeInTheDocument();
+  });
+
+  it("the Not assigned filter shows only cards with no accounts", async () => {
+    setup();
+    await card("RSI swing");
+    await userEvent.click(screen.getByRole("button", { name: /Not assigned/ }));
+    expect(screen.queryByRole("article", { name: "RSI swing" })).not.toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Traded one" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /In use/ }));
+    expect(screen.getByRole("article", { name: "RSI swing" })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Traded one" })).not.toBeInTheDocument();
+  });
+
+  it("only Replay and the Active switch sit on the card; the rest is in the menu", async () => {
+    setup();
+    const a = await card("RSI swing");
+    expect(a.getByRole("switch", { name: "Pause RSI swing" })).toBeInTheDocument();
+    expect(a.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent))
+      .toEqual(["More for RSI swing", "Replay"]);
+    const menu = await openMenu("RSI swing");
+    expect(menu.getAllByRole("menuitem").map((m) => m.textContent))
+      .toEqual(["Edit rules", "Duplicate", "Test in a new account", "Archive", "Delete…"]);
+  });
+
+  it("shows the latest finished replay against buy-and-hold in the footer", async () => {
+    setup([seed, locked], [], noScore, [
+      replayRow({ id: 70, strategy_id: 1, return_pct: "5.00" }), replayRow({ id: 71, strategy_id: 1, return_pct: "12.20" }),
+      replayRow({ id: 72, strategy_id: 1, return_pct: "99.00", status: "RUNNING" }),
+    ]);
+    const b = await card("RSI swing");
+    expect(b.getByText("Replay 6 mo")).toBeInTheDocument();
+    expect(b.getByText("+12.2%")).toBeInTheDocument();
+    expect(b.getByText("+1.1%")).toBeInTheDocument();
   });
 
   it("creates a strategy from the builder", async () => {
@@ -114,8 +170,7 @@ describe("Strategies page", () => {
 
   it("a locked strategy's edit hides rule editing and sends only the name", async () => {
     const calls = setup();
-    await userEvent.click(within(await screen.findByRole("article", { name: "Traded one" }))
-      .getByRole("button", { name: "Edit" }));
+    await userEvent.click((await openMenu("Traded one")).getByRole("menuitem", { name: "Rename" }));
     const dlg = screen.getByRole("dialog", { name: "Edit strategy" });
     expect(within(dlg).getByText(/Rules locked/)).toBeInTheDocument();
     expect(within(dlg).queryByLabelText("Buy 1 operator")).not.toBeInTheDocument();
@@ -128,9 +183,9 @@ describe("Strategies page", () => {
   it("asks before deleting", async () => {
     const calls = setup();
     const a = await card("RSI swing");
-    await userEvent.click(a.getByRole("button", { name: "Delete" }));
+    await userEvent.click((await openMenu("RSI swing")).getByRole("menuitem", { name: "Delete…" }));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
-    await userEvent.click(a.getByRole("button", { name: "Delete RSI swing" }));
+    await userEvent.click(within(a.getByRole("group", { name: "Delete strategy" })).getByRole("button", { name: "Delete RSI swing" }));
     await screen.findAllByRole("article");
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/strategies/1"]);
   });
@@ -148,15 +203,16 @@ describe("Strategies page", () => {
 
   it("locked strategies offer Archive, not Delete", async () => {
     setup();
-    const b = await card("Traded one");
-    expect(b.getByRole("button", { name: "Archive" })).toBeInTheDocument();
-    expect(b.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    const menu = await openMenu("Traded one");
+    expect(menu.getByRole("menuitem", { name: "Archive" })).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: "Duplicate to change" })).toBeInTheDocument();
+    expect(menu.queryByRole("menuitem", { name: "Delete…" })).not.toBeInTheDocument();
+    expect(menu.queryByRole("menuitem", { name: "Edit rules" })).not.toBeInTheDocument();
   });
 
   it("Test this strategy posts name and starting cash", async () => {
     const calls = setup();
-    const a = await card("RSI swing");
-    await userEvent.click(a.getByRole("button", { name: "Test this strategy" }));
+    await userEvent.click((await openMenu("RSI swing")).getByRole("menuitem", { name: "Test in a new account" }));
     const dlg = screen.getByRole("dialog", { name: "Test this strategy" });
     const name = within(dlg).getByLabelText("Account name");
     expect(name).toHaveValue("RSI swing");
@@ -194,8 +250,7 @@ describe("Strategies page", () => {
   it("shows archived strategies with Restore", async () => {
     const calls = setup();
     await userEvent.click(await screen.findByRole("button", { name: "Archived" }));
-    const o = await card("Old one");
-    await userEvent.click(o.getByRole("button", { name: "Restore" }));
+    await userEvent.click((await openMenu("Old one")).getByRole("menuitem", { name: "Restore" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/3/restore"))).toBe(true));
   });
 
@@ -203,7 +258,7 @@ describe("Strategies page", () => {
     it("shows the empty state without tests", async () => {
       setup();
       expect(await screen.findByRole("heading", { name: "Compare" })).toBeInTheDocument();
-      expect(await screen.findByText("No strategy tests yet. Use Test this strategy on a strategy to start one."))
+      expect(await screen.findByText("No strategy tests yet. Use Test in a new account on a strategy to start one."))
         .toBeInTheDocument();
     });
 
@@ -233,10 +288,11 @@ describe("Strategies page", () => {
     it("has range tabs", async () => {
       setup([seed], [crow()]);
       await screen.findByRole("row", { name: /Trial/ });
-      const one = screen.getByRole("button", { name: "1M" });
+      const range = within(screen.getByRole("group", { name: "Compare range" }));
+      const one = range.getByRole("button", { name: "1M" });
       await userEvent.click(one);
       expect(one).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
+      expect(range.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
     });
   });
 
