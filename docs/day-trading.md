@@ -4,6 +4,9 @@ Day trading in invstr is paper trading on 1-minute prices. The live loop and rep
 engine, so a replay of a strategy behaves like the live account would have. The results are
 estimates: real fills depend on the order book, which minute bars do not show.
 
+Where to look: a day account's live page is its Home. Pick the account in the switcher (Day trading group)
+or open it from All accounts. Old `/day` and `/day/<id>` links redirect to the account's Home.
+
 - **Fills.** An order placed during minute N fills at the open of the next minute's bar, plus
   slippage (the account's slippage %, 0.05% by default) against you: higher for buys, lower for
   sells. A limit order fills only if the bar trades through its price.
@@ -49,4 +52,4 @@ estimates: real fills depend on the order book, which minute bars do not show.
   Limit: for past dates the Holding and Buy signal tags use today's holdings and strategy assignments, and
   history starts at the first stored scan.
 - **Yahoo stand-in.** Without IBKR intraday data, Yahoo prices are delayed and cover fewer days; the
-  Day page and replay notes say so.
+  day account's Home and the replay notes say so.
