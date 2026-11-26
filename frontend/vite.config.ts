@@ -9,6 +9,6 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/setupTests.ts"],
-    css: { include: [/styles\.css/] }, // so a test can read the stylesheet (?raw)
+    css: { include: [/(styles|theme)\.css/] }, // so a test can read the stylesheet (?raw)
   },
 });
