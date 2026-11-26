@@ -3,13 +3,13 @@ import type { HistoryRange } from "../../api";
 import { RANGES } from "../valueBits";
 
 export function Seg<T extends string>({ label, value, options, onChange, block }: {
-  label: string; value: T; options: { value: T; label: ReactNode; count?: number; disabled?: boolean }[];
+  label: string; value: T; options: { value: T; label: ReactNode; count?: number; disabled?: boolean; title?: string }[];
   onChange: (v: T) => void; block?: boolean;
 }) {
   return (
     <div className={block ? "seg seg-l seg-block" : "seg seg-l"} role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" aria-pressed={o.value === value} disabled={o.disabled} onClick={() => onChange(o.value)}>
+        <button key={o.value} type="button" aria-pressed={o.value === value} disabled={o.disabled} title={o.title} onClick={() => onChange(o.value)}>
           {o.label}{o.count !== undefined && <span className="n">{o.count}</span>}
         </button>
       ))}

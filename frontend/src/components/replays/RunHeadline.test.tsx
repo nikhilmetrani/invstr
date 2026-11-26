@@ -29,11 +29,24 @@ beforeEach(() => localStorage.clear());
 describe("RunHeadline", () => {
   it("shows dollars big and % with start → end under it", () => {
     render(<Harness replay={base} />);
-    expect(screen.getByText("+$1,138")).toHaveClass("big", "up");
+    expect(screen.getByText("+$1,138")).toHaveClass("stat-value", "up");
     expect(screen.getByText("+1.9% · $59,928 → $61,066 CAD")).toBeInTheDocument();
-    expect(screen.getByText("+$599")).toHaveClass("big", "up");
+    expect(screen.getByText("+$599")).toHaveClass("stat-value", "up");
     expect(screen.getByText("+1.0% · $59,928 → $60,527 CAD")).toBeInTheDocument();
-    expect(screen.getByText("Buy-and-hold")).toBeInTheDocument();
+    for (const l of ["Replay", "Buy-and-hold", "Largest drop", "Win rate"]) expect(screen.getByText(l)).toHaveClass("stat-label");
+  });
+
+  it("largest drop and win rate come from the replay", () => {
+    render(<Harness replay={{ ...base, largest_drop_pct: "-3.8", win_rate: "60", closed_trades: 5 } as ReplayRow} />);
+    expect(screen.getByText("-3.8%")).toBeInTheDocument();
+    expect(screen.getByText("60%")).toBeInTheDocument();
+    expect(screen.getByText("5 closed trades")).toBeInTheDocument();
+  });
+
+  it("buy-and-hold says n/a with the reason when there is none", () => {
+    render(<Harness replay={{ ...base, buy_and_hold: null } as ReplayRow} />);
+    expect(screen.getByText("n/a")).toBeInTheDocument();
+    expect(screen.getByText("No comparison for this run")).toBeInTheDocument();
   });
 
   it("a small loss rounds to $0 without a minus", () => {
@@ -44,7 +57,7 @@ describe("RunHeadline", () => {
   it("USD switch shows US$ figures", async () => {
     render(<Harness replay={base} />);
     await userEvent.click(screen.getByRole("button", { name: "USD" }));
-    expect(screen.getByText("-US$1,000")).toHaveClass("dn");
+    expect(screen.getByText("-US$1,000")).toHaveClass("stat-value", "down");
     expect(screen.getByText("-5.0% · US$20,000 → US$19,000")).toBeInTheDocument();
     expect(screen.getByText("Buy-and-hold · USD stocks")).toBeInTheDocument();
   });

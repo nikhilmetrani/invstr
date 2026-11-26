@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 
-export function Row({ title, meta, lines, num, sub, actions, lead, selected, id, onOpen, openLabel }: {
-  title: ReactNode; meta?: ReactNode[]; /** Extra meta lines under the first. */ lines?: ReactNode[]; num?: ReactNode; sub?: ReactNode; actions?: ReactNode; lead?: ReactNode;
+export function Row({ title, meta, lines, num, sub, actions, lead, mid, compact, selected, id, onOpen, openLabel }: {
+  title: ReactNode; meta?: ReactNode[]; /** Extra meta lines under the first. */ lines?: ReactNode[]; num?: ReactNode; sub?: ReactNode; actions?: ReactNode; lead?: ReactNode; /** Between the title and the number (a spark). */ mid?: ReactNode; compact?: boolean;
   selected?: boolean; id?: string; onOpen?: () => void; openLabel?: string;
 }) {
   const main = (
@@ -17,6 +17,7 @@ export function Row({ title, meta, lines, num, sub, actions, lead, selected, id,
         )}
         {lines?.map((l, i) => <span key={i} className="row-meta">{l}</span>)}
       </span>
+      {mid}
       {(num !== undefined || sub !== undefined) && (
         <span className="row-num">
           {num !== undefined && <b>{num}</b>}
@@ -26,7 +27,7 @@ export function Row({ title, meta, lines, num, sub, actions, lead, selected, id,
     </>
   );
   return (
-    <div id={id} className={["row", "row-l", lead && "has-lead", selected && "sel"].filter(Boolean).join(" ")}>
+    <div id={id} className={["row", "row-l", lead && "has-lead", compact && "compact", selected && "sel"].filter(Boolean).join(" ")}>
       {lead && <div className="row-lead">{lead}</div>}
       {onOpen
         ? <button type="button" className="row-main" aria-label={openLabel} onClick={onOpen}>{main}</button>

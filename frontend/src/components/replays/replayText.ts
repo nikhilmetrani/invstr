@@ -104,15 +104,14 @@ export function settingRows(r: ReplayRow, listNames?: Map<number, string>): [str
 }
 
 export type Side = "COMBINED" | "CAD" | "USD";
-export interface RunPrefs { panel: "open" | "closed"; side: Side; trades: boolean }
+export interface RunPrefs { side: Side; trades: boolean }
 const PREFS_KEY = "invstr.replayRun";
 
-/** The open replay's remembered panel, currency switch and trade markers; open and Combined when nothing is stored. */
+/** The open replay's remembered currency switch and trade markers; Combined and off when nothing is stored. */
 export function loadRunPrefs(): RunPrefs {
-  const prefs: RunPrefs = { panel: "open", side: "COMBINED", trades: false };
+  const prefs: RunPrefs = { side: "COMBINED", trades: false };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<RunPrefs>;
-    if (raw.panel === "closed") prefs.panel = "closed";
     if (raw.side === "CAD" || raw.side === "USD") prefs.side = raw.side;
     if (raw.trades === true) prefs.trades = true;
   } catch { /* storage blocked or not JSON: use the defaults */ }

@@ -24,7 +24,7 @@ function setup(rows: ReplayPosition[], r: ReplayRow = replay) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => { calls.push(url); return new Response(JSON.stringify(rows), { status: 200 }); }));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ReplayTradesSection replay={r} />
+      <ReplayTradesSection replay={r} settings={<p>Settings text</p>} />
     </QueryClientProvider>,
   );
   return calls;

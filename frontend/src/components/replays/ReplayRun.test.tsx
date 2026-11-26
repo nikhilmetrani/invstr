@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ReplayRun from "./ReplayRun";
@@ -66,12 +66,12 @@ describe("ReplayRun", () => {
     it("has no switch when nothing traded", async () => {
       setup([{ ...invest, trade_marks: [] }]);
       await screen.findByRole("button", { name: "C$ value" });
-      expect(screen.queryByRole("button", { name: "Trades" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Trade markers" })).toBeNull();
     });
 
     it("is off by default, then shows every mark on Combined", async () => {
       setup([marked]);
-      const sw = await screen.findByRole("button", { name: "Trades" });
+      const sw = await screen.findByRole("button", { name: "Trade markers" });
       expect(sw).toHaveAttribute("aria-pressed", "false");
       expect(marks()).toBe(0);
       await userEvent.click(sw);
@@ -82,7 +82,7 @@ describe("ReplayRun", () => {
 
     it("marks carry the trade details as titles", async () => {
       setup([marked]);
-      await userEvent.click(await screen.findByRole("button", { name: "Trades" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Trade markers" }));
       const titles = [...document.querySelectorAll("[data-mark] title")].map((x) => x.textContent);
       expect(titles).toContain("Sell TD 2 sh at $84.00 · +5.0%");
       expect(titles).toContain("Buy AAPL 1 sh at US$190.00");
@@ -90,7 +90,7 @@ describe("ReplayRun", () => {
 
     it("keeps only the side's currency and remembers the choice", async () => {
       setup([marked]);
-      await userEvent.click(await screen.findByRole("button", { name: "Trades" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Trade markers" }));
       await userEvent.click(screen.getByRole("button", { name: "USD" }));
       expect(marks()).toBe(1);
       expect(loadRunPrefs().trades).toBe(true);
@@ -99,17 +99,17 @@ describe("ReplayRun", () => {
     it("day replay: bars on Combined only", async () => {
       const day = { ...dayRun, sides: { CAD: side("CAD"), USD: side("USD") }, days: [{ date: "2026-06-02", trades: 2, pnl_cad: "1" }, { date: "2026-06-03", trades: 0, pnl_cad: "0" }] };
       setup([day]);
-      await userEvent.click(await screen.findByRole("button", { name: "Trades" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Trade markers" }));
       expect(document.querySelectorAll("[data-bar]").length).toBe(1);
       await userEvent.click(screen.getByRole("button", { name: "CAD" }));
       expect(document.querySelectorAll("[data-bar]").length).toBe(0);
-      expect(screen.getByRole("button", { name: "Trades" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Trade markers" })).toBeInTheDocument();
     });
 
     it("day replay without trading days has no switch", async () => {
       setup([{ ...dayRun, days: [] }]);
       await screen.findByRole("button", { name: "C$ value" });
-      expect(screen.queryByRole("button", { name: "Trades" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Trade markers" })).toBeNull();
     });
   });
 
@@ -118,9 +118,12 @@ describe("ReplayRun", () => {
     expect(await screen.findByText(/^\+12\.4% ·/)).toBeInTheDocument();
     expect(screen.getByText("+11.0%")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Replay and buy-and-hold" })).toBeInTheDocument();
+    expect(screen.getByText("Buy-and-hold", { selector: ".stat-label" })).toBeInTheDocument();
+    expect(screen.getByText("Largest drop", { selector: ".stat-label" })).toBeInTheDocument();
+    expect(screen.getByText("Win rate", { selector: ".stat-label" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("tab", { name: "Settings used" }));
     expect(screen.getByText("End value", { selector: "dt" })).toBeInTheDocument();
     expect(screen.getByText("Trades a month", { selector: "dt" })).toBeInTheDocument();
-        expect(screen.getByText("Buy-and-hold", { selector: ".small" })).toBeInTheDocument();
     expect(screen.getByText("The broader list is today's index members, so it still favours stocks that survived.")).toBeInTheDocument();
     expect(screen.getByText(/Dividends are left out of both sides/)).toBeInTheDocument();
   });
@@ -133,42 +136,57 @@ describe("ReplayRun", () => {
     expect(sw.compareDocumentPosition(screen.getByText(/^\+12\.4% ·/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("running replay: settings in the panel, no measures yet", async () => {
+  it("running replay: settings shown right away, no measures yet", async () => {
     setup([{ ...invest, status: "RUNNING", progress: 40, months_rows: [], sides: null }]);
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Measures" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Show returns in" })).not.toBeInTheDocument();
   });
 
-  it("Trades comes right after the graph, before the panel", async () => {
+  it("Settings used is a tab beside Summary, Table and Timeline; no folding panel", async () => {
+    setup([invest], (url) => {
+      if (url === "/api/replays/1/positions") {
+        return new Response(JSON.stringify([{
+          position_id: 1, symbol_id: 7, ticker: "AMD", currency: "USD", open: false, bought_at: "2026-11-03T14:41:00Z", bought_date: "2026-11-03",
+          sold_at: "2026-11-04T15:10:00Z", sold_date: "2026-11-04", group: "2026-11", held_days: 1, held_minutes: null, shares: "10",
+          buy_price: "152.1000", sell_price: "153.1000", cost_cad: "2100", result_cad: "13.50", result_pct: "0.6", exit: "SIGNAL",
+        }]), { status: 200 });
+      }
+    });
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["Summary", "Table", "Timeline", "Settings used"]);
+    expect(screen.queryByRole("heading", { name: "Measures" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Settings used" }));
+    for (const h of ["Measures", "Settings", "Rules"]) expect(screen.getByRole("heading", { name: h })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /measures and settings/i })).not.toBeInTheDocument();
+  });
+
+  it("a replay without trades still offers Settings used", async () => {
+    setup([invest]);
+    expect(await screen.findByText("No trades in this replay.")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Settings used" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Rules" })).toBeInTheDocument();
+  });
+
+  it("the unit and trade-marker controls sit above the graph, the Trades section below it", async () => {
     setup([invest]);
     const graph = await screen.findByRole("img", { name: "Replay and buy-and-hold" });
+    const mode = screen.getByRole("group", { name: "Graph shows" });
     const trades = await screen.findByRole("heading", { name: "Trades" });
-    const measures = screen.getByRole("heading", { name: "Measures" });
+    expect(mode.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(graph.compareDocumentPosition(trades) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(trades.compareDocumentPosition(measures) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole("table", { name: "Measures" })).not.toBeInTheDocument();
   });
 
-  it("folded panel stays folded after re-render", async () => {
+  it("the value axis uses compact labels while the readout keeps the full figure", async () => {
     setup([invest]);
-    await userEvent.click(await screen.findByRole("button", { name: "Hide measures and settings" }));
-    expect(screen.getByRole("button", { name: "Show measures and settings" })).toBeInTheDocument();
-    cleanup();
-    setup([invest]);
-    expect(await screen.findByRole("button", { name: "Show measures and settings" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Measures" })).not.toBeInTheDocument();
-  });
-
-  it("phone shows measures in a collapsed section after Trades", async () => {
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("700"), media: q, addEventListener() {}, removeEventListener() {} }));
-    setup([invest]);
-    const summary = await screen.findByText("Measures and settings", { selector: "summary" });
-    const details = summary.closest("details")!;
-    expect(details.open).toBe(false);
-    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
-    const trades = await screen.findByRole("heading", { name: "Trades" });
-    expect(trades.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(await screen.findByRole("button", { name: "C$ value" }));
+    const svg = screen.getByRole("img", { name: "Replay and buy-and-hold" });
+    expect(svg.textContent).toMatch(/C\$\d+k/);
+    expect(svg.textContent).not.toMatch(/C\$\d{2},\d{3}/);
+    svg.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(await screen.findByText(/C\$\d{2},\d{3}/, { selector: "[aria-live]" })).toBeInTheDocument();
   });
 
   it("C$ switch plots values", async () => {
@@ -255,9 +273,10 @@ describe("ReplayRun", () => {
         }]), { status: 200 });
       }
     });
-    expect(await screen.findByText("Trades a day", { selector: "dt" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Trades" })).toBeInTheDocument();
     expect(await screen.findByText("29 min")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Settings used" }));
+    expect(screen.getByText("Trades a day", { selector: "dt" })).toBeInTheDocument();
   });
 
   it("day run shows the rules of an active strategy and the starting cash", async () => {
@@ -270,9 +289,9 @@ describe("ReplayRun", () => {
     setup([dayRun], (url) => {
       if (url === "/api/strategies?archived=false&kind=DAY") return new Response(JSON.stringify([row]), { status: 200 });
     });
-    const panel = await screen.findByRole("complementary", { name: "Measures and settings" });
-    expect(await within(panel).findByText(/Close > VWAP/)).toBeInTheDocument();
-    expect(within(panel).getByText("$25,000 CAD")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("tab", { name: "Settings used" }));
+    expect(await screen.findByText(/Close > VWAP/)).toBeInTheDocument();
+    expect(screen.getByText("$25,000 CAD")).toBeInTheDocument();
   });
 
   it("failed run shows the error", async () => {

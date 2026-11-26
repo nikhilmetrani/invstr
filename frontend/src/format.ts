@@ -28,15 +28,21 @@ export function cadWhole(n: number): string {
   return `${n < 0 ? "-" : ""}C$${whole.format(Math.abs(n))}`;
 }
 
-/** Compact CAD for chart axes: 66534 -> "C$67k", 1234000 -> "C$1.2M", 950 -> "C$950". One decimal only below 10 of the unit. */
-export function cadCompact(n: number): string {
+/** Compact money for chart axes with a prefix: 66534 -> "C$67k", 1234000 -> "C$1.2M", 950 -> "C$950". One decimal only below 10 of the unit. */
+function compact(n: number, prefix: string): string {
   const sign = n < 0 ? "-" : "";
   const a = Math.abs(n);
-  const unit = (v: number, u: string) => `${sign}C$${v < 10 ? String(Number(v.toFixed(1))) : Math.round(v)}${u}`;
+  const unit = (v: number, u: string) => `${sign}${prefix}${v < 10 ? String(Number(v.toFixed(1))) : Math.round(v)}${u}`;
   if (a >= 1e6 || Math.round(a / 1e3) >= 1000) return unit(a / 1e6, "M");
   if (a >= 1e3) return unit(a / 1e3, "k");
-  return `${sign}C$${Math.round(a)}`;
+  return `${sign}${prefix}${Math.round(a)}`;
 }
+
+/** Compact CAD for chart axes: 66534 -> "C$67k". */
+export const cadCompact = (n: number): string => compact(n, "C$");
+
+/** Compact USD for chart axes: 12400 -> "US$12k". */
+export const usdCompact = (n: number): string => compact(n, "US$");
 
 /** Share price with cents: "118.4" -> "$118.40". */
 export function price(value: string, ccy?: Ccy): string {

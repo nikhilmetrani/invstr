@@ -88,7 +88,7 @@ describe("Replays page", () => {
 
   it("empty state", async () => {
     setup([]);
-    expect(await screen.findByText("No replays yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No replays yet")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "+ New replay" }).length).toBeGreaterThan(0);
   });
 
@@ -151,7 +151,7 @@ describe("Replays page", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "+ New replay" })[0]);
     await screen.findByRole("heading", { name: "New replay" });
     const list = screen.getByRole("list", { name: "Replays" });
-    expect(list.querySelector(".rp-row.on")).toBeNull();
+    expect(list.querySelector(".row.sel")).toBeNull();
   });
 
   it("Cancel drops ?new", async () => {

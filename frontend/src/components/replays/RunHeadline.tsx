@@ -1,7 +1,8 @@
 import type { Ccy } from "../../format";
 import { gainIn, pctPoints, wholeIn } from "../../format";
 import type { ReplayRow, ReplaySide } from "../../api";
-import { BUSY, dash, tone, type Side } from "./replayText";
+import { Seg, Stat, StatStrip } from "../ui";
+import { BUSY, dash, whole, type Side } from "./replayText";
 
 const LABELS: [Side, string][] = [["COMBINED", "Combined C$"], ["CAD", "CAD"], ["USD", "USD"]];
 
@@ -10,16 +11,6 @@ export const sideUsable = (r: ReplayRow, side: Side) => side === "COMBINED" || B
 
 /** "$61,066 CAD" or "US$61,066": the end value, naming C$ since a bare "$" could be either. */
 const endText = (v: string, ccy: Ccy) => (ccy === "CAD" ? `${wholeIn(v, ccy)} CAD` : wholeIn(v, ccy));
-
-function Big({ label, value, toneOf, under }: { label: string; value: string; toneOf: string | null | undefined; under: string }) {
-  return (
-    <div>
-      <div className={`big ${tone(toneOf ?? null)}`}>{value}</div>
-      <div className="small">{under}</div>
-      <div className="small muted">{label}</div>
-    </div>
-  );
-}
 
 /** Money that moved into or out of a side after the first day, when there was any. */
 const moved = (v: string | undefined) => (v != null && Number(v) > 0 ? v : null);
@@ -39,19 +30,17 @@ function sideUnder(s: ReplaySide, ccy: Ccy): string {
 export function SideSwitch({ replay: r, side, onSide }: { replay: ReplayRow; side: Side; onSide(s: Side): void }) {
   if (BUSY.has(r.status)) return null;
   return (
-    <div className="seg inline" role="group" aria-label="Show returns in">
-      {LABELS.map(([v, text]) => {
-        const ok = sideUsable(r, v);
-        return (
-          <button key={v} type="button" aria-pressed={side === v} className={side === v ? "on" : undefined}
-            disabled={!ok} title={ok ? undefined : "Not used in this replay"} onClick={() => onSide(v)}>{text}</button>
-        );
-      })}
-    </div>
+    <Seg label="Show returns in" value={side} onChange={onSide}
+      options={LABELS.map(([value, label]) => {
+        const ok = sideUsable(r, value);
+        return { value, label, disabled: !ok, title: ok ? undefined : "Not used in this replay" };
+      })} />
   );
 }
 
-/** The replay's gain in dollars, big, with its % and start to end value under it, for the chosen currency. */
+const statTone = (v: string | null | undefined): "up" | "down" | undefined => (v == null ? undefined : Number(v) < 0 ? "down" : "up");
+
+/** The replay's numbers as a strip: gain in dollars with its % and start to end value, buy-and-hold, largest drop, win rate. */
 export default function RunHeadline({ replay: r, side }: { replay: ReplayRow; side: Side }) {
   const invest = r.kind === "INVESTING";
   const bh = r.buy_and_hold;
@@ -66,16 +55,24 @@ export default function RunHeadline({ replay: r, side }: { replay: ReplayRow; si
     };
   const sideBh = s?.buy_and_hold ?? null;
   const bhLabel = side === "COMBINED" ? "Buy-and-hold" : `Buy-and-hold · ${side} stocks`;
+  const noBh = <Stat label={bhLabel} value={<span className="faint">n/a</span>} sub="No comparison for this run" />;
+  let bhStat: React.ReactNode = null;
+  if (invest && side === "COMBINED") {
+    bhStat = bh?.gain_cad != null
+      ? <Stat label={bhLabel} value={gainIn(bh.gain_cad, "CAD")} tone={statTone(bh.gain_cad)}
+          sub={`${dash(bh.return_pct, pctPoints)} · ${startCad} → ${bh.end_value_cad == null ? "—" : endText(bh.end_value_cad, "CAD")}`} />
+      : bh?.return_pct != null ? <Stat label={bhLabel} value={pctPoints(bh.return_pct)} tone={statTone(bh.return_pct)} sub="No dollar figure for this run" /> : noBh;
+  } else if (invest && s) {
+    bhStat = sideBh
+      ? <Stat label={bhLabel} value={gainIn(sideBh.gain, ccy)} tone={statTone(sideBh.gain)} sub={dash(sideBh.pct, pctPoints)} />
+      : noBh;
+  }
   return (
-    <div style={{ display: "flex", gap: 32, flexWrap: "wrap", margin: "8px 0" }}>
-      <Big label="Replay" value={run.big} toneOf={run.tone} under={run.under} />
-      {invest && side === "COMBINED" && (bh?.gain_cad != null
-        ? <Big label={bhLabel} value={gainIn(bh.gain_cad, "CAD")} toneOf={bh.gain_cad}
-            under={`${dash(bh.return_pct, pctPoints)} · ${startCad} → ${bh.end_value_cad == null ? "—" : endText(bh.end_value_cad, "CAD")}`} />
-        : <div><div className="big">{dash(bh?.return_pct, pctPoints)}</div><div className="small muted">{bhLabel}</div></div>)}
-      {invest && s && (sideBh
-        ? <Big label={bhLabel} value={gainIn(sideBh.gain, ccy)} toneOf={sideBh.gain} under={dash(sideBh.pct, pctPoints)} />
-        : <div><div className="big">—</div><div className="small muted">{bhLabel}</div></div>)}
-    </div>
+    <StatStrip>
+      <Stat label="Replay" value={run.big} tone={statTone(run.tone)} sub={run.under} />
+      {bhStat}
+      <Stat label="Largest drop" value={dash(r.largest_drop_pct, pctPoints)} />
+      <Stat label="Win rate" value={dash(r.win_rate, whole)} sub={`${r.closed_trades} closed ${r.closed_trades === 1 ? "trade" : "trades"}`} />
+    </StatStrip>
   );
 }

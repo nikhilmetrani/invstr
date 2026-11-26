@@ -1,25 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, deleteReplay, getReplay, type ReplayPoint, type ReplayRow } from "../../api";
-import { cadWhole, day, pctPoints, wholeIn } from "../../format";
-import Icon from "../Icon";
+import { cadCompact, cadWhole, day, pctPoints, usdCompact, wholeIn } from "../../format";
+import { Button, Seg } from "../ui";
 import LineChart, { type ChartLine } from "../LineChart";
 import LiveRun from "./LiveRun";
 import ReplayTradesSection from "./trades/ReplayTradesSection";
-import RunSidePanel, { RunLists, usePhone, useRulesText } from "./RunSidePanel";
+import { RunLists, useRulesText } from "./RunSidePanel";
 import RunHeadline, { SideSwitch, sideUsable } from "./RunHeadline";
 import { BUSY, loadRunPrefs, saveRunPrefs, type Side, STATUS_TEXT, stocksText, tradesText, tradeText, useListNames } from "./replayText";
 
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
-
-function Mode({ mode, onMode, valueLabel }: { mode: "pct" | "cad"; onMode(m: "pct" | "cad"): void; valueLabel: string }) {
-  return (
-    <div className="seg inline" role="group" aria-label="Graph shows">
-      <button type="button" aria-pressed={mode === "pct"} className={mode === "pct" ? "on" : undefined} onClick={() => onMode("pct")}>% return</button>
-      <button type="button" aria-pressed={mode === "cad"} className={mode === "cad" ? "on" : undefined} onClick={() => onMode("cad")}>{valueLabel}</button>
-    </div>
-  );
-}
 
 function Graph({ r, side, trades, onTrades }: { r: ReplayRow; side: Side; trades: boolean; onTrades(on: boolean): void }) {
   const [mode, setMode] = useState<"pct" | "cad">("pct");
@@ -35,7 +26,7 @@ function Graph({ r, side, trades, onTrades }: { r: ReplayRow; side: Side; trades
     lines.push({ id: "run", label: "Replay", color: "var(--series-1)", points: pts });
     if (invest && mode === "pct" && s.buy_and_hold) {
       const bhPts = s.buy_and_hold.series.flatMap((p) => (p.pct == null ? [] : [{ x: x(p.date), y: Number(p.pct) }]));
-      lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: bhPts });
+      lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--ink-3)", dashed: true, points: bhPts });
     }
   } else {
     const pts = (series: ReplayPoint[] | undefined) => (series ?? []).flatMap((p) => {
@@ -44,7 +35,7 @@ function Graph({ r, side, trades, onTrades }: { r: ReplayRow; side: Side; trades
     });
     lines.push({ id: "run", label: "Replay", color: "var(--series-1)", points: pts(r.series) });
     if (invest && r.buy_and_hold?.series) {
-      lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: pts(r.buy_and_hold.series) });
+      lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--ink-3)", dashed: true, points: pts(r.buy_and_hold.series) });
     }
   }
   const tradeMarks = invest ? r.trade_marks ?? [] : [];
@@ -55,17 +46,18 @@ function Graph({ r, side, trades, onTrades }: { r: ReplayRow; side: Side; trades
       .map((m) => ({ x: x(m.date), kind: m.side === "BUY" ? "up" as const : "down" as const, label: tradeText(m) }))
     : undefined;
   const bars = !invest && trades && side === "COMBINED" ? tradeDays.map((d) => ({ x: x(d.date), n: d.trades, label: tradesText(d.trades) })) : undefined;
-  const valueFormat = usd ? (v: number) => wholeIn(String(v), "USD") : cadWhole;
+  const axisFormat = usd ? usdCompact : cadCompact;
+  const readFormat = usd ? (v: number) => wholeIn(String(v), "USD") : cadWhole;
   return (
     <>
-      <Mode mode={mode} onMode={setMode} valueLabel={usd ? "US$ value" : "C$ value"} />
-      {hasTrades && (
-        <div className="seg inline" role="group" aria-label="Trade markers" style={{ marginLeft: 8 }}>
-          <button type="button" aria-pressed={trades} className={trades ? "on" : undefined} onClick={() => onTrades(!trades)}>Trades</button>
-        </div>
-      )}
+      <div className="run-ctl">
+        <Seg label="Graph shows" value={mode} onChange={setMode}
+          options={[{ value: "pct", label: "% return" }, { value: "cad", label: usd ? "US$ value" : "C$ value" }]} />
+        {hasTrades && <Button size="sm" aria-pressed={trades} onClick={() => onTrades(!trades)}>Trade markers</Button>}
+      </div>
       <LineChart lines={lines} marks={marks} bars={bars} xKind="date" zeroLine={mode === "pct"}
-        yFormat={mode === "pct" ? (v) => pctPoints(String(v)) : valueFormat}
+        yFormat={mode === "pct" ? (v) => pctPoints(String(v)) : axisFormat}
+        readoutFormat={mode === "pct" ? undefined : readFormat}
         label={invest ? "Replay and buy-and-hold" : "Replay"} />
     </>
   );
@@ -82,9 +74,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [prefs, setPrefs] = useState(loadRunPrefs);
-  const phone = usePhone();
   const listNames = useListNames();
-  const togglePanel = () => { const p = { ...prefs, panel: prefs.panel === "open" ? "closed" as const : "open" as const }; setPrefs(p); saveRunPrefs(p); };
   const chooseTrades = (on: boolean) => { const p = { ...prefs, trades: on }; setPrefs(p); saveRunPrefs(p); };
   const chooseSide = (s: Side) => { const p = { ...prefs, side: s }; setPrefs(p); saveRunPrefs(p); };
   const q = useQuery({
@@ -114,7 +104,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
   const hasResult = r.status === "DONE" || (r.status === "STOPPED" && (invest ? (r.months_rows ?? []).length > 0 : r.days.length > 0));
   const side = sideUsable(r, prefs.side) ? prefs.side : "COMBINED";
   return (
-    <section aria-label={`Replay ${r.start} to ${r.end}`}>
+    <section className="run" aria-label={`Replay ${r.start} to ${r.end}`}>
       <div className="run-head">
         <div>
           <h2>{r.strategy ?? "Deleted strategy"}</h2>
@@ -126,14 +116,8 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       {r.status === "FAILED" && <p className="error" role="alert">{r.message || "The replay failed."}</p>}
       {r.status === "STOPPED" && <p className="note">{r.message}</p>}
       {hasResult && <RunHeadline replay={r} side={side} />}
-      <div className={`run-grid${!phone && prefs.panel === "closed" ? " folded" : ""}`}>
-        <div className="run-main">
-          {hasResult && <Graph key={r.id} r={r} side={side} trades={prefs.trades} onTrades={chooseTrades} />}
-          {hasResult && <ReplayTradesSection replay={r} />}
-          {phone && <details className="run-details"><summary>Measures and settings</summary><RunLists replay={r} hasResult={hasResult} /></details>}
-        </div>
-        {!phone && <RunSidePanel replay={r} hasResult={hasResult} open={prefs.panel === "open"} onToggle={togglePanel} />}
-      </div>
+      {hasResult && <Graph key={r.id} r={r} side={side} trades={prefs.trades} onTrades={chooseTrades} />}
+      <ReplayTradesSection replay={r} settings={<RunLists replay={r} hasResult={hasResult} />} />
       {r.source_note && <p className="note">{r.source_note}</p>}
       {invest && r.broader && <p className="note">The broader list is today's index members, so it still favours stocks that survived.</p>}
       {hasResult && <p className="note">Estimate.{invest && " Dividends are left out of both sides."}</p>}
@@ -141,20 +125,20 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
       {r.rules_changed && <p className="note">The strategy's rules changed since this run; Run again uses the current rules.</p>}
       {del.isError && <p className="error" role="alert">{del.error.message}</p>}
       {!busy && (
-        <p style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="run-actions">
           {asking ? (
             <span className="inline-confirm" role="group" aria-label="Delete replay">
               <span className="small">Delete this replay? Its results and trades are removed for good.</span>
-              <button type="button" className="danger" disabled={del.isPending} onClick={() => del.mutate()}><Icon name="trash" />Delete replay</button>
-              <button type="button" className="link" onClick={() => setAsking(false)}><Icon name="x" />Cancel</button>
+              <Button kind="danger" size="sm" icon="trash" disabled={del.isPending} onClick={() => del.mutate()}>Delete replay</Button>
+              <Button kind="quiet" size="sm" icon="x" onClick={() => setAsking(false)}>Cancel</Button>
             </span>
           ) : (
             <>
-              <button type="button" className="primary" disabled={r.strategy === null} onClick={() => onRunAgain(r)}><Icon name="play" />Run again</button>
-              <button type="button" className="danger-link" onClick={() => setAsking(true)}><Icon name="trash" />Delete…</button>
+              <Button kind="primary" size="sm" icon="play" disabled={r.strategy === null} onClick={() => onRunAgain(r)}>Run again</Button>
+              <Button kind="quiet" size="sm" icon="trash" onClick={() => setAsking(true)}>Delete…</Button>
             </>
           )}
-        </p>
+        </div>
       )}
     </section>
   );

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { getReplay, type ReplayRow } from "../../api";
-import { cadWhole, pctPoints } from "../../format";
+import { cadCompact, cadWhole, pctPoints } from "../../format";
 import LineChart from "../LineChart";
+import { Seg } from "../ui";
 import { Rules } from "./ReplayRun";
 import { differences, samePeriod, sharedBuyAndHold, toLines } from "./compare";
 import { BUSY, dash, measureRows, settingRows, tone, useListNames } from "./replayText";
@@ -13,14 +14,7 @@ type Axis = "date" | "start";
 function Switch<T extends string>({ label, value, options, onChange, disabled }: {
   label: string; value: T; options: [T, string][]; onChange(v: T): void; disabled?: T;
 }) {
-  return (
-    <div className="seg inline" role="group" aria-label={label}>
-      {options.map(([v, text]) => (
-        <button key={v} type="button" aria-pressed={value === v} className={value === v ? "on" : undefined}
-          disabled={disabled === v} onClick={() => onChange(v)}>{text}</button>
-      ))}
-    </div>
-  );
+  return <Seg label={label} value={value} onChange={onChange} options={options.map(([v, text]) => ({ value: v, label: text, disabled: disabled === v }))} />;
 }
 
 const name = (r: ReplayRow) => r.strategy ?? "Deleted strategy";
@@ -141,7 +135,8 @@ export default function ReplayCompare({ ids, onClear }: Props) {
             </div>
             {cashDiffers && <p className="small muted">Starting cash differs, so values are shown as % return.</p>}
             <LineChart lines={toLines(runs, axis, measure)} xKind={axis === "date" ? "date" : "index"} zeroLine={measure === "pct"}
-              yFormat={measure === "pct" ? (v) => pctPoints(String(v)) : cadWhole} label="Replays compared" legend />
+              yFormat={measure === "pct" ? (v) => pctPoints(String(v)) : cadCompact}
+              readoutFormat={measure === "pct" ? undefined : cadWhole} label="Replays compared" legend />
             <h3>Measures</h3>
             <Measures runs={runs} />
             <h3>Settings</h3>

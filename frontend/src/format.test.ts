@@ -1,4 +1,4 @@
-import { money, pct, pctPoints, day, dateTime, ago, qty, isQty, noticeWhen, signedPrice, cadCompact } from "./format";
+import { money, pct, pctPoints, day, dateTime, ago, qty, isQty, noticeWhen, signedPrice, cadCompact, usdCompact } from "./format";
 
 test("money formats CAD", () => {
   expect(money("10110.4", "CAD")).toBe("$10,110 CAD");
@@ -73,5 +73,13 @@ describe("cadCompact", () => {
     expect(cadCompact(-3000)).toBe("-C$3k");
     expect(cadCompact(950)).toBe("C$950");
     expect(cadCompact(3500)).toBe("C$3.5k");
+  });
+});
+
+describe("usdCompact", () => {
+  it("compacts like cadCompact with a US$ prefix", () => {
+    expect(usdCompact(12400)).toBe("US$12k");
+    expect(usdCompact(-950)).toBe("-US$950");
+    expect(usdCompact(1234000)).toBe("US$1.2M");
   });
 });

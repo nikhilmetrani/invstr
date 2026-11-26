@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getReplay, getReplays, stopReplay } from "../api";
 import PageHeader from "../components/PageHeader";
+import { Button, Empty, Seg, SectionHead } from "../components/ui";
 import ReplayForm from "../components/replays/ReplayForm";
 import ReplayRun from "../components/replays/ReplayRun";
 import ReplayList, { sortRows } from "../components/replays/ReplayList";
@@ -11,8 +12,8 @@ import { tick as tickRow } from "../components/replays/compare";
 import { BUSY } from "../components/replays/replayText";
 
 type Tab = "ALL" | "INVESTING" | "DAY";
-const TABS: { key: Tab; label: string }[] = [
-  { key: "ALL", label: "All" }, { key: "INVESTING", label: "Investing" }, { key: "DAY", label: "Day trading" },
+const KINDS: { value: Tab; label: string }[] = [
+  { value: "ALL", label: "All" }, { value: "INVESTING", label: "Investing" }, { value: "DAY", label: "Day trading" },
 ];
 const onPhone = () => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 699.98px)").matches;
 
@@ -74,26 +75,22 @@ export default function Replays() {
   return (
     <>
       <PageHeader title="Replays" sub="Run a strategy over past prices and see how it would have done against buy-and-hold. Results are estimates.">
-        <button type="button" className="primary" onClick={newReplay}>+ New replay</button>
+        <Button kind="primary" onClick={newReplay}>+ New replay</Button>
       </PageHeader>
       {list.isPending ? <p className="muted">Loading…</p>
         : list.isError ? <p className="error" role="alert">Could not load replays: {list.error.message}</p>
         : rows.length === 0 && !isNew ? (
-          <div className="rp-empty">
-            <p className="muted">No replays yet.</p>
-            <button type="button" className="primary" onClick={newReplay}>+ New replay</button>
-          </div>
+          <Empty title="No replays yet" action={<Button kind="primary" onClick={newReplay}>+ New replay</Button>}>
+            Run a strategy over past prices to see how it would have done.
+          </Empty>
         ) : (
           <>
-            <div className="tabs" role="group" aria-label="Kind of replay">
-              {TABS.map((t) => (
-                <button key={t.key} type="button" aria-pressed={tab === t.key} className={tab === t.key ? "on" : undefined}
-                  onClick={() => changeTab(t.key)}>{t.label}</button>
-              ))}
-            </div>
             <div className={`rp-cols${hasPane ? " has-pane" : ""}`}>
               <div className="rp-list">
-                <p className="small muted rp-count">{shown.length} {shown.length === 1 ? "replay" : "replays"} · tick two or more to compare</p>
+                <SectionHead title="Replays" count={shown.length}>
+                  <Seg label="Kind of replay" value={tab} options={KINDS} onChange={changeTab} />
+                </SectionHead>
+                <p className="row-meta rp-count">Tick two or more to compare.</p>
                 {note && <p className="small warn" role="status">{note}</p>}
                 <ReplayList rows={shown} openId={isNew ? null : openId} ticked={ticked} onOpen={open} onTick={tick}
                   onStop={(id) => stop.mutate(id)} stopping={stop.isPending} />
