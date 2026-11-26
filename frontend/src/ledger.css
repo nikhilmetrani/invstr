@@ -251,7 +251,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .wl-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s6); align-items: start; }
 .wl-toolbar { margin-bottom: var(--s3); }
 .wl-combo { position: relative; width: 280px; max-width: 100%; }
-.wl-combo input { width: 100%; box-sizing: border-box; }
+.wl-combo input[role="combobox"] { width: 100%; box-sizing: border-box; }
 .wl-pop { position: absolute; z-index: 30; left: 0; min-width: max(100%, 320px); box-sizing: border-box; top: calc(100% + 4px); max-height: 320px; overflow-y: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); box-shadow: var(--shadow-pop); padding: 6px; }
 .wl-none { margin: var(--s2) var(--s3); color: var(--ink-3); font-size: var(--t-small); }
 .wl-pop .error { margin: var(--s2) var(--s3); }
