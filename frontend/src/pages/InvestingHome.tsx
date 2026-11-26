@@ -18,12 +18,9 @@ import PageHeader from "../components/PageHeader";
 import PlanCard, { type PlanBuy } from "../components/PlanCard";
 import PlanEditor from "../components/PlanEditor";
 import ScanStrip from "../components/ScanStrip";
+import { Change, RANGES } from "../components/valueBits";
 import { price, qty } from "../format";
 
-const RANGES: { value: HistoryRange; label: string }[] = [
-  { value: "1W", label: "1W" }, { value: "1M", label: "1M" }, { value: "3M", label: "3M" },
-  { value: "1Y", label: "1Y" }, { value: "ALL", label: "All" },
-];
 const usd = (v: string) => `US${price(v)}`;
 
 interface Ticket { symbol: TicketSymbol; side?: OrderSide; signalId?: number | null; positionId?: number | null; key: string;
@@ -32,11 +29,6 @@ interface Ticket { symbol: TicketSymbol; side?: OrderSide; signalId?: number | n
 function shortDate(iso: string) {
   const d = new Date(`${iso}T00:00:00Z`);
   return `${d.getUTCDate()} ${d.toLocaleString("en-US", { month: "short", timeZone: "UTC" })}`;
-}
-
-function Change({ cad, suffix }: { cad: string; suffix?: string }) {
-  const n = Number(cad);
-  return <span className={n < 0 ? "dn" : "up"}>{n < 0 ? "▼" : "▲"} {price(String(Math.abs(n)))}{suffix}</span>;
 }
 
 function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boolean; onCancel: (o: OrderView) => void }) {

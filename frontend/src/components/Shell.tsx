@@ -4,11 +4,9 @@ import { Link, NavLink, useMatch, useNavigate } from "react-router-dom";
 import { getAccounts, type AccountSummary } from "../api";
 import { marketOpen } from "../market";
 import { setLastAccount } from "../account";
-import { price } from "../format";
+import { price, signedPrice } from "../format";
 import { NoticeBell, NoticesProvider } from "./Notifications";
 import { StatusBlock, StatusPill } from "./Status";
-
-const signed = (v: string) => (Number(v) < 0 ? price(v) : `+${price(v)}`);
 
 function AccountRow({ a, on, live, onChoose }: { a: AccountSummary; on: boolean; live: boolean; onChoose: (id: number) => void }) {
   const chg = a.today_change_cad;
@@ -21,7 +19,7 @@ function AccountRow({ a, on, live, onChoose }: { a: AccountSummary; on: boolean;
       </span>
       <span className="sw-nums">
         <span className="muted">{price(a.total_cad)}</span>
-        {chg !== undefined && <span className={Number(chg) < 0 ? "dn" : "up"}>{signed(chg)}</span>}
+        {chg !== undefined && <span className={Number(chg) < 0 ? "dn" : Number(chg) > 0 ? "up" : undefined}>{signedPrice(chg)}</span>}
       </span>
     </button>
   );

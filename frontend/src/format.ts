@@ -34,6 +34,13 @@ export function price(value: string, ccy?: Ccy): string {
   return `${sign}$${cents.format(n)}${ccy ? ` ${ccy}` : ""}`;
 }
 
+/** Signed amount with cents: "12" -> "+$12.00", "-3.5" -> "-$3.50"; zero is neutral: "$0.00". */
+export function signedPrice(value: string, ccy?: Ccy): string {
+  const n = Number(value);
+  if (n === 0) return price("0", ccy);
+  return `${n > 0 ? "+" : ""}${price(value, ccy)}`;
+}
+
 /** Share price in its own currency: "118.4" -> "$118.40" (CAD) or "US$118.40" (USD). */
 export function priceIn(value: string, ccy: Ccy): string {
   const [sign, n] = split(value);

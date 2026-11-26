@@ -1,0 +1,147 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import AllAccounts from "./AllAccounts";
+import Spark from "../components/Spark";
+import type { Overview, OverviewAccount } from "../api";
+
+vi.mock("../components/ValueChart", () => ({ default: ({ points }: { points: unknown[] }) => <div data-testid="chart">{points.length}</div> }));
+
+const base = { platform: "", change_pct: "1.00", spark: ["100", "110"], plan_items: 0, investing: null, day: null };
+const acct = (o: Partial<OverviewAccount> & { id: number; name: string }): OverviewAccount =>
+  ({ ...base, kind: "INVESTING", total_cad: "1000.00", today_change_cad: "0.00", since_start_cad: "0.00", ...o });
+
+const accounts: OverviewAccount[] = [
+  acct({ id: 1, name: "TFSA", total_cad: "30000.00", today_change_cad: "10.00", since_start_cad: "500.00",
+    investing: { holdings: 3, orders: 1, auto_trade: true } }),
+  acct({ id: 2, name: "RRSP", total_cad: "20000.00", today_change_cad: "90.00", since_start_cad: "-50.00", plan_items: 2,
+    investing: { holdings: 1, orders: 0, auto_trade: false } }),
+  acct({ id: 7, name: "Day A", kind: "DAY", total_cad: "25000.00", today_change_cad: "-20.00", since_start_cad: "100.00",
+    day: { open: 0, open_limit: 5, trades: 1, trades_limit: 10, loss_used: "0.00", loss_limit: "500.00", loss_hit: false } }),
+  acct({ id: 8, name: "Day B", kind: "DAY", total_cad: "5000.00", today_change_cad: "-5.00", since_start_cad: "-10.00",
+    day: { open: 2, open_limit: 5, trades: 4, trades_limit: 10, loss_used: "500.00", loss_limit: "500.00", loss_hit: true } }),
+];
+const holding = (i: number) => ({ symbol_id: i, ticker: `T${i}`, currency: "CAD" as const, shares: "10", value_cad: String(1000 - i),
+  pct_of_total: "1.0", day_change_pct: "0.50", accounts: [{ id: 1, name: "TFSA" }] });
+const overview: Overview = {
+  total: { total_cad: "80000.00", today_change_cad: "75.00", since_start_cad: "540.00", change_pct: "0.68" },
+  groups: {
+    INVESTING: { total_cad: "50000.00", today_change_cad: "100.00", since_start_cad: "450.00", count: 2 },
+    DAY: { total_cad: "30000.00", today_change_cad: "-25.00", since_start_cad: "90.00", count: 2 },
+  },
+  accounts, holdings: Array.from({ length: 8 }, (_, i) => holding(i + 1)),
+};
+const notice = { key: "k1", tone: "warn", title: "Prices missing", detail: "AAPL has no price", tickers: [], actions: [] };
+
+function setup() {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    urls.push(url);
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (url === "/api/overview") return ok(overview);
+    if (url.startsWith("/api/overview/history")) return ok([{ date: "2026-11-01", total_cad: "1" }, { date: "2026-11-02", total_cad: "2" }]);
+    if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [notice], dismissed: [] });
+    return new Response("{}", { status: 404 });
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><AllAccounts /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return urls;
+}
+
+const rowNames = () => screen.getAllByRole("row").map((r) => r.querySelector("th")?.textContent ?? "");
+
+beforeEach(() => { try { localStorage.clear(); } catch { /* none */ } });
+
+it("shows the combined total, today's change and the chart", async () => {
+  setup();
+  expect(await screen.findByText("$80,000.00")).toBeInTheDocument();
+  expect(screen.getByText(/\$75\.00/)).toBeInTheDocument();
+  expect(await screen.findByTestId("chart")).toHaveTextContent("2");
+});
+
+it("groups accounts with subtotals and collapses a group", async () => {
+  const user = userEvent.setup();
+  setup();
+  const toggle = await screen.findByRole("button", { name: /^Investing, 2 accounts/ });
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("$50,000.00")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "TFSA" })).toBeInTheDocument();
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("link", { name: "TFSA" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Day A" })).toBeInTheDocument();
+});
+
+it("sorts by today's change", async () => {
+  const user = userEvent.setup();
+  setup();
+  await screen.findByRole("link", { name: "TFSA" });
+  const names = () => screen.getAllByRole("link").map((l) => l.textContent).filter((t) => ["TFSA", "RRSP"].includes(t ?? ""));
+  expect(names()).toEqual(["TFSA", "RRSP"]);
+  const head = screen.getByRole("button", { name: /^Today/ });
+  await user.click(head);
+  expect(head.closest("th")).toHaveAttribute("aria-sort", "descending");
+  expect(names()).toEqual(["RRSP", "TFSA"]);
+  await user.click(head);
+  expect(names()).toEqual(["TFSA", "RRSP"]);
+});
+
+it("filters to day accounts and refetches the chart for DAY", async () => {
+  const user = userEvent.setup();
+  const urls = setup();
+  await screen.findByRole("link", { name: "TFSA" });
+  await user.click(screen.getByRole("button", { name: "Day" }));
+  expect(screen.queryByRole("link", { name: "TFSA" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Day A" })).toBeInTheDocument();
+  expect(screen.getAllByText("$30,000.00")).toHaveLength(2); // the headline and the group subtotal
+  await vi.waitFor(() => expect(urls.some((u) => u.endsWith("range=1M&kind=DAY"))).toBe(true));
+  expect(localStorage.getItem("all.kind")).toBe("DAY");
+});
+
+it("writes status text for each kind", async () => {
+  setup();
+  await screen.findByRole("link", { name: "TFSA" });
+  expect(screen.getByText("3 holdings · 1 order waiting · auto trading")).toBeInTheDocument();
+  expect(screen.getByText("1 holding")).toBeInTheDocument();
+  expect(screen.getByText("0/5 open · 1/10 trades")).toBeInTheDocument();
+  expect(screen.getByText("Loss limit hit")).toBeInTheDocument();
+});
+
+it("lists holdings across accounts, top 6 with Show all", async () => {
+  const user = userEvent.setup();
+  setup();
+  const sec = (await screen.findByRole("heading", { name: "Holdings across accounts" })).parentElement as HTMLElement;
+  expect(within(sec).getAllByRole("listitem")).toHaveLength(6);
+  await user.click(within(sec).getByRole("button", { name: "Show all 8" }));
+  expect(within(sec).getAllByRole("listitem")).toHaveLength(8);
+});
+
+it("lists needs-attention items from notifications, plan items and loss limits, each naming its account", async () => {
+  setup();
+  const sec = (await screen.findByRole("heading", { name: "Needs attention" })).parentElement as HTMLElement;
+  expect(await within(sec).findByText("Prices missing")).toBeInTheDocument();
+  expect(within(sec).getByText(/RRSP/)).toHaveTextContent("2 plan items");
+  expect(within(sec).getByText(/Day B/)).toHaveTextContent("Loss limit hit");
+});
+
+it("opens an account from its row", async () => {
+  setup();
+  expect(await screen.findByRole("link", { name: "RRSP" })).toHaveAttribute("href", "/a/2");
+  expect(rowNames().length).toBeGreaterThan(4);
+});
+
+describe("Spark", () => {
+  it("draws nothing for fewer than 2 values and colours by direction", () => {
+    const { container, rerender } = render(<Spark values={["1"]} />);
+    expect(container.querySelector("svg")).toBeNull();
+    rerender(<Spark values={["1", "2"]} />);
+    expect(container.querySelector("polyline")).toHaveAttribute("stroke", "var(--up)");
+    rerender(<Spark values={["2", "1"]} />);
+    expect(container.querySelector("polyline")).toHaveAttribute("stroke", "var(--dn)");
+    expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+});

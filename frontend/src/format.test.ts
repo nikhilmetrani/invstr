@@ -1,4 +1,4 @@
-import { money, pct, pctPoints, day, dateTime, ago, qty, isQty, noticeWhen } from "./format";
+import { money, pct, pctPoints, day, dateTime, ago, qty, isQty, noticeWhen, signedPrice } from "./format";
 
 test("money formats CAD", () => {
   expect(money("10110.4", "CAD")).toBe("$10,110 CAD");
@@ -57,4 +57,11 @@ describe("noticeWhen", () => {
     expect(noticeWhen({ at: null, day: null }, now)).toBeNull();
     expect(noticeWhen({}, now)).toBeNull();
   });
+});
+
+test("signedPrice signs gains and losses and leaves zero neutral", () => {
+  expect(signedPrice("12")).toBe("+$12.00");
+  expect(signedPrice("-3.5")).toBe("-$3.50");
+  expect(signedPrice("0.00")).toBe("$0.00");
+  expect(signedPrice("-0")).toBe("$0.00");
 });

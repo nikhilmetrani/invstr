@@ -247,6 +247,25 @@ export const patchAccount = (a: number, body: AccountSettingsBody) =>
 export const getDashboard = (a: number) => request<Dashboard>(`${acct(a)}/dashboard`);
 export const getHistory = (a: number, range: HistoryRange = "ALL") =>
   request<HistoryPoint[]>(`${acct(a)}/history?range=${range}`);
+export interface OverviewTotals { total_cad: string; today_change_cad: string; since_start_cad: string }
+export interface OverviewAccount extends OverviewTotals {
+  id: number; name: string; platform: string; kind: AccountKind; change_pct: string | null; spark: string[]; plan_items: number;
+  investing: { holdings: number; orders: number; auto_trade: boolean } | null;
+  day: { open: number; open_limit: number; trades: number; trades_limit: number;
+         loss_used: string | null; loss_limit: string | null; loss_hit: boolean } | null;
+}
+export interface OverviewHolding {
+  symbol_id: number; ticker: string; currency: Currency; shares: string; value_cad: string | null;
+  pct_of_total: string | null; day_change_pct: string | null; accounts: { id: number; name: string }[];
+}
+export interface Overview {
+  total: OverviewTotals & { change_pct: string | null };
+  groups: Record<AccountKind, OverviewTotals & { count: number }>;
+  accounts: OverviewAccount[]; holdings: OverviewHolding[];
+}
+export const getOverview = () => request<Overview>("/api/overview");
+export const getOverviewHistory = (range: HistoryRange, kind?: AccountKind) =>
+  request<HistoryPoint[]>(`/api/overview/history?range=${range}${kind ? `&kind=${kind}` : ""}`);
 export const getLedger = (a: number, limit = 200) =>
   request<LedgerRow[]>(`${acct(a)}/ledger?limit=${limit}`);
 export const getActivitySummary = (a: number, since: string | null) =>

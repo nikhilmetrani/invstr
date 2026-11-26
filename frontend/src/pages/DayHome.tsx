@@ -16,13 +16,10 @@ import PageHeader from "../components/PageHeader";
 import ScanStrip from "../components/ScanStrip";
 import Shell from "../components/Shell";
 import ValueChart from "../components/ValueChart";
+import { Change, RANGES } from "../components/valueBits";
 import { price } from "../format";
 
 const LOG_KEY = "day.logOpen";
-const RANGES: { value: HistoryRange; label: string }[] = [
-  { value: "1W", label: "1W" }, { value: "1M", label: "1M" }, { value: "3M", label: "3M" },
-  { value: "1Y", label: "1Y" }, { value: "ALL", label: "All" },
-];
 
 function readLogOpen(): boolean {
   try { return localStorage.getItem(LOG_KEY) !== "false"; } catch { return true; }
@@ -57,7 +54,6 @@ export default function DayHome() {
   if (!Number.isInteger(id)) return <Shell><p className="error" role="alert">Unknown account.</p></Shell>;
   const d = live.data;
   const a = dash.data?.account;
-  const since = a ? Number(a.since_start_cad) : 0;
   const pct = a ? Number(a.change_pct) : 0;
 
   return (
@@ -74,7 +70,7 @@ export default function DayHome() {
           <div className="big">{price(a.total_cad)}</div>
           <div className="chg">
             {d && <><span className={tone(d.pnl_cad)}>{signed(d.pnl_cad)} today</span>{" · "}</>}
-            <span className={since < 0 ? "dn" : "up"}>{since < 0 ? "▼" : "▲"} {price(String(Math.abs(since)))} ({pct < 0 ? "-" : "+"}{Math.abs(pct).toFixed(2)}%)</span>
+            <Change cad={a.since_start_cad} suffix={` (${pct < 0 ? "-" : "+"}${Math.abs(pct).toFixed(2)}%)`} />
             {" since start"}
           </div>
         </div>

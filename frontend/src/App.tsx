@@ -5,6 +5,7 @@ import { getAccounts } from "./api";
 import { getLastAccount } from "./account";
 import Shell from "./components/Shell";
 import Accounts from "./pages/Accounts";
+import AllAccounts from "./pages/AllAccounts";
 import Activity from "./pages/Activity";
 import Home from "./pages/Home";
 import Import from "./pages/Import";
@@ -52,6 +53,7 @@ export default function App() {
       <Route path="/a/:accountId/activity" element={page(<Activity />)} />
       <Route path="/day" element={<DayRedirect />} />
       <Route path="/day/:accountId" element={<DayRedirect />} />
+      <Route path="/all" element={page(<AllAccounts />)} />
       <Route path="/accounts" element={page(<Accounts />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
       <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />
