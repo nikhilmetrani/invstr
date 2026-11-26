@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import Drawer from "./Drawer";
+import Drawer, { DrawerActions } from "./Drawer";
 
 describe("Drawer", () => {
   it("keeps focus on the field the user chose when the parent re-renders with a new onClose", async () => {
@@ -34,4 +34,13 @@ it("Escape closes only the topmost of nested drawers", async () => {
   await userEvent.keyboard("{Escape}");
   expect(b).toHaveBeenCalledTimes(1); expect(a).not.toHaveBeenCalled();
   expect(screen.getByRole("dialog", { name: "Over" })).toBeInTheDocument();
+});
+
+it("renders actions in a footer that is the dialog's last child", () => {
+  render(<Drawer title="T" onClose={() => {}}><p>body</p><DrawerActions><button>Save</button></DrawerActions></Drawer>);
+  const dlg = screen.getByRole("dialog", { name: "T" });
+  const foot = dlg.querySelector(".drawer-foot");
+  expect(foot).toContainElement(screen.getByRole("button", { name: "Save" }));
+  expect(dlg.lastElementChild).toBe(foot);
+  expect(screen.getByRole("button", { name: "Close" })).toHaveClass("drawer-x");
 });

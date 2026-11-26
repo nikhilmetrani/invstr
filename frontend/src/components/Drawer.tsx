@@ -1,16 +1,17 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { IconButton } from "./ui";
 
 const Slot = createContext<HTMLElement | null>(null);
 
-/** Renders its children in the drawer's action bar (under the title), from anywhere inside the drawer's content. */
+/** Renders its children in the drawer's sticky footer, from anywhere inside the drawer's content. */
 export function DrawerActions({ children }: { children: ReactNode }) {
   const slot = useContext(Slot);
   return slot ? createPortal(children, slot) : null;
 }
 
 /** A side panel on desktop, a bottom sheet on phones. Closes on Escape, the backdrop or ×.
- * The title row and the action bar stay pinned at the top while the content scrolls. */
+ * The title row stays at the top and the action footer at the bottom while the content scrolls. */
 export default function Drawer({ title, onClose, actions, children }: {
   title: string; onClose: () => void; actions?: ReactNode; children: ReactNode;
 }) {
@@ -40,13 +41,13 @@ export default function Drawer({ title, onClose, actions, children }: {
         <div className="drawer-top">
           <div className="drawer-head">
             <h3>{title}</h3>
-            <button type="button" className="drawer-x" aria-label="Close" onClick={onClose}>×</button>
+            <IconButton icon="x" label="Close" className="drawer-x" onClick={onClose} />
           </div>
-          <div className="drawer-actions" ref={setSlot}>{actions}</div>
         </div>
         <Slot.Provider value={slot}>
           <div className="drawer-body">{children}</div>
         </Slot.Provider>
+        <div className="drawer-foot" ref={setSlot}>{actions}</div>
       </div>
     </div>,
     document.body,

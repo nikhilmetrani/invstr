@@ -331,7 +331,7 @@ describe("OrderTicket", () => {
     expect(screen.getAllByRole("heading", { name: "Buy AMD" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Close ticket" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
-    expect(dlg.querySelector(".drawer-actions")).toContainElement(screen.getByRole("button", { name: "Review buy" }));
+    expect(dlg.querySelector(".drawer-foot")).toContainElement(screen.getByRole("button", { name: "Review buy" }));
   });
 
   it("the title follows the side", () => {
