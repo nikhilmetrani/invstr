@@ -98,6 +98,9 @@ it("filters to day accounts and refetches the chart for DAY", async () => {
   expect(screen.queryByRole("link", { name: "TFSA" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Day A" })).toBeInTheDocument();
   expect(screen.getAllByText("$30,000.00")).toHaveLength(2); // the headline and the group subtotal
+  // Holdings and Needs attention are not filtered by the toggle.
+  expect(screen.getByText("T1")).toBeInTheDocument();
+  expect(screen.getByText(/RRSP: 2 plan items/)).toBeInTheDocument();
   await vi.waitFor(() => expect(urls.some((u) => u.endsWith("range=1M&kind=DAY"))).toBe(true));
   expect(localStorage.getItem("all.kind")).toBe("DAY");
 });

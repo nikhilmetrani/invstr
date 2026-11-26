@@ -45,13 +45,13 @@ export default function AccountsTable({ accounts, groups, kinds }: {
   });
 
   return (
-    <table className="alltable">
-      <thead>
-        <tr>
-          <th scope="col">Account</th>
+    <table className="alltable" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader">Account</th>
           <th scope="col" className="hide-phone">Status</th>
           {HEADS.map((h) => (
-            <th key={h.key} scope="col" className={`num ${h.cls}`}
+            <th key={h.key} scope="col" role="columnheader" className={`num col-${h.key} ${h.cls}`}
               aria-sort={sort.key === h.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
               <button type="button" className="sortbtn"
                 onClick={() => setSort(sort.key === h.key ? { key: h.key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key: h.key, dir: "desc" })}>
@@ -59,8 +59,7 @@ export default function AccountsTable({ accounts, groups, kinds }: {
               </button>
             </th>
           ))}
-          <th scope="col" className="hide-phone">30 days</th>
-          <th scope="col"><span className="sr-only">Needs attention</span></th>
+          <th scope="col" role="columnheader" className="hide-phone">30 days</th>
         </tr>
       </thead>
       {GROUPS.filter((g) => kinds.includes(g.kind)).map((g) => {
@@ -69,32 +68,32 @@ export default function AccountsTable({ accounts, groups, kinds }: {
         const sub = groups[g.kind];
         const open = !collapsed.has(g.kind);
         return (
-          <tbody key={g.kind}>
-            <tr className="grouprow">
-              <th scope="rowgroup">
+          <tbody key={g.kind} role="rowgroup">
+            <tr className="grouprow" role="row">
+              <th scope="rowgroup" role="rowheader">
                 <button type="button" className="groupbtn" aria-expanded={open} onClick={() => toggle(g.kind)}>
                   <span aria-hidden="true">{open ? "▾" : "▸"}</span> {g.label}<span className="sr-only">, {plural(sub.count, "account")}</span>
                   <span className="muted" aria-hidden="true"> {sub.count}</span>
                 </button>
               </th>
-              <td className="hide-phone" />
-              <td className="num">{price(sub.total_cad)}</td>
-              <td className={`num ${tone(sub.today_change_cad)}`}>{signedPrice(sub.today_change_cad)}</td>
+              <td role="cell" className="hide-phone" />
+              <td role="cell" className="num col-total">{price(sub.total_cad)}</td>
+              <td className={`num col-today ${tone(sub.today_change_cad)}`}>{signedPrice(sub.today_change_cad)}</td>
               <td className={`num hide-phone ${tone(sub.since_start_cad)}`}>{signedPrice(sub.since_start_cad)}</td>
-              <td className="hide-phone" /><td />
+              <td role="cell" className="hide-phone" />
             </tr>
             {open && order(rows).map((a) => (
-              <tr key={a.id}>
-                <th scope="row">
+              <tr key={a.id} role="row">
+                <th scope="row" role="rowheader">
                   <Link to={`/a/${a.id}`}>{a.name}</Link>
                   {g.kind === "DAY" && live && <><span className="dot" aria-hidden="true" /><span className="sr-only"> live</span></>}
+                {(a.plan_items > 0 || a.day?.loss_hit) && <><span className="dot warn" aria-hidden="true" /><span className="sr-only"> needs attention</span></>}
                 </th>
-                <td className="hide-phone muted">{statusText(a)}</td>
-                <td className="num">{price(a.total_cad)}</td>
-                <td className={`num ${tone(a.today_change_cad)}`}>{signedPrice(a.today_change_cad)}</td>
+                <td role="cell" className="hide-phone muted">{statusText(a)}</td>
+                <td role="cell" className="num col-total">{price(a.total_cad)}</td>
+                <td className={`num col-today ${tone(a.today_change_cad)}`}>{signedPrice(a.today_change_cad)}</td>
                 <td className={`num hide-phone ${tone(a.since_start_cad)}`}>{signedPrice(a.since_start_cad)}</td>
-                <td className="hide-phone"><Spark values={a.spark} /></td>
-                <td>{(a.plan_items > 0 || a.day?.loss_hit) && <><span className="dot warn" aria-hidden="true" /><span className="sr-only">Needs attention</span></>}</td>
+                <td role="cell" className="hide-phone"><Spark values={a.spark} /></td>
               </tr>
             ))}
           </tbody>

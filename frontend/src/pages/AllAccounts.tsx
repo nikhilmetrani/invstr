@@ -32,19 +32,19 @@ export default function AllAccounts() {
   const o = ov.data;
   const kinds: AccountKind[] = kind ? [kind] : ["INVESTING", "DAY"];
   const shown = o?.accounts.filter((a) => kinds.includes(a.kind)) ?? [];
-  const shownIds = new Set(shown.map((a) => a.id));
   const totals = o && (kind ? o.groups[kind] : o.total);
-  const holdings = o?.holdings.filter((h) => h.accounts.some((a) => shownIds.has(a.id))) ?? [];
+  // Holdings and Needs attention stay across all accounts: the toggle filters only the table and the chart.
+  const holdings = o?.holdings ?? [];
   const holdingRows = allHoldings ? holdings : holdings.slice(0, 6);
   const pct = o && !kind && o.total.change_pct != null ? Number(o.total.change_pct) : null;
 
   const attention = [
     ...(status.data?.notifications ?? []).map((n) => ({ key: n.key, tone: n.tone, title: n.title, detail: n.detail, to: null as string | null })),
-    ...shown.filter((a) => a.plan_items > 0).map((a) => ({
+    ...(o?.accounts ?? []).filter((a) => a.plan_items > 0).map((a) => ({
       key: `plan:${a.id}`, tone: "warn", to: `/a/${a.id}`,
       title: `${a.name}: ${a.plan_items} plan ${a.plan_items === 1 ? "item" : "items"} to look at`, detail: "",
     })),
-    ...shown.filter((a) => a.day?.loss_hit).map((a) => ({
+    ...(o?.accounts ?? []).filter((a) => a.day?.loss_hit).map((a) => ({
       key: `loss:${a.id}`, tone: "bad", to: `/a/${a.id}`, title: `${a.name}: Loss limit hit`, detail: "No new buys today.",
     })),
   ];
