@@ -57,7 +57,7 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
     if (!el) return;
     const r = el.getBoundingClientRect();
     const vw = window.innerWidth, vh = window.innerHeight;
-    const width = rail ? 260 : Math.min(Math.max(r.width, 260), Math.max(260, vw - 32));
+    const width = Math.min(Math.max(r.width, 300), Math.max(0, vw - 32));
     const top = rail ? r.top : r.bottom + 4;
     const left = rail ? r.right + 8 : Math.max(8, Math.min(r.left, vw - width - 16));
     setPos({ top, left, width, maxHeight: Math.max(160, vh - top - 16) });

@@ -146,6 +146,63 @@ describe("Watchlists", () => {
     expect(opt).toHaveTextContent("Added");
   });
 
+  it("shows the 503 message inside the popover; Escape closes it", async () => {
+    mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "XYZ{Enter}");
+    const msg = await screen.findByText("IBKR not connected, search unavailable");
+    expect(msg.closest(".wl-pop")).not.toBeNull();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByText("IBKR not connected, search unavailable")).not.toBeInTheDocument();
+  });
+
+  it("shows No matches for an empty result", async () => {
+    const fn = mockFetch();
+    const inner = fn.getMockImplementation()!;
+    fn.mockImplementation(async (url: string, init?: RequestInit) => url.startsWith("/api/symbols/search")
+      ? new Response("[]", { status: 200 }) : inner(url, init));
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "QQQQ{Enter}");
+    expect(await screen.findByText('No matches for "QQQQ"')).toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("does not search twice when Enter already searched the same text", async () => {
+    const fn = mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "AMD{Enter}");
+    await screen.findByRole("option", { name: /AMD/ });
+    await new Promise((r) => setTimeout(r, 450));
+    expect(fn.mock.calls.filter(([u]) => String(u).startsWith("/api/symbols/search"))).toHaveLength(1);
+  });
+
+  it("marks Added on a ticker+currency match even on another exchange", async () => {
+    const fn = mockFetch();
+    const inner = fn.getMockImplementation()!;
+    fn.mockImplementation(async (url: string, init?: RequestInit) => url.startsWith("/api/symbols/search")
+      ? new Response(JSON.stringify([{ ticker: "CNQ", currency: "CAD", exchange: "VENTURE", con_id: 9 }]), { status: 200 })
+      : inner(url, init));
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "CNQ{Enter}");
+    expect(await screen.findByRole("option", { name: /CNQ/ })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("clears a pending delete confirm when another list is picked", async () => {
+    mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "More for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(screen.getByRole("button", { name: "Delete Core" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Spare" }));
+    expect(screen.queryByRole("button", { name: "Delete Core" })).not.toBeInTheDocument();
+  });
+
   it("puts the list menu on each list row, not in the toolbar", async () => {
     mockFetch();
     renderWl();

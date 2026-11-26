@@ -270,9 +270,12 @@ describe("Shell switcher menu", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(card).toHaveFocus();
     await userEvent.click(card);
-    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.click(within(screen.getByRole("menu")).getByText("Investing")); // focus drops to the body
+    expect(document.body).toHaveFocus();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(card).toHaveFocus();
   });
   it("hides horizontal overflow on the sidebar", () => {
     expect(css).toMatch(/height: 100vh; overflow-y: auto; overflow-x: hidden;/);

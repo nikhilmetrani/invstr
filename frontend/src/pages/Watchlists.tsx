@@ -67,32 +67,35 @@ function AddStock({ wl, have, onAdded }: { wl: Watchlist; have: Set<string>; onA
   const wrap = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
+  const last = useRef("");
+  const [none, setNone] = useState<string | null>(null);
   const listId = useId();
   const key = (r: SymbolRef) => `${r.ticker}|${r.currency}`;
   const run = (text: string) => {
     const term = text.trim();
     if (!term) return;
     const n = ++seq.current;
+    last.current = term;
     searchSymbols(term).then((r) => {
       if (n !== seq.current) return;
-      setResults(r); setError(null); setActive(-1); setOpen(true);
+      setResults(r); setError(null); setNone(r.length === 0 ? term : null); setActive(-1); setOpen(true);
     }, (e: unknown) => {
       if (n !== seq.current) return;
-      setResults([]);
+      setResults([]); setNone(null);
       setError(e instanceof ApiError && e.status === 503 ? "IBKR not connected, search unavailable" : e instanceof Error ? e.message : "Search failed");
       setOpen(true);
     });
   };
   useEffect(() => {
-    if (!q.trim()) return;
-    const t = setTimeout(() => run(q), 300);
+    if (!q.trim() || q.trim() === last.current) return;
+    const t = setTimeout(() => { if (q.trim() !== last.current) run(q); }, 300);
     return () => clearTimeout(t);
   }, [q]);
   const close = (refocus: boolean) => { setOpen(false); setActive(-1); if (refocus) input.current?.focus(); };
   usePopover(open, close, [wrap]);
   const add = useMutation({ mutationFn: (r: SymbolRef) => addWatchlistItem(wl.id, r), onSuccess: () => {
-    seq.current++;
-    setQ(""); setResults([]); setOpen(false); setActive(-1);
+    seq.current++; last.current = "";
+    setQ(""); setResults([]); setNone(null); setOpen(false); setActive(-1);
     onAdded();
     input.current?.focus();
   } });
@@ -109,22 +112,23 @@ function AddStock({ wl, have, onAdded }: { wl: Watchlist; have: Set<string>; onA
       else run(q);
     }
   };
-  const showPop = open && (error !== null || results.length > 0);
+  const showPop = open && (error !== null || results.length > 0 || none !== null);
   return (
     <div className="wl-toolbar">
       <div className="wl-combo" ref={wrap}>
         <input ref={input} role="combobox" aria-label="Add a stock" aria-autocomplete="list" placeholder="Add a stock"
-          aria-expanded={showPop} aria-controls={listId} aria-activedescendant={showPop && active >= 0 ? `${listId}-${active}` : undefined}
-          value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value.trim()) { seq.current++; setResults([]); setError(null); setOpen(false); } }}
-          onKeyDown={onKey} onFocus={() => { if (results.length || error) setOpen(true); }} />
+          aria-expanded={showPop} aria-controls={results.length > 0 ? listId : undefined} aria-activedescendant={showPop && active >= 0 ? `${listId}-${active}` : undefined}
+          value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value.trim()) { seq.current++; last.current = ""; setResults([]); setError(null); setNone(null); setOpen(false); } }}
+          onKeyDown={onKey} onFocus={() => { if (results.length || error || none) setOpen(true); }} />
         {showPop && (
           <div className="wl-pop" onMouseDown={(e) => e.preventDefault()}>
-            {error && <p className="error">{error}</p>}
-            <div role="listbox" id={listId} aria-label="Search results">
+            {error && <p className="error" role="status">{error}</p>}
+            {!error && none !== null && results.length === 0 && <p className="wl-none" role="status">No matches for "{none}"</p>}
+            {results.length > 0 && <div role="listbox" id={listId} aria-label="Search results">
               {results.map((r, i) => {
                 const added = have.has(key(r));
                 return (
-                  <div key={`${r.ticker}-${r.currency}-${r.exchange}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}
+                  <div key={`${r.ticker}-${r.currency}-${r.exchange}-${r.con_id ?? i}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}
                     aria-disabled={added || undefined} className={["wl-opt", i === active && "on", added && "off"].filter(Boolean).join(" ")}
                     onClick={() => pick(r)}>
                     <b>{r.ticker}</b><span className="faint">{r.exchange} · {r.currency}</span>
@@ -132,7 +136,7 @@ function AddStock({ wl, have, onAdded }: { wl: Watchlist; have: Set<string>; onA
                   </div>
                 );
               })}
-            </div>
+            </div>}
           </div>
         )}
       </div>
@@ -209,7 +213,7 @@ function NewWatchlist({ onDone }: { onDone: (id: number) => void }) {
 }
 
 function useNarrow(): boolean {
-  const Q = "(max-width: 699px)";
+  const Q = "(max-width: 699.98px)";
   const get = () => typeof window.matchMedia === "function" && window.matchMedia(Q).matches;
   const [on, setOn] = useState(get);
   useEffect(() => {
@@ -242,6 +246,7 @@ export default function Watchlists() {
     setConfirmId(null);
     setPickedId(null);
   } });
+  const selectList = (id: number) => { setPickedId(id); setConfirmId(null); };
   const menu = (w: Watchlist) => (
     <OverflowMenu label={`More for ${w.name}`} items={[
       { label: "Import CSV", icon: "upload", onSelect: () => { setPickedId(w.id); setImporting(w); } },
@@ -262,7 +267,7 @@ export default function Watchlists() {
           <div className="wl-grid">
             {narrow ? (
               <div className="wl-pickrow">
-                <select className="wl-pick" aria-label="Watchlist" value={open?.id} onChange={(e) => setPickedId(Number(e.target.value))}>
+                <select className="wl-pick" aria-label="Watchlist" value={open?.id} onChange={(e) => selectList(Number(e.target.value))}>
                   {lists.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.items.length})</option>)}
                 </select>
                 {open && menu(open)}
@@ -271,7 +276,7 @@ export default function Watchlists() {
               <div className="sec wl-lists">
                 {lists.map((w) => (
                   <Row key={w.id} compact selected={w.id === open?.id} title={w.name}
-                    meta={[plural(w.items.length, "stock")]} openLabel={w.name} onOpen={() => setPickedId(w.id)} actions={menu(w)} />
+                    meta={[plural(w.items.length, "stock")]} openLabel={w.name} onOpen={() => selectList(w.id)} actions={menu(w)} />
                 ))}
               </div>
             )}

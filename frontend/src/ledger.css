@@ -250,9 +250,10 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 /* Watchlists: lists pane and stocks pane */
 .wl-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s6); align-items: start; }
 .wl-toolbar { margin-bottom: var(--s3); }
-.wl-combo { position: relative; max-width: 360px; }
+.wl-combo { position: relative; width: 280px; max-width: 100%; }
 .wl-combo input { width: 100%; box-sizing: border-box; }
-.wl-pop { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 320px; overflow-y: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); box-shadow: var(--shadow-pop); padding: 6px; }
+.wl-pop { position: absolute; z-index: 30; left: 0; min-width: max(100%, 320px); box-sizing: border-box; top: calc(100% + 4px); max-height: 320px; overflow-y: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); box-shadow: var(--shadow-pop); padding: 6px; }
+.wl-none { margin: var(--s2) var(--s3); color: var(--ink-3); font-size: var(--t-small); }
 .wl-pop .error { margin: var(--s2) var(--s3); }
 .wl-opt { display: flex; gap: var(--s3); align-items: baseline; padding: var(--s2) var(--s3); border-radius: var(--r-ctl); cursor: pointer; font-size: var(--t-small); }
 .wl-opt:hover, .wl-opt.on { background: var(--sunken); }
@@ -266,7 +267,8 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .wl-used { padding-top: var(--s3); margin: 0; }
 @media (max-width: 699.98px) {
   .wl-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
-  .wl-combo { max-width: none; }
+  .wl-combo { width: 100%; }
+  .wl-pop { right: 0; min-width: 0; }
 }
 
 /* Form rows (.fld): a label on the left and its control on the right. Used by drawers, tickets and Settings. */

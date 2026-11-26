@@ -59,7 +59,8 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 }
 .acctsw-menu a:hover, .acctsw-menu button:hover, .acctsw-menu .on { background: var(--sunken); }
 .acctsw-menu .menu-label { padding: var(--s2) var(--s3) 2px; }
-.acctsw-menu .sw-name { display: flex; align-items: center; gap: var(--s2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acctsw-menu .sw-name { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.acctsw-menu .sw-name .dot { margin-right: var(--s2); }
 .acctsw-menu .sw-nums { display: flex; flex-direction: column; align-items: flex-end; font-size: var(--t-meta); flex: none; font-variant-numeric: tabular-nums; }
 .acctsw-search { width: 100%; box-sizing: border-box; min-height: 44px; margin-bottom: var(--s1); padding: var(--s2) var(--s3); border: 1px solid var(--rule); border-radius: var(--r-ctl); background: var(--sunken); color: inherit; }
 .acctsw-menu .sep { border-top: 1px solid var(--rule); margin: var(--s1) 0; }
