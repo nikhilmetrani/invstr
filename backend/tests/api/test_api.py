@@ -1598,3 +1598,17 @@ def test_watchlist_stocks(client):
     assert b["price"] is None and b["change_pct"] is None
     assert (b["buy_signals"], b["held_in"]) == (0, [])
     assert client.get("/api/watchlists/999/stocks").status_code == 404
+
+
+def test_watchlist_stocks_without_any_run_has_no_buy_signals(client):
+    wl = client.post("/api/watchlists", json={"name": "Fresh"}).json()["id"]
+    sig_id = new_signal(client, "AAA")  # a NEW BUY signal exists, but no OK run does
+    with db(client) as s:
+        assert s.scalar(select(Run).where(Run.status == "OK")) is None
+        assert s.get(Signal, sig_id) is not None
+    for t in ("AAA", "BBB"):
+        assert client.post(f"/api/watchlists/{wl}/items",
+                           json={"ticker": t, "currency": "CAD", "exchange": ""}).status_code == 201
+    got = client.get(f"/api/watchlists/{wl}/stocks")
+    assert got.status_code == 200
+    assert [x["buy_signals"] for x in got.json()["stocks"]] == [0, 0]

@@ -51,7 +51,7 @@ def watchlist_stocks(s: Session, watchlist_id: int, now: datetime) -> dict:
     for sid, aid in s.execute(
             select(Position.symbol_id, Position.account_id).where(
                 Position.status == "OPEN", Position.symbol_id.in_(ids),
-                Position.account_id.in_(names)).distinct().order_by(Position.account_id)):
+                Position.account_id.in_(list(names))).distinct().order_by(Position.account_id)):
         held.setdefault(sid, []).append(names[aid])
     quotes = quotes_for(s, ids, now) if ids else {}
     return {"id": wl.id, "name": wl.name, "used_by": used_by, "stocks": [
