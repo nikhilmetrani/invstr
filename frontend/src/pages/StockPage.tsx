@@ -10,6 +10,10 @@ import PlanEditor from "../components/PlanEditor";
 import Shell from "../components/Shell";
 import KeyNumbers from "../components/stock/KeyNumbers";
 import ForYouTab from "../components/stock/ForYouTab";
+import MarketTab from "../components/stock/MarketTab";
+import ResearchTab from "../components/stock/ResearchTab";
+import CompanyTab from "../components/stock/CompanyTab";
+import { useOutside, type Analysts } from "../components/stock/useOutside";
 import StockTabs, { readStockTab, writeStockTab, type StockTab } from "../components/stock/StockTabs";
 import StockChart from "../components/stock/StockChart";
 import PriceBlock from "../components/stock/PriceBlock";
@@ -58,6 +62,7 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
   });
   const quote = live.data ?? s.quote;
   const lastClose = quote.price;
+  const analysts = useOutside<Analysts>(sym.id, "analysts");
   const day = s.account.kind === "DAY";
   return (
     <div className="stock-page">
@@ -66,14 +71,16 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
       <section className="stock-chart" aria-label="Chart"><StockChart symbolId={sym.id} currency={sym.currency} closeDate={quote.close_at} /></section>
       <section className="stock-keys" aria-label="Key numbers"><KeyNumbers k={s.key_numbers} currency={sym.currency} /></section>
       <section className="stock-tabs">
-        <StockTabs hints={s.hints} value={tab} onChange={pick} />
+        <StockTabs hints={s.hints} value={tab} onChange={pick} consensus={analysts.data?.consensus ?? null} />
         <div role="tabpanel" id={`stock-tab-panel-${tab}`} aria-labelledby={`stock-tab-${tab}`}>
           {tab === "for-you" && (
             <ForYouTab s={s} accountId={accountId} accountName={accountName} all={all} onAll={onAll}
               onBuy={() => setTicket("BUY")} onPlan={() => setPlanOpen(true)}
               onSell={(p) => { setSellId(p.id); setTicket("SELL"); }} />
           )}
-          {/* Task 9: Market, Research and Company panels */}
+          {tab === "market" && <MarketTab symbolId={sym.id} price={quote.price ?? ""} currency={sym.currency} />}
+          {tab === "research" && <ResearchTab symbolId={sym.id} accountId={accountId} />}
+          {tab === "company" && <CompanyTab symbolId={sym.id} currency={sym.currency} />}
         </div>
       </section>
       {planOpen && !day && (

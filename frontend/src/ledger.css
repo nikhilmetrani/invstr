@@ -311,3 +311,19 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 /* stock chart */
 .stock-chart-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
 .range button[disabled] { opacity: .4; cursor: default; }
+
+/* stock page: market, research, company */
+.stock-market { display: flex; flex-direction: column; gap: var(--s3); }
+.rating-bar { display: flex; height: 10px; border-radius: var(--r-pill); overflow: hidden; background: var(--sunken); gap: 1px; }
+.target-bar { position: relative; height: 10px; background: var(--sunken); border-radius: var(--r-pill); margin: var(--s2) 0; }
+.target-span { position: absolute; top: 3px; height: 4px; background: var(--rule-strong); border-radius: var(--r-pill); }
+.target-mark { position: absolute; top: -2px; width: 3px; height: 14px; background: var(--ink-2); transform: translateX(-1px); }
+.target-mark.now { background: var(--accent); }
+.rating-changes, .news-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.related-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s3); }
+.related-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--s3); background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); color: var(--ink); cursor: pointer; text-align: left; font: inherit; }
+.related-card:hover { background: var(--sunken); }
+.related-card .up { color: var(--up); } .related-card .dn { color: var(--down); }
+.company-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--s3); margin: 0 0 var(--s4); }
+.company-fields dt { font-size: var(--t-meta); } .company-fields dd { margin: 0; }
+.company-desc.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

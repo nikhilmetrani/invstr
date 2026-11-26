@@ -18,8 +18,8 @@ export function writeStockTab(v: StockTab): void {
 const earnings = (d: number) => (d === 0 ? "earnings today" : `earnings in ${d} ${d === 1 ? "day" : "days"}`);
 
 /** The four tabs, each label carrying its hint. */
-export default function StockTabs({ hints, value, onChange }: {
-  hints: StockSummary["hints"]; value: StockTab; onChange: (v: StockTab) => void;
+export default function StockTabs({ hints, value, onChange, consensus }: {
+  hints: StockSummary["hints"]; consensus?: string | null; value: StockTab; onChange: (v: StockTab) => void;
 }) {
   const hint = (t: string) => <span className="faint">{t}</span>;
   const tabs: { value: StockTab; label: React.ReactNode }[] = [
@@ -27,7 +27,7 @@ export default function StockTabs({ hints, value, onChange }: {
       {hints.signal === "BUY" ? <Tag tone="up">Buy signal</Tag>
         : hints.signal === "SELL" ? <Tag tone="down">Sell signal</Tag>
         : hints.held ? <Tag>Held</Tag> : null}</> },
-    { value: "market", label: <>Market{typeof hints.news_24h === "number" && hints.news_24h > 0 && <> {hint(`· ${hints.news_24h} news`)}</>}</> },
+    { value: "market", label: <>Market{consensus && <> {hint(`· ${consensus.toLowerCase()}`)}</>}{typeof hints.news_24h === "number" && hints.news_24h > 0 && <> {hint(`· ${hints.news_24h} news`)}</>}</> },
     { value: "research", label: <>Research {hint(hints.stance ? `· ${hints.stance.toLowerCase()}` : "· none yet")}</> },
     { value: "company", label: <>Company{hints.earnings_in_days != null && hints.earnings_in_days >= 0 && hints.earnings_in_days <= 14
       && <> {hint(`· ${earnings(hints.earnings_in_days)}`)}</>}</> },

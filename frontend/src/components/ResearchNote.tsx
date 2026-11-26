@@ -54,9 +54,9 @@ function Body({ n }: { n: Note }) {
   );
 }
 
-/** The research notes of a stock in a drawer: the newest in full, earlier ones on demand. */
-export default function ResearchNote({ symbolId, ticker, onCopy, onClose }: {
-  symbolId: number; ticker: string; onCopy: () => void; onClose: () => void;
+/** The research notes of a stock: the newest in full, earlier ones on demand. `onEmpty` runs after the last note is deleted. */
+export function ResearchContent({ symbolId, onCopy, onEmpty }: {
+  symbolId: number; onCopy: () => void; onEmpty?: () => void;
 }) {
   const qc = useQueryClient();
   const notes = useQuery({ queryKey: ["research-history", symbolId], queryFn: () => getSymbolResearch(symbolId) });
@@ -69,13 +69,13 @@ export default function ResearchNote({ symbolId, ticker, onCopy, onClose }: {
       await Promise.all([qc.invalidateQueries({ queryKey: ["research-latest"] }),
         qc.invalidateQueries({ queryKey: ["research-history", symbolId] })]);
       const left = await qc.fetchQuery({ queryKey: ["research-history", symbolId], queryFn: () => getSymbolResearch(symbolId), staleTime: 0 });
-      if (left.length === 0) onClose();
+      if (left.length === 0) onEmpty?.();
     },
   });
   const list = notes.data ?? [];
   const [latest, ...older] = list;
   return (
-    <Drawer title={`${ticker} research`} onClose={onClose}>
+    <>
       {notes.isPending && <p className="muted">Loading…</p>}
       {notes.isError && <p className="error small" role="alert">Could not load the research: {notes.error.message}</p>}
       {notes.isSuccess && !latest && (
@@ -114,6 +114,17 @@ export default function ResearchNote({ symbolId, ticker, onCopy, onClose }: {
           ))}
         </>
       )}
+    </>
+  );
+}
+
+/** The research notes of a stock in a drawer. */
+export default function ResearchNote({ symbolId, ticker, onCopy, onClose }: {
+  symbolId: number; ticker: string; onCopy: () => void; onClose: () => void;
+}) {
+  return (
+    <Drawer title={`${ticker} research`} onClose={onClose}>
+      <ResearchContent symbolId={symbolId} onCopy={onCopy} onEmpty={onClose} />
     </Drawer>
   );
 }
