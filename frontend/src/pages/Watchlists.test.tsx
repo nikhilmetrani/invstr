@@ -1,15 +1,35 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Watchlists from "./Watchlists";
 
-const lists = [{ id: 1, name: "Core", items: [] }];
+const sym = (id: number, ticker: string) => ({ id, ticker, currency: "CAD", exchange: "TSX", con_id: null, name: ticker });
+const lists = [
+  { id: 1, name: "Core", items: [sym(1, "CNQ"), sym(2, "NVDA")] },
+  { id: 2, name: "Spare", items: [] },
+];
+const stocks = {
+  id: 1, name: "Core", used_by: ["Main", "RRSP"],
+  stocks: [
+    { symbol_id: 1, ticker: "CNQ", exchange: "TSE", currency: "CAD", price: "64.74", change_pct: 0.8, buy_signals: 2, held_in: ["Main"] },
+    { symbol_id: 2, ticker: "NVDA", exchange: "NASDAQ", currency: "USD", price: "149.3", change_pct: -3.9, buy_signals: 1, held_in: [] },
+    { symbol_id: 3, ticker: "NEW", exchange: "", currency: "CAD", price: null, change_pct: null, buy_signals: 0, held_in: [] },
+  ],
+};
 
 function mockFetch(importBody: unknown = { added: 1, skipped: [{ row: 3, reason: "unsupported currency 'EUR'" }] }) {
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
-    if (url.startsWith("/api/symbols/search")) return ok({ detail: "IBKR gateway not connected" }, 503);
+    if (url.startsWith("/api/symbols/search")) {
+      return url.includes("AMD") ? ok([{ ticker: "AMD", currency: "USD", exchange: "NASDAQ", con_id: 1 }])
+        : ok({ detail: "IBKR gateway not connected" }, 503);
+    }
     if (url === "/api/watchlists/1/import" && init?.method === "POST") return ok(importBody);
+    if (url === "/api/watchlists/1/items" && init?.method === "POST") return ok(lists[0], 201);
+    if (url === "/api/watchlists/1/items/2" && init?.method === "DELETE") return ok(lists[0]);
+    if (url === "/api/watchlists/1" && init?.method === "DELETE") return new Response(null, { status: 204 });
+    if (url === "/api/watchlists/1/stocks") return ok(stocks);
+    if (url === "/api/watchlists/2/stocks") return ok({ id: 2, name: "Spare", used_by: [], stocks: [] });
     if (url === "/api/watchlists") return ok(lists);
     return ok({}, 404);
   });
@@ -23,6 +43,53 @@ function renderWl() {
 }
 
 describe("Watchlists", () => {
+  it("lists the watchlists with their stock counts and the corrected subtitle", async () => {
+    mockFetch();
+    renderWl();
+    const pane = within((await screen.findByRole("heading", { name: "Lists" })).closest(".sec") as HTMLElement);
+    expect(pane.getByText("2 stocks")).toBeInTheDocument();
+    expect(pane.getByText("0 stocks")).toBeInTheDocument();
+    expect(screen.getByText("Accounts choose which lists their strategies may buy from.")).toBeInTheDocument();
+  });
+
+  it("shows the chosen list's stocks with price, move, signals and held", async () => {
+    mockFetch();
+    renderWl();
+    const table = await screen.findByRole("table");
+    for (const h of ["Stock", "Price", "Today", "Signals", "Held"]) {
+      expect(within(table).getByRole("columnheader", { name: h })).toBeInTheDocument();
+    }
+    const cnq = within(table).getByText("CNQ").closest("tr")!;
+    expect(within(cnq).getByText("$64.74")).toBeInTheDocument();
+    expect(within(cnq).getByText("+0.8%")).toBeInTheDocument();
+    expect(within(cnq).getByText("Buy · 2")).toBeInTheDocument();
+    expect(within(cnq).getByText("Held")).toBeInTheDocument();
+    const nvda = within(table).getByText("NVDA").closest("tr")!;
+    expect(within(nvda).getByText("US$149.30")).toBeInTheDocument();
+    expect(within(nvda).getByText("-3.9%")).toBeInTheDocument();
+    expect(within(nvda).getByText("Buy")).toBeInTheDocument();
+    expect(within(nvda).queryByText("Held")).not.toBeInTheDocument();
+    expect(screen.getByText("Used by Main and RRSP.")).toBeInTheDocument();
+  });
+
+  it("removes a stock with its own button", async () => {
+    const fn = mockFetch();
+    renderWl();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove NVDA" }));
+    expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items/2" && (i as RequestInit).method === "DELETE")).toBe(true);
+  });
+
+  it("adds a stock from search", async () => {
+    const fn = mockFetch();
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByLabelText("Search symbols"), "AMD");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add AMD" }));
+    const call = fn.mock.calls.find(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")!;
+    expect(String((call[1] as RequestInit).body)).toContain("AMD");
+  });
+
   it("New watchlist opens a panel at the top, not a form under the list", async () => {
     mockFetch();
     renderWl();
@@ -34,22 +101,37 @@ describe("Watchlists", () => {
   it("shows the unavailable message when search returns 503", async () => {
     mockFetch();
     renderWl();
-    await userEvent.click(await screen.findByText("Core"));
-    await userEvent.type(screen.getByLabelText("Search symbols"), "AMD");
+    await screen.findByRole("table");
+    await userEvent.type(screen.getByLabelText("Search symbols"), "XYZ");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("IBKR not connected, search unavailable")).toBeInTheDocument();
   });
 
-  it("shows skipped CSV rows with reasons", async () => {
+  it("imports a CSV from the menu and shows skipped rows with reasons", async () => {
     const fn = mockFetch();
     renderWl();
-    await userEvent.click(await screen.findByText("Core"));
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "More for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Import CSV" }));
     await userEvent.click(screen.getByLabelText("CSV text"));
     await userEvent.paste("ticker,currency\nAMD,USD\nXX,EUR\n");
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByText(/Row 3: unsupported currency 'EUR'/)).toBeInTheDocument();
     expect(screen.getByText(/Added 1/)).toBeInTheDocument();
     const call = fn.mock.calls.find(([u]) => u === "/api/watchlists/1/import")!;
-    expect(call[1]!.body).toContain("AMD,USD");
+    expect((call[1] as RequestInit).body).toContain("AMD,USD");
+  });
+
+  it("deletes after an inline confirmation, without confirm()", async () => {
+    const fn = mockFetch();
+    const confirmSpy = vi.spyOn(window, "confirm");
+    renderWl();
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "More for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(fn.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === "DELETE")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Delete Core" }));
+    expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1" && (i as RequestInit).method === "DELETE")).toBe(true);
+    expect(confirmSpy).not.toHaveBeenCalled();
   });
 });

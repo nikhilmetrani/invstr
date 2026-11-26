@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from invstr.api.deps import SessionDep
+from invstr.api.deps import SessionDep, now_of
 from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
 from invstr.data.types import SourceUnavailable
 from invstr.models import Account, Symbol, Watchlist, WatchlistItem
@@ -19,6 +19,7 @@ from invstr.services.watchlists import (
     get_watchlist,
     remove_from_watchlist,
     start_backfill,
+    watchlist_stocks,
 )
 
 router = APIRouter(prefix="/api")
@@ -60,6 +61,14 @@ def create_watchlist(body: WatchlistBody, s: SessionDep):
         s.rollback()
         raise HTTPException(409, "a watchlist with that name already exists") from e
     return jsonable(_watchlist_view(s, wl))
+
+
+@router.get("/watchlists/{watchlist_id}/stocks")
+def get_watchlist_stocks(watchlist_id: int, request: Request, s: SessionDep):
+    try:
+        return jsonable(watchlist_stocks(s, watchlist_id, now_of(request)))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @router.delete("/watchlists/{watchlist_id}", status_code=204)

@@ -344,6 +344,11 @@ export const importCommit = (a: number, body: ImportCommitBody) =>
 export interface SymbolRef { ticker: string; currency: Currency; exchange: string; con_id: number | null }
 export interface SymbolView { id: number; ticker: string; currency: Currency; exchange: string; con_id: number | null; name: string }
 export interface Watchlist { id: number; name: string; items: SymbolView[] }
+export interface WatchlistStock {
+  symbol_id: number; ticker: string; exchange: string; currency: Currency;
+  price: string | null; change_pct: number | null; buy_signals: number; held_in: string[];
+}
+export interface WatchlistStocks { id: number; name: string; used_by: string[]; stocks: WatchlistStock[] }
 export interface ImportResult { added: number; skipped: { row: number; reason: string }[] }
 export type ThemeSetting = "auto" | "light" | "dark";
 export interface AppSettings { relogin_weekday: number; starting_cash_cad: string; theme: ThemeSetting }
@@ -357,6 +362,7 @@ export const searchSymbols = (q: string) =>
   request<SymbolRef[]>(`/api/symbols/search?q=${encodeURIComponent(q)}`);
 
 export const getWatchlists = () => request<Watchlist[]>("/api/watchlists");
+export const getWatchlistStocks = (id: number) => request<WatchlistStocks>(`/api/watchlists/${id}/stocks`);
 export const createWatchlist = (name: string) => request<Watchlist>("/api/watchlists", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
 });

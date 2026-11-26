@@ -13,6 +13,7 @@ from invstr.engine import daily_run
 from invstr.models import (
     Account,
     CashEntry,
+    DayReplay,
     FxRate,
     PlanStep,
     Position,
@@ -1540,3 +1541,48 @@ def test_strategies_list_excludes_day_strategies_and_rows_carry_kind(client):
     rows = client.get("/api/strategies").json()
     assert rows and all(r["kind"] == "INVESTING" for r in rows)
     assert "ORB + VWAP" not in [r["name"] for r in rows]
+
+
+def test_watchlist_stocks(client):
+    wl = client.post("/api/watchlists", json={"name": "Tech"}).json()["id"]
+    sig_id = new_signal(client, "AAA")  # a NEW BUY signal on FRI, held below
+    with db(client) as s:
+        aaa = s.get(Signal, sig_id).symbol_id
+        bbb = Symbol(ticker="BBB", currency="CAD", exchange="TSX", name="BBB")
+        s.add(bbb)
+        s.flush()
+        load_bars(s, s.get(Symbol, aaa), [bar(FRI, 50)])
+        hold(s, s.get(Symbol, aaa), 5, "40")
+        replay = Account(name="Hidden", kind="REPLAY", watchlists_all=True)
+        s.add(replay)
+        s.add(Run(market_date=FRI, started_at=datetime(2026, 11, 20, 22), status="OK"))
+        st = s.scalar(select(Strategy))
+        rep = DayReplay(strategy_id=st.id, account_id=replay.id, days=1, start=FRI, end=FRI)
+        s.add(rep)
+        s.flush()
+        # a replay's signal and a held position of the replay account are not live data
+        s.add(Signal(run_date=FRI, strategy_id=st.id, symbol_id=bbb.id, side="BUY",
+                     close=Decimal(5), rank_score=1.0, status="NEW", replay_id=rep.id))
+        s.flush()
+        hold(s, bbb, 1, "5", account_id=replay.id)
+        s.commit()
+        bbb_id = bbb.id
+    for sid in (aaa, bbb_id):
+        r = client.post(f"/api/watchlists/{wl}/items",
+                        json={"ticker": "AAA" if sid == aaa else "BBB", "currency": "CAD",
+                              "exchange": ""})
+        assert r.status_code == 201, r.text
+    got = client.get(f"/api/watchlists/{wl}/stocks")
+    assert got.status_code == 200
+    body = got.json()
+    assert body["id"] == wl and body["name"] == "Tech"
+    acc1 = client.get("/api/accounts").json()[0]["name"]
+    assert body["used_by"] == [acc1]
+    a, b = body["stocks"]
+    assert (a["ticker"], b["ticker"]) == ("AAA", "BBB")
+    assert a["symbol_id"] == aaa and a["currency"] == "CAD"
+    assert a["price"] is not None
+    assert (a["buy_signals"], a["held_in"]) == (1, [acc1])
+    assert b["price"] is None and b["change_pct"] is None
+    assert (b["buy_signals"], b["held_in"]) == (0, [])
+    assert client.get("/api/watchlists/999/stocks").status_code == 404

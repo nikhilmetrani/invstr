@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import logging
 import threading
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from invstr.calendar import latest_completed_session
 from invstr.engine.daily_run import RUN_LOCK, backfill_bars, refresh_latest_signals
-from invstr.models import Symbol, Watchlist, WatchlistItem
+from invstr.models import Account, Position, Run, Signal, Symbol, Watchlist, WatchlistItem
+from invstr.services.quotes import quotes_for
 
 log = logging.getLogger(__name__)
 
@@ -21,6 +23,41 @@ def get_watchlist(s: Session, watchlist_id: int) -> Watchlist:
     if wl is None:
         raise LookupError("watchlist not found")
     return wl
+
+
+def watchlist_stocks(s: Session, watchlist_id: int, now: datetime) -> dict:
+    """A watchlist's stocks (by ticker) with price, today's change, today's buy signals and
+    the accounts holding each, plus the accounts that use the list. Raises LookupError for an
+    unknown id. REPLAY accounts and replay signals are left out."""
+    wl = get_watchlist(s, watchlist_id)
+    syms = list(s.scalars(
+        select(Symbol).join(WatchlistItem, WatchlistItem.symbol_id == Symbol.id)
+        .where(WatchlistItem.watchlist_id == wl.id).order_by(Symbol.ticker)))
+    ids = [x.id for x in syms]
+    accounts = list(s.scalars(select(Account).where(Account.kind != "REPLAY")
+                              .order_by(Account.id)))
+    used_by = [a.name for a in accounts if a.watchlists_all or wl.id in (a.watchlist_ids or [])]
+    run_date = s.scalar(select(Run.market_date).where(Run.status == "OK")
+                        .order_by(Run.market_date.desc(), Run.id.desc()).limit(1))
+    buys: dict[int, int] = {}
+    if run_date is not None and ids:
+        buys = dict(s.execute(
+            select(Signal.symbol_id, func.count()).where(
+                Signal.side == "BUY", Signal.status == "NEW", Signal.replay_id.is_(None),
+                Signal.run_date == run_date, Signal.symbol_id.in_(ids))
+            .group_by(Signal.symbol_id)).all())
+    names = {a.id: a.name for a in accounts}
+    held: dict[int, list[str]] = {}
+    for sid, aid in s.execute(
+            select(Position.symbol_id, Position.account_id).where(
+                Position.status == "OPEN", Position.symbol_id.in_(ids),
+                Position.account_id.in_(names)).distinct().order_by(Position.account_id)):
+        held.setdefault(sid, []).append(names[aid])
+    quotes = quotes_for(s, ids, now) if ids else {}
+    return {"id": wl.id, "name": wl.name, "used_by": used_by, "stocks": [
+        {"symbol_id": x.id, "ticker": x.ticker, "exchange": x.exchange, "currency": x.currency,
+         "price": quotes[x.id]["price"], "change_pct": quotes[x.id]["change_pct"],
+         "buy_signals": buys.get(x.id, 0), "held_in": held.get(x.id, [])} for x in syms]}
 
 
 def find_or_create_symbol(s: Session, ticker: str, currency: str, exchange: str = "",

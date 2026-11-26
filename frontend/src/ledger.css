@@ -247,3 +247,20 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .sub-head { margin: var(--s4) 0 var(--s2); font-size: var(--t-small); }
 .strategies section[aria-label] { margin-top: var(--s5); }
 @media (max-width: 700px) { .card-grid { grid-template-columns: 1fr; } }
+
+/* Watchlists: lists pane and stocks pane */
+.wl-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s6); align-items: start; }
+.wl-pick { display: none; width: 100%; }
+.wl-search { display: flex; gap: var(--s1); align-items: center; }
+.wl-search input { width: 200px; }
+.wl-confirm { display: flex; gap: var(--s1); }
+.wl-results { margin: var(--s2) 0; }
+.wl-used { padding-top: 10px; margin: 0; }
+@media (max-width: 699.98px) {
+  .wl-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  .wl-lists { display: none; }
+  .wl-pick { display: block; }
+  .wl-search { flex: 1 1 100%; }
+  .wl-search input { flex: 1; min-width: 0; width: auto; }
+  .sec-head:has(.wl-search) { flex-wrap: wrap; }
+}
