@@ -145,7 +145,7 @@ def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date
 
     return jsonable({
         "price_basis": basis, "price_source": source, "suggested_shares": suggested, "max_shares": max_shares,
-        "stop_price": stop_price, "default_stop_pct": default_stop, "est_cost": est, "currency": sym.currency,
+        "stop_price": stop_price, "default_stop_pct": default_stop, "est_cost": est, "commission": commission, "currency": sym.currency,
         "convert_cad": convert_cad, "fx_fee_cad": fee_charge, "total_cad": total,
         "buying_power_after_cad": cash(power_cad - total), "warnings": warnings,
         "holdings": _holdings(s, account_id, sym.id),

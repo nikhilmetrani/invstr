@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Icon from "./Icon";
 import Drawer from "./Drawer";
+import { Button, Seg, Skeleton, Tag } from "./ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   getAccountSettings, getLatestResearch, getQuote, placeOrder, previewOrder,
@@ -42,19 +43,6 @@ function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
   return v;
-}
-
-function Seg<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: { value: T; text: string; disabled?: boolean }[]; onChange: (v: T) => void;
-}) {
-  return (
-    <div className="seg" role="group" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.value} type="button" aria-pressed={o.value === value} disabled={o.disabled}
-          className={o.value === value ? "on" : undefined} onClick={() => onChange(o.value)}>{o.text}</button>
-      ))}
-    </div>
-  );
 }
 
 export default function OrderTicket({ accountId, symbol, side: initialSide, signalId, positionId, initialShares, initialStop, planStepId, onDone, onClose }: Props) {
@@ -163,6 +151,8 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   // No blind orders: Review needs a current, successful preview.
   const stale = debounced !== key || preview.isFetching || preview.isError || !p;
   const blocked = !sharesOk || !limitOk || !stopOk || (side === "SELL" && !selected) || overHeld;
+  const showSummary = !!p && !stale && !preview.isPlaceholderData;
+  const waitingSummary = limitOk && !preview.isError && !showSummary;
   const verb = side === "BUY" ? "buy" : "sell";
 
   const change = (fn: () => void) => () => { fn(); setReviewed(null); setError(null); };
@@ -182,21 +172,24 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const lastLine = !qd && symbol.last_close ? ` · ${symbol.price_label ?? "last close"} ${price(symbol.last_close, symbol.currency)}` : "";
 
   const actions = !confirming ? (
-    <button type="button" className="go" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>
-      <Icon name="check" />Review {verb}</button>
+    <Button kind="primary" block icon="check" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>
+      Review {verb}</Button>
   ) : (
     <>
-      <button type="button" className="go" disabled={blocked || placing} onClick={place}>
-        <Icon name={side === "BUY" ? "buy" : "sell"} />Place {verb} order</button>
-      <button type="button" className="link" onClick={() => setReviewed(null)}><Icon name="back" />Back</button>
+      <Button kind="primary" block icon={side === "BUY" ? "buy" : "sell"} disabled={blocked || placing} onClick={place}>
+        Place {verb} order</Button>
+      <Button kind="quiet" block icon="back" onClick={() => setReviewed(null)}>Back</Button>
     </>
   );
+  const footer = (<>{actions}<span className="row-meta tk-paper">Paper trade · nothing is sent to IBKR</span></>);
 
   return (
     <>
-    <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`} onClose={onClose} actions={actions}>
+    <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`} onClose={onClose} actions={footer}>
       <div className="ticket">
-        <div className="tk-s">{symbol.exchange}{lastLine}</div>
+        <div className="tk-s">
+          <Tag>{symbol.exchange} · {symbol.currency}</Tag>{lastLine}
+        </div>
         {qd?.price && (
           <div className="tk-quote">
             <div className="row">
@@ -207,7 +200,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
                 </span>
               )}
             </div>
-            <div className="tk-s">
+            <div className="row-meta">
               {qd.price_kind === "minute" && qd.price_at
                 ? `as of ${asOf(qd.price_at)}${qd.market_open ? " · updates every minute" : ""}`
                 : "last close"}
@@ -228,10 +221,10 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
             <button type="button" className="link small" onClick={() => research.api.open(symbol.id, symbol.ticker)}>Read note</button>
           </div>
         )}
-        <Seg label="Side" value={side} onChange={(v) => switchSide(v)}
-          options={[{ value: "BUY", text: "Buy" }, { value: "SELL", text: "Sell", disabled: !canSell }]} />
-        <Seg label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
-          options={[{ value: "MARKET", text: "Market" }, { value: "LIMIT", text: "Limit" }]} />
+        <Seg block label="Side" value={side} onChange={(v) => switchSide(v)}
+          options={[{ value: "BUY", label: "Buy" }, { value: "SELL", label: "Sell", disabled: !canSell }]} />
+        <Seg block label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
+          options={[{ value: "MARKET", label: "Market" }, { value: "LIMIT", label: "Limit" }]} />
 
         {orderType === "LIMIT" && (
           <label className="fld"><span>Limit price</span>
@@ -282,20 +275,22 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
             <option value="GTC">Until cancelled</option>
           </select></label>
 
-        {p && !preview.isPlaceholderData && (
-          <div className="sum">
+        {showSummary && p && (
+          <div className="sum sum-l">
             <div><span>{side === "BUY" ? "Est. cost" : "Est. proceeds"}</span><span>{price(p.est_cost, p.currency)}</span></div>
+            <div><span>Commission</span><span>{price(p.commission, p.currency)}</span></div>
             {side === "BUY" && usd && (
               <>
                 <div><span>Convert from CAD</span><span>{price(p.convert_cad, "CAD")}</span></div>
                 <div><span>FX fee</span><span>{price(p.fx_fee_cad, "CAD")}</span></div>
               </>
             )}
-            <div><b>{side === "BUY" ? "Total in CAD" : "Net proceeds in CAD"}</b>
-              <b>{price(side === "BUY" ? p.total_cad : p.total_cad.replace(/^-/, ""), "CAD")}</b></div>
+            <div className="tot"><span>{side === "BUY" ? "Total in CAD" : "Net proceeds in CAD"}</span>
+              <span>{price(side === "BUY" ? p.total_cad : p.total_cad.replace(/^-/, ""), "CAD")}</span></div>
             <div><span>Buying power after</span><span>{money(p.buying_power_after_cad, "CAD")}</span></div>
           </div>
         )}
+        {waitingSummary && <Skeleton lines={4} />}
         {preview.error && !preview.isFetching && (
           <div className="tk-warn" role="alert">
             {(preview.error as Error).message}{" "}

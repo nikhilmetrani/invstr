@@ -129,7 +129,7 @@ button.row-main { border: 0; background: none; padding: 0; font: inherit; color:
 .drawer-foot .confirm { text-align: left; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .drawer-foot .confirm p { margin: 0; flex-basis: 100%; }
 .drawer-foot a.ghost { display: inline-flex; align-items: center; gap: 6px; }
-@media (max-width: 699px) { .drawer-foot > .btn-primary, .drawer-foot > button.primary, .drawer-foot > .go { flex: 1 1 100%; } }
+@media (max-width: 699px) { .drawer-foot > .btn-primary, .drawer-foot > button.primary { flex: 1 1 100%; } }
 @media (min-width: 700px) {
   .drawer-top { padding: 20px 20px 8px; border-radius: 0; }
   .drawer-body { padding: 4px 20px 24px; }
@@ -161,3 +161,17 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .hdr-search input { width: 200px; max-width: 100%; background: var(--sunken); border: 1px solid transparent; border-radius: var(--r-pill); padding: 6px 14px; font-size: var(--t-small); color: var(--ink); }
 .hdr-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (max-width: 699px) { .hdr-search { flex-basis: 100%; } .hdr-search input { width: 100%; } }
+
+/* ---- order ticket ---- */
+.ticket .tk-s { display: flex; align-items: center; gap: var(--s1, 4px); flex-wrap: wrap; font-size: var(--t-meta); color: var(--ink-2); margin-bottom: 12px; }
+.ticket .seg-block { margin-bottom: 12px; }
+.ticket .tk-quote .tk-big { font-family: var(--serif, "Source Serif 4", Georgia, serif); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ticket .tk-quote .tk-chg { font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+.sum.sum-l { background: var(--sunken); border-radius: 12px; padding: 12px; font-size: var(--t-small); margin-top: 16px; }
+.sum.sum-l > div { padding: 4px 0; font-variant-numeric: tabular-nums; }
+.sum.sum-l > div > span:first-child { color: var(--ink-2); }
+.sum.sum-l > .tot { border-top: 1px solid var(--rule-strong); margin-top: 4px; padding-top: 8px; font-weight: 600; }
+.sum.sum-l > .tot > span:first-child { color: var(--ink); }
+.ticket .skeleton { margin-top: 16px; }
+.drawer-foot .tk-paper { flex: 1 1 100%; text-align: center; }
+.drawer-foot > .btn-block { flex: 1 1 100%; }

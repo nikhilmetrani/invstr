@@ -10,7 +10,7 @@ const shop = { id: 8, ticker: "SHOP", currency: "CAD" as Currency, exchange: "TS
 function preview(over: Partial<OrderPreview> = {}): OrderPreview {
   return {
     price_basis: "142.1000", suggested_shares: "40.0000", max_shares: "52.0000", stop_price: "127.89", default_stop_pct: "10.00",
-    est_cost: "5684.00", currency: "USD", convert_cad: "7831.30", fx_fee_cad: "115.73",
+    est_cost: "5684.00", commission: "1.00", currency: "USD", convert_cad: "7831.30", fx_fee_cad: "115.73",
     total_cad: "7947.03", buying_power_after_cad: "2000.00", warnings: [], holdings: [], ...over,
   };
 }
@@ -51,6 +51,11 @@ function setup(
 async function clickReview(name = "Review buy") {
   await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
   await userEvent.click(screen.getByRole("button", { name }));
+}
+/** The suggested share count lands after the first preview; the summary is steady after that. */
+async function summaryReady() {
+  await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40), { timeout: 3000 });
+  await waitFor(() => expect(screen.getByText("Total in CAD")).toBeInTheDocument(), { timeout: 3000 });
 }
 const held = (rows: PreviewHolding[]) => ({ holdings: rows });
 
@@ -183,7 +188,8 @@ describe("OrderTicket", () => {
 
   it("USD buy shows convert and fee rows", async () => {
     setup();
-    expect(await screen.findByText("Convert from CAD")).toBeInTheDocument();
+    await summaryReady();
+    expect(screen.getByText("Convert from CAD")).toBeInTheDocument();
     expect(screen.getByText("FX fee")).toBeInTheDocument();
     expect(screen.getByText("Total in CAD")).toBeInTheDocument();
     expect(screen.getByText("Buying power after")).toBeInTheDocument();
@@ -191,7 +197,7 @@ describe("OrderTicket", () => {
 
   it("CAD buy hides convert and fee rows", async () => {
     setup({ currency: "CAD" }, {}, shop);
-    expect(await screen.findByText("Total in CAD")).toBeInTheDocument();
+    await summaryReady();
     expect(screen.queryByText("Convert from CAD")).not.toBeInTheDocument();
     expect(screen.queryByText("FX fee")).not.toBeInTheDocument();
   });
@@ -332,6 +338,46 @@ describe("OrderTicket", () => {
     expect(screen.queryByRole("button", { name: "Close ticket" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
     expect(dlg.querySelector(".drawer-foot")).toContainElement(screen.getByRole("button", { name: "Review buy" }));
+  });
+
+  it("headlines the price with today's change and tags the exchange and currency", async () => {
+    setup({}, {}, amd, () => quote({ price: "142.10", change_pct: 7.18 }));
+    const price = await screen.findByText("US$142.10");
+    expect(price).toHaveClass("tk-big");
+    expect(screen.getByText("+7.18% today")).toHaveClass("tk-chg");
+    expect(screen.getByText("NASDAQ · USD")).toHaveClass("tag");
+  });
+
+  it("lists the summary rows in order, with commission", async () => {
+    setup({ currency: "CAD" }, {}, shop);
+    await summaryReady();
+    const labels = Array.from(document.querySelectorAll(".sum > div > :first-child")).map((e) => e.textContent);
+    expect(labels).toEqual(["Est. cost", "Commission", "Total in CAD", "Buying power after"]);
+  });
+
+  it("says the order is paper under the button", () => {
+    setup();
+    expect(screen.getByText("Paper trade · nothing is sent to IBKR")).toBeInTheDocument();
+  });
+
+  it("shows a skeleton instead of the summary while the preview is stale", async () => {
+    setup();
+    await screen.findByText("Total in CAD");
+    await userEvent.type(screen.getByLabelText("Shares"), "9");
+    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+    expect(screen.queryByText("Total in CAD")).toBeNull();
+    expect(screen.getByRole("button", { name: "Review buy" })).toBeDisabled();
+    await screen.findByText("Total in CAD");
+  });
+
+  it("guard: typing 102 shares shows the Est. cost of 102 shares once the debounce passes", async () => {
+    const { calls } = setup();
+    await screen.findByText("Total in CAD");
+    const sh = screen.getByLabelText("Shares");
+    await userEvent.clear(sh); await userEvent.type(sh, "102");
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/orders/preview") && c.body.shares === "102")).toBe(true));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
+    expect(screen.getByText("Est. cost")).toBeInTheDocument();
   });
 
   it("the title follows the side", () => {

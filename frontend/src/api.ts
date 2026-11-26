@@ -96,7 +96,7 @@ export interface OrderPreview {
   price_basis: string;
   /** What `price_basis` came from: today's minute price, the last close or the typed limit. */
   price_source?: { price: string | null; kind: "minute" | "close" | "limit"; at: string | null }; suggested_shares: string | null; max_shares: string | null;
-  stop_price: string | null; default_stop_pct: string; est_cost: string; currency: Currency;
+  stop_price: string | null; default_stop_pct: string; est_cost: string; commission: string; currency: Currency;
   convert_cad: string; fx_fee_cad: string;
   /** CAD. For a SELL this is negative (net proceeds). */
   total_cad: string;
