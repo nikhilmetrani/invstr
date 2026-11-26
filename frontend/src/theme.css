@@ -31,7 +31,7 @@
   --ink: #ececec; --ink-2: #a9abb2; --ink-3: #7d8088;
   --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --on-ink: #121316;
   --shadow-pop: 0 10px 30px rgb(0 0 0 / .5); --shadow-drawer: -12px 0 36px rgb(0 0 0 / .45); --shadow-sheet: 0 -8px 30px rgb(0 0 0 / .5);
-    --scrim: rgb(0 0 0 / .5);
+  --scrim: rgb(0 0 0 / .5);
   --series-1: #6aa0dc; --series-2: #e6a652; --series-3: #a58bd0; --series-4: #4cc2b3; --series-5: #e07f9c; --series-6: #a5b360;
 }
 .big { font: 500 var(--t-hero)/1.05 var(--serif); font-variant-numeric: tabular-nums; letter-spacing: -.5px; }

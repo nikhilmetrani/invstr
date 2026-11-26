@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Shell from "./Shell";
+import css from "../styles.css?raw";
 
 const accounts = [
   { id: 1, name: "Paper account", platform: "", total_cad: "104320.18", change_pct: "4.32" },
@@ -40,6 +41,13 @@ function setup(path = "/a/1", list: object[] = accounts) {
 }
 
 beforeEach(() => { localStorage.clear(); });
+
+describe("Shell styles", () => {
+  it("keeps the account card a grid: the icon-button default is zero specificity and the card rule is scoped", () => {
+    expect(css).toMatch(/^:where\(button:has\(> \.icon\), a:has\(> \.icon\)\) \{/m);
+    expect(css).toMatch(/^\.acctsw \.acctsw-btn \{\s*display: grid; grid-template-columns: minmax\(0, 1fr\) auto;/m);
+  });
+});
 
 describe("Shell", () => {
   it("shows the account name inside the switcher button as visible text", async () => {
