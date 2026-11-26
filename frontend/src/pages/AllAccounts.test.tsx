@@ -94,7 +94,7 @@ it("filters to day accounts and refetches the chart for DAY", async () => {
   const user = userEvent.setup();
   const urls = setup();
   await screen.findByRole("link", { name: "TFSA" });
-  await user.click(screen.getByRole("button", { name: "Day" }));
+  await user.click(screen.getByRole("button", { name: "Day trading" }));
   expect(screen.queryByRole("link", { name: "TFSA" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Day A" })).toBeInTheDocument();
   expect(screen.getAllByText("$30,000.00")).toHaveLength(2); // the headline and the group subtotal
@@ -123,6 +123,26 @@ it("lists holdings in an aligned table, top 6 with Show all", async () => {
   expect(within(table).getAllByRole("row")[1]).toHaveTextContent(/T1.*TFSA.*10.*\$999\.00.*\+0\.5%/);
   await user.click(screen.getByRole("button", { name: "Show all 8" }));
   expect(within(table).getAllByRole("row")).toHaveLength(9);
+});
+
+it("links a holding to its first investing account, or to a day account without an anchor", async () => {
+  const mixed = { ...overview, holdings: [
+    { ...holding(1), ticker: "DAYFIRST", accounts: [{ id: 7, name: "Day A" }, { id: 2, name: "RRSP" }] },
+    { ...holding(2), ticker: "DAYONLY", accounts: [{ id: 7, name: "Day A" }] },
+  ] };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (url === "/api/overview") return ok(mixed);
+    if (url.startsWith("/api/overview/history")) return ok([]);
+    return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><AllAccounts /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link", { name: "DAYFIRST" })).toHaveAttribute("href", "/a/2#holding-1");
+  expect(screen.getByRole("link", { name: "DAYONLY" })).toHaveAttribute("href", "/a/7");
 });
 
 it("puts needs-attention items above the accounts table, from notifications, plan items and loss limits", async () => {

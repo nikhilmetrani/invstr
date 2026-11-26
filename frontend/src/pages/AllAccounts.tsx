@@ -11,7 +11,7 @@ import { Button, Empty, Range, SectionHead, Seg, Skeleton } from "../components/
 import { pctPoints, plural, price, qty, signedPrice } from "../format";
 
 type Filter = "ALL" | AccountKind;
-const FILTERS: { value: Filter; label: string }[] = [{ value: "ALL", label: "All" }, { value: "INVESTING", label: "Investing" }, { value: "DAY", label: "Day" }];
+const FILTERS: { value: Filter; label: string }[] = [{ value: "ALL", label: "All" }, { value: "INVESTING", label: "Investing" }, { value: "DAY", label: "Day trading" }];
 const KEY = "all.kind";
 
 function readFilter(): Filter {
@@ -38,6 +38,15 @@ export default function AllAccounts() {
   const holdings = o?.holdings ?? [];
   const holdingRows = allHoldings ? holdings : holdings.slice(0, 6);
   const pct = o && !kind && o.total.change_pct != null ? Number(o.total.change_pct) : null;
+
+  const kindOf = new Map((o?.accounts ?? []).map((a) => [a.id, a.kind]));
+  // Only investing homes have #holding anchors; a stock held only in day accounts links to the first account.
+  const holdingLink = (h: (typeof holdings)[number]) => {
+    const inv = h.accounts.find((a) => kindOf.get(a.id) === "INVESTING");
+    const target = inv ?? h.accounts[0];
+    if (!target) return h.ticker;
+    return <Link to={inv ? `/a/${inv.id}#holding-${h.symbol_id}` : `/a/${target.id}`}>{h.ticker}</Link>;
+  };
 
   const attention = [
     ...(status.data?.notifications ?? []).map((n) => ({ key: n.key, tone: n.tone, title: n.title, detail: n.detail,
@@ -120,7 +129,7 @@ export default function AllAccounts() {
                   <tbody>
                     {holdingRows.map((h) => (
                       <tr key={h.symbol_id}>
-                        <td>{h.accounts[0] ? <Link to={`/a/${h.accounts[0].id}#holding-${h.symbol_id}`}>{h.ticker}</Link> : h.ticker}</td>
+                        <td>{holdingLink(h)}</td>
                         <td className="mute">{h.accounts.map((a) => a.name).join(", ")}</td>
                         <td className="n">{qty(h.shares)}</td>
                         <td className="n">{h.value_cad ? price(h.value_cad) : "n/a"}</td>
