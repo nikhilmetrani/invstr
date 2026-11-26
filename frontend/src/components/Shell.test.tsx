@@ -42,6 +42,16 @@ function setup(path = "/a/1", list: object[] = accounts) {
 beforeEach(() => { localStorage.clear(); });
 
 describe("Shell", () => {
+  it("shows the account name inside the switcher button as visible text", async () => {
+    setup();
+    const btn = await screen.findByRole("button", { name: "Switch account" });
+    const name = await within(btn).findByText("Paper account");
+    expect(name.closest(".sr-only")).toBeNull();
+    expect(name.closest("[aria-hidden='true']")).toBeNull();
+    expect(name.tagName).toBe("B");
+    expect(within(btn).getByText("Investing")).toBeInTheDocument();
+  });
+
   it("renders account switcher with accounts", async () => {
     setup();
     expect(await screen.findByText(/Paper account/)).toBeInTheDocument();

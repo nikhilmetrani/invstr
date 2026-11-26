@@ -66,6 +66,16 @@ test("signedPrice signs gains and losses and leaves zero neutral", () => {
   expect(signedPrice("-0")).toBe("$0.00");
 });
 
+describe("compact labels on a narrow axis", () => {
+  it("stay distinct when the ticks are 200 apart", () => {
+    const labels = [60200, 60400, 60600, 60800].map((v) => cadCompact(v, 200));
+    expect(labels).toEqual(["C$60.2k", "C$60.4k", "C$60.6k", "C$60.8k"]);
+    expect(new Set(labels).size).toBe(4);
+    expect(usdCompact(60400, 200)).toBe("US$60.4k");
+    expect(cadCompact(60000, 5000)).toBe("C$60k");
+  });
+});
+
 describe("cadCompact", () => {
   it("shortens chart labels", () => {
     expect(cadCompact(66534)).toBe("C$67k");

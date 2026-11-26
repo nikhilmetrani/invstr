@@ -6,7 +6,8 @@ export interface ChartLine { id: string; label: string; color: string; dashed?: 
 export interface LineChartProps {
   lines: ChartLine[];
   xKind: "date" | "index";
-  yFormat: (v: number) => string;
+  /** `step` is the gap between y ticks, so a formatter can keep neighbouring labels distinct. */
+  yFormat: (v: number, step?: number) => string;
   readoutFormat?: (v: number) => string;
   endDot?: boolean;
   label: string;
@@ -165,7 +166,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
         {ticks.map((t) => (
           <g key={t}>
             <line x1={PAD_L} x2={width - PAD_R} y1={sy(t)} y2={sy(t)} stroke="var(--rule)" strokeWidth={1} />
-            <text x={PAD_L - 8} y={sy(t)} dy="0.32em" textAnchor="end" fill="var(--ink-3)" fontSize={11}>{yFormat(t)}</text>
+            <text x={PAD_L - 8} y={sy(t)} dy="0.32em" textAnchor="end" fill="var(--ink-3)" fontSize={11}>{yFormat(t, ticks[1] - ticks[0])}</text>
           </g>
         ))}
         {zeroLine && <line x1={PAD_L} x2={width - PAD_R} y1={sy(0)} y2={sy(0)} stroke="var(--ink-2)" strokeWidth={1} strokeDasharray="4 4" />}

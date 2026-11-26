@@ -96,7 +96,7 @@ export function NoticeList({ status, run, onNavigate, dismissAll, heading = true
         <div className="nhead">
           {heading ? <b>Notifications</b> : <span />}
           {notifications.length > 0 && (
-            <Button kind="quiet" size="sm" className="nlink"
+            <Button kind="quiet" size="sm"
               onClick={() => dismiss(notifications.slice(0, 50).map((n) => n.key))}>Dismiss all</Button>
           )}
         </div>

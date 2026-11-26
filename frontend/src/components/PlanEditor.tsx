@@ -128,7 +128,7 @@ const without = <T,>(rows: T[], i: number) => rows.filter((_, j) => j !== i);
 function Figures({ plan }: { plan: HoldingPlan }) {
   const cad = (v: string | null) => (v == null ? "n/a" : price(v, "CAD"));
   return (
-    <div className="card" data-testid="plan-figures">
+    <div className="plan-figures" data-testid="plan-figures">
       <div className="fld"><span>Holding</span><span>{plan.shares && Number(plan.shares) > 0 ? `${qty(plan.shares)} sh` : "none"}</span></div>
       <div className="fld"><span>Value now</span><span>{cad(plan.value_cad)}</span></div>
       <div className="fld"><span>Room under the cap</span><span>{plan.max_value_cad ? cad(plan.room_cad) : "no cap"}</span></div>

@@ -100,7 +100,7 @@ export default function ResearchNote({ symbolId, ticker, onCopy, onClose }: {
           {confirming && (
             <div className="research-confirm" role="alert">
               <span>Delete this note? It can't be undone.</span>
-              <Button kind="primary" disabled={remove.isPending} onClick={() => remove.mutate(latest.id)}>Delete</Button>
+              <Button kind="danger" disabled={remove.isPending} onClick={() => remove.mutate(latest.id)}>Delete</Button>
               <Button kind="quiet" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
               {remove.isError && <span className="error small">Could not delete: {remove.error.message}</span>}
             </div>

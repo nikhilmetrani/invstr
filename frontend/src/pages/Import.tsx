@@ -219,9 +219,7 @@ export default function Import() {
             </div>
           ))}
           <div className="row">
-            <button type="button" onClick={() => setTyped((c) => [...c, { key: c.length, ref: null, symbolId: null, shares: "", avg_cost: "" }])}>
-              <Icon name="plus" />Add row
-            </button>
+            <Button icon="plus" onClick={() => setTyped((c) => [...c, { key: c.length, ref: null, symbolId: null, shares: "", avg_cost: "" }])}>Add row</Button>
             <Button kind="primary" disabled={typedReady.length === 0 || preview.isPending}
               onClick={reviewTyped}><Icon name="check" />Review</Button>
           </div>

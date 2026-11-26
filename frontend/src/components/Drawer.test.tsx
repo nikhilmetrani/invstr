@@ -48,5 +48,5 @@ it("renders actions in a footer that is the dialog's last child", () => {
 
 it("footer CSS puts the spacer first on the left and widens primaries on phones", () => {
   expect(css).toMatch(/\.drawer-foot \.spacer \{[^}]*margin-right: auto;[^}]*order: -1;/);
-  expect(css).toMatch(/\.drawer-foot > .btn-primary/);
+  expect(css).toMatch(/\.drawer-foot > \.btn-primary/);
 });

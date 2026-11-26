@@ -113,12 +113,12 @@ button.row-main { border: 0; background: none; padding: 0; font: inherit; color:
 /* ---- drawer: title, scrolling body, sticky action footer ---- */
 .drawer {
   position: absolute; left: 0; right: 0; bottom: 0; max-height: 88vh; display: flex; flex-direction: column; overflow: hidden;
-  background: var(--surface); border-radius: var(--r-box) var(--r-box) 0 0; padding: 0; box-shadow: var(--shadow-pop);
+  background: var(--surface); border-radius: var(--r-box) var(--r-box) 0 0; padding: 0; box-shadow: var(--shadow-sheet);
 }
 @media (min-width: 700px) {
   .drawer { left: auto; top: 0; bottom: 0; width: 400px; max-height: none; border-radius: 0; box-shadow: var(--shadow-drawer); }
 }
-.drawer-top { flex: none; background: var(--surface); padding: var(--s4) var(--s4) var(--s2); border-radius: 12px 12px 0 0; }
+.drawer-top { flex: none; background: var(--surface); padding: var(--s4) var(--s4) var(--s2); border-radius: var(--r-box) var(--r-box) 0 0; }
 .drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--s1) var(--s4) var(--s5); }
 .drawer-foot {
   flex: none; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; justify-content: flex-end;
@@ -272,7 +272,8 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .fld .help { display: block; color: var(--ink-3); font-size: var(--t-meta); font-weight: 400; margin-top: 2px; max-width: 420px; }
 .fld-ctl { display: flex; align-items: center; gap: var(--s2); }
 .saved { color: var(--up); font-size: var(--t-meta); }
-.settings-grid { gap: var(--s6); margin-bottom: var(--s5); }
+.settings-grid { margin-bottom: var(--s5); }
+@media (min-width: 700px) { .settings-grid { gap: var(--s6); } }
 .mkt-btns { display: inline-flex; gap: var(--s1); }
 .btn-quiet.quiet-danger { color: var(--down); }
 .btn-quiet.quiet-danger:hover { color: var(--down); }
@@ -281,3 +282,5 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .s.up { color: var(--up); } .s.dn { color: var(--down); } .s.warn { color: var(--warn); }
 .tbl td.wrap { white-space: normal; min-width: 180px; }
 .tbl .run-earlier td { background: var(--sunken); }
+.plan-figures { background: var(--sunken); border-radius: var(--r-box); padding: var(--s1) var(--s3); margin-top: var(--s4); font-size: var(--t-small); }
+.plan-figures .fld:first-child { border-top: 0; }
