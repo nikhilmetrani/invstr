@@ -1,8 +1,10 @@
 """Live price and today's change for one stock, or a batch of them.
 
-The price is the latest stored 1-minute close of the market day (Toronto date of `now`), else,
-while the stock's session is open, an on-demand 1-minute fetch (Yahoo only, cached for 60 s,
-never stored: the live loop owns `intraday_bars`), else the latest daily close. `prev_close` is
+While the stock's session is open, the price is the latest stored 1-minute close of the day
+(Toronto date of `now`), else an on-demand 1-minute fetch (Yahoo only, cached for 60 s, never
+stored: the live loop owns `intraday_bars`), else the latest daily close. Outside trading hours
+it is the last closing price: the day's daily bar, else the day's last stored minute (labelled a
+close), else the latest daily close. `prev_close` is
 the raw daily close before the price's day, and `change_pct` the move against it."""
 
 from __future__ import annotations
@@ -112,9 +114,11 @@ def _bars(s: Session, ids: set[int], day: date) -> dict[int, list[tuple[date, fl
     return bars
 
 
-def _stored(s: Session, ids: set[int], day: date) -> dict[int, dict]:
-    """Per symbol id, from stored data only: price, kind, at (naive UTC), prev_close (Decimals)
-    for the latest minute bar of `day`, else the latest daily close on or before it."""
+def _stored(s: Session, ids: set[int], day: date, live: set[int]) -> dict[int, dict]:
+    """Per symbol id, from stored data only: price, kind, at (naive UTC), prev_close (Decimals).
+    For ids in `live` (session open now): the latest minute bar of `day`. For the rest, the last
+    closing price: the daily bar of `day`, else the day's last minute as a close, else the latest
+    daily close on or before `day`."""
     out: dict[int, dict] = {}
     if not ids:
         return out
@@ -129,6 +133,11 @@ def _stored(s: Session, ids: set[int], day: date) -> dict[int, dict]:
     bars = _bars(s, ids, day)
     for sid in ids:
         rows = bars.get(sid, [])
+        if sid not in live and sid in out:
+            if rows and rows[-1][0] == day:
+                del out[sid]  # the day's own close below
+            else:
+                out[sid].update(kind="close", at=None)
         if sid not in out and rows:
             d, close = rows[-1]
             out[sid] = {"price": px(close), "kind": "close", "at": None, "day": d}
@@ -138,11 +147,21 @@ def _stored(s: Session, ids: set[int], day: date) -> dict[int, dict]:
     return out
 
 
-def stored_quotes(s: Session, symbol_ids, day: date) -> dict[int, dict]:
+def _live(s: Session, ids: set[int], day: date, now: datetime) -> tuple[set[int], dict[int, str]]:
+    """The ids whose session is open at `now` (only when `day` is today), and each id's currency."""
+    ccy = {sid: c for sid, c in s.execute(
+        select(Symbol.id, Symbol.currency).where(Symbol.id.in_(ids)))} if ids else {}
+    today = day == now.astimezone(TORONTO).date()
+    opened = {c: today and market_open(c, now) for c in set(ccy.values())}
+    return {sid for sid, c in ccy.items() if opened[c]}, ccy
+
+
+def stored_quotes(s: Session, symbol_ids, day: date, now: datetime) -> dict[int, dict]:
     """Price fields (`price`, `price_kind`, `price_at`, `prev_close`, `change_pct`) from stored
     data as of Toronto date `day`; every id is present."""
     ids = set(symbol_ids)
-    raw = _stored(s, ids, day)
+    live, _ = _live(s, ids, day, now)
+    raw = _stored(s, ids, day, live)
     keys = ("price", "price_kind", "price_at", "prev_close", "change_pct")
     out = {}
     for sid in ids:
@@ -170,17 +189,9 @@ def quotes_for(s: Session, symbol_ids, now: datetime) -> dict[int, dict]:
     (all Nones when there is no price)."""
     ids = set(symbol_ids)
     day = now.astimezone(TORONTO).date()
-    raw = _stored(s, ids, day)
-    ccy = {sid: c for sid, c in s.execute(
-        select(Symbol.id, Symbol.currency).where(Symbol.id.in_(ids)))} if ids else {}
-    opened: dict[str, bool] = {}
-    out = {}
-    for sid in ids:
-        c = ccy.get(sid, "")
-        if c not in opened:
-            opened[c] = market_open(c, now) if c else False
-        out[sid] = _shape(c, raw.get(sid), opened[c])
-    return out
+    live, ccy = _live(s, ids, day, now)
+    raw = _stored(s, ids, day, live)
+    return {sid: _shape(ccy.get(sid, ""), raw.get(sid), sid in live) for sid in ids}
 
 
 def quote(s: Session, symbol_id: int, now: datetime, *, fetch: bool = True) -> dict:
@@ -192,7 +203,7 @@ def quote(s: Session, symbol_id: int, now: datetime, *, fetch: bool = True) -> d
         raise LookupError("symbol not found")
     day = now.astimezone(TORONTO).date()
     open_now = market_open(sym.currency, now)
-    raw = _stored(s, {sym.id}, day).get(sym.id)
+    raw = _stored(s, {sym.id}, day, {sym.id} if open_now else set()).get(sym.id)
     if (raw is None or raw["kind"] != "minute") and open_now:
         if fetch:
             bar = _on_demand(sym, day, now)

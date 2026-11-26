@@ -56,12 +56,33 @@ def test_close_before_the_open_uses_the_day_before_as_prev(s):
     assert q["market_open"] is False
 
 
-def test_after_the_close_a_stored_minute_still_counts(s):
+def test_after_the_close_the_last_minute_shows_as_the_close(s):
     x = sym(s)
     bar(s, x, FRI, 100.0)
     store_minutes(s, x.id, [MinuteBar(utc("15:59", MON), 1, 1, 1, 98.0, 1)], "ibkr")
     q = quotes.quote(s, x.id, at(MON, 17, 0))
     assert q["price"] == "98.0000" and q["change_pct"] == -2.0 and q["market_open"] is False
+    assert q["price_kind"] == "close" and q["price_at"] is None
+
+
+def test_after_the_close_the_days_daily_close_wins(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    bar(s, x, MON, 97.0)
+    store_minutes(s, x.id, [MinuteBar(utc("15:44", MON), 1, 1, 1, 98.0, 1)], "ibkr")
+    q = quotes.quote(s, x.id, at(MON, 17, 0))
+    assert q["price"] == "97.0000" and q["price_kind"] == "close" and q["prev_close"] == "100.0000"
+
+
+def test_batches_show_closes_outside_hours_and_for_past_days(s):
+    x = sym(s)
+    bar(s, x, FRI, 100.0)
+    store_minutes(s, x.id, [MinuteBar(utc("15:59", MON), 1, 1, 1, 98.0, 1)], "ibkr")
+    assert quotes.quotes_for(s, [x.id], at(MON, 17, 0))[x.id]["price_kind"] == "close"
+    past = quotes.stored_quotes(s, [x.id], MON, at(date(2026, 11, 24), 11, 0))[x.id]
+    assert past["price_kind"] == "close" and past["price"] == "98.0000"
+    live = quotes.stored_quotes(s, [x.id], MON, at(MON, 15, 59))[x.id]
+    assert live["price_kind"] == "minute"
 
 
 def test_no_bars_gives_nones(s):

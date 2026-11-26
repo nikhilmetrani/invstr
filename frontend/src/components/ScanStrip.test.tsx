@@ -168,6 +168,12 @@ describe("ScanPicks", () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran({ prices_as_of: at }));
     expect(await screen.findByText(/^Prices as of \d+:\d\d(?! · about)/)).toBeInTheDocument();
   });
+  it("says 'Last closing prices' when no minute price is shown", async () => {
+    const closed = picks.map((p) => ({ ...p, price_kind: p.price ? ("close" as const) : null, price_at: null }));
+    wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran({ prices_as_of: null, picks: closed }));
+    expect(await screen.findByText("Last closing prices")).toBeInTheDocument();
+    expect(screen.queryByText(/Prices as of/)).toBeNull();
+  });
   it("lists rows, not a table, with the header lines", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());
     const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });

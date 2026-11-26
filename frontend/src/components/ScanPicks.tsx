@@ -107,9 +107,9 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
               : d.scanned_at ? `Scanned ${scanTime(d.scanned_at)}` : "Not scanned"}
             {d.sources.length > 0 && ` from ${d.sources.map(sourceName).join(", ")}`} · ranked by relative volume
           </p>
-          {!date && d.prices_as_of && (
-            <p className="muted small picks-meta">Prices as of {asOf(d.prices_as_of)}{marketHours() ? " · live" : ""}</p>
-          )}
+          {!date && (d.prices_as_of
+            ? <p className="muted small picks-meta">Prices as of {asOf(d.prices_as_of)}{marketHours() ? " · live" : ""}</p>
+            : d.picks.some((p) => p.price_kind === "close") && <p className="muted small picks-meta">Last closing prices</p>)}
           {d.markets.length > 1 && (
             <div className="picks-seg" role="group" aria-label="Market">
               {d.markets.map((m) => {

@@ -227,11 +227,11 @@ def _picks(s: Session, acc: Account, day: date, markets: list[str]) -> tuple[lis
     return picks, sources
 
 
-def _prices(s: Session, day: date, picks: list[dict]) -> str | None:
+def _prices(s: Session, day: date, picks: list[dict], now: datetime) -> str | None:
     """Add `price`, `price_kind` ("minute" | "close" | None), `price_at`, `prev_close` and
     `change_pct` (against the previous daily close) to each pick, from stored data (see
     `quotes._stored`). Returns the latest minute's time (ISO UTC), or None."""
-    got = quotes.stored_quotes(s, {p["symbol_id"] for p in picks}, day)
+    got = quotes.stored_quotes(s, {p["symbol_id"] for p in picks}, day, now)
     for p in picks:
         p.update(got[p["symbol_id"]])
     ats = [p["price_at"] for p in picks if p["price_kind"] == "minute"]
@@ -253,7 +253,7 @@ def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = F
         return out
     out["markets"] = markets
     picks, sources = _picks(s, acc, day, markets)
-    out["prices_as_of"] = _prices(s, day, picks)
+    out["prices_as_of"] = _prices(s, day, picks, now)
     with_rows = {p["market"] for p in picks}
     reasons = _failed_reasons(s, day, markets)
     missing = [m for m in markets if m not in with_rows]
