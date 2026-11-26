@@ -1,0 +1,85 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useParams } from "react-router-dom";
+import { ApiError, getAccounts, getStock, getStockQuote, type StockQuote, type StockSummary } from "../api";
+import { getLastAccount } from "../account";
+import BracketTicket from "../components/BracketTicket";
+import Drawer from "../components/Drawer";
+import OrderTicket from "../components/OrderTicket";
+import Shell from "../components/Shell";
+import KeyNumbers from "../components/stock/KeyNumbers";
+import PriceBlock from "../components/stock/PriceBlock";
+import StockHeader from "../components/stock/StockHeader";
+import { Notice, Skeleton } from "../components/ui";
+
+const LIVE_STATES = ["REGULAR", "PRE", "POST"];
+const REFETCH_MS = 15_000;
+
+function NotFound({ text }: { text: string }) {
+  return (
+    <Notice tone="bad" title={text} action={<Link className="btn btn-secondary btn-sm" to="/">Back to Home</Link>}>
+      It may have been removed, or the link is wrong.
+    </Notice>
+  );
+}
+
+function StockBody({ s, accountId }: { s: StockSummary; accountId: number }) {
+  const [ticket, setTicket] = useState<"BUY" | "SELL" | null>(null);
+  const sym = s.symbol;
+  // The summary's quote is the first one; while the market is open (or in extended hours) it is refetched.
+  const live = useQuery<StockQuote>({
+    queryKey: ["stock-quote", sym.id], queryFn: () => getStockQuote(sym.id),
+    enabled: LIVE_STATES.includes(s.quote.market_state),
+    refetchInterval: (q) => (LIVE_STATES.includes((q.state.data ?? s.quote).market_state) ? REFETCH_MS : false),
+    initialData: s.quote, initialDataUpdatedAt: Date.now(),
+  });
+  const quote = live.data ?? s.quote;
+  const lastClose = quote.price;
+  const day = s.account.kind === "DAY";
+  return (
+    <div className="stock-page">
+      <StockHeader s={s} accountId={accountId} onBuy={() => setTicket("BUY")} onSell={() => setTicket("SELL")} />
+      <section className="stock-price" aria-label="Price"><PriceBlock quote={quote} currency={sym.currency} /></section>
+      <section className="stock-chart" aria-label="Chart">{/* Task 7: chart and range controls */}</section>
+      <section className="stock-keys" aria-label="Key numbers"><KeyNumbers k={s.key_numbers} currency={sym.currency} /></section>
+      <section className="stock-tabs">{/* Tasks 8-11: tabs */}</section>
+      {ticket && !day && (
+        <OrderTicket key={ticket} accountId={accountId}
+          symbol={{ id: sym.id, ticker: sym.ticker, currency: sym.currency, exchange: sym.exchange, last_close: lastClose }}
+          side={ticket} positionId={ticket === "SELL" && s.positions.length === 1 ? s.positions[0].id : null}
+          onDone={() => setTicket(null)} onClose={() => setTicket(null)} />
+      )}
+      {ticket === "BUY" && day && (
+        <Drawer title="Buy with a stop and target" onClose={() => setTicket(null)}>
+          <BracketTicket accountId={accountId} onDone={() => setTicket(null)}
+            initialSymbol={{ id: sym.id, ticker: sym.ticker, currency: sym.currency, exchange: sym.exchange, con_id: null, name: sym.name }} />
+        </Drawer>
+      )}
+    </div>
+  );
+}
+
+/** `/stocks/:symbolId`: one stock, for the current account (route, else last used, else first). */
+export default function StockPage() {
+  const symbolId = Number(useParams().symbolId);
+  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
+  const last = getLastAccount();
+  const account = accounts.data ? (accounts.data.find((a) => a.id === last) ?? accounts.data[0]) : undefined;
+  const accountId = account?.id;
+  const summary = useQuery({
+    queryKey: ["stock", symbolId, accountId], queryFn: () => getStock(symbolId, accountId!),
+    enabled: accountId !== undefined && Number.isInteger(symbolId), retry: false,
+  });
+
+  let body;
+  if (!Number.isInteger(symbolId)) body = <NotFound text="Unknown stock" />;
+  else if (accounts.isError) body = <Notice tone="bad" title="Could not load accounts">{accounts.error.message}</Notice>;
+  else if (accounts.data && accountId === undefined) body = <Notice tone="warn" title="No account yet" action={<Link className="btn btn-secondary btn-sm" to="/accounts">Accounts</Link>}>Create an account to see this stock.</Notice>;
+  else if (summary.isError) {
+    body = summary.error instanceof ApiError && summary.error.status === 404
+      ? <NotFound text="Unknown stock" />
+      : <Notice tone="bad" title="Could not load the stock">{summary.error.message}</Notice>;
+  } else if (!summary.data) body = <Skeleton lines={6} />;
+  else body = <StockBody s={summary.data} accountId={accountId!} />;
+  return <Shell>{body}</Shell>;
+}

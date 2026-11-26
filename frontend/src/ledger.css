@@ -96,7 +96,8 @@ button.row-main { border: 0; background: none; padding: 0; font: inherit; color:
 .menu-wrap { position: relative; display: inline-flex; }
 .menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); box-shadow: var(--shadow-pop); padding: 6px; min-width: 210px; font-size: var(--t-small); }
 .menu button { display: flex; gap: var(--s2); align-items: center; width: 100%; padding: var(--s2) var(--s3); border: 0; background: none; border-radius: var(--r-ctl); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
-.menu button:hover:not([disabled]) { background: var(--sunken); }
+.menu a[role="menuitem"] { display: flex; gap: var(--s2); align-items: center; width: 100%; padding: var(--s2) var(--s3); border-radius: var(--r-ctl); color: var(--ink); text-decoration: none; }
+.menu a[role="menuitem"]:hover, .menu button:hover:not([disabled]) { background: var(--sunken); }
 .menu button[disabled] { opacity: .45; cursor: default; }
 .menu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; }
 .menu button.danger { background: none; color: var(--down); border: 0; border-radius: var(--r-ctl); padding: var(--s2) var(--s3); font-weight: inherit; }
@@ -292,3 +293,17 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .plan-figures { background: var(--sunken); border-radius: var(--r-box); padding: var(--s1) var(--s3); margin-top: var(--s4); font-size: var(--t-small); }
 .plan-figures .fld:first-child { border-top: 0; }
 .tk-find { padding: var(--s3) 0; border-top: 1px solid var(--rule); }
+
+/* ---- stock page ---- */
+.stock-page { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.stock-head { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: var(--s3); border-bottom: 1px solid var(--rule); }
+.stock-id { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.stock-id h2 { margin: 0; }
+.stock-name { font-size: var(--t-body); color: var(--ink-2); }
+.stock-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
+.wl-menu { left: 0; right: auto; }
+.wl-menu-row { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-ctl); cursor: pointer; }
+.wl-menu-row:hover { background: var(--sunken); }
+.wl-menu-empty { padding: var(--s2) var(--s3); }
+.price-ext { margin-top: 2px; }
+.price-ext .num { color: var(--ink); }

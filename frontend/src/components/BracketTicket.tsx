@@ -33,8 +33,8 @@ const positive = (v: string) => Number(v) > 0;
 
 /** A day-trading buy with its stop and target attached. Lives in a Drawer (its Place button goes
  *  into the drawer's action bar). The preview comes from the server and decides whether you can place. */
-export default function BracketTicket({ accountId, onDone }: { accountId: number; onDone: () => void }) {
-  const [symbol, setSymbol] = useState<SymbolView | null>(null);
+export default function BracketTicket({ accountId, onDone, initialSymbol }: { accountId: number; onDone: () => void; initialSymbol?: SymbolView }) {
+  const [symbol, setSymbol] = useState<SymbolView | null>(initialSymbol ?? null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [sizing, setSizing] = useState<Sizing>("RISK");
   const [shares, setShares] = useState("");

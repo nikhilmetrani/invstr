@@ -3,7 +3,8 @@ import Icon, { type IconName } from "../Icon";
 import { IconButton } from "./Button";
 import { usePopover } from "./usePopover";
 
-export type MenuItem = { label: string; icon?: IconName; onSelect: () => void; danger?: boolean; disabled?: boolean };
+/** `href` makes the item an external link (new tab); `onSelect` is then unused. */
+export type MenuItem = { label: string; icon?: IconName; onSelect?: () => void; href?: string; danger?: boolean; disabled?: boolean };
 
 export function OverflowMenu({ label, items }: { label: string; items: (MenuItem | "sep")[] }) {
   const [open, setOpen] = useState(false);
@@ -42,10 +43,14 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
         <div className="menu" role="menu" id={menuId} aria-label={label}>
           {items.map((it, i) => it === "sep"
             ? <hr key={i} role="separator" />
-            : (
+            : it.href ? (
+              <a key={i} role="menuitem" href={it.href} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
+                {it.icon && <Icon name={it.icon} />}{it.label}
+              </a>
+            ) : (
               <button key={i} type="button" role="menuitem" disabled={it.disabled}
                 className={it.danger ? "danger" : undefined}
-                onClick={() => { setOpen(false); trigger.current?.focus(); it.onSelect(); }}>
+                onClick={() => { setOpen(false); trigger.current?.focus(); it.onSelect?.(); }}>
                 {it.icon && <Icon name={it.icon} />}{it.label}
               </button>
             ))}

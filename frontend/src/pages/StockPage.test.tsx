@@ -1,0 +1,173 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import StockPage from "./StockPage";
+import PriceBlock from "../components/stock/PriceBlock";
+import type { StockQuote } from "../api";
+
+const NOON_THU = new Date("2026-11-26T18:00:00Z");
+
+const quote = (over: Partial<StockQuote> = {}): StockQuote => ({
+  price: "149.30", price_kind: "close", price_at: null, prev_close: "155.36", change_pct: -3.9, currency: "USD",
+  market_open: false, extended: null, market_state: "CLOSED", close_at: "2026-11-26", ...over,
+});
+
+const nulls = { open: null, prev_close: null, day_low: null, day_high: null, low_52w: null, high_52w: null, pos_52w: null,
+  volume: null, avg_volume_20: null, volume_ratio: null, sma50: null, sma200: null, rsi14: null, volatility20: null,
+  above_sma50: null, above_sma200: null };
+
+function summary(over: Record<string, unknown> = {}) {
+  return {
+    symbol: { id: 7, ticker: "NVDA", name: "NVIDIA Corporation", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA" },
+    quote: quote(), key_numbers: nulls,
+    watchlists: [{ id: 1, name: "Tech", member: true }, { id: 2, name: "Spare", member: false }],
+    scan_markets: ["US"], account: { id: 1, kind: "INVESTING" }, positions: [], held_elsewhere: [], plan: null,
+    strategies: [], hints: { signal: null, held: false, stance: null, earnings_in_days: null, news_24h: null },
+    ...over,
+  };
+}
+
+function mockFetch(sum: unknown = summary(), status = 200) {
+  const fn = vi.fn(async (url: string, init?: RequestInit) => {
+    const ok = (b: unknown, st = 200) => new Response(JSON.stringify(b), { status: st });
+    if (url === "/api/accounts") return ok([{ id: 1, name: "Main", platform: "x", total_cad: "1000", change_pct: null, kind: "INVESTING" }]);
+    if (url.startsWith("/api/stocks/7?")) return ok(sum, status);
+    if (url.startsWith("/api/stocks/")) return ok({ detail: "unknown stock or account" }, 404);
+    if (url === "/api/watchlists/2/items" && init?.method === "POST") return ok({ id: 2, name: "Spare", items: [] }, 201);
+    if (url === "/api/watchlists/1/items/7" && init?.method === "DELETE") return ok({ id: 1, name: "Tech", items: [] });
+    if (url.startsWith("/api/research/request")) return ok({ text: "Research NVDA" });
+    return ok({}, 404);
+  });
+  vi.stubGlobal("fetch", fn);
+  return fn;
+}
+
+function renderPage(id = 7) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[`/stocks/${id}`]}>
+        <Routes><Route path="/stocks/:symbolId" element={<StockPage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const heldPos = (id: number) => ({ id, source: "APP", strategy_id: null, strategy_name: null, symbol_id: 7, ticker: "NVDA",
+  currency: "USD", exchange: "NASDAQ", shares: "10", avg_cost: "100", stop_price: null, opened_on: "2026-11-01",
+  last_price: "149.30", market_value: "1493", unrealized_pnl: "493" });
+
+describe("StockPage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the ticker, tags, name and sub line", async () => {
+    mockFetch(summary({ positions: [heldPos(3)], hints: { signal: null, held: true, stance: "BULLISH", earnings_in_days: null, news_24h: null } }));
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "NVDA" })).toBeInTheDocument();
+    expect(screen.getByText("NASDAQ · USD")).toBeInTheDocument();
+    expect(screen.getByText("Held")).toBeInTheDocument();
+    expect(screen.getByText("Research · bullish")).toBeInTheDocument();
+    expect(screen.getByText("NVIDIA Corporation")).toBeInTheDocument();
+    expect(screen.getByText("on Tech watchlist · in today's US scan picks")).toBeInTheDocument();
+  });
+
+  it("hides Sell when the stock is not held and shows it when it is", async () => {
+    mockFetch();
+    const { unmount } = renderPage();
+    await screen.findByRole("heading", { name: "NVDA" });
+    expect(screen.getByRole("button", { name: "Buy" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sell" })).not.toBeInTheDocument();
+    unmount();
+    mockFetch(summary({ positions: [heldPos(3)] }));
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Sell" })).toBeInTheDocument();
+  });
+
+  it("toggles watchlist membership from the menu", async () => {
+    const fn = mockFetch();
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Watchlists" }));
+    const menu = screen.getByRole("menu", { name: "Watchlists" });
+    expect(within(menu).getByLabelText("Tech")).toBeChecked();
+    expect(within(menu).getByLabelText("Spare")).not.toBeChecked();
+    await userEvent.click(within(menu).getByLabelText("Spare"));
+    await userEvent.click(within(menu).getByLabelText("Tech"));
+    const calls = fn.mock.calls.map(([u, i]) => `${(i as RequestInit | undefined)?.method ?? "GET"} ${u}`);
+    expect(calls).toContain("POST /api/watchlists/2/items");
+    expect(calls).toContain("DELETE /api/watchlists/1/items/7");
+  });
+
+  it("links to Yahoo Finance in a new tab from the more menu", async () => {
+    mockFetch();
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    const link = screen.getByRole("menuitem", { name: "Open on Yahoo Finance" });
+    expect(link).toHaveAttribute("href", "https://finance.yahoo.com/quote/NVDA");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+  });
+
+  it("shows the error notice with a way back for an unknown stock", async () => {
+    mockFetch();
+    renderPage(999);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unknown stock");
+    expect(screen.getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", "/");
+  });
+
+  it("shows a dash for each key number with too little history", async () => {
+    mockFetch();
+    renderPage();
+    const open = (await screen.findByText("Open")).closest(".stat") as HTMLElement;
+    expect(within(open).getAllByText("—").length).toBeGreaterThan(0);
+    const range = screen.getByText("52-week range").closest(".stat") as HTMLElement;
+    expect(within(range).getByText("—")).toBeInTheDocument();
+    expect(screen.getByText("Trend").closest(".stat")).toHaveTextContent("—");
+  });
+
+  it("fills the key numbers when there is history", async () => {
+    mockFetch(summary({ key_numbers: { ...nulls, open: "150.00", prev_close: "155.36", day_low: "148.10", day_high: "151.00",
+      low_52w: "86.60", high_52w: "212.20", pos_52w: 0.5, volume: 1234567, volume_ratio: 1.4, rsi14: 41.2, volatility20: 38.5,
+      above_sma50: false, above_sma200: true } }));
+    renderPage();
+    expect(await screen.findByText("1,234,567")).toBeInTheDocument();
+    expect(screen.getByText("1.4× the 20-day average")).toBeInTheDocument();
+    expect(screen.getByText("Prev close US$155.36")).toBeInTheDocument();
+    expect(screen.getByText("Below SMA 50, above SMA 200")).toBeInTheDocument();
+    expect(screen.getByText("RSI 14 41.2 · volatility 38.5%")).toBeInTheDocument();
+  });
+});
+
+describe("PriceBlock", () => {
+  it("live: price, change today and the time", () => {
+    render(<PriceBlock now={NOON_THU} currency="USD"
+      quote={quote({ market_state: "REGULAR", market_open: true, price_kind: "minute", price_at: "2026-11-26T19:32:00+00:00", close_at: "2026-11-25" })} />);
+    expect(screen.getByText("US$149.30")).toBeInTheDocument();
+    expect(screen.getByText(/▼ US\$6\.06 \(-3\.90%\) today/)).toBeInTheDocument();
+    expect(screen.getByText("Live · 14:32")).toBeInTheDocument();
+  });
+
+  it("after hours: the close on top and the extended price from the close below", () => {
+    render(<PriceBlock now={NOON_THU} currency="USD"
+      quote={quote({ market_state: "POST", extended: { kind: "POST", price: "150.12", change: "0.82", change_pct: 0.55, at: "2026-11-26T19:42:00+00:00" } })} />);
+    expect(screen.getByText("At close · 16:00")).toBeInTheDocument();
+    expect(screen.getByText("US$150.12")).toBeInTheDocument();
+    expect(screen.getByText("+US$0.82 (+0.55%)")).toBeInTheDocument();
+    expect(screen.getByText("After hours · 14:42")).toBeInTheDocument();
+  });
+
+  it("pre-market line and a close dated when it is not today", () => {
+    render(<PriceBlock now={NOON_THU} currency="USD"
+      quote={quote({ market_state: "PRE", close_at: "2026-11-25",
+        extended: { kind: "PRE", price: "151.02", change: "1.72", change_pct: 1.15, at: "2026-11-26T13:15:00+00:00" } })} />);
+    expect(screen.getByText("At close · Nov 25, 16:00")).toBeInTheDocument();
+    expect(screen.getByText("Pre-market · 08:15")).toBeInTheDocument();
+  });
+
+  it("closed or Canadian: the close only, no extended line", () => {
+    render(<PriceBlock now={NOON_THU} currency="CAD" quote={quote({ currency: "CAD", price: "64.74", prev_close: "64.23", change_pct: 0.79 })} />);
+    expect(screen.getByText("$64.74")).toBeInTheDocument();
+    expect(screen.getByText("At close · 16:00")).toBeInTheDocument();
+    expect(screen.queryByText(/After hours|Pre-market/)).not.toBeInTheDocument();
+  });
+});

@@ -98,7 +98,15 @@ export interface Quote {
   price: string | null; price_kind: "minute" | "close" | null; price_at: string | null;
   prev_close: string | null; change_pct: number | null; currency: Currency; market_open: boolean;
 }
+export type MarketState = "REGULAR" | "PRE" | "POST" | "CLOSED";
+/** Pre-market or after-hours price, its change from the last regular close and when it printed. */
+export interface ExtendedQuote { kind: "PRE" | "POST"; price: string; change: string; change_pct: number; at: string }
+/** The quote the stock page asks for (`?extended=1`): the base quote plus the session state. */
+export interface StockQuote extends Quote {
+  extended: ExtendedQuote | null; market_state: MarketState; close_at: string | null;
+}
 export const getQuote = (symbolId: number) => request<Quote>(`/api/symbols/${symbolId}/quote`);
+export const getStockQuote = (symbolId: number) => request<StockQuote>(`/api/symbols/${symbolId}/quote?extended=1`);
 export interface OrderPreview {
   price_basis: string;
   /** What `price_basis` came from: today's minute price, the last close or the typed limit. */
@@ -722,3 +730,56 @@ export const getSymbolResearch = (symbolId: number) => request<ResearchNote[]>(`
 export const deleteResearch = (id: number) => request<void>(`/api/research/${id}`, { method: "DELETE" });
 export const getResearchRequest = (symbolId: number, accountId: number) =>
   request<{ text: string }>(`/api/research/request?symbol_id=${symbolId}&account_id=${accountId}`);
+
+
+// --- Stock page ---------------------------------------------------------------------------
+export interface StockKeyNumbers {
+  open: string | null; prev_close: string | null; day_low: string | null; day_high: string | null;
+  low_52w: string | null; high_52w: string | null; pos_52w: number | null;
+  volume: number | null; avg_volume_20: number | null; volume_ratio: number | null;
+  sma50: string | null; sma200: string | null; rsi14: number | null; volatility20: number | null;
+  above_sma50: boolean | null; above_sma200: boolean | null;
+}
+export type BuyCheck =
+  | { strategy_id: number; strategy: string; kind: "rule"; conditions: { text: string; value: string; met: boolean }[]; all_met: boolean }
+  | { strategy_id: number; strategy: string; kind: "no_data" }
+  | { strategy_id: number; strategy: string; kind: "rules_only"; text: string };
+export interface StockStrategy {
+  strategy_id: number; strategy: string; assigned: boolean;
+  signal: { side: "BUY" | "SELL"; indicator_value: number | string | null; fundable: boolean | null; unfundable_reason: string | null } | null;
+  check: BuyCheck;
+}
+export interface StockPlanSummary {
+  id: number; max_value_cad: string | null; room_cad: string | null; exit_price: string | null;
+  next_step: { id: number; status: string; amount_kind: string; amount: string; trigger: unknown } | null;
+}
+export interface StockSummary {
+  symbol: { id: number; ticker: string; name: string; exchange: string; currency: Currency; yahoo: string };
+  quote: StockQuote;
+  key_numbers: StockKeyNumbers;
+  watchlists: { id: number; name: string; member: boolean }[];
+  scan_markets: string[];
+  account: { id: number; kind: AccountKind };
+  positions: PositionView[];
+  held_elsewhere: { account_id: number; account_name: string; shares: string }[];
+  plan: StockPlanSummary | null;
+  strategies: StockStrategy[];
+  hints: { signal: "BUY" | "SELL" | null; held: boolean; stance: Stance | null; earnings_in_days: number | null; news_24h: number | null };
+}
+export type StockRange = "1D" | "1W" | "1M" | "3M" | "1Y" | "5Y" | "ALL";
+export interface StockBar { t: string; open: string; high: string; low: string; close: string; volume: number; session?: "PRE" | "REGULAR" | "POST" }
+export interface StockMark { t: string; kind: "up" | "down"; label: string }
+export interface StockBars { range: StockRange; bars: StockBar[]; marks: StockMark[]; available: StockRange[] }
+export interface StockHistory {
+  rows: { at: string; account_id: number; account_name: string; kind: "BUY" | "SELL" | "IMPORT"; shares: string; price: string; amount: string; currency: Currency }[];
+  replays: { replay_id: number; name: string; months: number; trades: number; return_pct: string | null }[];
+}
+export type OutsidePartName = "company" | "analysts" | "news" | "related";
+/** An outside (Yahoo) part: `loading` (202) is polled, `unavailable` hides the part. */
+export type OutsidePart<T> = { status: "loading" } | { status: "unavailable" } | { status: "ok"; fetched_at: string; data: T };
+export const getStock = (id: number, accountId: number, all = false) =>
+  request<StockSummary>(`/api/stocks/${id}?account_id=${accountId}&all_strategies=${all ? 1 : 0}`);
+export const getStockBars = (id: number, range: StockRange) => request<StockBars>(`/api/stocks/${id}/bars?range=${range}`);
+export const getStockHistory = (id: number) => request<StockHistory>(`/api/stocks/${id}/history`);
+export const getStockOutside = <T = unknown>(id: number, part: OutsidePartName) =>
+  request<OutsidePart<T>>(`/api/stocks/${id}/outside?part=${part}`);
