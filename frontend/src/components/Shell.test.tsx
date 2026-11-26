@@ -86,7 +86,7 @@ describe("Shell", () => {
 
   it("the import page shows its account in the switcher", async () => {
     setup("/accounts/2/import");
-    expect(await screen.findByText("RSI swing")).toBeInTheDocument();
+    expect(await within(await screen.findByRole("button", { name: "Switch account" })).findByText("RSI swing")).toBeInTheDocument();
   });
 
   it("groups the sidebar nav and gives the phone bar five tabs", async () => {
@@ -139,6 +139,7 @@ describe("Shell", () => {
     const btn = await screen.findByRole("button", { name: "Switch account" });
     await waitFor(() => expect(btn).toHaveTextContent("Paper account"));
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/a/1");
+    expect(localStorage.getItem("invstr.account")).toBe("99");
   });
 
   it("has no Day trading nav item", async () => {
@@ -225,5 +226,67 @@ describe("Shell switcher label", () => {
     const btn = await screen.findByRole("button", { name: "Switch account" });
     expect(btn).toHaveTextContent("Choose account");
     expect(btn).not.toHaveTextContent("All accounts");
+  });
+});
+
+describe("Shell sidebar (desktop)", () => {
+  const desktop = (on: boolean) => vi.stubGlobal("matchMedia", (q: string) => (
+    { matches: on && q.includes("1100"), media: q, addEventListener() {}, removeEventListener() {} }));
+  afterEach(() => { vi.unstubAllGlobals(); document.documentElement.style.removeProperty("--side-w"); });
+
+  it("renders no resizer or collapse button below 1100px", async () => {
+    desktop(false);
+    setup();
+    await screen.findByText(/Paper account/);
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Collapse sidebar" })).not.toBeInTheDocument();
+  });
+
+  it("resizes with the keyboard and resets on double-click", async () => {
+    desktop(true);
+    setup();
+    const sep = await screen.findByRole("separator", { name: "Resize sidebar" });
+    expect(sep).toHaveAttribute("aria-orientation", "vertical");
+    expect(sep).toHaveAttribute("aria-valuemin", "180");
+    expect(sep).toHaveAttribute("aria-valuemax", "320");
+    expect(sep).toHaveAttribute("aria-valuenow", "208");
+    sep.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(sep).toHaveAttribute("aria-valuenow", "224");
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(sep).toHaveAttribute("aria-valuenow", "192");
+    await userEvent.keyboard("{End}");
+    expect(sep).toHaveAttribute("aria-valuenow", "320");
+    expect(document.documentElement.style.getPropertyValue("--side-w")).toBe("320px");
+    await userEvent.keyboard("{Home}");
+    expect(sep).toHaveAttribute("aria-valuenow", "180");
+    await userEvent.dblClick(sep);
+    expect(sep).toHaveAttribute("aria-valuenow", "208");
+    expect(JSON.parse(localStorage.getItem("invstr.sidebar")!).width).toBe(208);
+  });
+
+  it("collapses to a rail, keeps links reachable, and remembers it", async () => {
+    desktop(true);
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Collapse sidebar" }));
+    const expand = screen.getByRole("button", { name: "Expand sidebar" });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+    const link = within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Strategies" });
+    expect(link).toHaveAttribute("title", "Strategies");
+    expect(document.documentElement.style.getPropertyValue("--side-w")).toBe("60px");
+    expect(await screen.findByRole("img", { name: /Status: .*IBKR connected/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Status" })).not.toBeInTheDocument();
+    expect(await screen.findByText("PA")).toBeInTheDocument();
+  });
+
+  it("starts collapsed when saved, and expands again", async () => {
+    desktop(true);
+    localStorage.setItem("invstr.sidebar", JSON.stringify({ width: 250, collapsed: true }));
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Expand sidebar" }));
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "250");
+    expect(JSON.parse(localStorage.getItem("invstr.sidebar")!)).toEqual({ width: 250, collapsed: false });
   });
 });

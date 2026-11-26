@@ -73,6 +73,15 @@ export function StatusBlock({ checkable = true }: { checkable?: boolean }) {
   );
 }
 
+/** One dot for the collapsed sidebar: the worst state, with the status lines as its tooltip and name. */
+export function StatusDot() {
+  const { status } = useStatus();
+  if (!status.data) return null;
+  const lines = statusLines(status.data);
+  const label = `Status: ${lines.map((l) => l.text).join(", ")}`;
+  return <span className={`dot ${worst(lines)}`} role="img" aria-label={label} title={label} />;
+}
+
 /** Phone top bar: a dot and a word; tapping opens the full status. */
 export function StatusPill() {
   const { status, run } = useStatus();

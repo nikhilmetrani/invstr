@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { getAccounts, type AccountSummary } from "../api";
@@ -8,7 +8,12 @@ import { price, signedPrice } from "../format";
 import Icon, { type IconName } from "./Icon";
 import MoreSheet from "./MoreSheet";
 import { NoticeBell, NoticesProvider } from "./Notifications";
-import { StatusBlock, StatusPill } from "./Status";
+import { StatusBlock, StatusDot, StatusPill } from "./Status";
+import SideResizer from "./SideResizer";
+import { IconButton } from "./ui";
+import { SIDE_RAIL, useDesktop, useSidebar } from "./useSidebar";
+
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 function AccountRow({ a, on, live, onChoose }: { a: AccountSummary; on: boolean; live: boolean; onChoose: (id: number) => void }) {
   const chg = a.today_change_cad;
@@ -27,7 +32,7 @@ function AccountRow({ a, on, live, onChoose }: { a: AccountSummary; on: boolean;
   );
 }
 
-function AccountSwitcher({ current, allPage, all }: { current: AccountSummary | undefined; allPage: boolean; all: AccountSummary[] }) {
+function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSummary | undefined; allPage: boolean; all: AccountSummary[]; rail: boolean }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -53,7 +58,8 @@ function AccountSwitcher({ current, allPage, all }: { current: AccountSummary | 
   return (
     <div className="acctsw" onKeyDown={(e) => { if (e.key === "Escape" && open) { close(); } }}>
       <button type="button" className="acctsw-btn" aria-haspopup="menu" aria-expanded={open}
-        aria-label="Switch account" onClick={() => (open ? close() : setOpen(true))}>
+        aria-label="Switch account" title={rail ? (allPage ? "All accounts" : current?.name) : undefined} onClick={() => (open ? close() : setOpen(true))}>
+        {rail && <span className="acct-ini" aria-hidden="true">{allPage ? "All" : current ? initials(current.name) : "?"}</span>}
         <small>{allPage ? "Overview" : current ? (current.kind === "DAY" ? "Day trading" : "Investing") : "Account"}</small>
         <b>{allPage ? "All accounts" : current ? current.name : "Choose account"}</b>
         <Icon name="chevronDown" />
@@ -111,18 +117,36 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
   const moreOn = MORE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) && !pathname.endsWith("/import");
   const homeTo = currentId !== null ? `/a/${currentId}` : "/";
   const activityTo = currentId !== null ? `/a/${currentId}/activity` : "/";
+  const desktop = useDesktop();
+  const sb = useSidebar();
+  const rail = desktop && sb.collapsed;
+  const sideW = rail ? `${SIDE_RAIL}px` : `${sb.width}px`;
+  // The notification flyout is portaled to body, so it reads the width from the root element.
+  useEffect(() => {
+    document.documentElement.style.setProperty("--side-w", sideW);
+    return () => { document.documentElement.style.removeProperty("--side-w"); };
+  }, [sideW]);
   const side = (to: string, label: string, icon: IconName, end = false) => (
-    <NavLink key={label} to={to} end={end} className="nv"><Icon name={icon} />{label}</NavLink>
+    <NavLink key={label} to={to} end={end} className="nv" title={rail ? label : undefined} aria-label={rail ? label : undefined}>
+      <Icon name={icon} /><span className="nv-l">{label}</span>
+    </NavLink>
   );
   const tab = (to: string, label: string, icon: IconName, end = false) => (
     <NavLink key={label} to={to} end={end}><Icon name={icon} />{label}</NavLink>
   );
   return (
     <NoticesProvider>
-    <div className={aside ? "shell" : "shell no-aside"}>
+    <div className={["shell", aside ? "" : "no-aside", rail ? "side-collapsed" : ""].filter(Boolean).join(" ")}
+      style={{ "--side-w": sideW } as CSSProperties}>
       <header className="side">
-        <div className="logo"><span>invstr</span><NoticeBell /></div>
-        <AccountSwitcher current={current} allPage={allPage} all={all} />
+        <div className="logo">
+          <span>{rail ? "i" : "invstr"}</span>
+          <span className="logo-tools">
+            <NoticeBell />
+            {desktop && !rail && <IconButton icon="collapse" label="Collapse sidebar" aria-expanded={true} onClick={sb.toggle} />}
+          </span>
+        </div>
+        <AccountSwitcher current={current} allPage={allPage} all={all} rail={rail} />
         <nav className="side-nav" aria-label="Main">
           {!allPage && <>
             <div className="nav-grp">This account</div>
@@ -137,7 +161,9 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
           {side("/settings", "Settings", "settings")}
         </nav>
         <div className="side-sp" />
-        <div className="side-status"><StatusBlock /></div>
+        <div className="side-status">{rail ? <StatusDot /> : <StatusBlock />}</div>
+        {rail && <IconButton icon="expand" label="Expand sidebar" aria-expanded={false} onClick={sb.toggle} />}
+        {desktop && !rail && <SideResizer width={sb.width} onWidth={sb.setWidth} onReset={sb.reset} />}
         <div className="top-status"><StatusPill /></div>
       </header>
       <main className="main">{children}</main>
