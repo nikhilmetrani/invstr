@@ -53,7 +53,7 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy, 
                 ? <Button kind={s.side === "BUY" ? "primary" : "secondary"} size="sm" icon={s.side === "BUY" ? "buy" : "sell"}
                     aria-label={`${s.side === "BUY" ? "Buy" : "Sell"} ${s.ticker}`} onClick={() => onOpen(s)}>
                     {s.side === "BUY" ? "Buy" : "Sell"}</Button>
-                : <Button size="sm" onClick={() => onOpen(s)}>View</Button>}
+                : <Button size="sm" aria-label={`View ${s.ticker}`} onClick={() => onOpen(s)}>View</Button>}
               <OverflowMenu label={`More for ${s.ticker}`} items={items} />
             </>} />
         );

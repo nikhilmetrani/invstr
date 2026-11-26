@@ -56,7 +56,8 @@ export default function InvestingHome() {
   const [range, setRange] = useState<HistoryRange>("1M");
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
-  const [buying, setBuying] = useState(false);
+  const [buying, setBuying] = useState<string | null>(null);
+  const [hq, setHq] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [planFor, setPlanFor] = useState<{ symbolId: number; ticker: string } | null>(null);
 
@@ -102,7 +103,7 @@ export default function InvestingHome() {
   const signals = [...d.buy_signals, ...d.sell_signals].filter((s) => !skipped.has(s.id));
   const me = accounts.data?.find((x) => x.id === accountId);
   const actionError = skip.error ?? cancel.error;
-  const invested = Number(a.total_cad) - Number(a.cad_cash) - Number(a.usd_cash) * Number(a.usd_cad);
+  const invested = Math.round((Number(a.total_cad) - Number(a.cad_cash) - Number(a.usd_cash) * Number(a.usd_cad)) * 100) / 100 + 0;
 
   const done = () => { setTicket(null); void refreshAll(); };
   const buyPlanStep = (b: PlanBuy) => setTicket({
@@ -126,8 +127,11 @@ export default function InvestingHome() {
     <Shell>
       <PageHeader title={me?.name ?? "Account"}
         sub={me?.platform ? `${me.platform} · paper copy, nothing is really traded` : "Paper trading, nothing is really traded"}>
+        <form className="hdr-search" role="search" onSubmit={(e) => { e.preventDefault(); if (hq.trim()) { setBuying(hq.trim()); setHq(""); } }}>
+          <input type="search" aria-label="Search stocks" placeholder="Search stocks" value={hq} onChange={(e) => setHq(e.target.value)} />
+        </form>
         <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
-        <Button kind="primary" icon="buy" onClick={() => setBuying(true)}>Buy</Button>
+        <Button kind="primary" icon="buy" onClick={() => setBuying("")}>Buy</Button>
       </PageHeader>
 
       <div className="home">
@@ -191,9 +195,9 @@ export default function InvestingHome() {
         </div>
       </div>
       </div>
-      {buying && (
-        <BuySearch onClose={() => setBuying(false)}
-          onPick={(symbol) => { setBuying(false); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
+      {buying !== null && (
+        <BuySearch key={buying} initialQuery={buying} onClose={() => setBuying(null)}
+          onPick={(symbol) => { setBuying(null); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
       )}
       {planFor && <PlanEditor accountId={accountId} symbolId={planFor.symbolId} ticker={planFor.ticker}
         onClose={() => setPlanFor(null)}

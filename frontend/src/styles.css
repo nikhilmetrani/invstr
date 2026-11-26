@@ -231,7 +231,7 @@ h4 { margin: 0 0 6px; font-size: 14px; } h4.gap { margin-top: 16px; }
 .phdr-t { flex: 1; min-width: 0; }
 .phdr h2 { margin: 0; font-size: 18px; }
 .phdr-sub { color: var(--mute); font-size: 12px; margin-top: 2px; }
-.phdr-actions { display: flex; gap: 8px; align-items: center; }
+.phdr-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 @media (min-width: 1100px) { .phdr { padding-top: 20px; } }
 
 /* ---- drawer: right-hand panel on desktop, bottom sheet on phones ---- */
@@ -342,7 +342,8 @@ a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px;
 .rng { position: relative; height: 6px; width: 110px; border-radius: 3px; background: linear-gradient(90deg, var(--dn), var(--line) 50%, var(--up)); opacity: .9; }
 .rng i { position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
 td.wrap { white-space: normal; min-width: 180px; }
-.daymain section { margin-bottom: 18px; }
+.daymain { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.daymain section { margin-bottom: 0; }
 .daygrid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; align-items: start; }
 .daygrid.logclosed { grid-template-columns: minmax(0, 1fr) 44px; }
 .daylog { border-left: 1px solid var(--line); padding-left: 12px; }
@@ -537,7 +538,6 @@ td.wrap { white-space: normal; min-width: 180px; }
 .pk-bar { width: 60px; height: 5px; border-radius: 3px; background: var(--soft); overflow: hidden; }
 .pk-bar i { display: block; height: 100%; background: var(--series-1); }
 .pk-sub { grid-column: 2 / 4; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: -2px; }
-.pk-sub .research-badge { margin: 0; }
 .pk-ico { margin-left: auto; border: 1px solid var(--line); background: none; border-radius: 8px; width: 26px; height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--mute); padding: 0; }
 .picks-foot { margin: 10px 0 0; }
 .tag.buy { background: color-mix(in srgb, var(--up) 16%, transparent); color: var(--up); }
@@ -554,7 +554,6 @@ td.wrap { white-space: normal; min-width: 180px; }
 .research-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; background: var(--soft); }
 .research-earlier { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
 .research-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; font-size: 12px; }
-.research-box .research-badge { margin: 0; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 100; background: var(--btn); color: var(--btn-ink);
   padding: 10px 16px; border-radius: 10px; font-size: 13px; animation: toast-fade 3s forwards; }
 .toast.wide { animation: none; background: var(--panel); color: var(--ink); border: 1px solid var(--line); width: min(420px, 90vw); }

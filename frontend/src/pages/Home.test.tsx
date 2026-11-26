@@ -115,6 +115,53 @@ describe("Home", () => {
     expect(calls.some((c) => c.url.endsWith("/dashboard"))).toBe(false);
   });
 
+  it("a sell signal shows Sell and opens the ticket on its position", async () => {
+    setup(dash({ buy_signals: [], sell_signals: [sig({ id: 21, ticker: "AAPL", side: "SELL", position_id: 5, shares: "30" })] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Sell AAPL" }));
+    expect(screen.getByTestId("ticket")).toHaveTextContent("AAPL|SELL|21|5");
+  });
+
+  it("an all-cash account shows Invested as $0.00, never -$0.00", async () => {
+    const base = dash();
+    setup(dash({ account: { ...base.account, total_cad: "100.00", cad_cash: "100.004", usd_cash: "0" }, positions: [] }));
+    await screen.findByText("$100.00", { selector: ".hero-value" });
+    expect((screen.getByText("Invested").closest(".stat") as HTMLElement).querySelector(".stat-value")).toHaveTextContent(/^\$0\.00$/);
+  });
+
+  it("searching in the header opens Buy a stock with the query run", async () => {
+    const calls = setup(dash());
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Search stocks" }), "shop{Enter}");
+    const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
+    expect(within(dlg).getByRole("searchbox", { name: "Search stocks" })).toHaveValue("shop");
+    await waitFor(() => expect(calls.some((c) => c.url.includes("/api/symbols/search") || c.url.includes("search"))).toBe(true));
+  });
+
+  it("does not flash No account while a stale accounts list is refetching", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+      if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+      if (url.endsWith("/dashboard")) return ok(dash());
+      if (url.endsWith("/api/accounts")) {
+        n += 1;
+        await new Promise((r) => setTimeout(r, 30));
+        return ok([{ id: 1, name: "TFSA", platform: "", kind: "INVESTING" }, ...(n > 0 ? [{ id: 2, name: "New", platform: "", kind: "INVESTING" }] : [])]);
+      }
+      if (url.includes("/history")) return ok([]);
+      return ok({ id: 1 });
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(["accounts"], [{ id: 1, name: "TFSA", platform: "", kind: "INVESTING" }]);
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/a/2"]}><Routes><Route path="/a/:accountId" element={<Home />} /></Routes></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await screen.findByRole("heading", { name: /^Signals/ })).toBeInTheDocument();
+    expect(screen.queryByText(/No account/)).toBeNull();
+  });
+
   it("keeps Copy research request in the signal's menu, not on the row", async () => {
     setup(dash({ buy_signals: [sig({ ticker: "CNQ" })] }));
     await screen.findByRole("button", { name: "Buy CNQ" });
@@ -127,7 +174,7 @@ describe("Home", () => {
   it("an unfundable signal says No room and offers View instead of Buy", async () => {
     setup(dash({ buy_signals: [sig({ ticker: "NVDA", fundable: false, unfundable_reason: "no room under risk limits" })] }));
     expect(await screen.findByText("No room")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "View" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View NVDA" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Buy NVDA" })).toBeNull();
     expect(screen.getByText("no room under risk limits")).toBeInTheDocument();
   });

@@ -10,8 +10,9 @@ import InvestingHome from "./InvestingHome";
 export default function Home() {
   const id = Number(useParams().accountId);
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
-  if (accounts.isPending) return <Shell><Skeleton lines={6} /></Shell>;
-  if (accounts.data && !accounts.data.some((a) => a.id === id)) {
+  // A stale cached list (an account was just created) must not flash "No account": wait for a fresh one.
+  if (accounts.isPending || (accounts.isFetching && !accounts.isFetchedAfterMount)) return <Shell><Skeleton lines={6} /></Shell>;
+  if (accounts.data && !accounts.isFetching && !accounts.data.some((a) => a.id === id)) {
     return (
       <Shell>
         <Notice tone="bad" title={`No account ${Number.isNaN(id) ? "" : id}`.trim()}

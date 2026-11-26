@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ApiError, searchSymbols, upsertSymbol, type SymbolRef } from "../api";
 import Drawer from "./Drawer";
@@ -6,13 +6,21 @@ import type { TicketSymbol } from "./OrderTicket";
 import { Button } from "./ui";
 
 /** "Buy a stock": search by name or ticker, pick a result, and the caller opens the order ticket for it. */
-export default function BuySearch({ onPick, onClose }: { onPick: (symbol: TicketSymbol) => void; onClose: () => void }) {
-  const [q, setQ] = useState("");
+export default function BuySearch({ onPick, onClose, initialQuery = "" }: {
+  onPick: (symbol: TicketSymbol) => void; onClose: () => void; initialQuery?: string;
+}) {
+  const [q, setQ] = useState(initialQuery);
   const search = useMutation({ mutationFn: searchSymbols });
   const pick = useMutation({
     mutationFn: (r: SymbolRef) => upsertSymbol(r),
     onSuccess: (s) => onPick({ id: s.id, ticker: s.ticker, currency: s.currency, exchange: s.exchange, last_close: null }),
   });
+  const ran = useRef(false);
+  useEffect(() => {
+    if (ran.current || !initialQuery.trim()) return;
+    ran.current = true;
+    search.mutate(initialQuery.trim());
+  }, [initialQuery, search]);
   const error = search.error instanceof ApiError && search.error.status === 503
     ? "IBKR not connected, search unavailable" : search.error?.message ?? pick.error?.message;
   const submit = (e: FormEvent) => { e.preventDefault(); if (q.trim()) search.mutate(q.trim()); };

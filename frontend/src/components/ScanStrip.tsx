@@ -55,7 +55,7 @@ export default function ScanStrip({ accountId, onSettings, onPick }: {
     <Button size="sm" disabled={busy} onClick={() => retry.mutate()}>{busy ? "Scanning…" : "Try again"}</Button>
   ) : null;
   const waiting = s.state === "LATE" || (s.late ?? []).length > 0 || worthRetry;
-  const note = retry.data?.busy && !retry.isPending && waiting && <p className="muted small">{retry.data.message}</p>;
+  const note = retry.data?.busy && !retry.isPending && waiting && <p className="muted small" role="status">{retry.data.message}</p>;
   const err = retry.isError && <p className="error small" role="alert">{retry.error.message}</p>;
   const body = strip(s, { tryAgain, onSettings, onAll: () => setAll(true) });
   return (

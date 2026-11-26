@@ -79,18 +79,19 @@ describe("LATE and busy", () => {
     vi.mocked(api.retryScan).mockResolvedValue({ busy: true, message: "The app is catching up and will scan as soon as it's free." });
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, late);
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The app is catching up and will scan as soon as it's free.")).toBeInTheDocument();
+    const note = await screen.findByText("The app is catching up and will scan as soon as it's free.");
+    expect(note).toHaveAttribute("role", "status");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
   it("the busy note goes away once the state is no longer late", async () => {
     vi.mocked(api.retryScan).mockResolvedValue({ busy: true, message: "The app is catching up and will scan as soon as it's free." });
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, late);
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The app is catching up and will scan as soon as it's free.")).toBeInTheDocument();
+    expect((await screen.findAllByRole("status")).some((e) => /catching up/.test(e.textContent ?? ""))).toBe(true);
     vi.mocked(api.getScan).mockResolvedValue(scan({ state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks: [pick({})] }));
     await act(async () => { await qcOf().invalidateQueries({ queryKey: ["scan"] }); });
     expect(await screen.findByText(/Today's morning scan \(25 Nov\) · 9:51/)).toBeInTheDocument();
-    expect(screen.queryByText("The app is catching up and will scan as soon as it's free.")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("status").some((e) => /catching up/.test(e.textContent ?? ""))).toBe(false);
   });
   it("RAN with another market late says so", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({
