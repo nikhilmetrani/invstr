@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from invstr.account_stocks import stocks_for
 from invstr.accounts import account_settings, account_strategy_ids
 from invstr.data.store import get_frame
+from invstr.day.text import describe_day_strategy
 from invstr.fees import cad_needed_for_usd, fx_fee_of
 from invstr.models import (
     Account,
@@ -41,7 +42,7 @@ from invstr.strategy.rules import (
     sell_mask,
     strength,
 )
-from invstr.strategy.text import describe_condition_is
+from invstr.strategy.text import describe_condition_is, describe_conditions
 
 NO_ROOM = "no room under risk limits"
 
@@ -227,6 +228,51 @@ def _shown(v: float) -> str:
     return f"{v:.2f}".rstrip("0").rstrip(".")
 
 
+def _condition_checks(df: pd.DataFrame, raws: list[dict], conditions, text_of,
+                      flag: str) -> list[dict] | None:
+    """[{text, value, <flag>}] for each condition on the last row of `df` (`value` is the left
+    side, with " vs <right>" for an indicator right side); None when the frame is empty or a
+    value is missing."""
+    if df.empty:
+        return None
+    d = df.index[-1]
+    out = []
+    for raw, c in zip(raws, conditions, strict=True):
+        left = _num(operand_series(c.left, df).iloc[-1])
+        right = _num(operand_series(c.right, df).iloc[-1])
+        if left is None or right is None:
+            return None
+        out.append({"text": text_of(raw), "value": _shown(left) + (
+                        f" vs {_shown(right)}" if c.right.kind == "indicator" else ""),
+                    flag: bool(condition_mask(c, df).loc[d])})
+    return out
+
+
+def buy_checks(s: Session, symbol_id: int, strategy_ids: list[int],
+               today: date) -> list[dict]:
+    """The buy rules of each strategy against one stock, on the latest stored bar on or before
+    `today`: {strategy_id, strategy, kind: "rule", conditions: [{text, value, met}], all_met},
+    {.., kind: "no_data"} (no bar or a value is missing) or, for a day strategy,
+    {.., kind: "rules_only", text} (its rules run on minute bars, no values here)."""
+    df = get_frame(s, symbol_id, today)
+    out: list[dict] = []
+    for st in s.scalars(select(Strategy).where(Strategy.id.in_(strategy_ids))
+                        .order_by(Strategy.id)):
+        head = {"strategy_id": st.id, "strategy": st.name}
+        if st.kind == "DAY":
+            out.append({**head, "kind": "rules_only", "text": describe_day_strategy(st.definition)})
+            continue
+        sd = StrategyDef.model_validate(st.definition)
+        conds = _condition_checks(df, st.definition["buy_all"], sd.buy_all,
+                                  lambda c: describe_conditions([c]), "met")
+        if conds is None:
+            out.append({**head, "kind": "no_data"})
+        else:
+            out.append({**head, "kind": "rule", "conditions": conds,
+                        "all_met": all(c["met"] for c in conds)})
+    return out
+
+
 def sell_checks(s: Session, account_id: int, today: date) -> dict[int, list[dict]]:
     """What the daily run checks for each OPEN position of the account, on the latest stored
     bar on or before `today`, by the rules of `generate_signals` (a position's own strategy,
@@ -262,19 +308,9 @@ def sell_checks(s: Session, account_id: int, today: date) -> dict[int, list[dict
         items: list[dict] = []
         for st in checking:
             sd = StrategyDef.model_validate(st.definition)
-            conds, missing = [], df.empty
-            for raw, c in zip(st.definition["sell_any"], sd.sell_any, strict=True):
-                if df.empty:
-                    break
-                d = df.index[-1]
-                left = _num(operand_series(c.left, df).iloc[-1])
-                right = _num(operand_series(c.right, df).iloc[-1])
-                if left is None or right is None:
-                    missing = True
-                    break
-                conds.append({"text": describe_condition_is(raw), "value": _shown(left) + (
-                                  f" vs {_shown(right)}" if c.right.kind == "indicator" else ""),
-                              "triggered": bool(condition_mask(c, df).loc[d])})
+            conds = _condition_checks(df, st.definition["sell_any"], sd.sell_any,
+                                      describe_condition_is, "triggered")
+            missing = conds is None
             if not missing:
                 items.append({"kind": "rule", "strategy": st.name, "conditions": conds})
             elif {"kind": "no_data"} not in items:

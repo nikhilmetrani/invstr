@@ -3,7 +3,9 @@ from datetime import date, timedelta
 
 import pytest
 
+from invstr.day.library import DAY_LIBRARY
 from invstr.engine.signals import (
+    buy_checks,
     fundable_flags,
     generate_signals,
     sell_checks,
@@ -434,3 +436,42 @@ def test_sell_check_indicator_right_side_shows_both_values(s):
     cond = sell_checks(s, 1, days[-1])[pos.id][0]["conditions"][0]
     assert cond["text"] == "Close is below SMA 5"
     assert " vs " in cond["value"] and cond["triggered"] is False
+
+
+# --- buy_checks: the buy rules against one stock ---
+
+MIXED = [100, 98, 99, 97, 98, 96, 97, 95, 96, 94, 97, 96, 99, 98, 100, 99, 101, 100]
+
+
+def test_buy_checks_values(s):
+    st, sym, days = _setup(s, MIXED)
+    [item] = buy_checks(s, sym.id, [st.id], days[-1])
+    cond = item["conditions"][0]
+    assert item["kind"] == "rule" and item["strategy"] == st.name
+    assert item["strategy_id"] == st.id
+    assert cond["text"] == "RSI 14 < 30"
+    assert 30 < float(cond["value"]) < 100 and isinstance(cond["value"], str)
+    assert cond["met"] is False and item["all_met"] is False
+
+
+def test_buy_checks_all_met(s):
+    st, sym, days = _setup(s, FALL)
+    [item] = buy_checks(s, sym.id, [st.id], days[-1])
+    assert item["conditions"][0]["met"] is True and item["all_met"] is True
+
+
+def test_buy_checks_no_data(s):
+    st, sym, days = _setup(s, [50, 51, 52, 53, 54])
+    [item] = buy_checks(s, sym.id, [st.id], days[-1])
+    assert item == {"strategy_id": st.id, "strategy": st.name, "kind": "no_data"}
+    assert buy_checks(s, sym.id, [st.id], date(2020, 1, 1))[0]["kind"] == "no_data"
+
+
+def test_buy_checks_day_strategy_rules_only(s):
+    st, sym, days = _setup(s, FALL)
+    st.kind = "DAY"
+    st.definition = DAY_LIBRARY[0][1]
+    s.flush()
+    [item] = buy_checks(s, sym.id, [st.id], days[-1])
+    assert item["kind"] == "rules_only" and "Buy when" in item["text"]
+    assert "conditions" not in item
