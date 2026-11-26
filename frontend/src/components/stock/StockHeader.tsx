@@ -25,12 +25,12 @@ function WatchlistsMenu({ s }: { s: StockSummary }) {
   });
   return (
     <span className="menu-wrap" ref={wrap}>
-      <button type="button" ref={trigger} className="btn btn-secondary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Watchlists</button>
+      <button type="button" ref={trigger} className="btn btn-secondary" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Watchlists</button>
       {open && (
-        <div className="menu wl-menu" role="menu" aria-label="Watchlists">
+        <div className="menu wl-menu" role="group" aria-label={`Watchlists for ${sym.ticker}`}>
           {s.watchlists.length === 0 && <div className="muted small wl-menu-empty">No watchlists yet.</div>}
           {s.watchlists.map((w) => (
-            <label key={w.id} className="wl-menu-row" role="menuitemcheckbox" aria-checked={w.member}>
+            <label key={w.id} className="wl-menu-row">
               <input type="checkbox" checked={w.member} disabled={toggle.isPending}
                 onChange={() => toggle.mutate({ id: w.id, member: w.member })} />
               {w.name}

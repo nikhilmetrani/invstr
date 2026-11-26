@@ -14,6 +14,20 @@ import { Notice, Skeleton } from "../components/ui";
 
 const LIVE_STATES = ["REGULAR", "PRE", "POST"];
 const REFETCH_MS = 15_000;
+const WATCH_MS = 60_000;
+
+/** A weekday between 03:55 and 20:05 ET: closed now, but pre-market or the open is near. */
+function nearSession(now = new Date()): boolean {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "numeric", hour12: false });
+  const parts = Object.fromEntries(f.formatToParts(now).map((x) => [x.type, x.value]));
+  if (parts.weekday === "Sat" || parts.weekday === "Sun") return false;
+  const mins = (Number(parts.hour) % 24) * 60 + Number(parts.minute);
+  return mins >= 3 * 60 + 55 && mins <= 20 * 60 + 5;
+}
+function pollEvery(q: StockQuote): number | false {
+  if (LIVE_STATES.includes(q.market_state)) return REFETCH_MS;
+  return nearSession() ? WATCH_MS : false;
+}
 
 function NotFound({ text }: { text: string }) {
   return (
@@ -29,8 +43,7 @@ function StockBody({ s, accountId }: { s: StockSummary; accountId: number }) {
   // The summary's quote is the first one; while the market is open (or in extended hours) it is refetched.
   const live = useQuery<StockQuote>({
     queryKey: ["stock-quote", sym.id], queryFn: () => getStockQuote(sym.id),
-    enabled: LIVE_STATES.includes(s.quote.market_state),
-    refetchInterval: (q) => (LIVE_STATES.includes((q.state.data ?? s.quote).market_state) ? REFETCH_MS : false),
+    refetchInterval: (q) => pollEvery(q.state.data ?? s.quote), staleTime: REFETCH_MS,
     initialData: s.quote, initialDataUpdatedAt: Date.now(),
   });
   const quote = live.data ?? s.quote;

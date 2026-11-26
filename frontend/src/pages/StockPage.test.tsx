@@ -88,7 +88,8 @@ describe("StockPage", () => {
     const fn = mockFetch();
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Watchlists" }));
-    const menu = screen.getByRole("menu", { name: "Watchlists" });
+    const menu = screen.getByRole("group", { name: "Watchlists for NVDA" });
+    expect(within(menu).getAllByRole("checkbox")).toHaveLength(2);
     expect(within(menu).getByLabelText("Tech")).toBeChecked();
     expect(within(menu).getByLabelText("Spare")).not.toBeChecked();
     await userEvent.click(within(menu).getByLabelText("Spare"));

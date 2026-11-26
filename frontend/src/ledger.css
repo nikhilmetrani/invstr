@@ -15,7 +15,7 @@
 .btn-icon:hover { background: var(--sunken); color: var(--ink); }
 .btn-block { width: 100%; height: 42px; font-size: var(--t-body); }
 .btn[disabled] { opacity: .45; cursor: default; }
-.btn:focus-visible, .seg-l button:focus-visible, .tabs-l button:focus-visible, .range button:focus-visible, .menu button:focus-visible, .row-main:focus-visible {
+.btn:focus-visible, .seg-l button:focus-visible, .tabs-l button:focus-visible, .range button:focus-visible, .menu button:focus-visible, .menu a[role="menuitem"]:focus-visible, .row-main:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* segmented control, tabs, range */

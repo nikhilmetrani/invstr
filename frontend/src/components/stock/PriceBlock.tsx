@@ -25,7 +25,7 @@ export default function PriceBlock({ quote, currency, now = new Date() }: { quot
   const pct = quote.change_pct;
   const closeDay = quote.close_at;
   const when = live
-    ? `Live · ${quote.price_at ? clock(quote.price_at) : ""}`.trim()
+    ? (quote.price_at ? `Live · ${clock(quote.price_at)}` : "Live")
     : `At close · ${closeDay && closeDay !== dayOf(now) ? `${dayLabel(closeDay)}, ` : ""}16:00`;
   const ext = !live ? quote.extended : null;
   return (

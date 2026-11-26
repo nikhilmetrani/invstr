@@ -19,7 +19,7 @@ function trend(k: StockKeyNumbers): { value: string; sub: string } {
  *  Anything without enough history reads "—". */
 export default function KeyNumbers({ k, currency }: { k: StockKeyNumbers; currency: Currency }) {
   const t = trend(k);
-  const range = (lo: string | null, hi: string | null) => (lo === null || hi === null ? DASH : `${priceIn(lo, currency).replace(/^US\$/, "")} – ${priceIn(hi, currency).replace(/^US\$/, "")}`);
+  const range = (lo: string | null, hi: string | null) => (lo === null || hi === null ? DASH : `${lo} – ${hi}`);
   return (
     <StatStrip>
       <Stat label="Open" value={p(k.open, currency)} sub={k.prev_close !== null ? `Prev close ${priceIn(k.prev_close, currency)}` : DASH} />
