@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button } from "./ui";
+import { Button, Tag } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deleteResearch, getSymbolResearch, type ResearchNote as Note } from "../api";
 import Drawer from "./Drawer";
@@ -17,6 +17,7 @@ const keyDate = (s: string) => {
   const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s);
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : s;
 };
+const TONE = { BULLISH: "up", NEUTRAL: "neutral", BEARISH: "down" } as const;
 const STANCE = { BULLISH: "Bullish", NEUTRAL: "Neutral", BEARISH: "Bearish" } as const;
 
 /** Only http(s) links are made clickable. */
@@ -25,7 +26,7 @@ const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : undefined);
 function Body({ n }: { n: Note }) {
   return (
     <>
-      <p><span className={`research-badge ${n.stance.toLowerCase()} static`}>{STANCE[n.stance]}</span></p>
+      <p><Tag tone={TONE[n.stance]}>{STANCE[n.stance]}</Tag></p>
       <p className="research-summary">{n.summary}</p>
       {n.key_dates.length > 0 && (
         <>

@@ -134,7 +134,7 @@ export default function ReplayRun({ id, onDeleted, onRunAgain }: Props) {
             </span>
           ) : (
             <>
-              <Button kind="primary" size="sm" icon="play" disabled={r.strategy === null} onClick={() => onRunAgain(r)}>Run again</Button>
+              <Button kind="secondary" size="sm" icon="play" disabled={r.strategy === null} onClick={() => onRunAgain(r)}>Run again</Button>
               <Button kind="quiet" size="sm" icon="trash" onClick={() => setAsking(true)}>Delete…</Button>
             </>
           )}

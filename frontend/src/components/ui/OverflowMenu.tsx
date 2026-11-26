@@ -31,18 +31,26 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!open) return;
     if (e.key === "Escape") { e.stopPropagation(); close(true); return; }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
       const els = Array.from(wrap.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []);
       if (!els.length) return;
       e.preventDefault();
       const at = els.indexOf(document.activeElement as HTMLButtonElement);
-      const next = e.key === "ArrowDown" ? (at + 1) % els.length : (at <= 0 ? els.length - 1 : at - 1);
+      const next = e.key === "Home" ? 0 : e.key === "End" ? els.length - 1
+        : e.key === "ArrowDown" ? (at + 1) % els.length : (at <= 0 ? els.length - 1 : at - 1);
       els[next].focus();
     }
   };
 
+  const onBlur = (e: React.FocusEvent) => {
+    if (!open) return;
+    const to = e.relatedTarget as Node | null;
+    if (to && wrap.current?.contains(to)) return;
+    if (to) setOpen(false);
+  };
+
   return (
-    <span className="menu-wrap" ref={wrap} onKeyDown={onKeyDown}>
+    <span className="menu-wrap" ref={wrap} onKeyDown={onKeyDown} onBlur={onBlur}>
       <IconButton ref={trigger} icon="more" label={label} aria-haspopup="menu" aria-expanded={open}
         aria-controls={open ? menuId : undefined} onClick={() => setOpen((o) => !o)} />
       {open && (

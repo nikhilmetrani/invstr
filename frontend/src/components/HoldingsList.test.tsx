@@ -18,6 +18,14 @@ it("puts id holding-<symbol_id> only on the first row of a stock", () => {
   expect(container.querySelectorAll(".row")[0]).toHaveAttribute("id", "holding-7");
 });
 
+it("nests no focusable element inside the open button, and keeps Claude's reason as text", () => {
+  const { container } = render(
+    <HoldingsList positions={[{ ...pos(1, 7, "SHOP"), created_by: "claude", reason: "Dip" } as PositionView]} selectedId={null}
+      onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}} />);
+  expect(container.querySelector("button [tabindex]")).toBeNull();
+  expect(container.querySelector(".row-main")).toHaveTextContent("by Claude (Dip)");
+});
+
 describe("sell check", () => {
   const withCheck = (sell_check: PositionView["sell_check"]) => ({ ...pos(1, 7, "NVDA"), sell_check });
   const show = (sell_check: PositionView["sell_check"]) => render(

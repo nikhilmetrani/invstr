@@ -89,7 +89,7 @@ function AccountRow({ r, lists, onSettings }: { r: SummaryRow; lists: Watchlist[
     : undefined;
   return (
     <Row
-      title={<>{r.name}{r.platform && <> <Tag>{r.platform}</Tag></>}{r.created_by === "claude" && <ByClaude reason={r.reason} />}</>}
+      title={<>{r.name}{r.platform && <> <Tag>{r.platform}</Tag></>}{r.created_by === "claude" && <ByClaude nested reason={r.reason} />}</>}
       meta={meta}
       num={cadWhole(Math.round(Number(r.total_cad)))} sub="value"
       onOpen={() => nav(`/a/${id}`)} openLabel={`Open ${r.name}`}

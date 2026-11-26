@@ -26,4 +26,10 @@ describe("ValueChart", () => {
     expect(c.querySelector("polyline")?.getAttribute("stroke")).toBe("var(--up)");
     expect(c.querySelector("circle[data-end]")).not.toBeNull();
   });
+
+  it("shows the empty message and no chart for a single point", () => {
+    const { container } = render(<ValueChart points={[{ date: "2026-11-01", total_cad: "100" }] as HistoryPoint[]} />);
+    expect(container.querySelector("svg")).toBeNull();
+    expect(container).toHaveTextContent("Not enough days to draw a graph.");
+  });
 });

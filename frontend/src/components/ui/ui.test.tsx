@@ -131,6 +131,56 @@ describe("OverflowMenu", () => {
   });
 });
 
+describe("OverflowMenu focus", () => {
+  it("keeps one menu open when focus moves to another row's menu", async () => {
+    render(<><OverflowMenu label="Row A" items={[{ label: "Edit", onSelect: () => {} }]} />
+      <OverflowMenu label="Row B" items={[{ label: "Edit", onSelect: () => {} }]} /></>);
+    await userEvent.click(screen.getByRole("button", { name: "Row A" }));
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(screen.queryByRole("menu")).toBeNull();
+    screen.getByRole("button", { name: "Row B" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    expect(screen.getByRole("menu")).toHaveAccessibleName("Row B");
+  });
+  it("Home and End jump to the first and last enabled item", async () => {
+    render(<OverflowMenu label="Acts" items={[{ label: "One", onSelect: () => {} }, { label: "Two", onSelect: () => {} },
+      { label: "Three", onSelect: () => {} }, { label: "Off", disabled: true, onSelect: () => {} }]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Acts" }));
+    await userEvent.keyboard("{End}");
+    expect(screen.getByRole("menuitem", { name: "Three" })).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(screen.getByRole("menuitem", { name: "One" })).toHaveFocus();
+  });
+});
+
+describe("Tabs keyboard", () => {
+  function T() {
+    const [v, setV] = useState("a");
+    return <Tabs label="T" value={v} onChange={setV} tabs={[{ value: "a", label: "A" }, { value: "b", label: "B" }, { value: "c", label: "C" }]} />;
+  }
+  it("uses roving tabindex and arrow, Home and End keys", async () => {
+    render(<T />);
+    expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("tab", { name: "B" })).toHaveAttribute("tabindex", "-1");
+    screen.getByRole("tab", { name: "A" }).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "B" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "B" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "B" })).toHaveAttribute("tabindex", "0");
+    await userEvent.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "C" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "A" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "C" })).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(screen.getByRole("tab", { name: "A" })).toHaveFocus();
+  });
+});
+
 describe("scoping against the old stylesheet", () => {
   it("Seg and Tabs carry marker classes so old .seg/.tabs markup is untouched", () => {
     const { container } = render(<>

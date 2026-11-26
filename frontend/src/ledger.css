@@ -176,7 +176,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 /* ---- order ticket ---- */
 .ticket .tk-s { display: flex; align-items: center; gap: var(--s1, 4px); flex-wrap: wrap; font-size: var(--t-meta); color: var(--ink-2); margin-bottom: 12px; }
 .ticket .seg-block { margin-bottom: var(--s3); }
-.ticket .tk-quote .tk-big { font-family: var(--serif, "Source Serif 4", Georgia, serif); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ticket .tk-quote .tk-big { font-family: var(--serif); font-size: var(--t-stat); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ticket .tk-quote .tk-chg { font-size: var(--t-small); font-variant-numeric: tabular-nums; }
 .sum.sum-l { background: var(--sunken); border-radius: var(--r-box); padding: var(--s3); font-size: var(--t-small); margin-top: var(--s4); }
 .sum.sum-l > div { display: flex; justify-content: space-between; padding: var(--s1) 0; font-variant-numeric: tabular-nums; }

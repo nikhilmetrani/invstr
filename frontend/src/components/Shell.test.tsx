@@ -125,6 +125,7 @@ describe("Shell", () => {
     setup();
     await userEvent.click(await screen.findByRole("button", { name: "More" }));
     const sheet = screen.getByRole("dialog", { name: "More" });
+    expect(within(sheet).getByRole("link", { name: "Watchlists" })).toHaveFocus();
     expect(within(sheet).getByRole("link", { name: "Watchlists" })).toHaveAttribute("href", "/watchlists");
     expect(within(sheet).getByRole("link", { name: "Accounts" })).toHaveAttribute("href", "/accounts");
     expect(within(sheet).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
@@ -289,6 +290,7 @@ describe("Shell sidebar (desktop)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Collapse sidebar" }));
     const expand = screen.getByRole("button", { name: "Expand sidebar" });
     expect(expand).toHaveAttribute("aria-expanded", "false");
+    expect(expand).toHaveFocus();
     expect(screen.queryByRole("separator")).not.toBeInTheDocument();
     const link = within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Strategies" });
     expect(link).toHaveAttribute("title", "Strategies");
@@ -304,6 +306,7 @@ describe("Shell sidebar (desktop)", () => {
     setup();
     await userEvent.click(await screen.findByRole("button", { name: "Expand sidebar" }));
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveFocus();
     expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "250");
     expect(JSON.parse(localStorage.getItem("invstr.sidebar")!)).toEqual({ width: 250, collapsed: false });
   });

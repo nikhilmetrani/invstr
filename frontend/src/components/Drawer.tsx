@@ -31,7 +31,8 @@ export default function Drawer({ title, onClose, actions, children }: {
     document.addEventListener("keydown", onKey);
     const p = panel.current;
     (p?.querySelector<HTMLElement>(".drawer-body input, .drawer-body select, .drawer-body textarea")
-      ?? p?.querySelector<HTMLElement>("button:not(.drawer-x)"))?.focus();
+      ?? p?.querySelector<HTMLElement>(
+        '.drawer-body :is(a[href], button, [tabindex]:not([tabindex="-1"])):not(.drawer-x), .drawer-foot button'))?.focus();
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   return createPortal(

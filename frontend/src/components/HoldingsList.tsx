@@ -75,7 +75,7 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
               title={<>
                 {p.ticker}
                 {p.source !== "APP" && <Tag>Imported</Tag>}
-                {p.created_by === "claude" && <ByClaude reason={p.reason} />}
+                {p.created_by === "claude" && <ByClaude nested reason={p.reason} />}
                 {planSymbolIds.includes(p.symbol_id) && <Tag>Plan</Tag>}
               </>}
               meta={[`${qty(p.shares)} sh`, `avg ${money(p.avg_cost, p.currency)}`,

@@ -80,7 +80,7 @@ export default function Replays() {
       {list.isPending ? <p className="muted">Loading…</p>
         : list.isError ? <p className="error" role="alert">Could not load replays: {list.error.message}</p>
         : rows.length === 0 && !isNew ? (
-          <Empty title="No replays yet" action={<Button kind="primary" onClick={newReplay}>+ New replay</Button>}>
+          <Empty title="No replays yet" action={<Button kind="secondary" onClick={newReplay}>+ New replay</Button>}>
             Run a strategy over past prices to see how it would have done.
           </Empty>
         ) : (

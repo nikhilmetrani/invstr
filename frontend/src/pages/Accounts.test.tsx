@@ -195,6 +195,7 @@ describe("Accounts", () => {
     setup(true);
     expect(await screen.findByText("by Claude")).toHaveAttribute("title", "Dips bounce");
     expect(screen.getAllByText("by Claude")).toHaveLength(1);
+    expect(document.querySelector("button [tabindex]")).toBeNull();
   });
 
   describe("day trading", () => {

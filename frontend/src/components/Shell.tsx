@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { getAccounts, type AccountSummary } from "../api";
@@ -120,6 +120,14 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
   const desktop = useDesktop();
   const sb = useSidebar();
   const rail = desktop && sb.collapsed;
+  const refocus = useRef(false);
+  const toggleSide = () => { refocus.current = true; sb.toggle(); };
+  // The toggle button is replaced by its counterpart; keep keyboard focus on the new one.
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    document.querySelector<HTMLElement>(`.side button[aria-label="${rail ? "Expand" : "Collapse"} sidebar"]`)?.focus();
+  }, [rail]);
   const sideW = rail ? `${SIDE_RAIL}px` : `${sb.width}px`;
   // The notification flyout is portaled to body, so it reads the width from the root element.
   useEffect(() => {
@@ -143,7 +151,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
           <span>{rail ? "i" : "invstr"}</span>
           <span className="logo-tools">
             <NoticeBell />
-            {desktop && !rail && <IconButton icon="collapse" label="Collapse sidebar" aria-expanded={true} onClick={sb.toggle} />}
+            {desktop && !rail && <IconButton icon="collapse" label="Collapse sidebar" aria-expanded={true} onClick={toggleSide} />}
           </span>
         </div>
         <AccountSwitcher current={current} allPage={allPage} all={all} rail={rail} />
@@ -162,7 +170,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
         </nav>
         <div className="side-sp" />
         <div className="side-status">{rail ? <StatusDot /> : <StatusBlock />}</div>
-        {rail && <IconButton icon="expand" label="Expand sidebar" aria-expanded={false} onClick={sb.toggle} />}
+        {rail && <IconButton icon="expand" label="Expand sidebar" aria-expanded={false} onClick={toggleSide} />}
         {desktop && !rail && <SideResizer width={sb.width} onWidth={sb.setWidth} onReset={sb.reset} />}
         <div className="top-status"><StatusPill /></div>
       </header>

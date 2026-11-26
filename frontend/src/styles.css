@@ -406,8 +406,6 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 @keyframes flash-dn { from { background: color-mix(in srgb, var(--down) 28%, transparent); } to { background: transparent; } }
 @media (prefers-reduced-motion: no-preference) { .flash-up { animation: flash-up 1.6s ease-out; } .flash-dn { animation: flash-dn 1.6s ease-out; } }
 .tk-quote { margin: 0 0 var(--s3); } .tk-quote .row { display: flex; align-items: baseline; gap: var(--s3); }
-.tk-big { font-size: 24px; font-weight: 700; padding: 0 var(--s1); margin-left: -4px; }
-.tk-chg { font-weight: 600; font-size: 13px; }
 .tk-chg.up { color: var(--up); } .tk-chg.dn { color: var(--down); }
 .tk-moved { margin: 0 0 var(--s3); font-size: 12.5px; border-radius: 8px; padding: var(--s2) var(--s3); color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .pk-gap.up { color: var(--up); } .pk-gap.dn { color: var(--down); }
@@ -419,10 +417,6 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 .picks-foot { margin: var(--s3) 0 0; }
 
 /* research notes */
-.research-badge { font-size: 10px; padding: 2px var(--s2); border-radius: 10px; border: 0; white-space: nowrap; background: var(--sunken); color: var(--ink-2); margin: 0 var(--s1); }
-.research-badge.bullish { background: color-mix(in srgb, var(--up) 16%, transparent); color: var(--up); }
-.research-badge.bearish { background: color-mix(in srgb, var(--down) 16%, transparent); color: var(--down); }
-.research-badge.static { margin: 0; cursor: default; }
 .research-summary { line-height: 1.5; }
 .research-actions { display: flex; flex-wrap: wrap; gap: var(--s4); margin: var(--s4) 0; }
 .research-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: 8px; background: var(--sunken); }
