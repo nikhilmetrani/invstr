@@ -307,3 +307,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .wl-menu-empty { padding: var(--s2) var(--s3); }
 .price-ext { margin-top: 2px; }
 .price-ext .num { color: var(--ink); }
+
+/* stock chart */
+.stock-chart-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+.range button[disabled] { opacity: .4; cursor: default; }

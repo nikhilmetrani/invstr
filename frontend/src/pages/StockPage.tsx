@@ -8,6 +8,7 @@ import Drawer from "../components/Drawer";
 import OrderTicket from "../components/OrderTicket";
 import Shell from "../components/Shell";
 import KeyNumbers from "../components/stock/KeyNumbers";
+import StockChart from "../components/stock/StockChart";
 import PriceBlock from "../components/stock/PriceBlock";
 import StockHeader from "../components/stock/StockHeader";
 import { Notice, Skeleton } from "../components/ui";
@@ -53,7 +54,7 @@ function StockBody({ s, accountId }: { s: StockSummary; accountId: number }) {
     <div className="stock-page">
       <StockHeader s={s} accountId={accountId} onBuy={() => setTicket("BUY")} onSell={() => setTicket("SELL")} />
       <section className="stock-price" aria-label="Price"><PriceBlock quote={quote} currency={sym.currency} /></section>
-      <section className="stock-chart" aria-label="Chart">{/* Task 7: chart and range controls */}</section>
+      <section className="stock-chart" aria-label="Chart"><StockChart symbolId={sym.id} currency={sym.currency} /></section>
       <section className="stock-keys" aria-label="Key numbers"><KeyNumbers k={s.key_numbers} currency={sym.currency} /></section>
       <section className="stock-tabs">{/* Tasks 8-11: tabs */}</section>
       {ticket && !day && (

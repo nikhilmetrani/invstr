@@ -17,11 +17,14 @@ export function Seg<T extends string>({ label, value, options, onChange, block }
   );
 }
 
-export function Range({ value, onChange }: { value: HistoryRange; onChange: (v: HistoryRange) => void }) {
+export function Range<T extends string = HistoryRange>({ value, onChange, options }: {
+  value: T; onChange: (v: T) => void; options?: { value: T; label: string; disabled?: boolean; title?: string }[];
+}) {
+  const list: { value: T; label: string; disabled?: boolean; title?: string }[] = options ?? (RANGES as unknown as { value: T; label: string }[]);
   return (
     <div className="range" role="group" aria-label="Chart range">
-      {RANGES.map((r) => (
-        <button key={r.value} type="button" aria-pressed={r.value === value} onClick={() => onChange(r.value)}>{r.label}</button>
+      {list.map((r) => (
+        <button key={r.value} type="button" aria-pressed={r.value === value} disabled={r.disabled} title={r.title} onClick={() => onChange(r.value)}>{r.label}</button>
       ))}
     </div>
   );

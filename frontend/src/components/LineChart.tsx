@@ -21,14 +21,21 @@ export interface LineChartProps {
   marks?: { x: number; kind: "up" | "down"; label?: string }[];
   bars?: { x: number; n: number; label?: string }[];
   emptyText?: string;
+  /** Label for an x value (readout and short-span axis); default "Mon D". */
+  xFormat?: (ms: number) => string;
+  /** Grey bands behind the plot (for example pre- and post-market). */
+  shades?: { from: number; to: number }[];
+  /** Volume bars along the bottom of the plot. */
+  volume?: { x: number; v: number; today?: boolean }[];
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_MS = 86_400_000;
 const MAX_LABELS = 6;
+export const VOL_H = 40;
 const PAD_L = 56, PAD_R = 8, PAD_T = 8, PAD_B = 22;
 
-const monthDay = (ms: number) => { const t = new Date(ms); return `${MONTHS[t.getUTCMonth()]} ${t.getUTCDate()}`; };
+export const monthDay = (ms: number) => { const t = new Date(ms); return `${MONTHS[t.getUTCMonth()]} ${t.getUTCDate()}`; };
 
 /** Round tick values covering lo..hi, about `count` intervals, steps of 1, 2, 5 times a power of ten. */
 export function niceTicks(lo: number, hi: number, count = 4): number[] {
@@ -46,7 +53,7 @@ export function niceTicks(lo: number, hi: number, count = 4): number[] {
 }
 
 /** Evenly spaced x labels: months (or dates under 45 days) on a date axis, "Day 0" then numbers on an index axis. */
-function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = [], spread = false): { v: number; text: string }[] {
+export function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = [], spread = false, fmt: (ms: number) => string = monthDay): { v: number; text: string }[] {
   if (kind === "index") {
     return niceTicks(lo, hi, 5).filter((v) => v >= lo && v <= hi)
       .map((v, i) => ({ v, text: i === 0 ? `Day ${v}` : String(v) }));
@@ -58,7 +65,7 @@ function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = [
       : n <= 5 ? xs : [0, 1, 2, 3, 4].map((k) => xs[Math.round((k * (n - 1)) / 4)]);
     const out: { v: number; text: string }[] = [];
     for (const v of picks.length ? picks : [lo, hi]) {
-      const text = monthDay(v);
+      const text = fmt(v);
       if (out.length === 0 || out[out.length - 1].text !== text) out.push({ v, text });
     }
     return out;
@@ -74,7 +81,7 @@ function xTicks(kind: "date" | "index", lo: number, hi: number, xs: number[] = [
   return months.filter((_, i) => i % every === 0).map((v) => ({ v, text: MONTHS[new Date(v).getUTCMonth()] }));
 }
 
-export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot, label, height = 240, zeroLine, area, legend, empty = "Not enough days to draw a graph.", xDomain, pendingFrom, marks, bars, emptyText }: LineChartProps) {
+export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot, label, height = 240, zeroLine, area, legend, empty = "Not enough days to draw a graph.", xDomain, pendingFrom, marks, bars, emptyText, xFormat, shades, volume }: LineChartProps) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [cursor, setCursor] = useState<number | null>(null);   // x value of the crosshair
   const [width, setWidth] = useState(600);
@@ -114,7 +121,8 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
   const pendX = pendingFrom === undefined ? null : Math.max(PAD_L, Math.min(sx(pendingFrom), width - PAD_R));
   const pendW = pendX === null ? 0 : width - PAD_R - pendX;
   const showEmptyText = !!xDomain && !!emptyText && longest < 2;
-  const xLabel = (v: number) => (xKind === "date" ? monthDay(v) : `Day ${v}`);
+  const xLabel = (v: number) => (xKind === "date" ? (xFormat ?? monthDay)(v) : `Day ${v}`);
+  const volMax = Math.max(1, ...(volume ?? []).map((b) => b.v));
 
   const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
   const nearest = (v: number) => xs.reduce((best, c) => (Math.abs(c - v) < Math.abs(best - v) ? c : best), xs[0]);
@@ -159,6 +167,13 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
             <text x={PAD_L + plotW / 2} y={PAD_T + plotH / 2} textAnchor="middle" fill="var(--ink-3)" fontSize={12}>{emptyText}</text>
           </g>
         )}
+        {(shades ?? []).map((sh, i) => (
+          <rect key={i} data-shade x={sx(sh.from)} y={PAD_T} width={Math.max(1, sx(sh.to) - sx(sh.from))} height={plotH} fill="var(--sunken)" opacity={0.7} pointerEvents="none" />
+        ))}
+        {(volume ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b, i) => {
+          const h = Math.max(1, (b.v / volMax) * VOL_H);
+          return <rect key={i} data-volume x={sx(b.x) - 1.5} y={PAD_T + plotH - h} width={3} height={h} fill={b.today ? "var(--ink-3)" : "var(--rule-strong)"} pointerEvents="none" />;
+        })}
         {(bars ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b, i) => {
           const h = Math.max(1, (b.n / barMax) * 16);
           return <rect key={i} data-bar x={sx(b.x) - 2.5} y={PAD_T + plotH - h} width={5} height={h} fill="var(--ink-2)" opacity={0.35} />;
@@ -170,7 +185,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
           </g>
         ))}
         {zeroLine && <line x1={PAD_L} x2={width - PAD_R} y1={sy(0)} y2={sy(0)} stroke="var(--ink-2)" strokeWidth={1} strokeDasharray="4 4" />}
-        {xTicks(xKind, x0, x1, xs, !!xDomain).map((t) => (
+        {xTicks(xKind, x0, x1, xs, !!xDomain, xFormat).map((t) => (
           <text key={t.v} x={sx(t.v)} y={height - 6} fill="var(--ink-3)" fontSize={11}
             textAnchor={sx(t.v) < PAD_L + 24 ? "start" : sx(t.v) > width - PAD_R - 24 ? "end" : "middle"}>{t.text}</text>
         ))}

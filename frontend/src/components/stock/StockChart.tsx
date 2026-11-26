@@ -1,0 +1,91 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getStockBars, type Currency, type StockBars, type StockRange } from "../../api";
+import CandleChart, { sessionShades, volumeText, type CandleBar } from "../CandleChart";
+import LineChart from "../LineChart";
+import { Range, Seg } from "../ui";
+
+type Style = "line" | "candles";
+const KEY = "invstr.stockChart";
+const LABELS: Record<StockRange, string> = { "1D": "1D", "1W": "1W", "1M": "1M", "3M": "3M", "1Y": "1Y", "5Y": "5Y", ALL: "All" };
+const ORDER = Object.keys(LABELS) as StockRange[];
+
+function readSaved(): { style: Style; range: StockRange } {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    return {
+      style: v?.style === "candles" ? "candles" : "line",
+      range: ORDER.includes(v?.range) ? v.range : "1Y",
+    };
+  } catch { return { style: "line", range: "1Y" }; }
+}
+function save(style: Style, range: StockRange) {
+  try { localStorage.setItem(KEY, JSON.stringify({ style, range })); } catch { /* storage unavailable */ }
+}
+
+const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit", hour12: false });
+const ms = (t: string) => Date.parse(t);
+
+/** Stock price chart: Line or Candles, volume under the plot, the owner's trades as marks, ranges the data supports. */
+export default function StockChart({ symbolId, currency }: { symbolId: number; currency: Currency }) {
+  const [saved] = useState(readSaved);
+  const [style, setStyle] = useState<Style>(saved.style);
+  const [wanted, setWanted] = useState<StockRange>(saved.range);
+  const q = useQuery<StockBars>({ queryKey: ["stock-bars", symbolId, wanted], queryFn: () => getStockBars(symbolId, wanted) });
+  const data = q.data;
+  const available = data?.available ?? [];
+  // A listed range can turn out empty (1D without minute data): the server then drops it from `available`.
+  const range: StockRange = data && available.length > 0 && !available.includes(wanted) ? (available.find((r) => r !== "1D") ?? available[0]) : wanted;
+  const fallback = range !== wanted;
+  const fallbackQ = useQuery<StockBars>({
+    queryKey: ["stock-bars", symbolId, range], queryFn: () => getStockBars(symbolId, range), enabled: fallback,
+  });
+  const shown = fallback ? fallbackQ.data : data;
+  useEffect(() => { if (data) save(style, range); }, [data, style, range]);
+
+  const intraday = range === "1D";
+  const fmtX = intraday ? (t: number) => clock.format(new Date(t)) : undefined;
+  const yFormat = (v: number, step?: number) => v.toFixed(step !== undefined && step < 0.1 ? 3 : step !== undefined && step < 1 ? 2 : Math.abs(v) >= 1000 ? 0 : 2);
+  const bars = shown?.bars ?? [];
+  const today = Date.now();
+  const candles: CandleBar[] = bars.map((b, i) => ({
+    x: ms(b.t), open: Number(b.open), high: Number(b.high), low: Number(b.low), close: Number(b.close),
+    volume: b.volume, session: b.session, today: !intraday && i === bars.length - 1 && today - ms(b.t) < 2 * 86_400_000,
+  }));
+  const marks = (shown?.marks ?? []).map((m) => ({ x: ms(m.t), kind: m.kind, label: m.label }));
+  const sign = candles.length > 1 && candles.at(-1)!.close < candles[0].close ? "var(--down)" : "var(--up)";
+  const label = `${LABELS[range]} price in ${currency}`;
+
+  const options = ORDER.map((r) => ({ value: r, label: LABELS[r], disabled: !available.includes(r) }));
+  const choose = (r: StockRange) => { setWanted(r); save(style, r); };
+  const chooseStyle = (s: Style) => { setStyle(s); save(s, range); };
+
+  let body;
+  if (q.isError) body = <p className="muted">Could not load the price history.</p>;
+  else if (!shown || (fallback && fallbackQ.isPending)) body = <p className="muted">Loading the chart…</p>;
+  else if (bars.length === 0) body = <p className="muted">Getting price history…</p>;
+  else if (style === "candles") body = <CandleChart bars={candles} yFormat={yFormat} label={label} height={300} xFormat={fmtX} marks={marks} />;
+  else {
+    const line = {
+      id: "close", label: "Close", color: sign,
+      points: candles.map((c) => ({
+        x: c.x, y: c.close,
+        note: `O ${yFormat(c.open)} H ${yFormat(c.high)} L ${yFormat(c.low)} · Vol ${volumeText(c.volume)} · adjusted`,
+      })),
+    };
+    body = (
+      <LineChart lines={[line]} xKind="date" yFormat={yFormat} label={label} height={300} legend={false} endDot area
+        marks={marks} xFormat={fmtX} shades={sessionShades(candles)} volume={candles.map((c) => ({ x: c.x, v: c.volume, today: c.today }))} />
+    );
+  }
+
+  return (
+    <div className="stock-chart-box">
+      <div className="stock-chart-bar">
+        <Seg label="Chart style" value={style} onChange={chooseStyle} options={[{ value: "line", label: "Line" }, { value: "candles", label: "Candles" }]} />
+        <Range<StockRange> value={range} onChange={choose} options={options} />
+      </div>
+      {body}
+    </div>
+  );
+}
