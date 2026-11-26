@@ -176,3 +176,12 @@ describe("Shell", () => {
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 });
+
+describe("Shell switcher label", () => {
+  it("says Choose account when no account is current and not on /all", async () => {
+    setup("/watchlists");
+    const btn = await screen.findByRole("button", { name: "Switch account" });
+    expect(btn).toHaveTextContent("Choose account");
+    expect(btn).not.toHaveTextContent("All accounts");
+  });
+});

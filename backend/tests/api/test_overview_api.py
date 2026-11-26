@@ -107,3 +107,27 @@ def test_combined_history_carries_accounts_forward(client):
     only = client.get("/api/overview/history", params={"kind": "DAY"}).json()
     assert only == [{"date": "2026-11-23", "total_cad": "25000.00"}]
     assert client.get("/api/overview/history", params={"range": "5Y"}).status_code == 422
+
+
+class _Loss:
+    pnl_cad = Decimal("-123.45")
+    limit_cad = Decimal(500)
+    reached = False
+
+
+def test_day_today_change_is_the_live_day_pnl_and_falls_back(client, monkeypatch):
+    did = _day(client)
+    monkeypatch.setattr("invstr.services.overview.daily_loss", lambda *a, **k: _Loss())
+    rows = {r["id"]: r for r in client.get("/api/accounts").json()}
+    assert rows[did]["today_change_cad"] == "-123.45"
+    ov = client.get("/api/overview").json()
+    assert ov["accounts"][1]["today_change_cad"] == "-123.45"
+    assert ov["groups"]["DAY"]["today_change_cad"] == "-123.45"
+    assert rows[1]["today_change_cad"] == "0.00"  # investing unchanged
+
+    def boom(*a, **k):
+        raise LossUnknown
+
+    monkeypatch.setattr("invstr.services.overview.daily_loss", boom)
+    rows = {r["id"]: r for r in client.get("/api/accounts").json()}
+    assert rows[did]["today_change_cad"] == "0.00"

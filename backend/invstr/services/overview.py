@@ -17,7 +17,7 @@ from invstr.models import Account, AccountSnapshot, Order, Position, Symbol
 from invstr.money import cash, px, qty_str
 from invstr.paper.cash import net_deposits_cad
 from invstr.paper.plans import attention
-from invstr.paper.valuation import fx_on_or_before, today_change_cad
+from invstr.paper.valuation import RANGE_DAYS, fx_on_or_before, today_change_cad
 from invstr.services.accounts import summary_rows
 
 ZERO = Decimal(0)
@@ -51,6 +51,21 @@ def _day_view(s, account_id: int, today: date, now: datetime) -> dict:
     return {"open": open_count(s, account_id), "open_limit": settings.max_open_positions,
             "trades": buys_on(s, account_id, day), "trades_limit": settings.max_trades_per_day,
             "loss_used": used, "loss_limit": limit, "loss_hit": hit}
+
+
+def account_today_change(s, kind: str, account_id: int, today: date, total: Decimal,
+                         now: datetime) -> Decimal:
+    """Today's change in CAD. A DAY account uses its live day P&L (as the live page does), else
+    the total minus the previous snapshot."""
+    if kind == "DAY":
+        try:
+            loss = daily_loss(s, account_id, day=now.astimezone(TORONTO).date(),
+                              at=now.astimezone(UTC).replace(tzinfo=None),
+                              settings=day_settings(s, account_id))
+            return cash(loss.pnl_cad)
+        except LossUnknown:
+            pass
+    return today_change_cad(s, today, total, account_id=account_id)
 
 
 def _group(rows: list[dict]) -> dict:
@@ -100,7 +115,7 @@ def overview(s, today: date, *, now: datetime) -> dict:
     for r in summary[:-1]:
         aid, acc = r["account_id"], kinds[r["account_id"]]
         total = r["total_cad"]
-        today_chg = today_change_cad(s, today, total, account_id=aid)
+        today_chg = account_today_change(s, acc.kind, aid, today, total, now)
         since = cash(total - net_deposits_cad(s, today, account_id=aid))
         day = acc.kind == "DAY"
         rows.append({
@@ -123,16 +138,16 @@ def overview(s, today: date, *, now: datetime) -> dict:
 def combined_history(s, today: date, range_: str, kind: str | None = None) -> list[dict]:
     """Per snapshot date, the accounts' totals, each carried forward from its latest snapshot
     (zero before its first)."""
-    from invstr.api.routes_account import RANGE_DAYS
     q = select(Account.id).where(Account.kind != "REPLAY")
     if kind:
         q = q.where(Account.kind == kind)
     ids = set(s.scalars(q))
     series: dict[int, list[tuple[date, Decimal]]] = {i: [] for i in ids}
     for aid, d, t in s.execute(select(AccountSnapshot.account_id, AccountSnapshot.date,
-                                      AccountSnapshot.total_cad).order_by(AccountSnapshot.date)):
-        if aid in ids:
-            series[aid].append((d, t))
+                                      AccountSnapshot.total_cad)
+                                .where(AccountSnapshot.account_id.in_(ids))
+                                .order_by(AccountSnapshot.date)):
+        series[aid].append((d, t))
     dates = sorted({d for pts in series.values() for d, _ in pts})
     cutoff = None if range_ == "ALL" else today - timedelta(days=RANGE_DAYS[range_])
     out = []

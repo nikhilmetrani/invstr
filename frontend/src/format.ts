@@ -35,6 +35,9 @@ export function price(value: string, ccy?: Ccy): string {
 }
 
 /** Signed amount with cents: "12" -> "+$12.00", "-3.5" -> "-$3.50"; zero is neutral: "$0.00". */
+/** "1 holding", "3 holdings". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 export function signedPrice(value: string, ccy?: Ccy): string {
   const n = Number(value);
   if (n === 0) return price("0", ccy);

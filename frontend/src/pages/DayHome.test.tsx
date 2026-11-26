@@ -82,7 +82,7 @@ describe("DayHome", () => {
     expect(await screen.findByRole("heading", { name: "Day Test" })).toBeInTheDocument();
     expect(screen.getByText("DAY")).toBeInTheDocument();
     expect(await screen.findByText("$51,234.50")).toBeInTheDocument();
-    expect(await screen.findByText(/\+\$212 today/)).toBeInTheDocument();
+    expect(await screen.findByText(/\+\$212.40 today/)).toBeInTheDocument();
     expect(screen.getByText("Daily loss limit")).toBeInTheDocument();
     expect(screen.getByText("$0 CAD / $500 CAD")).toBeInTheDocument();
     expect(screen.getByText("4 / 10")).toBeInTheDocument();

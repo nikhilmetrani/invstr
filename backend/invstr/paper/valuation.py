@@ -237,6 +237,9 @@ def all_accounts_summary(s: Session, d: date) -> list[dict]:
     return rows
 
 
+RANGE_DAYS = {"1W": 7, "1M": 30, "3M": 91, "1Y": 365}
+
+
 def today_change_cad(s: Session, today: date, total: Decimal, *, account_id: int) -> Decimal:
     """Today's total less the previous snapshot's, net of deposits and withdrawals since."""
     prev = s.scalar(select(AccountSnapshot).where(

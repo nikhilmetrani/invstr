@@ -8,7 +8,7 @@ import DayLog from "../components/DayLog";
 import DayPositions from "../components/day/DayPositions";
 import DayStrip from "../components/day/DayStrip";
 import DayTrades from "../components/day/DayTrades";
-import { signed, tone } from "../components/day/dayFormat";
+import { tone } from "../components/day/dayFormat";
 import { useDayLive } from "../components/day/useDayLive";
 import Drawer from "../components/Drawer";
 import Icon from "../components/Icon";
@@ -17,7 +17,7 @@ import ScanStrip from "../components/ScanStrip";
 import Shell from "../components/Shell";
 import ValueChart from "../components/ValueChart";
 import { Change, RANGES } from "../components/valueBits";
-import { price } from "../format";
+import { price, signedPrice } from "../format";
 
 const LOG_KEY = "day.logOpen";
 
@@ -69,7 +69,7 @@ export default function DayHome() {
         <div className="value">
           <div className="big">{price(a.total_cad)}</div>
           <div className="chg">
-            {d && <><span className={tone(d.pnl_cad)}>{signed(d.pnl_cad)} today</span>{" · "}</>}
+            {d && d.pnl_cad != null && <><span className={tone(d.pnl_cad)}>{signedPrice(d.pnl_cad)} today</span>{" · "}</>}
             <Change cad={a.since_start_cad} suffix={` (${pct < 0 ? "-" : "+"}${Math.abs(pct).toFixed(2)}%)`} />
             {" since start"}
           </div>

@@ -54,7 +54,7 @@ function AccountSwitcher({ currentId, allPage }: { currentId: number | null; all
       <button type="button" className="acctsw-btn" aria-haspopup="menu" aria-expanded={open}
         aria-label="Switch account" onClick={() => (open ? close() : setOpen(true))}>
         <small>{allPage ? "" : current ? (current.kind === "DAY" ? "Day trading" : "Investing") : "Account"}</small>
-        <b>{allPage || !current ? "All accounts" : current.name} ▾</b>
+        <b>{allPage ? "All accounts" : current ? current.name : "Choose account"} ▾</b>
       </button>
       {open && (
         <div className="acctsw-menu" role="menu">

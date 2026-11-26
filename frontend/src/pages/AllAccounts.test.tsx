@@ -148,3 +148,23 @@ describe("Spark", () => {
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 });
+
+it("keeps a notification's link, and says 1 account", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (url === "/api/overview") return ok({ ...overview, accounts: [accounts[0]], groups: { ...overview.groups, INVESTING: { ...overview.groups.INVESTING, count: 1 } } });
+    if (url.startsWith("/api/overview/history")) return new Response("{}", { status: 500 });
+    if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, dismissed: [],
+      notifications: [{ ...notice, actions: [{ kind: "link", label: "Open", to: "/a/1#holding-5" }] }] });
+    return new Response("{}", { status: 404 });
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><AllAccounts /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("1 account")).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Prices missing" })).toHaveAttribute("href", "/a/1#holding-5");
+  expect(await screen.findByText(/Could not load the chart/)).toBeInTheDocument();
+  expect(screen.queryByText(/chart fills in/)).toBeNull();
+});

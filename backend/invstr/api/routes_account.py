@@ -15,12 +15,10 @@ from invstr.fees import fx_fee_of
 from invstr.models import AccountFlow, AccountSnapshot, CashEntry, Position, Symbol, Trade
 from invstr.money import cash
 from invstr.paper.cash import InsufficientCash, balances, convert, deposit
-from invstr.paper.valuation import fx_on_or_before
+from invstr.paper.valuation import RANGE_DAYS, fx_on_or_before
 from invstr.services import activity
 
 router = APIRouter(prefix="/api/accounts/{account_id}")
-
-RANGE_DAYS = {"1W": 7, "1M": 30, "3M": 91, "1Y": 365}
 
 
 @router.get("/ledger")

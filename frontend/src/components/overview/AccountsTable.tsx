@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { AccountKind, OverviewAccount, OverviewTotals } from "../../api";
-import { price, signedPrice } from "../../format";
+import { plural, price, signedPrice } from "../../format";
 import { marketOpen } from "../../market";
 import Spark from "../Spark";
 
@@ -15,7 +15,6 @@ const HEADS: { key: SortKey; label: string; cls: string }[] = [
 const GROUPS: { kind: AccountKind; label: string }[] = [{ kind: "INVESTING", label: "Investing" }, { kind: "DAY", label: "Day trading" }];
 
 const tone = (v: string) => (Number(v) < 0 ? "dn" : Number(v) > 0 ? "up" : "");
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The one-line status of an account, by kind. */
 export function statusText(a: OverviewAccount): string {
@@ -49,7 +48,7 @@ export default function AccountsTable({ accounts, groups, kinds }: {
       <thead role="rowgroup">
         <tr role="row">
           <th scope="col" role="columnheader">Account</th>
-          <th scope="col" className="hide-phone">Status</th>
+          <th scope="col" role="columnheader" className="hide-phone">Status</th>
           {HEADS.map((h) => (
             <th key={h.key} scope="col" role="columnheader" className={`num col-${h.key} ${h.cls}`}
               aria-sort={sort.key === h.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
@@ -78,8 +77,8 @@ export default function AccountsTable({ accounts, groups, kinds }: {
               </th>
               <td role="cell" className="hide-phone" />
               <td role="cell" className="num col-total">{price(sub.total_cad)}</td>
-              <td className={`num col-today ${tone(sub.today_change_cad)}`}>{signedPrice(sub.today_change_cad)}</td>
-              <td className={`num hide-phone ${tone(sub.since_start_cad)}`}>{signedPrice(sub.since_start_cad)}</td>
+              <td role="cell" className={`num col-today ${tone(sub.today_change_cad)}`}>{signedPrice(sub.today_change_cad)}</td>
+              <td role="cell" className={`num hide-phone ${tone(sub.since_start_cad)}`}>{signedPrice(sub.since_start_cad)}</td>
               <td role="cell" className="hide-phone" />
             </tr>
             {open && order(rows).map((a) => (
@@ -87,12 +86,12 @@ export default function AccountsTable({ accounts, groups, kinds }: {
                 <th scope="row" role="rowheader">
                   <Link to={`/a/${a.id}`}>{a.name}</Link>
                   {g.kind === "DAY" && live && <><span className="dot" aria-hidden="true" /><span className="sr-only"> live</span></>}
-                {(a.plan_items > 0 || a.day?.loss_hit) && <><span className="dot warn" aria-hidden="true" /><span className="sr-only"> needs attention</span></>}
+                  {(a.plan_items > 0 || a.day?.loss_hit) && <><span className="dot warn" aria-hidden="true" /><span className="sr-only"> needs attention</span></>}
                 </th>
                 <td role="cell" className="hide-phone muted">{statusText(a)}</td>
                 <td role="cell" className="num col-total">{price(a.total_cad)}</td>
-                <td className={`num col-today ${tone(a.today_change_cad)}`}>{signedPrice(a.today_change_cad)}</td>
-                <td className={`num hide-phone ${tone(a.since_start_cad)}`}>{signedPrice(a.since_start_cad)}</td>
+                <td role="cell" className={`num col-today ${tone(a.today_change_cad)}`}>{signedPrice(a.today_change_cad)}</td>
+                <td role="cell" className={`num hide-phone ${tone(a.since_start_cad)}`}>{signedPrice(a.since_start_cad)}</td>
                 <td role="cell" className="hide-phone"><Spark values={a.spark} /></td>
               </tr>
             ))}

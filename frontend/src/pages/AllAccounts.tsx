@@ -7,7 +7,7 @@ import PageHeader from "../components/PageHeader";
 import { useStatus } from "../components/useStatus";
 import ValueChart from "../components/ValueChart";
 import { Change, RANGES } from "../components/valueBits";
-import { pctPoints, price, qty, signedPrice } from "../format";
+import { pctPoints, plural, price, qty, signedPrice } from "../format";
 
 type Filter = "ALL" | AccountKind;
 const FILTERS: { value: Filter; label: string }[] = [{ value: "ALL", label: "All" }, { value: "INVESTING", label: "Investing" }, { value: "DAY", label: "Day" }];
@@ -39,7 +39,8 @@ export default function AllAccounts() {
   const pct = o && !kind && o.total.change_pct != null ? Number(o.total.change_pct) : null;
 
   const attention = [
-    ...(status.data?.notifications ?? []).map((n) => ({ key: n.key, tone: n.tone, title: n.title, detail: n.detail, to: null as string | null })),
+    ...(status.data?.notifications ?? []).map((n) => ({ key: n.key, tone: n.tone, title: n.title, detail: n.detail,
+      to: (n.actions.find((a) => a.kind === "link") as { to: string } | undefined)?.to ?? null as string | null })),
     ...(o?.accounts ?? []).filter((a) => a.plan_items > 0).map((a) => ({
       key: `plan:${a.id}`, tone: "warn", to: `/a/${a.id}`,
       title: `${a.name}: ${a.plan_items} plan ${a.plan_items === 1 ? "item" : "items"} to look at`, detail: "",
@@ -51,7 +52,7 @@ export default function AllAccounts() {
 
   return (
     <>
-      <PageHeader title="All accounts" sub={o ? `${o.accounts.length} accounts` : ""}>
+      <PageHeader title="All accounts" sub={o ? plural(o.accounts.length, "account") : ""}>
         <div className="tabs" role="group" aria-label="Show accounts">
           {FILTERS.map((f) => (
             <button key={f.value} type="button" aria-pressed={f.value === filter} className={f.value === filter ? "on" : undefined}
@@ -82,6 +83,8 @@ export default function AllAccounts() {
           </div>
           {history.data && history.data.length > 1
             ? <ValueChart points={history.data} />
+            : history.isPending ? <div className="chart-empty muted">Loading…</div>
+            : history.isError ? <div className="chart-empty error" role="alert">Could not load the chart: {history.error.message}</div>
             : <div className="chart-empty">The chart fills in after a few daily price updates.</div>}
 
           <AccountsTable accounts={shown} groups={o.groups} kinds={kinds} />

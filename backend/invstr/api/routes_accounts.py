@@ -15,7 +15,7 @@ from invstr.accounts import (
     update_account,
     update_day_settings,
 )
-from invstr.api.deps import AccountDep, SessionDep, today_of
+from invstr.api.deps import AccountDep, SessionDep, now_of, today_of
 from invstr.api.routes_import import backfill_or_raise, link, load_symbols, snapshot_into
 from invstr.api.schemas import (
     AccountBody,
@@ -39,10 +39,10 @@ from invstr.paper.imports import (
     parse_template_csv,
     preview,
 )
-from invstr.paper.valuation import today_change_cad
 from invstr.paper.wealthsimple import parse_activities, ref_of
 from invstr.services.accounts import settings_view, summary_rows
 from invstr.services.day import require_day
+from invstr.services.overview import account_today_change
 
 router = APIRouter(prefix="/api/accounts")
 
@@ -50,12 +50,13 @@ router = APIRouter(prefix="/api/accounts")
 @router.get("")
 def list_accounts(request: Request, s: SessionDep):
     today = today_of(request)
+    now = now_of(request)
     rows = summary_rows(s, today)[:-1]  # the last row is the total
     return jsonable([{"id": r["account_id"], "name": r["name"], "platform": r["platform"],
                       "kind": r["kind"],
                       "total_cad": r["total_cad"], "change_pct": r["change_pct"],
-                      "today_change_cad": today_change_cad(s, today, r["total_cad"],
-                                                           account_id=r["account_id"])}
+                      "today_change_cad": account_today_change(
+                          s, r["kind"], r["account_id"], today, r["total_cad"], now)}
                      for r in rows])
 
 
