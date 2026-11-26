@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { sellNow, type DayPosition } from "../../api";
-import Icon from "../Icon";
+import { Button, Empty, SectionHead } from "../ui";
 import { price, qty } from "../../format";
 import { signed, tone } from "./dayFormat";
 
@@ -23,17 +23,23 @@ function StopTarget({ p }: { p: DayPosition }) {
   );
 }
 
-export default function DayPositions({ rows, accountId }: { rows: DayPosition[]; accountId: number }) {
+export default function DayPositions({ rows, accountId, onBuy }: { rows: DayPosition[]; accountId: number; onBuy: () => void }) {
   const qc = useQueryClient();
   const sell = useMutation({
     mutationFn: (id: number) => sellNow(accountId, id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["day-live", accountId] }),
   });
   return (
-    <section>
-      <h4>Open positions</h4>
-      <p className="error sellerr" role="alert">{sell.isError ? sell.error.message : ""}</p>
-      {rows.length === 0 ? <p className="muted">No open positions.</p> : (
+    <section className="sec">
+      <SectionHead title="Open positions" count={rows.length} />
+      {sell.isError && <p className="error small" role="alert">{sell.error.message}</p>}
+      {rows.length === 0 ? (
+        <div style={{ marginTop: "var(--s3)" }}>
+          <Empty title="No open positions" action={<Button size="sm" icon="buy" onClick={onBuy}>Buy</Button>}>
+            Auto trading buys from today's picks after 9:50. You can also buy by hand.
+          </Empty>
+        </div>
+      ) : (
         <div className="scroll"><table>
           <thead><tr><th>Stock</th><th>Strategy</th><th>Shares</th><th>Entry</th><th>Now</th><th>Stop → Target</th><th>P&amp;L</th><th><span className="sr-only">Sell</span></th></tr></thead>
           <tbody>{rows.map((p) => (
@@ -42,8 +48,8 @@ export default function DayPositions({ rows, accountId }: { rows: DayPosition[];
               <td>{price(p.entry)}</td><td>{p.last ? price(p.last) : "n/a"}</td>
               <td><StopTarget p={p} /></td>
               <td className={tone(p.pnl)}>{signed(p.pnl)}</td>
-              <td><button type="button" className="ghost" aria-label={`Sell now ${p.ticker}`}
-                disabled={sell.isPending} onClick={() => sell.mutate(p.id)}><Icon name="sell" />Sell now</button></td>
+              <td><Button kind="quiet" size="sm" icon="sell" aria-label={`Sell now ${p.ticker}`}
+                disabled={sell.isPending} onClick={() => sell.mutate(p.id)}>Sell now</Button></td>
             </tr>
           ))}</tbody>
         </table></div>
@@ -51,4 +57,3 @@ export default function DayPositions({ rows, accountId }: { rows: DayPosition[];
     </section>
   );
 }
-

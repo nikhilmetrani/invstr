@@ -43,6 +43,8 @@ const dashboard = {
   pending_orders: [], recent_closed: [], plan_attention: [], plan_symbol_ids: [],
 };
 
+const statOf = (label: string) => screen.getByText(label).closest(".stat") as HTMLElement;
+
 function setup(payload: DayLive = live()) {
   const calls: { url: string; method?: string }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -79,13 +81,12 @@ afterEach(() => { vi.useRealTimers(); });
 describe("DayHome", () => {
   it("renders a day account on /a/:id with its value, today's P&L, strip, positions, trades and log", async () => {
     setup();
-    expect(await screen.findByRole("heading", { name: "Day Test" })).toBeInTheDocument();
-    expect(screen.getByText("DAY")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Day Test/ })).toBeInTheDocument();
     expect(await screen.findByText("$51,234.50")).toBeInTheDocument();
     expect(await screen.findByText(/\+\$212.40 today/)).toBeInTheDocument();
     expect(screen.getByText("Daily loss limit")).toBeInTheDocument();
-    expect(screen.getByText("$0 CAD / $500 CAD")).toBeInTheDocument();
-    expect(screen.getByText("4 / 10")).toBeInTheDocument();
+    expect(statOf("Daily loss limit")).toHaveTextContent("$0.00 / $500.00");
+    expect(statOf("Trades")).toHaveTextContent("4 / 10");
     expect(screen.getByText("Open positions")).toBeInTheDocument();
     expect(screen.getByText("Today's trades")).toBeInTheDocument();
     const amd = screen.getByRole("row", { name: /AMD ORB \+ VWAP/ });
@@ -109,17 +110,51 @@ describe("DayHome", () => {
 
   it("charts the 1W range by default", async () => {
     const calls = setup();
-    await screen.findByRole("heading", { name: "Day Test" });
+    await screen.findByRole("heading", { name: /Day Test/ });
     await waitFor(() => expect(calls.map((c) => c.url)).toContain("/api/accounts/7/history?range=1W"));
     expect(screen.getByRole("button", { name: "1W" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("the log collapses and remembers", async () => {
+  it("shows the log beside the page with no toggle", async () => {
     setup();
     const log = await screen.findByRole("complementary", { name: "What happened" });
-    await userEvent.click(screen.getByRole("button", { name: "Hide log" }));
-    expect(localStorage.getItem("day.logOpen")).toBe("false");
-    expect(log).toHaveClass("closed");
+    expect(within(log).getByText("09:52")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide log" })).not.toBeInTheDocument();
+  });
+
+  it("tags the title Market closed outside market hours", async () => {
+    setup();
+    expect(await screen.findByRole("heading", { name: /Day Test/ })).toHaveTextContent("Market closed");
+  });
+
+  it("tags the title Market open during market hours", async () => {
+    vi.setSystemTime(new Date("2026-11-23T16:00:00Z")); // Mon 11:00 Toronto
+    setup();
+    expect(await screen.findByRole("heading", { name: /Day Test/ })).toHaveTextContent("Market open");
+  });
+
+  it("draws a meter under the Trades limit", async () => {
+    setup();
+    await screen.findByText("Trades");
+    expect(statOf("Trades").querySelector(".meter")).not.toBeNull();
+    expect(statOf("Cash").querySelector(".meter")).toBeNull();
+  });
+
+  it("says what comes next with no positions and offers Buy", async () => {
+    setup(live({ positions: [] }));
+    expect(await screen.findByText("No open positions")).toBeInTheDocument();
+    const empty = screen.getByText("No open positions").closest(".empty") as HTMLElement;
+    await userEvent.click(within(empty).getByRole("button", { name: "Buy" }));
+    expect(await screen.findByRole("dialog", { name: "Buy with a stop and target" })).toBeInTheDocument();
+  });
+
+  it("shows data warnings in the log as warnings", async () => {
+    setup(live({ events: [
+      { id: 3, at: "", time: "09:53", kind: "DATA", text: "IBKR did not answer in time. Using Yahoo.", symbol_id: null, strategy_id: null },
+      { id: 2, at: "", time: "09:52", kind: "SELL", text: "RIVN stop hit, sold at 12.80 -US$62.50", symbol_id: 4, strategy_id: null },
+    ] }));
+    expect(await screen.findByText("IBKR did not answer in time. Using Yahoo.")).toHaveClass("wn");
+    expect(screen.getByText("-US$62.50")).toHaveClass("dn");
   });
 
   it("Sell now calls the endpoint", async () => {

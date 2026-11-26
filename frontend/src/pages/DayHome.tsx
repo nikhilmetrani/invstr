@@ -11,19 +11,14 @@ import DayTrades from "../components/day/DayTrades";
 import { tone } from "../components/day/dayFormat";
 import { useDayLive } from "../components/day/useDayLive";
 import Drawer from "../components/Drawer";
-import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
 import ScanStrip from "../components/ScanStrip";
 import Shell from "../components/Shell";
 import ValueChart from "../components/ValueChart";
-import { Change, RANGES } from "../components/valueBits";
+import { Button, Range, Tag } from "../components/ui";
+import { Change } from "../components/valueBits";
+import { marketOpen } from "../market";
 import { price, signedPrice } from "../format";
-
-const LOG_KEY = "day.logOpen";
-
-function readLogOpen(): boolean {
-  try { return localStorage.getItem(LOG_KEY) !== "false"; } catch { return true; }
-}
 
 function priceLine(d: DayLive, polling: boolean) {
   if (d.as_of_local == null) return "No prices yet today";
@@ -38,12 +33,6 @@ export default function DayHome() {
   const [range, setRange] = useState<HistoryRange>("1W");
   const [buying, setBuying] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [logOpen, setLogOpen] = useState(readLogOpen);
-  const toggleLog = () => {
-    const next = !logOpen;
-    setLogOpen(next);
-    try { localStorage.setItem(LOG_KEY, String(next)); } catch { /* storage unavailable */ }
-  };
 
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   const dash = useQuery({ queryKey: ["dashboard", id], queryFn: () => getDashboard(id) });
@@ -58,51 +47,49 @@ export default function DayHome() {
 
   return (
     <Shell>
-      <PageHeader title={me?.name ?? "Account"}
-        sub={<><span className="tag">DAY</span> <span>{d ? priceLine(d, live.polling) : ""}</span></>}>
-        <button type="button" className="primary" onClick={() => setBuying(true)}><Icon name="buy" />Buy</button>
-        <button type="button" className="ghost" disabled={!me} onClick={() => setSettingsOpen(true)}><Icon name="settings" />Settings</button>
+      <PageHeader
+        title={<>{me?.name ?? "Account"} <Tag tone={marketOpen(new Date()) ? "up" : "neutral"}>{marketOpen(new Date()) ? "Market open" : "Market closed"}</Tag></>}
+        sub={d ? priceLine(d, live.polling) : "Day trading"}>
+        <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
+        <Button kind="primary" icon="buy" onClick={() => setBuying(true)}>Buy</Button>
       </PageHeader>
 
       {dash.isError && <p className="error" role="alert">Could not load the account: {dash.error.message}</p>}
-      {a && (
-        <div className="value">
-          <div className="big">{price(a.total_cad)}</div>
-          <div className="chg">
-            {d && d.pnl_cad != null && <><span className={tone(d.pnl_cad)}>{signedPrice(d.pnl_cad)} today</span>{" · "}</>}
-            <Change cad={a.since_start_cad} suffix={` (${pct < 0 ? "-" : "+"}${Math.abs(pct).toFixed(2)}%)`} />
-            {" since start"}
+      <div className="home">
+        <div className="hero-head">
+          <div>
+            {a && (
+              <>
+                <div className="hero-value">{price(a.total_cad)}</div>
+                <div className="hero-sub">
+                  <span><Change cad={a.since_start_cad} suffix={` (${pct < 0 ? "-" : "+"}${Math.abs(pct).toFixed(2)}%) since start`} /></span>
+                  {d && d.pnl_cad != null && <span className={tone(d.pnl_cad) || "mute"}>{signedPrice(d.pnl_cad)} today</span>}
+                </div>
+              </>
+            )}
           </div>
+          <Range value={range} onChange={setRange} />
         </div>
-      )}
+        {history.data && history.data.length > 1
+          ? <ValueChart points={history.data} />
+          : <div className="chart-empty">The chart fills in after a few daily price updates.</div>}
 
-      <div className="chart-head">
-        <div className="tabs" role="group" aria-label="Chart range">
-          {RANGES.map((r) => (
-            <button key={r.value} type="button" aria-pressed={r.value === range} className={r.value === range ? "on" : undefined}
-              onClick={() => setRange(r.value)}>{r.label}</button>
-          ))}
-        </div>
-      </div>
-      {history.data && history.data.length > 1
-        ? <ValueChart points={history.data} />
-        : <div className="chart-empty">The chart fills in after a few daily price updates.</div>}
-
-      {live.isPending && <p className="muted">Loading…</p>}
-      {live.isError && <p className="error" role="alert">Could not load the live page: {live.error.message}</p>}
-      {d && (
-        <>
-          <DayStrip d={d} />
-          <div className={logOpen ? "daygrid" : "daygrid logclosed"}>
-            <div className="daymain">
-              <ScanStrip accountId={id} onSettings={() => setSettingsOpen(true)} />
-              <DayPositions rows={d.positions} accountId={id} />
-              <DayTrades rows={d.trades} />
+        {live.isPending && <p className="muted">Loading…</p>}
+        {live.isError && <p className="error" role="alert">Could not load the live page: {live.error.message}</p>}
+        {d && (
+          <>
+            <DayStrip d={d} />
+            <ScanStrip accountId={id} onSettings={() => setSettingsOpen(true)} />
+            <div className="two day-two">
+              <div className="stack">
+                <DayPositions rows={d.positions} accountId={id} onBuy={() => setBuying(true)} />
+                <DayTrades rows={d.trades} />
+              </div>
+              <DayLog events={d.events} />
             </div>
-            <DayLog events={d.events} open={logOpen} onToggle={toggleLog} />
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
 
       {buying && (
         <Drawer title="Buy with a stop and target" onClose={() => setBuying(false)}>
