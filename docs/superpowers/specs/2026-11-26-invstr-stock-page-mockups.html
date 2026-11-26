@@ -1,0 +1,667 @@
+<title>invstr Stock Page</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap">
+<style>
+/* Layout concept: a long review document (sticky contents on the left) whose mockups are built from the very
+   component CSS proposed for invstr, so what you see is what would ship. Tokens below ARE the proposal. */
+:root {
+  /* color: warm paper ledger, ink buttons, one blue accent for focus/selection/series, sign colours kept apart */
+  --paper: #faf9f6; --surface: #ffffff; --sunken: #f2f0eb; --rule: #e7e4dc; --rule-strong: #d3cfc4;
+  --ink: #1c1d1f; --ink-2: #5f5d58; --ink-3: #8f8c85;
+  --up: #1d7f47; --down: #c23b33; --warn: #a86d12; --accent: #2d5d93; --claude: #b85c38;
+  --on-ink: #ffffff;
+  --shadow-pop: 0 10px 30px rgb(28 29 31 / .14); --shadow-drawer: -12px 0 36px rgb(28 29 31 / .12);
+  /* type */
+  --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --t-label: 11px; --t-meta: 12px; --t-small: 13px; --t-body: 14px; --t-title: 16px; --t-page: 20px; --t-stat: 22px; --t-hero: 40px;
+  /* space (4pt), radius */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  --r-ctl: 8px; --r-box: 12px; --r-pill: 999px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #121316; --surface: #1a1b1f; --sunken: #22242a; --rule: #2b2d33; --rule-strong: #3d4048;
+    --ink: #ececec; --ink-2: #a9abb2; --ink-3: #7d8088;
+    --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --on-ink: #121316;
+    --shadow-pop: 0 10px 30px rgb(0 0 0 / .5); --shadow-drawer: -12px 0 36px rgb(0 0 0 / .45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #121316; --surface: #1a1b1f; --sunken: #22242a; --rule: #2b2d33; --rule-strong: #3d4048;
+  --ink: #ececec; --ink-2: #a9abb2; --ink-3: #7d8088;
+  --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --on-ink: #121316;
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / .5); --shadow-drawer: -12px 0 36px rgb(0 0 0 / .45);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--paper); color: var(--ink); font: var(--t-body)/1.5 var(--sans); }
+.num, .money, td.n, .stat-value, .hero-value { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { font: inherit; color: inherit; }
+.up { color: var(--up); } .dn { color: var(--down); } .wn { color: var(--warn); }
+.mute { color: var(--ink-2); } .faint { color: var(--ink-3); }
+
+/* =========================== document chrome =========================== */
+.doc { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--s6); max-width: 1280px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: var(--s6) var(--s7); }
+.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; font-size: var(--t-small); display: flex; flex-direction: column; gap: 2px; }
+.toc .brand { font-family: var(--serif); font-size: 22px; margin-bottom: var(--s3); }
+.toc a { text-decoration: none; color: var(--ink-2); padding: 4px 10px; border-radius: var(--r-ctl); }
+.toc a:hover { background: var(--sunken); color: var(--ink); }
+.toc .grp { font-size: var(--t-label); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); margin: var(--s4) 0 var(--s1) 10px; }
+.toc .themes { margin-top: var(--s5); }
+@media (max-width: 860px) { .doc { grid-template-columns: minmax(0, 1fr); } .toc { position: static; flex-direction: row; flex-wrap: wrap; } .toc .grp, .toc .brand { width: 100%; } }
+main.content { min-width: 0; }
+.chap { padding-top: var(--s6); margin-top: var(--s6); border-top: 1px solid var(--rule); }
+.chap:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+.eyebrow { font-size: var(--t-label); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+h1.doc-title { font-family: var(--serif); font-weight: 500; font-size: 44px; line-height: 1.1; letter-spacing: -.01em; margin: var(--s2) 0 var(--s3); text-wrap: balance; }
+h2.chap-title { font-family: var(--serif); font-weight: 500; font-size: 30px; line-height: 1.15; margin: var(--s1) 0 var(--s3); text-wrap: balance; }
+h3.sub { font-size: var(--t-title); margin: var(--s6) 0 var(--s2); }
+.lede { font-size: 16px; color: var(--ink-2); max-width: 68ch; margin: 0 0 var(--s4); }
+.prose { max-width: 68ch; }
+.prose p { margin: 0 0 var(--s3); }
+.callout { background: var(--sunken); border-radius: var(--r-box); padding: var(--s4) var(--s5); max-width: 76ch; }
+.callout b { display: block; margin-bottom: 4px; }
+
+/* review findings */
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s4); margin-top: var(--s4); }
+.finding { border: 1px solid var(--rule); border-radius: var(--r-box); background: var(--surface); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.finding h4 { margin: 0; font-size: var(--t-body); }
+.finding p { margin: 0; font-size: var(--t-small); color: var(--ink-2); }
+.finding .ev { font-size: var(--t-meta); color: var(--ink-3); }
+.sev { align-self: flex-start; }
+
+/* page section notes: Section | Today | Proposed */
+.notes { width: 100%; border-collapse: collapse; font-size: var(--t-small); margin-top: var(--s4); }
+.notes th { text-align: left; font-size: var(--t-label); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--rule-strong); }
+.notes td { vertical-align: top; padding: 10px 10px 10px 0; border-bottom: 1px solid var(--rule); }
+.notes td:first-child { font-weight: 600; white-space: nowrap; width: 1%; padding-right: var(--s4); }
+.notes td:nth-child(2) { color: var(--ink-2); width: 40%; }
+.notes-wrap { overflow-x: auto; }
+.pin { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--surface); font-size: 10px; font-weight: 700; margin-right: 6px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+
+/* token swatches + specimens */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
+.sw { border: 1px solid var(--rule); border-radius: var(--r-box); overflow: hidden; background: var(--surface); font-size: var(--t-meta); }
+.sw i { display: block; height: 52px; border-bottom: 1px solid var(--rule); }
+.sw div { padding: 8px 10px; } .sw b { display: block; font-size: var(--t-small); } .sw code { color: var(--ink-3); }
+.spec { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: var(--s2) var(--s4); align-items: baseline; }
+.spec > span:nth-child(odd) { font-size: var(--t-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.specimen { border: 1px solid var(--rule); border-radius: var(--r-box); background: var(--surface); padding: var(--s5); }
+.comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--s4); }
+.comp { border: 1px solid var(--rule); border-radius: var(--r-box); background: var(--surface); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.comp h4 { margin: 0; font-size: var(--t-small); }
+.comp .rule-text { font-size: var(--t-meta); color: var(--ink-2); margin: 0; }
+.comp .demo { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.space-bars { display: flex; align-items: flex-end; gap: var(--s3); }
+.space-bars div { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--t-label); color: var(--ink-3); }
+.space-bars i { display: block; background: var(--accent); opacity: .7; border-radius: 2px; width: 14px; }
+
+/* =========================== THE PROPOSED COMPONENTS =========================== */
+/* buttons: one family, four kinds, two sizes */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: var(--r-pill);
+  font-size: var(--t-small); font-weight: 600; border: 1px solid transparent; cursor: pointer; white-space: nowrap; text-decoration: none; line-height: 1; }
+.btn svg { width: 14px; height: 14px; flex: none; }
+.btn-primary { background: var(--ink); color: var(--on-ink); }
+.btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--rule-strong); }
+.btn-quiet { background: transparent; color: var(--ink-2); padding: 0 10px; }
+.btn-quiet:hover, .btn-secondary:hover { background: var(--sunken); color: var(--ink); }
+.btn-danger { background: var(--down); color: #fff; }
+.btn-sm { height: 28px; padding: 0 11px; font-size: var(--t-meta); }
+.btn-icon { width: 30px; padding: 0; color: var(--ink-2); background: transparent; border-radius: var(--r-ctl); }
+.btn-icon:hover { background: var(--sunken); color: var(--ink); }
+.btn-block { width: 100%; height: 42px; font-size: var(--t-body); }
+.btn[disabled] { opacity: .45; cursor: default; }
+
+/* segmented control (choices) and tabs (views) */
+.seg { display: inline-flex; background: var(--sunken); border-radius: var(--r-pill); padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: var(--r-pill); font-size: var(--t-meta); font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--rule-strong); font-weight: 600; }
+.seg .n { margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.seg-block { display: flex; } .seg-block button { flex: 1; padding: 7px; }
+.tabs { display: flex; gap: var(--s5); border-bottom: 1px solid var(--rule); }
+.tabs button { border: 0; background: none; padding: 8px 0; margin-bottom: -1px; font-size: var(--t-small); color: var(--ink-2); border-bottom: 2px solid transparent; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+.range { display: inline-flex; gap: 2px; }
+.range button { border: 0; background: none; font-size: var(--t-meta); color: var(--ink-3); padding: 3px 8px; border-radius: var(--r-ctl); cursor: pointer; font-variant-numeric: tabular-nums; }
+.range button[aria-pressed="true"] { background: var(--sunken); color: var(--ink); font-weight: 600; }
+
+/* tags: one shape, six tones */
+.tag { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: var(--r-pill); font-size: var(--t-label); font-weight: 600;
+  background: var(--sunken); color: var(--ink-2); white-space: nowrap; vertical-align: middle; }
+.tag-up { background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--up); }
+.tag-dn { background: color-mix(in srgb, var(--down) 13%, transparent); color: var(--down); }
+.tag-warn { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.tag-info { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+.tag-claude { background: color-mix(in srgb, var(--claude) 14%, transparent); color: var(--claude); }
+.tag-line { background: transparent; box-shadow: inset 0 0 0 1px var(--rule-strong); color: var(--ink-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); display: inline-block; flex: none; }
+.dot.warn { background: var(--warn); } .dot.bad { background: var(--down); } .dot.idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+
+/* stats: one strip with dividers, not a row of filled cards */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); border-block: 1px solid var(--rule); }
+.stat { padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat + .stat { border-left: 1px solid var(--rule); }
+.stat-label { font-size: var(--t-label); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; white-space: nowrap; }
+.stat-value { font-family: var(--serif); font-size: var(--t-stat); line-height: 1.2; font-weight: 500; overflow-wrap: anywhere; }
+.stat-sub { font-size: var(--t-meta); color: var(--ink-2); }
+.meter { height: 4px; border-radius: 2px; background: var(--sunken); margin-top: 4px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--warn); }
+.meter.ok i { background: var(--ink-3); }
+
+/* hero value */
+.hero-value { font-family: var(--serif); font-size: var(--t-hero); line-height: 1.05; font-weight: 500; letter-spacing: -.01em; }
+.hero-sub { font-size: var(--t-small); color: var(--ink-2); margin-top: 6px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* section header */
+.sec { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.sec-head { display: flex; align-items: center; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--rule-strong); min-height: 36px; }
+.sec-head h3 { margin: 0; font-size: var(--t-title); font-weight: 600; }
+.sec-head .count { color: var(--ink-3); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+.sec-head .act { margin-left: auto; display: flex; gap: var(--s1); align-items: center; }
+
+/* list row: identity left, numbers right, one visible action + overflow */
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s3); align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--rule); }
+.row:last-child { border-bottom: 0; }
+.row-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row-title { display: flex; align-items: center; gap: 6px; font-weight: 600; flex-wrap: wrap; }
+.row-meta { font-size: var(--t-meta); color: var(--ink-2); overflow-wrap: anywhere; }
+.row-meta .sep { color: var(--ink-3); margin: 0 4px; }
+.row-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row-num b { display: block; font-weight: 600; }
+.row-num small { display: block; font-size: var(--t-meta); }
+.row-act { display: flex; gap: 2px; align-items: center; }
+.row.sel { background: var(--sunken); border-radius: var(--r-ctl); border-bottom-color: transparent; padding-inline: 8px; }
+.row.compact { padding: 7px 2px; }
+
+/* notices */
+.notice { display: flex; align-items: center; gap: var(--s3); border: 1px solid var(--rule); background: var(--surface); border-radius: var(--r-box); padding: 10px 14px; font-size: var(--t-small); }
+.notice .body { flex: 1; min-width: 0; } .notice .body b { font-weight: 600; margin-right: 6px; }
+.notice.warn { border-color: color-mix(in srgb, var(--warn) 40%, var(--rule)); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); }
+.notice.bad { border-color: color-mix(in srgb, var(--down) 40%, var(--rule)); background: color-mix(in srgb, var(--down) 6%, var(--surface)); }
+
+/* empty / loading / error */
+.empty { border: 1px dashed var(--rule-strong); border-radius: var(--r-box); padding: var(--s5); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: var(--t-small); color: var(--ink-2); }
+.empty b { color: var(--ink); font-size: var(--t-body); }
+.skel { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--sunken), var(--rule), var(--sunken)); background-size: 200% 100%; }
+@media (prefers-reduced-motion: no-preference) { .skel { animation: shimmer 1.6s linear infinite; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* table */
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--t-small); }
+.tbl th { text-align: left; font-size: var(--t-label); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+.tbl td { padding: 9px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.tbl .n, .tbl th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl tr.grp td { background: var(--sunken); font-weight: 600; }
+.tbl td.wrap { white-space: normal; }
+.tbl a { color: var(--ink); font-weight: 600; text-decoration: none; }
+
+/* fields */
+.field { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: var(--t-small); }
+.field label { color: var(--ink-2); }
+.field .help { display: block; font-size: var(--t-meta); color: var(--ink-3); }
+.input { height: 34px; border: 1px solid var(--rule-strong); background: var(--surface); border-radius: var(--r-ctl); padding: 0 10px; font: inherit; font-size: var(--t-body); color: var(--ink); min-width: 0; font-variant-numeric: tabular-nums; }
+.input.r { text-align: right; width: 120px; }
+.input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; background: var(--sunken); border-radius: var(--r-pill); color: var(--ink-3); font-size: var(--t-small); min-width: 0; }
+.search svg { width: 14px; height: 14px; }
+.summary { background: var(--sunken); border-radius: var(--r-box); padding: var(--s3); font-size: var(--t-small); display: flex; flex-direction: column; gap: 4px; }
+.summary div { display: flex; justify-content: space-between; } .summary .tot { font-weight: 600; border-top: 1px solid var(--rule-strong); padding-top: 6px; margin-top: 2px; }
+
+/* switch */
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-meta); color: var(--ink-2); }
+.switch i { width: 30px; height: 18px; border-radius: 9px; background: var(--rule-strong); position: relative; display: inline-block; }
+.switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); }
+.switch.on i { background: var(--ink); } .switch.on i::after { left: 14px; }
+
+/* overflow menu */
+.menu { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); box-shadow: var(--shadow-pop); padding: 6px; min-width: 210px; font-size: var(--t-small); }
+.menu div { padding: 8px 10px; border-radius: var(--r-ctl); display: flex; gap: 8px; align-items: center; }
+.menu div:hover { background: var(--sunken); }
+.menu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; }
+.menu .danger { color: var(--down); }
+.menu svg { width: 14px; height: 14px; color: var(--ink-3); }
+
+/* charts */
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--ink-3); font-size: 11px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s2); gap: var(--s2); flex-wrap: wrap; }
+
+/* =========================== MOCKUP FRAMES =========================== */
+.mock-scroll { overflow-x: auto; margin-top: var(--s4); padding-bottom: 4px; }
+.frame { min-width: 1000px; border: 1px solid var(--rule-strong); border-radius: 14px; overflow: hidden; background: var(--paper); box-shadow: 0 1px 0 var(--rule); position: relative; }
+.frame-bar { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--sunken); border-bottom: 1px solid var(--rule); font-size: var(--t-label); color: var(--ink-3); }
+.frame-bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--rule-strong); }
+.frame-bar span { margin-left: 12px; font-variant-numeric: tabular-nums; }
+.app { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 560px; position: relative; }
+.app.with-aside { grid-template-columns: 208px minmax(0, 1fr) 300px; }
+.side { border-right: 1px solid var(--rule); padding: var(--s4) var(--s3); display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-small); }
+.side .logo { font-family: var(--serif); font-size: 21px; padding: 0 8px; margin-bottom: var(--s3); display: flex; align-items: center; justify-content: space-between; }
+.acct { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); padding: 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; margin-bottom: var(--s3); }
+.acct small { font-size: var(--t-label); color: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.acct b { font-size: var(--t-small); line-height: 1.3; }
+.acct .chev { grid-row: 1 / 3; grid-column: 2; color: var(--ink-3); }
+.acct .acct-n { grid-column: 1; font-size: var(--t-meta); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.nav-grp { font-size: var(--t-label); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: var(--s3) 10px var(--s1); }
+.nv { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--r-ctl); color: var(--ink-2); }
+.nv svg { width: 16px; height: 16px; color: var(--ink-3); flex: none; }
+.nv.on { background: var(--sunken); color: var(--ink); font-weight: 600; } .nv.on svg { color: var(--ink); }
+.nv .badge { margin-left: auto; font-size: var(--t-label); background: var(--warn); color: #fff; border-radius: var(--r-pill); padding: 0 6px; font-weight: 700; }
+.side .grow { flex: 1; }
+.status { border-top: 1px solid var(--rule); padding: var(--s3) 6px 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-meta); }
+.status div { display: flex; gap: 8px; align-items: center; } .status small { color: var(--ink-3); margin-left: auto; font-variant-numeric: tabular-nums; }
+.pg { padding: var(--s5) var(--s6) var(--s6); display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+.pg-head { display: flex; align-items: flex-start; gap: var(--s3); flex-wrap: wrap; }
+.pg-head .t { flex: 1; min-width: 0; }
+.pg-head h2 { margin: 0; font-size: var(--t-page); font-weight: 600; line-height: 1.25; display: flex; gap: 8px; align-items: center; }
+.pg-head .sub { color: var(--ink-2); font-size: var(--t-small); margin-top: 2px; }
+.pg-head .acts { display: flex; gap: var(--s2); align-items: center; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); align-items: start; }
+.aside { border-left: 1px solid var(--rule); background: var(--surface); padding: var(--s5) var(--s4); display: flex; flex-direction: column; gap: var(--s3); font-size: var(--t-small); }
+.aside h3 { margin: 0; font-size: var(--t-title); }
+.overlay { position: absolute; inset: 30px 0 0 0; background: rgb(0 0 0 / .22); }
+.drawer { position: absolute; top: 30px; right: 0; bottom: 0; width: 400px; background: var(--surface); box-shadow: var(--shadow-drawer); padding: var(--s5); display: flex; flex-direction: column; gap: var(--s3); font-size: var(--t-small); overflow: hidden; }
+.drawer-head { display: flex; align-items: center; gap: var(--s2); }
+.drawer-head h3 { margin: 0; font-size: var(--t-title); flex: 1; }
+.drawer-foot { margin-top: auto; display: flex; flex-direction: column; gap: var(--s2); }
+
+/* phone frames */
+.phones { display: flex; gap: var(--s5); flex-wrap: wrap; margin-top: var(--s4); align-items: flex-start; }
+.phone { width: 340px; max-width: 100%; border: 1px solid var(--rule-strong); border-radius: 28px; overflow: hidden; background: var(--paper); display: flex; flex-direction: column; height: 680px; position: relative; }
+.phone-top { display: flex; align-items: center; gap: var(--s2); padding: 14px 14px 10px; border-bottom: 1px solid var(--rule); }
+.phone-top .acct { flex: 1; margin: 0; padding: 6px 10px; }
+.phone-body { flex: 1; overflow: hidden; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s4); }
+.tabbar { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--rule); background: var(--paper); padding: 8px 4px 14px; }
+.tabbar div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: var(--ink-3); }
+.tabbar svg { width: 20px; height: 20px; }
+.tabbar .on { color: var(--ink); font-weight: 600; }
+.phone .hero-value { font-size: 34px; }
+.phone .stats { grid-template-columns: 1fr 1fr; }
+.phone .stat:nth-child(3) { border-left: 0; border-top: 1px solid var(--rule); } .phone .stat:nth-child(4) { border-top: 1px solid var(--rule); }
+.phone .row-act .btn-sm { height: 36px; padding: 0 14px; }
+.phone .btn-icon { width: 36px; height: 36px; }
+.cap { font-size: var(--t-meta); color: var(--ink-3); margin-top: var(--s2); }
+
+/* misc used in mockups */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.feed { display: flex; flex-direction: column; font-size: var(--t-meta); }
+.feed div { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.feed time { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.act-day { font-size: var(--t-label); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: var(--s3) 0 var(--s1); }
+.ico { width: 30px; height: 30px; border-radius: 50%; background: var(--sunken); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ico svg { width: 15px; height: 15px; }
+.ico.claude { background: color-mix(in srgb, var(--claude) 15%, transparent); color: var(--claude); }
+.row.lead { grid-template-columns: auto minmax(0, 1fr) auto; }
+.strat-card { border: 1px solid var(--rule); border-radius: var(--r-box); background: var(--surface); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.strat-card .top { display: flex; align-items: center; gap: var(--s2); }
+.strat-card h4 { margin: 0; font-size: var(--t-title); flex: 1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rules { font-size: var(--t-small); display: flex; flex-direction: column; gap: 2px; }
+.rules span { color: var(--ink-3); font-size: var(--t-label); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; margin-right: 6px; }
+.strat-card .foot { display: flex; align-items: center; gap: var(--s3); border-top: 1px solid var(--rule); padding-top: var(--s2); margin-top: var(--s1); font-size: var(--t-meta); color: var(--ink-2); }
+.strat-card .foot .num { color: var(--ink); font-weight: 600; }
+.card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+.rp { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--s5); }
+.kv { display: flex; flex-direction: column; font-size: var(--t-small); }
+.kv div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: var(--s4); font-size: var(--t-meta); color: var(--ink-2); }
+.legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
+.swatch-line { background: var(--accent); } .swatch-bh { background: var(--ink-3); }
+.decide { counter-reset: q; display: flex; flex-direction: column; gap: var(--s3); padding: 0; list-style: none; max-width: 76ch; }
+.decide li { counter-increment: q; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s2); }
+.decide li::before { content: counter(q); width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--on-ink); font-size: var(--t-label); font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.decide b { display: block; }
+.decide span { color: var(--ink-2); font-size: var(--t-small); }
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol>
+    <symbol id="i-act" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.5 6 .8-4.4 4.1 1.1 6L12 16.6 6.7 19.4l1.1-6L3.4 9.3l6-.8z"/></symbol>
+    <symbol id="i-strat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/><path d="M11 9l4 3-4 3z"/></symbol>
+    <symbol id="i-acct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></symbol>
+    <symbol id="i-buy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10l4 4 4-4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l9 7-9 7z"/><path d="M19 5v14"/></symbol>
+    <symbol id="i-sell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10"/><path d="M17 8v9H8"/></symbol>
+    <symbol id="i-plan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 4v5h-5"/></symbol>
+  </defs>
+</svg>
+<div class="doc">
+<nav class="toc" aria-label="Contents">
+  <div class="brand">invstr</div>
+  <a href="#idea">The idea</a>
+  <a href="#desktop">Desktop page</a>
+  <a href="#tabs">The other tabs</a>
+  <a href="#price">Price outside market hours</a>
+  <a href="#sections">Section by section</a>
+  <a href="#entry">Ways in</a>
+  <a href="#phone">Phone</a>
+  <a href="#data">Where the data comes from</a>
+  <a href="#decide">Your calls</a>
+  <div class="themes">
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme-set="auto" aria-pressed="true">Auto</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+    </div>
+  </div>
+</nav>
+<main class="content">
+
+<section class="chap" id="idea">
+  <div class="eyebrow">Proposal · 26 Nov 2026 · no code changed</div>
+  <h1 class="doc-title">Stock page</h1>
+  <p class="lede">One page per stock that answers "should I act on this?" before you buy. It starts like a market data page (price, chart, key numbers) and then shows what only invstr knows: what your strategies think of it, what you hold, your plan, Claude's research and your past trades in it.</p>
+  <div class="callout"><b>In one line</b>Search a ticker on Home and each result gets two choices: open its page, or Buy. Every ticker elsewhere in the app (holdings, signals, watchlists, scan picks, Activity) links to the same page. Figures below come from your dev database where possible; a few are placeholders.</div>
+</section>
+
+<section class="chap" id="desktop">
+  <div class="eyebrow">/stocks/NVDA · opened from Wealthsimple Non-registered</div>
+  <h2 class="chap-title">Desktop page</h2>
+  <p class="lede">The top stays the same on every tab: header, price, chart and key numbers. Everything else sits in four tabs underneath, so the page is about one and a half screens tall instead of five.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/stocks/12</span></div>
+    <div class="app">
+      <aside class="side">
+        <div class="logo">invstr <button class="btn btn-icon" aria-label="Notifications"><svg><use href="#i-bell"/></svg></button></div>
+        <div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b><span class="acct-n">$66,534</span></div>
+        <div class="nav-grp">This account</div><div class="nv"><svg><use href="#i-home"/></svg>Home</div><div class="nv"><svg><use href="#i-act"/></svg>Activity</div>
+        <div class="nav-grp">Workspace</div><div class="nv"><svg><use href="#i-strat"/></svg>Strategies</div><div class="nv"><svg><use href="#i-list"/></svg>Watchlists</div><div class="nv"><svg><use href="#i-replay"/></svg>Replays</div><div class="nv"><svg><use href="#i-acct"/></svg>Accounts</div><div class="nv"><svg><use href="#i-gear"/></svg>Settings</div>
+      </aside>
+      <div class="pg">
+        <div class="pg-head">
+          <div class="t">
+            <div class="row-meta" style="margin-bottom:4px"><span class="pin">A</span>← Back to Home</div>
+            <h2>NVDA <span class="tag">NASDAQ · USD</span> <span class="tag tag-line">Held</span> <span class="tag tag-info">Research · bullish · 2 days ago</span></h2>
+            <div class="sub">NVIDIA Corporation · on Main watchlist · in today's US scan picks</div>
+          </div>
+          <div class="acts"><button class="btn btn-secondary"><svg><use href="#i-list"/></svg>Watchlists</button><button class="btn btn-secondary"><svg><use href="#i-sell"/></svg>Sell</button><button class="btn btn-primary"><svg><use href="#i-buy"/></svg>Buy</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div>
+        </div>
+        <div>
+          <div class="chart-head"><div><div class="hero-value"><span class="pin">B</span>US$149.30</div><div class="hero-sub"><span class="dn">▼ US$6.06 (−3.90%) today</span><span class="mute">Market open · price at 14:32 · updates every 15 s</span></div></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="seg"><button aria-pressed="true">Line</button><button aria-pressed="false">Candles</button></div>
+            <div class="range"><button>1D</button><button>1W</button><button aria-pressed="true">1M</button><button>3M</button><button>1Y</button><button>5Y</button><button>All</button></div></div></div>
+          <div class="chart" data-chart="171.2,168.4,166.9,169.8,164.1,161.5,158.2,160.7,157.9,155.4,153.8,156.9,155.36,149.3" data-labels="Oct 28,Nov 4,Nov 11,Nov 18,Nov 26" data-h="170"></div>
+          <div style="display:flex;align-items:flex-end;gap:3px;height:28px;padding-left:52px;margin-top:4px" aria-hidden="true">
+            <i style="flex:1;height:40%;background:var(--rule-strong)"></i><i style="flex:1;height:55%;background:var(--rule-strong)"></i><i style="flex:1;height:35%;background:var(--rule-strong)"></i><i style="flex:1;height:60%;background:var(--rule-strong)"></i><i style="flex:1;height:80%;background:var(--rule-strong)"></i><i style="flex:1;height:50%;background:var(--rule-strong)"></i><i style="flex:1;height:70%;background:var(--rule-strong)"></i><i style="flex:1;height:45%;background:var(--rule-strong)"></i><i style="flex:1;height:52%;background:var(--rule-strong)"></i><i style="flex:1;height:65%;background:var(--rule-strong)"></i><i style="flex:1;height:48%;background:var(--rule-strong)"></i><i style="flex:1;height:42%;background:var(--rule-strong)"></i><i style="flex:1;height:58%;background:var(--rule-strong)"></i><i style="flex:1;height:100%;background:var(--ink-3)"></i>
+          </div>
+          <div class="legend" style="margin-top:6px"><span><i style="background:var(--up);height:8px;width:8px;border-radius:50%"></i>your buys</span><span><i style="background:var(--down);height:8px;width:8px;border-radius:50%"></i>your sells</span><span class="faint">volume under the chart</span></div>
+        </div>
+        <div class="stats">
+          <div class="stat"><span class="stat-label"><span class="pin">C</span>Open</span><span class="stat-value">US$154.10</span><span class="stat-sub">prev close US$155.36</span></div>
+          <div class="stat"><span class="stat-label">Day range</span><span class="stat-value">148.9 – 155.0</span></div>
+          <div class="stat"><span class="stat-label">52-week range</span><span class="stat-value">86.6 – 212.2</span><div class="meter ok"><i style="width:50%"></i></div></div>
+          <div class="stat"><span class="stat-label">Volume</span><span class="stat-value">312M</span><span class="stat-sub">1.4× the 20-day average</span></div>
+          <div class="stat"><span class="stat-label">Trend</span><span class="stat-value" style="font-size:16px">Below SMA 50</span><span class="stat-sub">above SMA 200 · RSI 14 is 37.4 · volatility 48%</span></div>
+        </div>
+        <div class="tabs" role="tablist" style="margin-top:var(--s2)"><button role="tab" aria-selected="true">For you <span class="tag tag-up" style="margin-left:4px">Buy signal</span></button><button role="tab" aria-selected="false">Market <span class="faint">· Buy · 3 news</span></button><button role="tab" aria-selected="false">Research <span class="faint">· bullish</span></button><button role="tab" aria-selected="false">Company</button></div>
+        <div class="two">
+          <div style="display:flex;flex-direction:column;gap:var(--s5)"><div class="sec">
+              <div class="sec-head"><span class="pin">D</span><h3>Your position</h3><span class="count">this account</span><div class="act"><button class="btn btn-quiet btn-sm">All accounts</button></div></div>
+              <div class="row"><div class="row-id"><div class="row-title">100 shares <span class="tag">Imported</span></div><div class="row-meta">avg US$153.11<span class="sep">·</span>no stop<span class="sep">·</span>held since 22 Nov</div><div class="row-meta"><span class="dot idle" style="margin-right:6px"></span>RSI 30/70 sells when RSI 14 &gt; 70 · now 37.4</div></div><div class="row-num"><b>US$14,930.00</b><small class="dn">−US$381.24 · −2.5%</small></div><div class="row-act"><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+              <div class="row compact"><div class="row-id"><div class="row-title">Holding plan</div><div class="row-meta">Cap C$25,000 · room C$4,180 · hard exit US$120.00 · next add when RSI 14 &lt; 30</div></div><div class="row-act"><button class="btn btn-secondary btn-sm">Open plan</button></div></div>
+            </div><div class="sec">
+              <div class="sec-head"><span class="pin">G</span><h3>Your history</h3><span class="count">all accounts</span></div>
+              <div class="row compact"><div class="row-id"><div class="row-title">Imported 100 shares</div><div class="row-meta">Wealthsimple Non-registered · 22 Nov</div></div><div class="row-num"><b>US$15,311.00</b></div></div>
+              <div class="row compact"><div class="row-id"><div class="row-title">Replay trades</div><div class="row-meta">RSI 30/70 · stop 20% traded it 3 times in its 6-month replay · +4.2% total</div></div><div class="row-act"><button class="btn btn-quiet btn-sm">Open replay</button></div></div>
+            </div></div>
+          <div style="display:flex;flex-direction:column;gap:var(--s5)"><div class="sec">
+              <div class="sec-head"><span class="pin">E</span><h3>What your strategies say</h3><span class="count">25 Nov run</span></div>
+              <div class="row"><div class="row-id"><div class="row-title">RSI 30/70 <span class="tag tag-up">Buy signal</span> <span class="tag tag-warn">No room</span></div><div class="row-meta">Buy when RSI 14 &lt; 30 · was 28.6 · over this account's risk limits</div></div><div class="row-act"><button class="btn btn-secondary btn-sm">View</button></div></div>
+              <div class="row"><div class="row-id"><div class="row-title">Stabilized after a fall <span class="tag">Not yet</span></div><div class="row-meta">Needs days since 120-day low &gt; 20 · now 6</div></div></div>
+              <div class="row"><div class="row-id"><div class="row-title">Golden cross 50/200 <span class="tag">Not yet</span></div><div class="row-meta">Needs SMA 50 to cross above SMA 200 · SMA 50 is above already, waiting for a cross</div></div></div>
+              <p class="row-meta" style="padding-top:8px">Only strategies assigned to this account are shown. <u>Show all strategies</u></p>
+            </div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+
+<section class="chap" id="tabs">
+  <div class="eyebrow">Below the chart, one screen per tab</div>
+  <h2 class="chap-title">The other tabs</h2>
+  <p class="lede">The page opens on <b>For you</b>, because that's what decides whether you act. The tab you leave a stock on is remembered per browser, so if you always check analysts first, every stock opens on Market. Each tab's label carries a short hint so you know what's inside without opening it.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>Market tab</span></div>
+    <div class="pg"><div class="tabs" role="tablist"><button role="tab" aria-selected="false">For you</button><button role="tab" aria-selected="true">Market</button><button role="tab" aria-selected="false">Research</button><button role="tab" aria-selected="false">Company</button></div>
+      <div class="two"><div style="display:flex;flex-direction:column;gap:var(--s5)"><div class="sec">
+              <div class="sec-head"><span class="pin">J</span><h3>Analysts</h3><span class="count">54 analysts · Yahoo · today</span></div>
+              <div style="display:flex;align-items:baseline;gap:10px;padding-top:var(--s3)"><span class="stat-value">Buy</span><span class="row-meta">consensus · 1.4 on a 1 (strong buy) to 5 (strong sell) scale</span></div>
+              <div style="display:flex;height:10px;border-radius:5px;overflow:hidden;margin:8px 0 4px" aria-label="Ratings: 22 strong buy, 26 buy, 5 hold, 1 sell, 0 strong sell" role="img">
+                <i style="flex:22;background:var(--up)"></i><i style="flex:26;background:color-mix(in srgb,var(--up) 55%,transparent)"></i><i style="flex:5;background:var(--rule-strong)"></i><i style="flex:1;background:color-mix(in srgb,var(--down) 55%,transparent)"></i>
+              </div>
+              <div class="row-meta" style="display:flex;justify-content:space-between"><span>Strong buy 22</span><span>Buy 26</span><span>Hold 5</span><span>Sell 1</span><span>Strong sell 0</span></div>
+              <div style="margin-top:var(--s4)">
+                <div class="row-meta" style="display:flex;justify-content:space-between"><span>Price target · 12 months</span><span>mean <b style="color:var(--ink)">US$215.00</b> · <span class="up">+44% from now</span></span></div>
+                <div style="position:relative;height:6px;background:var(--sunken);border-radius:3px;margin:10px 0 4px">
+                  <i style="position:absolute;left:0;right:0;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,var(--rule-strong),var(--rule-strong))"></i>
+                  <i title="Now US$149.30" style="position:absolute;left:28%;top:-5px;width:3px;height:16px;background:var(--ink);border-radius:1px"></i>
+                  <i title="Mean US$215" style="position:absolute;left:66%;top:-3px;width:10px;height:12px;background:var(--accent);border-radius:3px"></i>
+                </div>
+                <div class="row-meta" style="display:flex;justify-content:space-between"><span>low US$110</span><span>now ▲</span><span>high US$270</span></div>
+              </div>
+              <div style="margin-top:var(--s3)">
+                <div class="row compact"><div class="row-id"><div class="row-title" style="font-weight:500">Morgan Stanley <span class="tag tag-up">Upgrade</span></div><div class="row-meta">Equal weight → Overweight · 21 Nov</div></div></div>
+                <div class="row compact"><div class="row-id"><div class="row-title" style="font-weight:500">Bernstein <span class="tag">Reiterated</span></div><div class="row-meta">Outperform · target US$225 · 19 Nov</div></div></div>
+                <div class="row compact"><div class="row-id"><div class="row-title" style="font-weight:500">HSBC <span class="tag tag-dn">Downgrade</span></div><div class="row-meta">Buy → Hold · 12 Nov</div></div></div>
+              </div>
+            </div></div><div style="display:flex;flex-direction:column;gap:var(--s5)"><div class="sec">
+              <div class="sec-head"><span class="pin">K</span><h3>News</h3><span class="count">Yahoo · last 7 days</span></div>
+              <div class="row compact"><div class="row-id"><div class="row-title" style="font-weight:500"><u>Nvidia slips as chip stocks give back November gains</u> ↗</div><div class="row-meta">Reuters · 2 hours ago</div></div></div>
+              <div class="row compact"><div class="row-id"><div class="row-title" style="font-weight:500"><u>What the latest export rules mean for AI chip sales to China</u> ↗</div><div class="row-meta">Bloomberg · yesterday</div></div></div>
+              <div class="row compact"><div class="row-id"><div class="row-title" style="font-weight:500"><u>Data-centre spending plans for 2027 keep rising, survey finds</u> ↗</div><div class="row-meta">Barron's · 3 days ago</div></div></div>
+              <p class="row-meta" style="padding-top:6px">Headlines open on the publisher's site in a new tab. <u>More news</u></p>
+            </div></div></div>
+      <div class="sec">
+          <div class="sec-head"><span class="pin">I</span><h3>Related companies</h3><span class="count">people who look at NVDA also look at</span></div>
+          <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--s2);padding-top:var(--s3)">
+            <div class="strat-card" style="padding:var(--s3);gap:2px"><b>AMD</b><span class="row-meta">Advanced Micro Devices</span><span class="num" style="font-weight:600">US$137.95</span><span class="dn" style="font-size:var(--t-meta)">−2.8%</span><span data-spark="149,147,145,146,142,140,138"></span></div>
+            <div class="strat-card" style="padding:var(--s3);gap:2px"><b>AVGO</b><span class="row-meta">Broadcom</span><span class="num" style="font-weight:600">US$163.40</span><span class="dn" style="font-size:var(--t-meta)">−1.1%</span><span data-spark="170,168,171,169,166,165,163"></span></div>
+            <div class="strat-card" style="padding:var(--s3);gap:2px"><b>TSM</b><span class="row-meta">Taiwan Semiconductor</span><span class="num" style="font-weight:600">US$188.20</span><span class="up" style="font-size:var(--t-meta)">+0.4%</span><span data-spark="181,183,186,184,187,186,188"></span></div>
+            <div class="strat-card" style="padding:var(--s3);gap:2px"><b>MSFT</b><span class="row-meta">Microsoft</span><span class="num" style="font-weight:600">US$418.73</span><span class="up" style="font-size:var(--t-meta)">+0.2%</span><span data-spark="410,412,415,414,417,416,418"></span></div>
+            <div class="strat-card" style="padding:var(--s3);gap:2px"><b>INTC</b><span class="row-meta">Intel</span><span class="num" style="font-weight:600">US$24.10</span><span class="dn" style="font-size:var(--t-meta)">−0.6%</span><span data-spark="25,24.8,24.5,24.6,24.3,24.2,24.1"></span></div>
+          </div>
+        </div>
+    </div></div></div>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>Research and Company tabs</span></div>
+    <div class="pg"><div class="two"><div style="display:flex;flex-direction:column;gap:var(--s5)"><div class="tabs" role="tablist"><button role="tab" aria-selected="true">Research</button></div><div class="sec">
+              <div class="sec-head"><span class="pin">F</span><h3>Research</h3><span class="count">by Claude · 24 Nov</span><div class="act"><button class="btn btn-quiet btn-sm"><svg><use href="#i-copy"/></svg>Copy research request</button></div></div>
+              <p style="margin:10px 0 6px;font-size:var(--t-small);line-height:1.55">Data-centre demand still outruns supply; the pullback follows guidance that matched estimates. Margins held at 74%. The main risk is export rules on China sales.</p>
+              <div class="kv"><div><dt>Key date</dt><dd>Earnings · 25 Feb</dd></div><div><dt>Risks</dt><dd>Export rules · customer concentration</dd></div><div><dt>Sources</dt><dd>3 links</dd></div></div>
+              <p class="row-meta" style="padding-top:6px"><u>2 earlier notes</u></p>
+            </div></div><div style="display:flex;flex-direction:column;gap:var(--s5)"><div class="tabs" role="tablist"><button role="tab" aria-selected="true">Company</button></div><div class="sec">
+              <div class="sec-head"><span class="pin">H</span><h3>Company</h3><span class="count">from Yahoo · today</span></div>
+              <div class="kv"><div><dt>Sector</dt><dd>Technology · Semiconductors</dd></div><div><dt>Market cap</dt><dd>US$3.65T</dd></div><div><dt>P/E</dt><dd>52.1</dd></div><div><dt>Dividend yield</dt><dd>0.03%</dd></div><div><dt>Next earnings</dt><dd>25 Feb 2027</dd></div></div>
+              <p class="row-meta" style="padding-top:8px">Designs GPUs and networking for data centres, gaming and cars. <u>More</u></p>
+            </div></div></div></div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Tab</th><th>Holds</th><th>Hint in the label</th></tr></thead><tbody>
+    <tr><td>For you</td><td>Your position and plan, what your strategies say, your history in this stock</td><td>"Buy signal" or "Sell signal" when a strategy fired; "Held" otherwise</td></tr>
+    <tr><td>Market</td><td>Analysts, news, related companies</td><td>Consensus rating and the number of headlines from the last day</td></tr>
+    <tr><td>Research</td><td>Claude's latest and earlier notes</td><td>The note's stance, or "none yet"</td></tr>
+    <tr><td>Company</td><td>Sector, market cap, P/E, dividend, next earnings, description</td><td>"Earnings in 5 days" when it's close</td></tr>
+  </tbody></table></div>
+</section>
+
+<section class="chap" id="price">
+  <div class="eyebrow">Like the Stocks app on a phone</div>
+  <h2 class="chap-title">Price outside market hours</h2>
+  <p class="lede">The big number is always the official price: the live price during the session, the closing price outside it. Extended-hours trading shows on a second line, so you never mistake an after-hours print for the close.</p>
+  <div class="comp-grid">
+    <div class="comp"><h4>During the session (9:30–16:00 ET)</h4><div><div class="hero-value" style="font-size:32px">US$149.30</div><div class="hero-sub"><span class="dn">▼ US$6.06 (−3.90%) today</span><span class="mute">Live · 14:32</span></div></div><p class="rule-text">As the page shows today: refreshes every 15 seconds.</p></div>
+    <div class="comp"><h4>After hours (16:00–20:00 ET)</h4><div><div class="hero-value" style="font-size:32px">US$149.30</div><div class="hero-sub"><span class="dn">▼ US$6.06 (−3.90%)</span><span class="mute">At close · 16:00</span></div><div class="hero-sub" style="margin-top:2px"><b class="num" style="color:var(--ink)">US$150.12</b><span class="up">+US$0.82 (+0.55%)</span><span class="mute">After hours · 19:42</span></div></div><p class="rule-text">The after-hours change is measured from the close, as Yahoo and the Stocks app do.</p></div>
+    <div class="comp"><h4>Before the open (4:00–9:30 ET)</h4><div><div class="hero-value" style="font-size:32px">US$149.30</div><div class="hero-sub"><span class="dn">▼ US$6.06 (−3.90%)</span><span class="mute">At close · Wed 16:00</span></div><div class="hero-sub" style="margin-top:2px"><b class="num" style="color:var(--ink)">US$151.02</b><span class="up">+US$1.72 (+1.15%)</span><span class="mute">Pre-market · 08:15</span></div></div><p class="rule-text">Overnight and on weekends only the close shows, with its date.</p></div>
+    <div class="comp"><h4>Canadian listings</h4><div><div class="hero-value" style="font-size:32px">$64.74</div><div class="hero-sub"><span class="up">▲ $0.51 (+0.79%)</span><span class="mute">At close · 16:00</span></div></div><p class="rule-text">TSX stocks have no extended-hours session on Yahoo, so only the close shows. The 1D chart shades the extended-hours part of the day when there is one.</p></div>
+  </div>
+</section>
+
+<section class="chap" id="sections">
+  <div class="eyebrow">What each part does</div>
+  <h2 class="chap-title">Section by section</h2>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Shows</th><th>Details</th></tr></thead><tbody>
+    <tr><td><span class="pin">A</span>Header</td><td>Ticker, exchange and currency, name, and tags for held / research / watchlists / scan picks.</td><td>Buy is primary. Sell appears only if you hold it in the current account. "Watchlists" opens a small menu of checkboxes to add or remove it from each list. ⋯ holds Copy research request, Replay a strategy on it, and Open on Yahoo Finance (a plain outside link).</td></tr>
+    <tr><td><span class="pin">B</span>Price and chart</td><td>Live price while the market is open (refreshes every 15 s), else last close; today's change; chart with 1D to All.</td><td>Line or Candles (remembered per browser). 1D uses today's minute bars, including pre-market and after-hours bars shaded grey. When the market is closed the price block shows the close plus an after-hours or pre-market line (see above). The line follows the period's sign as elsewhere. Your buys and sells are dots on the line; volume bars sit under it. The readout on hover shows open, high, low, close and volume for that day.</td></tr>
+    <tr><td><span class="pin">C</span>Key numbers</td><td>Open, day range, 52-week range with a marker, volume against its 20-day average, trend.</td><td>All computed from stored daily bars. Trend reads SMA 50 / SMA 200 position, RSI 14 and 20-day volatility in words, using the same indicators the strategies use.</td></tr>
+    <tr><td><span class="pin">I</span>Related companies</td><td>Five stocks people look at alongside this one, each with price, today's change and a one-month sparkline.</td><td>Each opens its own stock page. From Yahoo's "people also watch" list when it answers, otherwise stocks invstr already knows in the same industry. Cached for a day; prices are refreshed with the page.</td></tr>
+    <tr><td><span class="pin">D</span>Your position</td><td>Shares, average cost, value, profit or loss, stop, the sell check and the holding plan.</td><td>Defaults to the current account; "All accounts" lists every account that holds it. The ⋯ has Sell, Edit stop and Plan, the same as on Home.</td></tr>
+    <tr><td><span class="pin">E</span>What your strategies say</td><td>For each strategy on this account: today's signal, or how far the stock is from triggering.</td><td>Uses the latest run's signals and the rule values ("needs RSI 14 &lt; 30, now 37.4"). This is the part no market site can show.</td></tr>
+    <tr><td><span class="pin">J</span>Analysts</td><td>Consensus rating and the spread of ratings, the 12-month price target (low, mean, high) against today's price, and the latest upgrades and downgrades.</td><td>From Yahoo, cached for a day. Labelled with the analyst count and date, so it's clear this is outside opinion, separate from your strategies and Claude's research.</td></tr>
+    <tr><td><span class="pin">K</span>News</td><td>Up to eight recent headlines with publisher and time.</td><td>From Yahoo, refreshed every 30 minutes. Each headline is a plain link that opens the publisher's site in a new tab; invstr doesn't copy articles.</td></tr>
+    <tr><td><span class="pin">F</span>Research</td><td>Claude's latest note: stance, summary, key dates, risks, sources; earlier notes.</td><td>The same note panel as today, inline. No note yet → "Copy research request".</td></tr>
+    <tr><td><span class="pin">G</span>Your history</td><td>Every trade, import and cash event for this stock across accounts, plus replays that traded it.</td><td>Activity rows filtered to this ticker; replay rows link to the replay.</td></tr>
+    <tr><td><span class="pin">H</span>Company</td><td>Sector, market cap, P/E, dividend yield, next earnings, a one-paragraph description.</td><td>From Yahoo, fetched once a day and hidden when Yahoo doesn't answer.</td></tr>
+  </tbody></table></div>
+</section>
+
+<section class="chap" id="entry">
+  <div class="eyebrow">How you get there</div>
+  <h2 class="chap-title">Ways in</h2>
+  <div class="comp-grid" style="margin-top:var(--s4)">
+    <div class="comp"><h4>Search on Home</h4>
+      <div style="border:1px solid var(--rule);border-radius:var(--r-box);background:var(--surface);box-shadow:var(--shadow-pop);padding:6px">
+        <div class="row compact" style="padding-inline:8px"><div class="row-id"><div class="row-title">NVDA <span class="faint" style="font-weight:400">NASDAQ · USD</span></div><div class="row-meta">NVIDIA Corporation</div></div><div class="row-act" style="gap:4px"><button class="btn btn-secondary btn-sm">View</button><button class="btn btn-primary btn-sm">Buy</button></div></div>
+        <div class="row compact" style="padding-inline:8px;border:0"><div class="row-id"><div class="row-title">NVDA <span class="faint" style="font-weight:400">TSE · CAD</span></div><div class="row-meta">NVIDIA CDR (CAD hedged)</div></div><div class="row-act" style="gap:4px"><button class="btn btn-secondary btn-sm">View</button><button class="btn btn-primary btn-sm">Buy</button></div></div>
+      </div>
+      <p class="rule-text">Enter or a click on the name opens the page; Buy still opens the ticket straight away. The same two buttons appear in the "Buy a stock" drawer.</p></div>
+    <div class="comp"><h4>Every ticker in the app</h4>
+      <p class="rule-text">Tickers on Home (signals, holdings, open orders, scan picks), All accounts, Watchlists, Activity, the day-trading pages and replay trade tables become links to the stock page. The row's own click keeps doing what it does today.</p>
+      <p class="rule-text">The URL is <code>/stocks/&lt;id&gt;</code>, so a page can be bookmarked or shared between your own devices. The account it opens against is the one you last used.</p></div>
+    <div class="comp"><h4>A stock invstr hasn't seen</h4>
+      <p class="rule-text">Opening a search result that isn't stored yet saves the symbol and fetches its price history in the background (as adding to a watchlist does today). The page shows the live price at once and the chart fills in when the history lands, with a "Getting price history…" placeholder until then.</p></div>
+  </div>
+</section>
+
+<section class="chap" id="phone">
+  <div class="eyebrow">400px</div>
+  <h2 class="chap-title">Phone</h2>
+  <div class="phones">
+    <div class="phone">
+      <div class="phone-top"><button class="btn btn-icon" aria-label="Back"><svg style="transform:rotate(90deg)"><use href="#i-chev"/></svg></button><div style="flex:1;font-weight:600">NVDA <span class="faint" style="font-weight:400">NASDAQ · USD</span></div><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div>
+      <div class="phone-body">
+        <div><div class="hero-value">US$149.30</div><div class="hero-sub"><span class="dn">▼ US$6.06 (−3.90%)</span><span class="mute">Market open</span></div></div>
+        <div class="chart" data-chart="171.2,168.4,166.9,169.8,164.1,161.5,158.2,160.7,157.9,155.4,153.8,156.9,155.36,149.3" data-labels="Oct 28,Nov 26" data-h="130" data-w="320"></div>
+        <div class="range" style="justify-content:space-between"><button>1D</button><button>1W</button><button aria-pressed="true">1M</button><button>3M</button><button>1Y</button><button>All</button></div>
+        <div class="stats"><div class="stat"><span class="stat-label">52-week</span><span class="stat-value" style="font-size:16px">86.6 – 212.2</span></div><div class="stat"><span class="stat-label">You hold</span><span class="stat-value" style="font-size:16px">100 sh</span><span class="stat-sub dn">−2.5%</span></div></div>
+        <div class="tabs" role="tablist" style="gap:var(--s4);overflow-x:auto"><button role="tab" aria-selected="true">For you</button><button role="tab" aria-selected="false">Market</button><button role="tab" aria-selected="false">Research</button><button role="tab" aria-selected="false">Company</button></div><div class="sec"><div class="sec-head"><h3>Your strategies</h3></div><div class="row compact"><div class="row-id"><div class="row-title">RSI 30/70 <span class="tag tag-up">Buy</span></div><div class="row-meta">RSI 28.6 · no room</div></div></div></div>
+      </div>
+      <div style="display:flex;gap:8px;padding:10px 14px 16px;border-top:1px solid var(--rule)"><button class="btn btn-secondary" style="flex:1">Sell</button><button class="btn btn-primary" style="flex:2"><svg><use href="#i-buy"/></svg>Buy</button></div>
+    </div>
+  </div>
+  <p class="cap">On a phone the same four tabs sit under the key numbers (scrolling sideways if they don't fit), and Buy / Sell sit in a bar pinned to the bottom so they're always in reach.</p>
+</section>
+
+<section class="chap" id="data">
+  <div class="eyebrow">Mostly data invstr already has</div>
+  <h2 class="chap-title">Where the data comes from</h2>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Part</th><th>Source</th><th>New work</th></tr></thead><tbody>
+    <tr><td>Price, today's change</td><td>The existing quote service (minute bar, on-demand Yahoo minute, else last close)</td><td>None</td></tr>
+    <tr><td>Chart, key numbers</td><td>Stored daily bars; minute bars for 1D</td><td>One endpoint returning bars for a range plus computed stats (52-week, average volume, SMA, RSI, volatility)</td></tr>
+    <tr><td>Position, plan, signals</td><td>Positions, plans, latest run's signals and rule checks</td><td>One endpoint that gathers them for one stock and account (reusing the Home and sell-check code)</td></tr>
+    <tr><td>Research</td><td>Research notes</td><td>None (existing endpoint)</td></tr>
+    <tr><td>History</td><td>Ledger (trades, imports) and replay positions</td><td>Filter by symbol across accounts</td></tr>
+    <tr><td>Company, analysts</td><td>Yahoo (the same library invstr already uses for prices)</td><td>Fetched the first time you open the page each day and stored in a small cache table</td></tr>
+    <tr><td>News</td><td>Yahoo headlines</td><td>Cached 30 minutes; links only</td></tr>
+    <tr><td>After hours / pre-market</td><td>Yahoo's extended-hours quote and minute bars</td><td>Added to the existing quote service (same 60-second cache); US listings only</td></tr>
+    <tr><td>Related companies</td><td>Yahoo's "people also watch", else same industry among stored stocks</td><td>Cached a day. The "people also watch" call isn't part of the library's documented features, so it may stop working; the industry fallback always works</td></tr>
+  </tbody></table></div>
+</section>
+
+<section class="chap" id="decide">
+  <div class="eyebrow">Before a spec</div>
+  <h2 class="chap-title">Your calls</h2>
+  <ol class="decide">
+    <li><div><b>Decided:</b><span>Company section included; Line and Candles; every ticker in the app links to the page; analysts, news, related companies and extended-hours prices added as shown.</span></div></li>
+    <li><div><b>Decided:</b><span>All outside data from Yahoo. The page loads from what invstr has and fills the Yahoo parts in as they answer.</span></div></li>
+    <li><div><b>Open, decide later:</b><span>Whether Claude Desktop gets the analyst, news and company data through a read-only tool.</span></div></li>
+    <li><div><b>Which tab should a stock open on?</b><span>My suggestion: For you, then whichever tab you used last (remembered per browser). Alternative: always For you.</span></div></li>
+  </ol>
+</section>
+
+</main>
+</div>
+
+<script>
+(function () {
+  // theme toggle for reviewing both palettes
+  var btns = document.querySelectorAll('[data-theme-set]');
+  function setTheme(t) {
+    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.themeSet === t)); });
+    try { localStorage.setItem('ledger-theme', t); } catch (e) {}
+  }
+  btns.forEach(function (b) { b.addEventListener('click', function () { setTheme(b.dataset.themeSet); }); });
+  try { var saved = localStorage.getItem('ledger-theme'); if (saved) setTheme(saved); } catch (e) {}
+
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(name, attrs) { var e = document.createElementNS(NS, name); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
+  function compact(v, pct) {
+    if (pct) return (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+    var a = Math.abs(v);
+    if (a >= 1000) { var k = v / 1000; return 'C$' + (Math.abs(k) >= 100 ? k.toFixed(0) : k.toFixed(1)).replace(/\.0$/, '') + 'k'; }
+    return 'C$' + v.toFixed(0);
+  }
+  function nice(lo, hi) {
+    var span = hi - lo || Math.abs(hi) || 1, step = Math.pow(10, Math.floor(Math.log10(span / 2)));
+    [1, 2, 2.5, 5, 10].some(function (m) { if (span / (step * m) <= 3) { step *= m; return true; } return false; });
+    return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step: step };
+  }
+  document.querySelectorAll('[data-chart]').forEach(function (host) {
+    var vals = host.dataset.chart.split(',').map(Number), labels = (host.dataset.labels || '').split(',').filter(Boolean);
+    var W = Number(host.dataset.w || 760), H = Number(host.dataset.h || 150), pct = !!host.dataset.pct;
+    var L = 52, R = 10, T = 8, B = 22, iw = W - L - R, ih = H - T - B;
+    var sc = nice(Math.min.apply(null, vals), Math.max.apply(null, vals));
+    var y = function (v) { return T + ih - (v - sc.lo) / (sc.hi - sc.lo) * ih; };
+    var x = function (i) { return L + i / (vals.length - 1) * iw; };
+    var color = host.dataset.color === 'accent' ? 'var(--accent)' : (vals[vals.length - 1] >= vals[0] ? 'var(--up)' : 'var(--down)');
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Value over time' });
+    for (var g = sc.lo; g <= sc.hi + 1e-9; g += sc.step) {
+      var gy = y(g);
+      svg.appendChild(el('line', { x1: L, x2: W - R, y1: gy, y2: gy, class: 'grid' }));
+      var t = el('text', { x: L - 8, y: gy + 4, 'text-anchor': 'end' }); t.textContent = compact(g, pct); svg.appendChild(t);
+    }
+    if (pct && sc.lo < 0 && sc.hi > 0) svg.appendChild(el('line', { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: 'var(--ink-3)', 'stroke-dasharray': '3 3' }));
+    var d = vals.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); }).join(' ');
+    var base = pct ? y(Math.max(sc.lo, Math.min(0, sc.hi))) : T + ih;
+    svg.appendChild(el('path', { d: d + ' L' + x(vals.length - 1) + ' ' + base + ' L' + L + ' ' + base + ' Z', fill: color, 'fill-opacity': '.08' }));
+    svg.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    svg.appendChild(el('circle', { cx: x(vals.length - 1), cy: y(vals[vals.length - 1]), r: 3.5, fill: color, stroke: 'var(--paper)', 'stroke-width': '2' }));
+    labels.forEach(function (lab, i) {
+      var lx = labels.length === 1 ? L : L + i / (labels.length - 1) * iw;
+      var anchor = i === 0 ? 'start' : (i === labels.length - 1 ? 'end' : 'middle');
+      var tt = el('text', { x: lx, y: H - 5, 'text-anchor': anchor }); tt.textContent = lab; svg.appendChild(tt);
+    });
+    host.appendChild(svg);
+  });
+  document.querySelectorAll('[data-spark]').forEach(function (host) {
+    var v = host.dataset.spark.split(',').map(Number), W = 64, H = 22;
+    var lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), span = hi - lo || 1;
+    var color = v[v.length - 1] > v[0] ? 'var(--up)' : v[v.length - 1] < v[0] ? 'var(--down)' : 'var(--ink-3)';
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, 'aria-hidden': 'true' });
+    var d = v.map(function (p, i) { return (i ? 'L' : 'M') + (2 + i / (v.length - 1) * (W - 4)).toFixed(1) + ' ' + (hi === lo ? H / 2 : 2 + (hi - p) / span * (H - 4)).toFixed(1); }).join(' ');
+    svg.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    host.appendChild(svg);
+  });
+})();
+</script>
