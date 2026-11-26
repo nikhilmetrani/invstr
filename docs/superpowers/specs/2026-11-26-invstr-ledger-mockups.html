@@ -1,0 +1,1097 @@
+<title>invstr Ledger System</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap">
+<style>
+/* Layout concept: a long review document (sticky contents on the left) whose mockups are built from the very
+   component CSS proposed for invstr, so what you see is what would ship. Tokens below ARE the proposal. */
+:root {
+  /* color: warm paper ledger, ink buttons, one blue accent for focus/selection/series, sign colours kept apart */
+  --paper: #faf9f6; --surface: #ffffff; --sunken: #f2f0eb; --rule: #e7e4dc; --rule-strong: #d3cfc4;
+  --ink: #1c1d1f; --ink-2: #5f5d58; --ink-3: #8f8c85;
+  --up: #1d7f47; --down: #c23b33; --warn: #a86d12; --accent: #2d5d93; --claude: #b85c38;
+  --on-ink: #ffffff;
+  --shadow-pop: 0 10px 30px rgb(28 29 31 / .14); --shadow-drawer: -12px 0 36px rgb(28 29 31 / .12);
+  /* type */
+  --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --t-label: 11px; --t-meta: 12px; --t-small: 13px; --t-body: 14px; --t-title: 16px; --t-page: 20px; --t-stat: 22px; --t-hero: 40px;
+  /* space (4pt), radius */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  --r-ctl: 8px; --r-box: 12px; --r-pill: 999px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #121316; --surface: #1a1b1f; --sunken: #22242a; --rule: #2b2d33; --rule-strong: #3d4048;
+    --ink: #ececec; --ink-2: #a9abb2; --ink-3: #7d8088;
+    --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --on-ink: #121316;
+    --shadow-pop: 0 10px 30px rgb(0 0 0 / .5); --shadow-drawer: -12px 0 36px rgb(0 0 0 / .45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #121316; --surface: #1a1b1f; --sunken: #22242a; --rule: #2b2d33; --rule-strong: #3d4048;
+  --ink: #ececec; --ink-2: #a9abb2; --ink-3: #7d8088;
+  --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --on-ink: #121316;
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / .5); --shadow-drawer: -12px 0 36px rgb(0 0 0 / .45);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--paper); color: var(--ink); font: var(--t-body)/1.5 var(--sans); }
+.num, .money, td.n, .stat-value, .hero-value { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { font: inherit; color: inherit; }
+.up { color: var(--up); } .dn { color: var(--down); } .wn { color: var(--warn); }
+.mute { color: var(--ink-2); } .faint { color: var(--ink-3); }
+
+/* =========================== document chrome =========================== */
+.doc { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--s6); max-width: 1280px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: var(--s6) var(--s7); }
+.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; font-size: var(--t-small); display: flex; flex-direction: column; gap: 2px; }
+.toc .brand { font-family: var(--serif); font-size: 22px; margin-bottom: var(--s3); }
+.toc a { text-decoration: none; color: var(--ink-2); padding: 4px 10px; border-radius: var(--r-ctl); }
+.toc a:hover { background: var(--sunken); color: var(--ink); }
+.toc .grp { font-size: var(--t-label); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); margin: var(--s4) 0 var(--s1) 10px; }
+.toc .themes { margin-top: var(--s5); }
+@media (max-width: 860px) { .doc { grid-template-columns: minmax(0, 1fr); } .toc { position: static; flex-direction: row; flex-wrap: wrap; } .toc .grp, .toc .brand { width: 100%; } }
+main.content { min-width: 0; }
+.chap { padding-top: var(--s6); margin-top: var(--s6); border-top: 1px solid var(--rule); }
+.chap:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+.eyebrow { font-size: var(--t-label); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+h1.doc-title { font-family: var(--serif); font-weight: 500; font-size: 44px; line-height: 1.1; letter-spacing: -.01em; margin: var(--s2) 0 var(--s3); text-wrap: balance; }
+h2.chap-title { font-family: var(--serif); font-weight: 500; font-size: 30px; line-height: 1.15; margin: var(--s1) 0 var(--s3); text-wrap: balance; }
+h3.sub { font-size: var(--t-title); margin: var(--s6) 0 var(--s2); }
+.lede { font-size: 16px; color: var(--ink-2); max-width: 68ch; margin: 0 0 var(--s4); }
+.prose { max-width: 68ch; }
+.prose p { margin: 0 0 var(--s3); }
+.callout { background: var(--sunken); border-radius: var(--r-box); padding: var(--s4) var(--s5); max-width: 76ch; }
+.callout b { display: block; margin-bottom: 4px; }
+
+/* review findings */
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s4); margin-top: var(--s4); }
+.finding { border: 1px solid var(--rule); border-radius: var(--r-box); background: var(--surface); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.finding h4 { margin: 0; font-size: var(--t-body); }
+.finding p { margin: 0; font-size: var(--t-small); color: var(--ink-2); }
+.finding .ev { font-size: var(--t-meta); color: var(--ink-3); }
+.sev { align-self: flex-start; }
+
+/* page section notes: Section | Today | Proposed */
+.notes { width: 100%; border-collapse: collapse; font-size: var(--t-small); margin-top: var(--s4); }
+.notes th { text-align: left; font-size: var(--t-label); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--rule-strong); }
+.notes td { vertical-align: top; padding: 10px 10px 10px 0; border-bottom: 1px solid var(--rule); }
+.notes td:first-child { font-weight: 600; white-space: nowrap; width: 1%; padding-right: var(--s4); }
+.notes td:nth-child(2) { color: var(--ink-2); width: 40%; }
+.notes-wrap { overflow-x: auto; }
+.pin { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--surface); font-size: 10px; font-weight: 700; margin-right: 6px; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+
+/* token swatches + specimens */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
+.sw { border: 1px solid var(--rule); border-radius: var(--r-box); overflow: hidden; background: var(--surface); font-size: var(--t-meta); }
+.sw i { display: block; height: 52px; border-bottom: 1px solid var(--rule); }
+.sw div { padding: 8px 10px; } .sw b { display: block; font-size: var(--t-small); } .sw code { color: var(--ink-3); }
+.spec { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: var(--s2) var(--s4); align-items: baseline; }
+.spec > span:nth-child(odd) { font-size: var(--t-meta); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.specimen { border: 1px solid var(--rule); border-radius: var(--r-box); background: var(--surface); padding: var(--s5); }
+.comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--s4); }
+.comp { border: 1px solid var(--rule); border-radius: var(--r-box); background: var(--surface); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.comp h4 { margin: 0; font-size: var(--t-small); }
+.comp .rule-text { font-size: var(--t-meta); color: var(--ink-2); margin: 0; }
+.comp .demo { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.space-bars { display: flex; align-items: flex-end; gap: var(--s3); }
+.space-bars div { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--t-label); color: var(--ink-3); }
+.space-bars i { display: block; background: var(--accent); opacity: .7; border-radius: 2px; width: 14px; }
+
+/* =========================== THE PROPOSED COMPONENTS =========================== */
+/* buttons: one family, four kinds, two sizes */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: var(--r-pill);
+  font-size: var(--t-small); font-weight: 600; border: 1px solid transparent; cursor: pointer; white-space: nowrap; text-decoration: none; line-height: 1; }
+.btn svg { width: 14px; height: 14px; flex: none; }
+.btn-primary { background: var(--ink); color: var(--on-ink); }
+.btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--rule-strong); }
+.btn-quiet { background: transparent; color: var(--ink-2); padding: 0 10px; }
+.btn-quiet:hover, .btn-secondary:hover { background: var(--sunken); color: var(--ink); }
+.btn-danger { background: var(--down); color: #fff; }
+.btn-sm { height: 28px; padding: 0 11px; font-size: var(--t-meta); }
+.btn-icon { width: 30px; padding: 0; color: var(--ink-2); background: transparent; border-radius: var(--r-ctl); }
+.btn-icon:hover { background: var(--sunken); color: var(--ink); }
+.btn-block { width: 100%; height: 42px; font-size: var(--t-body); }
+.btn[disabled] { opacity: .45; cursor: default; }
+
+/* segmented control (choices) and tabs (views) */
+.seg { display: inline-flex; background: var(--sunken); border-radius: var(--r-pill); padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: var(--r-pill); font-size: var(--t-meta); font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--rule-strong); font-weight: 600; }
+.seg .n { margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.seg-block { display: flex; } .seg-block button { flex: 1; padding: 7px; }
+.tabs { display: flex; gap: var(--s5); border-bottom: 1px solid var(--rule); }
+.tabs button { border: 0; background: none; padding: 8px 0; margin-bottom: -1px; font-size: var(--t-small); color: var(--ink-2); border-bottom: 2px solid transparent; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+.range { display: inline-flex; gap: 2px; }
+.range button { border: 0; background: none; font-size: var(--t-meta); color: var(--ink-3); padding: 3px 8px; border-radius: var(--r-ctl); cursor: pointer; font-variant-numeric: tabular-nums; }
+.range button[aria-pressed="true"] { background: var(--sunken); color: var(--ink); font-weight: 600; }
+
+/* tags: one shape, six tones */
+.tag { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: var(--r-pill); font-size: var(--t-label); font-weight: 600;
+  background: var(--sunken); color: var(--ink-2); white-space: nowrap; vertical-align: middle; }
+.tag-up { background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--up); }
+.tag-dn { background: color-mix(in srgb, var(--down) 13%, transparent); color: var(--down); }
+.tag-warn { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.tag-info { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+.tag-claude { background: color-mix(in srgb, var(--claude) 14%, transparent); color: var(--claude); }
+.tag-line { background: transparent; box-shadow: inset 0 0 0 1px var(--rule-strong); color: var(--ink-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); display: inline-block; flex: none; }
+.dot.warn { background: var(--warn); } .dot.bad { background: var(--down); } .dot.idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+
+/* stats: one strip with dividers, not a row of filled cards */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); border-block: 1px solid var(--rule); }
+.stat { padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat + .stat { border-left: 1px solid var(--rule); }
+.stat-label { font-size: var(--t-label); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; white-space: nowrap; }
+.stat-value { font-family: var(--serif); font-size: var(--t-stat); line-height: 1.2; font-weight: 500; overflow-wrap: anywhere; }
+.stat-sub { font-size: var(--t-meta); color: var(--ink-2); }
+.meter { height: 4px; border-radius: 2px; background: var(--sunken); margin-top: 4px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--warn); }
+.meter.ok i { background: var(--ink-3); }
+
+/* hero value */
+.hero-value { font-family: var(--serif); font-size: var(--t-hero); line-height: 1.05; font-weight: 500; letter-spacing: -.01em; }
+.hero-sub { font-size: var(--t-small); color: var(--ink-2); margin-top: 6px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* section header */
+.sec { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.sec-head { display: flex; align-items: center; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--rule-strong); min-height: 36px; }
+.sec-head h3 { margin: 0; font-size: var(--t-title); font-weight: 600; }
+.sec-head .count { color: var(--ink-3); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+.sec-head .act { margin-left: auto; display: flex; gap: var(--s1); align-items: center; }
+
+/* list row: identity left, numbers right, one visible action + overflow */
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s3); align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--rule); }
+.row:last-child { border-bottom: 0; }
+.row-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row-title { display: flex; align-items: center; gap: 6px; font-weight: 600; flex-wrap: wrap; }
+.row-meta { font-size: var(--t-meta); color: var(--ink-2); overflow-wrap: anywhere; }
+.row-meta .sep { color: var(--ink-3); margin: 0 4px; }
+.row-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row-num b { display: block; font-weight: 600; }
+.row-num small { display: block; font-size: var(--t-meta); }
+.row-act { display: flex; gap: 2px; align-items: center; }
+.row.sel { background: var(--sunken); border-radius: var(--r-ctl); border-bottom-color: transparent; padding-inline: 8px; }
+.row.compact { padding: 7px 2px; }
+
+/* notices */
+.notice { display: flex; align-items: center; gap: var(--s3); border: 1px solid var(--rule); background: var(--surface); border-radius: var(--r-box); padding: 10px 14px; font-size: var(--t-small); }
+.notice .body { flex: 1; min-width: 0; } .notice .body b { font-weight: 600; margin-right: 6px; }
+.notice.warn { border-color: color-mix(in srgb, var(--warn) 40%, var(--rule)); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); }
+.notice.bad { border-color: color-mix(in srgb, var(--down) 40%, var(--rule)); background: color-mix(in srgb, var(--down) 6%, var(--surface)); }
+
+/* empty / loading / error */
+.empty { border: 1px dashed var(--rule-strong); border-radius: var(--r-box); padding: var(--s5); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: var(--t-small); color: var(--ink-2); }
+.empty b { color: var(--ink); font-size: var(--t-body); }
+.skel { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--sunken), var(--rule), var(--sunken)); background-size: 200% 100%; }
+@media (prefers-reduced-motion: no-preference) { .skel { animation: shimmer 1.6s linear infinite; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* table */
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--t-small); }
+.tbl th { text-align: left; font-size: var(--t-label); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+.tbl td { padding: 9px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.tbl .n, .tbl th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl tr.grp td { background: var(--sunken); font-weight: 600; }
+.tbl td.wrap { white-space: normal; }
+.tbl a { color: var(--ink); font-weight: 600; text-decoration: none; }
+
+/* fields */
+.field { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: var(--t-small); }
+.field label { color: var(--ink-2); }
+.field .help { display: block; font-size: var(--t-meta); color: var(--ink-3); }
+.input { height: 34px; border: 1px solid var(--rule-strong); background: var(--surface); border-radius: var(--r-ctl); padding: 0 10px; font: inherit; font-size: var(--t-body); color: var(--ink); min-width: 0; font-variant-numeric: tabular-nums; }
+.input.r { text-align: right; width: 120px; }
+.input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; background: var(--sunken); border-radius: var(--r-pill); color: var(--ink-3); font-size: var(--t-small); min-width: 0; }
+.search svg { width: 14px; height: 14px; }
+.summary { background: var(--sunken); border-radius: var(--r-box); padding: var(--s3); font-size: var(--t-small); display: flex; flex-direction: column; gap: 4px; }
+.summary div { display: flex; justify-content: space-between; } .summary .tot { font-weight: 600; border-top: 1px solid var(--rule-strong); padding-top: 6px; margin-top: 2px; }
+
+/* switch */
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-meta); color: var(--ink-2); }
+.switch i { width: 30px; height: 18px; border-radius: 9px; background: var(--rule-strong); position: relative; display: inline-block; }
+.switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); }
+.switch.on i { background: var(--ink); } .switch.on i::after { left: 14px; }
+
+/* overflow menu */
+.menu { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); box-shadow: var(--shadow-pop); padding: 6px; min-width: 210px; font-size: var(--t-small); }
+.menu div { padding: 8px 10px; border-radius: var(--r-ctl); display: flex; gap: 8px; align-items: center; }
+.menu div:hover { background: var(--sunken); }
+.menu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; }
+.menu .danger { color: var(--down); }
+.menu svg { width: 14px; height: 14px; color: var(--ink-3); }
+
+/* charts */
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--ink-3); font-size: 11px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s2); gap: var(--s2); flex-wrap: wrap; }
+
+/* =========================== MOCKUP FRAMES =========================== */
+.mock-scroll { overflow-x: auto; margin-top: var(--s4); padding-bottom: 4px; }
+.frame { min-width: 1000px; border: 1px solid var(--rule-strong); border-radius: 14px; overflow: hidden; background: var(--paper); box-shadow: 0 1px 0 var(--rule); position: relative; }
+.frame-bar { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--sunken); border-bottom: 1px solid var(--rule); font-size: var(--t-label); color: var(--ink-3); }
+.frame-bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--rule-strong); }
+.frame-bar span { margin-left: 12px; font-variant-numeric: tabular-nums; }
+.app { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 560px; position: relative; }
+.app.with-aside { grid-template-columns: 208px minmax(0, 1fr) 300px; }
+.side { border-right: 1px solid var(--rule); padding: var(--s4) var(--s3); display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-small); }
+.side .logo { font-family: var(--serif); font-size: 21px; padding: 0 8px; margin-bottom: var(--s3); display: flex; align-items: center; justify-content: space-between; }
+.acct { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); padding: 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; margin-bottom: var(--s3); }
+.acct small { font-size: var(--t-label); color: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.acct b { font-size: var(--t-small); line-height: 1.3; }
+.acct .chev { grid-row: 1 / 3; grid-column: 2; color: var(--ink-3); }
+.acct .acct-n { grid-column: 1; font-size: var(--t-meta); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.nav-grp { font-size: var(--t-label); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: var(--s3) 10px var(--s1); }
+.nv { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--r-ctl); color: var(--ink-2); }
+.nv svg { width: 16px; height: 16px; color: var(--ink-3); flex: none; }
+.nv.on { background: var(--sunken); color: var(--ink); font-weight: 600; } .nv.on svg { color: var(--ink); }
+.nv .badge { margin-left: auto; font-size: var(--t-label); background: var(--warn); color: #fff; border-radius: var(--r-pill); padding: 0 6px; font-weight: 700; }
+.side .grow { flex: 1; }
+.status { border-top: 1px solid var(--rule); padding: var(--s3) 6px 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-meta); }
+.status div { display: flex; gap: 8px; align-items: center; } .status small { color: var(--ink-3); margin-left: auto; font-variant-numeric: tabular-nums; }
+.pg { padding: var(--s5) var(--s6) var(--s6); display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+.pg-head { display: flex; align-items: flex-start; gap: var(--s3); flex-wrap: wrap; }
+.pg-head .t { flex: 1; min-width: 0; }
+.pg-head h2 { margin: 0; font-size: var(--t-page); font-weight: 600; line-height: 1.25; display: flex; gap: 8px; align-items: center; }
+.pg-head .sub { color: var(--ink-2); font-size: var(--t-small); margin-top: 2px; }
+.pg-head .acts { display: flex; gap: var(--s2); align-items: center; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); align-items: start; }
+.aside { border-left: 1px solid var(--rule); background: var(--surface); padding: var(--s5) var(--s4); display: flex; flex-direction: column; gap: var(--s3); font-size: var(--t-small); }
+.aside h3 { margin: 0; font-size: var(--t-title); }
+.overlay { position: absolute; inset: 30px 0 0 0; background: rgb(0 0 0 / .22); }
+.drawer { position: absolute; top: 30px; right: 0; bottom: 0; width: 400px; background: var(--surface); box-shadow: var(--shadow-drawer); padding: var(--s5); display: flex; flex-direction: column; gap: var(--s3); font-size: var(--t-small); overflow: hidden; }
+.drawer-head { display: flex; align-items: center; gap: var(--s2); }
+.drawer-head h3 { margin: 0; font-size: var(--t-title); flex: 1; }
+.drawer-foot { margin-top: auto; display: flex; flex-direction: column; gap: var(--s2); }
+
+/* phone frames */
+.phones { display: flex; gap: var(--s5); flex-wrap: wrap; margin-top: var(--s4); align-items: flex-start; }
+.phone { width: 340px; max-width: 100%; border: 1px solid var(--rule-strong); border-radius: 28px; overflow: hidden; background: var(--paper); display: flex; flex-direction: column; height: 680px; position: relative; }
+.phone-top { display: flex; align-items: center; gap: var(--s2); padding: 14px 14px 10px; border-bottom: 1px solid var(--rule); }
+.phone-top .acct { flex: 1; margin: 0; padding: 6px 10px; }
+.phone-body { flex: 1; overflow: hidden; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s4); }
+.tabbar { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--rule); background: var(--paper); padding: 8px 4px 14px; }
+.tabbar div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: var(--ink-3); }
+.tabbar svg { width: 20px; height: 20px; }
+.tabbar .on { color: var(--ink); font-weight: 600; }
+.phone .hero-value { font-size: 34px; }
+.phone .stats { grid-template-columns: 1fr 1fr; }
+.phone .stat:nth-child(3) { border-left: 0; border-top: 1px solid var(--rule); } .phone .stat:nth-child(4) { border-top: 1px solid var(--rule); }
+.phone .row-act .btn-sm { height: 36px; padding: 0 14px; }
+.phone .btn-icon { width: 36px; height: 36px; }
+.cap { font-size: var(--t-meta); color: var(--ink-3); margin-top: var(--s2); }
+
+/* misc used in mockups */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.feed { display: flex; flex-direction: column; font-size: var(--t-meta); }
+.feed div { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.feed time { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.act-day { font-size: var(--t-label); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: var(--s3) 0 var(--s1); }
+.ico { width: 30px; height: 30px; border-radius: 50%; background: var(--sunken); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ico svg { width: 15px; height: 15px; }
+.ico.claude { background: color-mix(in srgb, var(--claude) 15%, transparent); color: var(--claude); }
+.row.lead { grid-template-columns: auto minmax(0, 1fr) auto; }
+.strat-card { border: 1px solid var(--rule); border-radius: var(--r-box); background: var(--surface); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.strat-card .top { display: flex; align-items: center; gap: var(--s2); }
+.strat-card h4 { margin: 0; font-size: var(--t-title); flex: 1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rules { font-size: var(--t-small); display: flex; flex-direction: column; gap: 2px; }
+.rules span { color: var(--ink-3); font-size: var(--t-label); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; margin-right: 6px; }
+.strat-card .foot { display: flex; align-items: center; gap: var(--s3); border-top: 1px solid var(--rule); padding-top: var(--s2); margin-top: var(--s1); font-size: var(--t-meta); color: var(--ink-2); }
+.strat-card .foot .num { color: var(--ink); font-weight: 600; }
+.card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+.rp { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--s5); }
+.kv { display: flex; flex-direction: column; font-size: var(--t-small); }
+.kv div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: var(--s4); font-size: var(--t-meta); color: var(--ink-2); }
+.legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
+.swatch-line { background: var(--accent); } .swatch-bh { background: var(--ink-3); }
+.decide { counter-reset: q; display: flex; flex-direction: column; gap: var(--s3); padding: 0; list-style: none; max-width: 76ch; }
+.decide li { counter-increment: q; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--s2); }
+.decide li::before { content: counter(q); width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--on-ink); font-size: var(--t-label); font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.decide b { display: block; }
+.decide span { color: var(--ink-2); font-size: var(--t-small); }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol>
+    <symbol id="i-act" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.5 6 .8-4.4 4.1 1.1 6L12 16.6 6.7 19.4l1.1-6L3.4 9.3l6-.8z"/></symbol>
+    <symbol id="i-strat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/><path d="M11 9l4 3-4 3z"/></symbol>
+    <symbol id="i-acct" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></symbol>
+    <symbol id="i-buy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10l4 4 4-4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l9 7-9 7z"/><path d="M19 5v14"/></symbol>
+    <symbol id="i-sell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10"/><path d="M17 8v9H8"/></symbol>
+    <symbol id="i-plan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 4v5h-5"/></symbol>
+  </defs>
+</svg>
+
+<div class="doc">
+<nav class="toc" aria-label="Contents">
+  <div class="brand">invstr</div>
+  <a href="#review">Review</a>
+  <a href="#system">Design system</a>
+  <div class="grp">Pages</div>
+  <a href="#shell">Shell and navigation</a>
+  <a href="#home">Investing home</a>
+  <a href="#ticket">Order ticket</a>
+  <a href="#day">Day trading home</a>
+  <a href="#all">All accounts</a>
+  <a href="#activity">Activity</a>
+  <a href="#strategies">Strategies</a>
+  <a href="#replays">Replays</a>
+  <a href="#watchlists">Watchlists</a>
+  <a href="#accounts">Accounts</a>
+  <a href="#settings">Settings</a>
+  <a href="#states">Empty, loading, error</a>
+  <a href="#decide">Your calls</a>
+  <div class="themes">
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme-set="auto" aria-pressed="true">Auto</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+    </div>
+  </div>
+</nav>
+
+<main class="content">
+
+<!-- ================================================================ REVIEW -->
+<section class="chap" id="review">
+  <div class="eyebrow">UI review · 26 Nov 2026 · proposal, no code changed</div>
+  <h1 class="doc-title">Ledger: a design system for invstr</h1>
+  <p class="lede">I went through every page in the running app (desktop at 1440px and phone at 400px) and through <code>styles.css</code>. Mockup figures come from your dev database where I could see them; a few prices are placeholders. The look is good: warm paper, ink buttons, serif figures. The trouble is that each feature brought its own small widgets, so the same idea is drawn five ways. Ledger keeps the look and cuts it down to one set of parts.</p>
+
+  <div class="callout">
+    <b>What I found, in numbers</b>
+    styles.css has 12 button styles (<code>primary, ghost, link, danger, danger-link, nbtn, strip .btn, act-btn, pill, st-run, go, kebab</code>), 7 badge styles (<code>tag, chip, tr-pill, tr-tag, research-badge, pill, by-claude</code>), 6 stat-tile styles (<code>tile, act-tile, dstat, live-kpi, tr-figures, run-dl</code>), 4 segmented/tab styles and 14 font sizes between 10px and 38px. Three colours are hard-coded and ignore the theme (<code>#d97757</code>, <code>rgba(128,128,128,.2)</code>, <code>#fff</code> on badges).
+  </div>
+
+  <h3 class="sub">Problems across the app</h3>
+  <div class="findings">
+    <div class="finding"><span class="tag tag-dn sev">Broken</span><h4>Charts are green even when you lost money</h4><p>Day Test is down C$558.50, and its chart is drawn in green with a green fill. The line colour is fixed and doesn't follow the sign.</p><span class="ev">DayHome, every LineChart</span></div>
+    <div class="finding"><span class="tag tag-dn sev">Broken</span><h4>Y-axis labels are cut off</h4><p>The right-hand labels read "C$70,00" and "C$300,0" because the last characters fall outside the SVG.</p><span class="ev">Home, All accounts, Day home</span></div>
+    <div class="finding"><span class="tag tag-dn sev">Broken</span><h4>Holdings across accounts don't line up</h4><p>Each value sits a line above its ticker, and "Show all 7" runs into the "Needs attention" heading.</p><span class="ev">/all, .allholdings grid</span></div>
+    <div class="finding"><span class="tag tag-dn sev">Broken</span><h4>An unknown account stays on "Loading…" for ever</h4><p>/a/1 (an account that doesn't exist) never shows an error or a way back.</p><span class="ev">Home route</span></div>
+    <div class="finding"><span class="tag tag-warn sev">Inconsistent</span><h4>Row actions are mixed up</h4><p>A signal row has a filled Buy pill, an underlined "Copy research request" link and an icon-plus-underline Skip. "Copy research request" appears 7 times on Home and gets as much weight as Buy.</p><span class="ev">SignalList, HoldingsList</span></div>
+    <div class="finding"><span class="tag tag-warn sev">Inconsistent</span><h4>The account context disappears</h4><p>On Watchlists, Strategies, Replays, Accounts and Settings the switcher says "Account · Choose acco…", and Home and Activity point to "/". The sidebar also cuts names short ("Wealthsimple…").</p><span class="ev">Shell</span></div>
+    <div class="finding"><span class="tag tag-warn sev">Inconsistent</span><h4>The two homes put the main action in different places</h4><p>Day home has a black Buy button in its header. Investing home has a stock search and Settings there, and buying starts from a signal row.</p><span class="ev">InvestingHome vs DayHome</span></div>
+    <div class="finding"><span class="tag tag-warn sev">Inconsistent</span><h4>Numbers don't line up</h4><p>Tabular figures are switched on in some places and not others. Money is right-aligned in tables but floats in lists, and the Accounts page shows "+501.0%" next to a "+5.01%" on Home for the same account.</p><span class="ev">format/CSS; the 501% may be a data bug</span></div>
+    <div class="finding"><span class="tag tag-warn sev">Inconsistent</span><h4>Every block is a filled card</h4><p>Cash tiles, notices, cards and strips all use the same sunken fill and 12px radius, so FX fees of $0.00 look as important as buying power.</p><span class="ev">.tile, .card, .banner, .dstrip</span></div>
+    <div class="finding"><span class="tag sev">Friction</span><h4>On a phone, buttons are cramped and tap targets are small</h4><p>The Buy icon wraps above its label. Underlined actions are about 18px tall. The tab bar holds 6 text-only items, and Settings is tucked into the Accounts header.</p><span class="ev">400px layout</span></div>
+    <div class="finding"><span class="tag sev">Friction</span><h4>Strategy cards are hard to scan</h4><p>Each card shows five underlined actions plus a red Delete. Performance is a grey line at the bottom ("No closed trades yet · open $0 CAD"), and 12 cards all look the same.</p><span class="ev">Strategies</span></div>
+    <div class="finding"><span class="tag sev">Friction</span><h4>Empty states are bare grey sentences</h4><p>"No open positions.", "Nothing needs attention." and "No closed trades yet." don't say what to do next, and they look like loading text.</p><span class="ev">Day home, /all, Strategies</span></div>
+  </div>
+</section>
+
+<!-- ================================================================ SYSTEM -->
+<section class="chap" id="system">
+  <div class="eyebrow">Foundations and parts</div>
+  <h2 class="chap-title">The system</h2>
+  <p class="lede">These are the warm paper and ink you already have, with tighter rules. Everything below is real CSS from this page, and every mockup further down is built only from these parts.</p>
+
+  <h3 class="sub">Colour</h3>
+  <p class="prose mute">Neutrals keep their warm tint. Secondary text moves from <code>#8a8780</code> to a darker <code>--ink-2</code>, because 11–12px grey on cream was below comfortable contrast. A single blue accent marks focus, selection and the main chart line. Green, red and amber mean only gain, loss and attention. Claude gets its own token instead of a hard-coded hex.</p>
+  <div class="swatches">
+    <div class="sw"><i style="background:var(--paper)"></i><div><b>paper</b><code>--paper</code> page</div></div>
+    <div class="sw"><i style="background:var(--surface)"></i><div><b>surface</b><code>--surface</code> drawers, menus</div></div>
+    <div class="sw"><i style="background:var(--sunken)"></i><div><b>sunken</b><code>--sunken</code> inputs, selected</div></div>
+    <div class="sw"><i style="background:var(--rule)"></i><div><b>rule</b><code>--rule</code> row lines</div></div>
+    <div class="sw"><i style="background:var(--ink)"></i><div><b>ink</b><code>--ink</code> text, primary</div></div>
+    <div class="sw"><i style="background:var(--ink-2)"></i><div><b>ink-2</b><code>--ink-2</code> meta text</div></div>
+    <div class="sw"><i style="background:var(--accent)"></i><div><b>accent</b><code>--accent</code> focus, series 1</div></div>
+    <div class="sw"><i style="background:var(--up)"></i><div><b>up</b><code>--up</code> gain only</div></div>
+    <div class="sw"><i style="background:var(--down)"></i><div><b>down</b><code>--down</code> loss, danger</div></div>
+    <div class="sw"><i style="background:var(--warn)"></i><div><b>warn</b><code>--warn</code> needs a look</div></div>
+    <div class="sw"><i style="background:var(--claude)"></i><div><b>claude</b><code>--claude</code> Claude's work</div></div>
+  </div>
+
+  <h3 class="sub">Type</h3>
+  <p class="prose mute">Eight sizes instead of fourteen. The serif (Source Serif 4, bundled with the app; Georgia stays as the fallback) is used only for money you read as a headline: the hero value and stat values. Everything else uses the system sans. All digits use tabular figures.</p>
+  <div class="specimen">
+    <div class="spec">
+      <span>hero · 40 serif</span><span class="hero-value">$66,534.24</span>
+      <span>stat · 22 serif</span><span class="stat-value">$44,843.55</span>
+      <span>page · 20 / 600</span><span style="font-size:var(--t-page);font-weight:600">Wealthsimple Non-registered</span>
+      <span>title · 16 / 600</span><span style="font-size:var(--t-title);font-weight:600">Signals</span>
+      <span>body · 14</span><span>Buy when RSI 14 &lt; 30 · Sell when RSI 14 &gt; 70 · Stop 10%</span>
+      <span>small · 13</span><span style="font-size:var(--t-small)">This account buys only from its watchlists.</span>
+      <span>meta · 12</span><span class="row-meta">4 sh · avg US$83.00 · no stop</span>
+      <span>label · 11 caps</span><span class="stat-label">Buying power</span>
+    </div>
+  </div>
+
+  <h3 class="sub">Space, radius, depth</h3>
+  <div class="comp-grid">
+    <div class="comp"><h4>4-point spacing</h4>
+      <div class="space-bars"><div><i style="height:4px"></i>4</div><div><i style="height:8px"></i>8</div><div><i style="height:12px"></i>12</div><div><i style="height:16px"></i>16</div><div><i style="height:24px"></i>24</div><div><i style="height:32px"></i>32</div><div><i style="height:48px"></i>48</div></div>
+      <p class="rule-text">Rows 10/12px. Sections are 24px apart, pages padded 24/32px. Layout uses gap, never margins between siblings.</p></div>
+    <div class="comp"><h4>Three radii</h4>
+      <div class="demo"><span class="input" style="display:inline-flex;align-items:center">8 controls</span><span class="notice" style="padding:8px 12px">12 boxes</span><span class="btn btn-secondary">999 pills</span></div>
+      <p class="rule-text">Buttons, tags and segments are pills. Inputs and menu items use 8. Drawers, menus and notices use 12.</p></div>
+    <div class="comp"><h4>Fill by role, not by habit</h4>
+      <p class="rule-text"><b>Rule lines</b> separate rows and stats. <b>Sunken fill</b> means selected, an input, or a summary. <b>Surface with a border</b> is only for something that stands on its own (a notice, a strategy card). <b>Shadow</b> only on things that float over the page (menus, drawers).</p></div>
+  </div>
+
+  <h3 class="sub">Parts</h3>
+  <div class="comp-grid">
+    <div class="comp"><h4>Button: four kinds, two sizes (replaces 12)</h4>
+      <div class="demo"><button class="btn btn-primary"><svg><use href="#i-buy"/></svg>Buy</button><button class="btn btn-secondary">Settings</button><button class="btn btn-quiet">Skip</button><button class="btn btn-danger">Delete account</button></div>
+      <div class="demo"><button class="btn btn-primary btn-sm">Buy</button><button class="btn btn-secondary btn-sm">Edit</button><button class="btn btn-quiet btn-sm">Duplicate</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div>
+      <p class="rule-text">At most one primary button per view or row. Underlined text is for links that go somewhere, never for actions. On a phone, row buttons grow to 36–44px tall.</p></div>
+    <div class="comp"><h4>Row actions: one visible, the rest in ⋯</h4>
+      <div class="demo" style="align-items:flex-start"><button class="btn btn-primary btn-sm"><svg><use href="#i-buy"/></svg>Buy</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button>
+        <div class="menu"><div><svg><use href="#i-skip"/></svg>Skip today</div><div><svg><use href="#i-copy"/></svg>Copy research request</div><div><svg><use href="#i-strat"/></svg>Open strategy</div></div></div>
+      <p class="rule-text">"Copy research request", Skip, Plan and Edit stop sitting on every row. Delete only ever appears inside a menu or a drawer.</p></div>
+    <div class="comp"><h4>Tag: one shape, six tones (replaces 7)</h4>
+      <div class="demo"><span class="tag">Imported</span><span class="tag tag-up">Buy signal</span><span class="tag tag-dn">Stop hit</span><span class="tag tag-warn">Rules locked</span><span class="tag tag-info">Research · bullish</span><span class="tag tag-claude"><svg width="10" height="10"><use href="#i-spark"/></svg>Claude</span><span class="tag tag-line">Held</span></div>
+      <p class="rule-text">Tags state a fact about the row. Research badges, "by Claude", Held, Imported and DAY all use this one shape.</p></div>
+    <div class="comp"><h4>Segmented control vs tabs</h4>
+      <div class="demo"><div class="seg"><button aria-pressed="true">30 days</button><button aria-pressed="false">This year</button><button aria-pressed="false">All time</button></div><div class="range"><button>1W</button><button aria-pressed="true">1M</button><button>3M</button><button>1Y</button><button>All</button></div></div>
+      <div class="tabs" role="tablist"><button role="tab" aria-selected="true">Investing</button><button role="tab" aria-selected="false">Day trading</button></div>
+      <p class="rule-text">A segmented control filters what's on screen (period, currency, kind). Tabs switch between views (Summary, Table, Timeline). A chart range is a quiet segmented control.</p></div>
+    <div class="comp"><h4>Stat strip (replaces 6 tile styles)</h4>
+      <div class="stats"><div class="stat"><span class="stat-label">Cash</span><span class="stat-value">$44,843</span><span class="stat-sub">US$0.00</span></div><div class="stat"><span class="stat-label">Trades</span><span class="stat-value">0 / 10</span><div class="meter ok"><i style="width:0%"></i></div></div></div>
+      <p class="rule-text">Label in caps, serif value, optional sub line or meter. Stats share one strip with dividers instead of each getting its own filled box.</p></div>
+    <div class="comp"><h4>Notice</h4>
+      <div class="notice"><span class="dot idle"></span><div class="body"><b>Morning scan is off</b><span class="mute">Buys come only from watchlists.</span></div><button class="btn btn-secondary btn-sm">Turn on</button></div>
+      <div class="notice warn"><span class="dot warn"></span><div class="body"><b>TSX scan unavailable</b><span class="mute">Using watchlists today.</span></div><button class="btn btn-secondary btn-sm">Try again</button></div>
+      <p class="rule-text">A dot for state, bold for what happened, grey for what it means, and one button that fixes it.</p></div>
+    <div class="comp"><h4>List row</h4>
+      <div><div class="row"><div class="row-id"><div class="row-title">NVDA <span class="tag">Imported</span></div><div class="row-meta">100 sh<span class="sep">·</span>avg US$153.11<span class="sep">·</span>no stop</div></div><div class="row-num"><b>US$14,930.00</b><small class="dn">−US$381.24</small></div><div class="row-act"><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div></div>
+      <p class="rule-text">Name and tags on the left, figures right-aligned in tabular numerals, actions at the far right. Every list in the app uses this grid.</p></div>
+    <div class="comp"><h4>Chart rules</h4>
+      <div class="chart" data-chart="63400,69020,67500,66534" data-labels="Nov 22,Nov 23,Nov 24,Nov 25" data-h="110"></div>
+      <p class="rule-text">The line follows the sign of the period (green up, red down), with a faint fill, three grid lines, compact labels on the left ("C$66k") and a dot on the last value. The y-axis is fitted to the data unless the user picks "from zero".</p></div>
+  </div>
+</section>
+
+<!-- ================================================================ SHELL -->
+<section class="chap" id="shell">
+  <div class="eyebrow">Page 1 of 11</div>
+  <h2 class="chap-title">Shell and navigation</h2>
+  <p class="lede">The sidebar splits into two groups: pages about this account and pages for the whole app. The account card keeps the name you last chose, so nothing loses its context.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/strategies</span></div>
+    <div class="app">
+      <aside class="side">
+        <div class="logo">invstr <button class="btn btn-icon" aria-label="Notifications" style="position:relative"><svg><use href="#i-bell"/></svg></button></div>
+        <div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b><span class="acct-n">$66,534 <span class="up">+$0.00 today</span></span></div>
+        <div class="nav-grp">This account</div>
+        <div class="nv"><svg><use href="#i-home"/></svg>Home</div>
+        <div class="nv"><svg><use href="#i-act"/></svg>Activity</div>
+        <div class="nav-grp">Workspace</div>
+        <div class="nv on"><svg><use href="#i-strat"/></svg>Strategies</div>
+        <div class="nv"><svg><use href="#i-list"/></svg>Watchlists</div>
+        <div class="nv"><svg><use href="#i-replay"/></svg>Replays</div>
+        <div class="nv"><svg><use href="#i-acct"/></svg>Accounts</div>
+        <div class="nv"><svg><use href="#i-gear"/></svg>Settings</div>
+        <div class="grow"></div>
+        <div class="status">
+          <div><span class="dot"></span>IBKR connected<small>3 min</small></div>
+          <div><span class="dot"></span>Prices updated<small>Wed 25 Nov</small></div>
+          <button class="btn btn-secondary btn-sm" style="margin-top:4px"><svg><use href="#i-refresh"/></svg>Run now</button>
+        </div>
+      </aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>Strategies</h2><div class="sub">Rules that find buy and sell signals, and can trade automatically in a paper account.</div></div></div>
+        <div class="empty" style="min-height:300px;justify-content:center"><span class="faint">Page content</span></div>
+      </div>
+    </div>
+  </div></div>
+  <h3 class="sub">Collapsible, resizable sidebar</h3>
+  <p class="prose mute">Drag the sidebar's right edge to set its width (180–320px). Double-click the edge to reset it to 208px. When the edge has focus, the arrow keys change the width by 16px. The « button collapses the sidebar to a 60px icon rail, with the name shown as a tooltip and the bell and status shrunk to dots. Width and collapsed state are remembered per browser. Phones keep the tab bar.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/a/3 · sidebar collapsed (left), being resized (right)</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;min-height:300px">
+      <div class="app" style="grid-template-columns:60px minmax(0,1fr);min-height:300px;border-right:1px solid var(--rule)">
+        <aside class="side" style="padding:var(--s4) 8px;align-items:center">
+          <div class="logo" style="padding:0;margin-bottom:var(--s2)">i</div>
+          <div class="acct" style="padding:6px;grid-template-columns:1fr;width:40px;justify-items:center" title="Wealthsimple Non-registered"><b>WN</b></div>
+          <div class="nv on" title="Home"><svg><use href="#i-home"/></svg></div>
+          <div class="nv" title="Activity"><svg><use href="#i-act"/></svg></div>
+          <div style="border-top:1px solid var(--rule);width:28px;margin:6px 0"></div>
+          <div class="nv" title="Strategies"><svg><use href="#i-strat"/></svg></div>
+          <div class="nv" title="Watchlists"><svg><use href="#i-list"/></svg></div>
+          <div class="nv" title="Replays"><svg><use href="#i-replay"/></svg></div>
+          <div class="nv" title="Accounts"><svg><use href="#i-acct"/></svg></div>
+          <div class="nv" title="Settings"><svg><use href="#i-gear"/></svg></div>
+          <div class="grow"></div>
+          <span class="dot" title="IBKR connected · prices updated Wed 25 Nov"></span>
+          <button class="btn btn-icon" aria-label="Expand sidebar" style="margin-top:8px">»</button>
+        </aside>
+        <div class="pg"><div class="hero-value" style="font-size:30px">$66,534.24</div><span class="row-meta">The page gets the room back.</span></div>
+      </div>
+      <div class="app" style="grid-template-columns:264px minmax(0,1fr);min-height:300px">
+        <aside class="side" style="position:relative;border-right:2px solid var(--accent)">
+          <div class="logo">invstr <button class="btn btn-icon" aria-label="Collapse sidebar">«</button></div>
+          <div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b><span class="acct-n">$66,534</span></div>
+          <div class="nv on"><svg><use href="#i-home"/></svg>Home</div>
+          <div class="nv"><svg><use href="#i-act"/></svg>Activity</div>
+          <span style="position:absolute;right:-30px;top:44%;font-size:var(--t-label);background:var(--ink);color:var(--on-ink);border-radius:6px;padding:2px 6px;font-variant-numeric:tabular-nums">264px</span>
+        </aside>
+        <div class="pg"><span class="row-meta">The edge highlights while you hover or drag it (cursor: col-resize).</span></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="phones">
+    <div class="phone">
+      <div class="phone-top"><div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b></div><button class="btn btn-icon" aria-label="Notifications"><svg><use href="#i-bell"/></svg></button></div>
+      <div class="phone-body"><div class="empty" style="flex:1;justify-content:center"><span class="faint">Page content</span></div></div>
+      <div class="tabbar"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-act"/></svg>Activity</div><div><svg><use href="#i-strat"/></svg>Strategies</div><div><svg><use href="#i-replay"/></svg>Replays</div><div><svg><use href="#i-more"/></svg>More</div></div>
+    </div>
+    <div class="phone">
+      <div class="phone-top"><div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b></div><button class="btn btn-icon" aria-label="Notifications"><svg><use href="#i-bell"/></svg></button></div>
+      <div class="phone-body" style="justify-content:flex-end;background:rgb(0 0 0 / .18);padding:0">
+        <div style="background:var(--surface);border-radius:18px 18px 0 0;padding:var(--s4);display:flex;flex-direction:column;gap:2px">
+          <div class="stat-label" style="padding:0 10px 6px">More</div>
+          <div class="nv"><svg><use href="#i-list"/></svg>Watchlists</div>
+          <div class="nv"><svg><use href="#i-acct"/></svg>Accounts</div>
+          <div class="nv"><svg><use href="#i-gear"/></svg>Settings</div>
+          <div class="status" style="margin-top:8px"><div><span class="dot"></span>IBKR connected<small>3 min</small></div><div><span class="dot"></span>Prices updated<small>Wed 25 Nov</small></div></div>
+        </div>
+      </div>
+      <div class="tabbar"><div><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-act"/></svg>Activity</div><div><svg><use href="#i-strat"/></svg>Strategies</div><div><svg><use href="#i-replay"/></svg>Replays</div><div class="on"><svg><use href="#i-more"/></svg>More</div></div>
+    </div>
+  </div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Account card</td><td>Grey pill, name cut to "Wealthsimple…", says "Choose acco…" on workspace pages.</td><td>Bordered card that wraps the full name onto two lines, with value and today's change. It keeps the last account on every page.</td></tr>
+    <tr><td>Nav groups</td><td>One flat list of 7. Home and Activity silently point to "/" outside an account.</td><td>"This account" (Home, Activity) and "Workspace" (the rest), each with an icon.</td></tr>
+    <tr><td>Notifications</td><td>Bell squeezed beside the switcher.</td><td>Bell next to the logo, with a count badge in <code>--warn</code>.</td></tr>
+    <tr><td>Status</td><td>Two lines and a pill-shaped Run now that matches no other button.</td><td>The same lines with times right-aligned. Run now becomes a standard small secondary button.</td></tr>
+    <tr><td>Sidebar size</td><td>Fixed at 190px. Long names get cut off and nothing can be hidden.</td><td>Drag the edge to resize (180–320px; double-click resets; arrow keys when focused). « collapses to a 60px icon rail. Both are remembered per browser.</td></tr>
+    <tr><td>Phone tab bar</td><td>6 text-only tabs, Settings hidden in the Accounts header.</td><td>5 tabs with icons. "More" opens a sheet with Watchlists, Accounts, Settings and status.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ HOME -->
+<section class="chap" id="home">
+  <div class="eyebrow">Page 2 of 11 · /a/:id (investing)</div>
+  <h2 class="chap-title">Investing home</h2>
+  <p class="lede">The value and the chart come first, then a single strip of stats, then the two lists that need decisions. Each row shows one action. The header gets the same Buy button as day trading.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/a/3</span></div>
+    <div class="app">
+      <aside class="side">
+        <div class="logo">invstr <button class="btn btn-icon" aria-label="Notifications"><svg><use href="#i-bell"/></svg></button></div>
+        <div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b><span class="acct-n">$66,534</span></div>
+        <div class="nav-grp">This account</div>
+        <div class="nv on"><svg><use href="#i-home"/></svg>Home</div>
+        <div class="nv"><svg><use href="#i-act"/></svg>Activity</div>
+        <div class="nav-grp">Workspace</div>
+        <div class="nv"><svg><use href="#i-strat"/></svg>Strategies</div>
+        <div class="nv"><svg><use href="#i-list"/></svg>Watchlists</div>
+        <div class="nv"><svg><use href="#i-replay"/></svg>Replays</div>
+        <div class="nv"><svg><use href="#i-acct"/></svg>Accounts</div>
+        <div class="nv"><svg><use href="#i-gear"/></svg>Settings</div>
+        <div class="grow"></div>
+        <div class="status"><div><span class="dot"></span>IBKR connected<small>3 min</small></div><div><span class="dot"></span>Prices updated<small>Wed 25 Nov</small></div><button class="btn btn-secondary btn-sm"><svg><use href="#i-refresh"/></svg>Run now</button></div>
+      </aside>
+      <div class="pg">
+        <div class="pg-head">
+          <div class="t"><h2><span class="pin">A</span>Wealthsimple Non-registered</h2><div class="sub">Paper copy of your Wealthsimple account · nothing is really traded</div></div>
+          <div class="acts"><div class="search" style="width:200px"><svg><use href="#i-search"/></svg>Search stocks</div><button class="btn btn-secondary">Settings</button><button class="btn btn-primary"><svg><use href="#i-buy"/></svg>Buy</button></div>
+        </div>
+        <div>
+          <div class="chart-head"><div><div class="hero-value"><span class="pin">B</span>$66,534.24</div><div class="hero-sub"><span class="up">▲ $3,174.54 (+5.01%) since start</span><span class="mute">$0.00 today</span></div></div>
+            <div class="range"><button>1W</button><button aria-pressed="true">1M</button><button>3M</button><button>1Y</button><button>All</button></div></div>
+          <div class="chart" data-chart="63400,69020,67500,66534" data-labels="Nov 22,Nov 23,Nov 24,Nov 25" data-h="150"></div>
+        </div>
+        <div class="stats">
+          <div class="stat"><span class="stat-label"><span class="pin">C</span>Buying power</span><span class="stat-value">$44,843.55</span><span class="stat-sub">US$0.00</span></div>
+          <div class="stat"><span class="stat-label">CAD cash</span><span class="stat-value">$44,843.55</span></div>
+          <div class="stat"><span class="stat-label">USD cash</span><span class="stat-value">US$0.00</span></div>
+          <div class="stat"><span class="stat-label">Invested</span><span class="stat-value">$21,690.69</span><span class="stat-sub">2 holdings · FX fees $0.00</span></div>
+        </div>
+        <div class="notice"><span class="pin">D</span><span class="dot idle"></span><div class="body"><b>Morning scan is off</b><span class="mute">This account buys only from its watchlists.</span></div><button class="btn btn-secondary btn-sm">Turn on</button></div>
+        <div class="two">
+          <div class="sec">
+            <div class="sec-head"><span class="pin">E</span><h3>Signals</h3><span class="count">5 · Wed 25 Nov</span></div>
+            <div class="row"><div class="row-id"><div class="row-title">CNQ <span class="tag tag-info">Research · bullish</span></div><div class="row-meta">Stabilized<span class="sep">·</span>days since low 101<span class="sep">·</span>102 sh suggested</div></div><div class="row-num"><b>$64.74</b><small class="faint">last close</small></div><div class="row-act"><button class="btn btn-primary btn-sm"><svg><use href="#i-buy"/></svg>Buy</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+            <div class="row"><div class="row-id"><div class="row-title">ENB</div><div class="row-meta">Stabilized<span class="sep">·</span>days since low 36<span class="sep">·</span>99 sh suggested</div></div><div class="row-num"><b>$66.68</b><small class="faint">last close</small></div><div class="row-act"><button class="btn btn-primary btn-sm"><svg><use href="#i-buy"/></svg>Buy</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+            <div class="row"><div class="row-id"><div class="row-title">QQQ</div><div class="row-meta">RSI 30/70<span class="sep">·</span>RSI 26.6<span class="sep">·</span>7 sh suggested</div></div><div class="row-num"><b>US$602.10</b><small class="faint">last close</small></div><div class="row-act"><button class="btn btn-primary btn-sm"><svg><use href="#i-buy"/></svg>Buy</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+            <div class="row"><div class="row-id"><div class="row-title faint">NVDA <span class="tag tag-warn">No room</span></div><div class="row-meta">RSI 30/70<span class="sep">·</span>RSI 15.0<span class="sep">·</span>over risk limits</div></div><div class="row-num"><b class="mute">US$149.30</b><small class="faint">last close</small></div><div class="row-act"><button class="btn btn-secondary btn-sm">View</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+            <div class="row"><div class="row-id"><div class="row-title faint">CNQ <span class="tag tag-warn">No room</span></div><div class="row-meta">RSI 30/70<span class="sep">·</span>RSI 27.9<span class="sep">·</span>over risk limits</div></div><div class="row-num"><b class="mute">$64.74</b><small class="faint">last close</small></div><div class="row-act"><button class="btn btn-secondary btn-sm">View</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="pin">F</span><h3>Holdings</h3><span class="count">2</span></div>
+            <div class="row"><div class="row-id"><div class="row-title">NVDA <span class="tag">Imported</span></div><div class="row-meta">100 sh<span class="sep">·</span>avg US$153.11<span class="sep">·</span>no stop</div><div class="row-meta"><span class="dot idle" style="margin-right:6px"></span>Sells when RSI 14 &gt; 70 · now 37.45</div></div><div class="row-num"><b>US$14,930.00</b><small class="dn">−US$381.24 · −2.5%</small></div><div class="row-act"><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+            <div class="row"><div class="row-id"><div class="row-title">ANT <span class="tag">Imported</span></div><div class="row-meta">4 sh<span class="sep">·</span>avg US$83.00<span class="sep">·</span>no stop</div><div class="row-meta faint">Not enough price history to check yet</div></div><div class="row-num"><b>US$331.16</b><small class="dn">−US$0.84 · −0.3%</small></div><div class="row-act"><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+            <div style="display:flex;justify-content:flex-end;padding-top:8px"><div class="menu" style="width:220px"><div><svg><use href="#i-sell"/></svg>Sell…</div><div><svg><use href="#i-plan"/></svg>Holding plan</div><div><svg><use href="#i-x"/></svg>Set stop</div><div><svg><use href="#i-copy"/></svg>Copy research request</div></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="phones">
+    <div class="phone">
+      <div class="phone-top"><div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b></div><button class="btn btn-icon" aria-label="Notifications"><svg><use href="#i-bell"/></svg></button></div>
+      <div class="phone-body">
+        <div><div class="hero-value">$66,534.24</div><div class="hero-sub"><span class="up">▲ $3,174.54 (+5.01%)</span><span class="mute">$0.00 today</span></div></div>
+        <div class="chart" data-chart="63400,69020,67500,66534" data-labels="Nov 22,Nov 25" data-h="120" data-w="320"></div>
+        <div class="stats"><div class="stat"><span class="stat-label">Buying power</span><span class="stat-value">$44,844</span></div><div class="stat"><span class="stat-label">Invested</span><span class="stat-value">$21,691</span></div></div>
+        <div class="sec"><div class="sec-head"><h3>Signals</h3><span class="count">5</span></div>
+          <div class="row"><div class="row-id"><div class="row-title">CNQ</div><div class="row-meta">Stabilized · 102 sh</div></div><div class="row-num"><b>$64.74</b></div><div class="row-act"><button class="btn btn-primary btn-sm">Buy</button></div></div>
+          <div class="row"><div class="row-id"><div class="row-title">ENB</div><div class="row-meta">Stabilized · 99 sh</div></div><div class="row-num"><b>$66.68</b></div><div class="row-act"><button class="btn btn-primary btn-sm">Buy</button></div></div>
+        </div>
+      </div>
+      <div class="tabbar"><div class="on"><svg><use href="#i-home"/></svg>Home</div><div><svg><use href="#i-act"/></svg>Activity</div><div><svg><use href="#i-strat"/></svg>Strategies</div><div><svg><use href="#i-replay"/></svg>Replays</div><div><svg><use href="#i-more"/></svg>More</div></div>
+    </div>
+  </div>
+  <p class="cap">On a phone, swipe a signal row left to reveal Skip and ⋯; the label and icon of Buy no longer wrap.</p>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td><span class="pin">A</span>Header</td><td>Search and Settings only. Day home has a Buy button here and investing doesn't.</td><td>Search, Settings and a primary Buy on both kinds of account. The subtitle says what the account is in plain words.</td></tr>
+    <tr><td><span class="pin">B</span>Value and chart</td><td>Right-hand labels clipped. Line always green. Range tabs sit on a row of their own.</td><td>The range sits next to the value. Labels go on the left in compact form, the line follows the sign, and the last value gets a dot.</td></tr>
+    <tr><td><span class="pin">C</span>Cash tiles</td><td>Four equal filled boxes, so FX fees of $0.00 weigh as much as buying power.</td><td>One stat strip in order of use: Buying power, CAD cash, USD cash, Invested. FX fees move into the Invested sub line.</td></tr>
+    <tr><td><span class="pin">D</span>Scan notice</td><td>Inside the Signals column with a Settings button.</td><td>Full-width notice above both lists with a direct "Turn on" button.</td></tr>
+    <tr><td><span class="pin">E</span>Signals</td><td>Buy pill, underlined "Copy research request" and Skip on every row. The strategy name is hidden in the meta line. Duplicate CNQ rows look the same. Rows with no room still show a black Buy.</td><td>The strategy name leads the meta line and the price is right-aligned. Rows with room get a black Buy. Rows with no room are dimmed with a "No room" tag and a secondary View. Skip and Copy go into ⋯, and the research badge shows on the row.</td></tr>
+    <tr><td><span class="pin">F</span>Holdings</td><td>"Imported" tag on its own line, the sell check as a grey paragraph, "Copy research request" next to the kebab menu.</td><td>The tag sits beside the ticker. The sell check is one line with a state dot. Value and change line up with percent. Sell, Plan, Stop and Copy live in ⋯.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ TICKET -->
+<section class="chap" id="ticket">
+  <div class="eyebrow">Page 3 of 11 · drawer over Home</div>
+  <h2 class="chap-title">Order ticket</h2>
+  <p class="lede">The fields run top to bottom in the order you decide them, and the button that commits the order sits at the bottom after the summary.</p>
+  <div class="mock-scroll"><div class="frame" style="height:620px"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/a/3 · Buy CNQ</span></div>
+    <div class="app" style="opacity:.55"><aside class="side"><div class="logo">invstr</div></aside><div class="pg"><div class="hero-value">$66,534.24</div></div></div>
+    <div class="overlay"></div>
+    <div class="drawer">
+      <div class="drawer-head"><h3>Buy CNQ</h3><span class="tag">TSE · CAD</span><button class="btn btn-icon" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+      <div><div style="display:flex;align-items:baseline;gap:10px"><span class="stat-value" style="font-size:28px">$64.74</span><span class="up" style="font-weight:600;font-size:var(--t-small)">+0.8%</span></div><div class="row-meta">Last close · fills at the next open</div></div>
+      <div class="seg seg-block"><button aria-pressed="true">Buy</button><button aria-pressed="false">Sell</button></div>
+      <div class="seg seg-block"><button aria-pressed="true">Market</button><button aria-pressed="false">Limit</button></div>
+      <div>
+        <div class="field"><label>Shares<span class="help up">Risk rules suggest 102 (max 102)</span></label><input class="input r" value="102" aria-label="Shares"></div>
+        <div class="field"><label>Stop loss</label><input class="input r" value="10%" aria-label="Stop loss"></div>
+        <div class="field"><label>Good for</label><input class="input r" value="Day" aria-label="Good for"></div>
+      </div>
+      <div class="summary"><div><span class="mute">Est. cost</span><span class="num">$6,603.48</span></div><div><span class="mute">Commission</span><span class="num">$0.00</span></div><div class="tot"><span>Total in CAD</span><span class="num">$6,603.48</span></div><div><span class="mute">Buying power after</span><span class="num">$38,240.07</span></div></div>
+      <div class="drawer-foot"><button class="btn btn-primary btn-block">Review buy</button><span class="row-meta" style="text-align:center">Paper trade · nothing is sent to IBKR</span></div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Commit button</td><td>Greyed "Review buy" at the top, above the fields.</td><td>A full-width primary button pinned to the bottom, after the summary, with a reminder that this is a paper trade.</td></tr>
+    <tr><td>Quote</td><td>One small grey line: "TSE · last close $64.74 CAD".</td><td>The price is the drawer's headline, with exchange and currency as a tag.</td></tr>
+    <tr><td>Totals</td><td>Est. cost $64.74 (a per-share figure labelled as a cost) and "Total in CAD $66.24".</td><td>Summary shows shares × price, commission, the total in bold, and buying power after the order. The current figures look wrong; worth checking the preview data when this is built.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ DAY -->
+<section class="chap" id="day">
+  <div class="eyebrow">Page 4 of 11 · /a/:id (day trading)</div>
+  <h2 class="chap-title">Day trading home</h2>
+  <p class="lede">Same skeleton as investing home, so the two kinds feel like one app. Limits are drawn as meters, and the log is a readable feed instead of a narrow wall of error text.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/a/5</span></div>
+    <div class="app">
+      <aside class="side">
+        <div class="logo">invstr <button class="btn btn-icon" aria-label="Notifications"><svg><use href="#i-bell"/></svg></button></div>
+        <div class="acct"><small>Day trading · <span class="up">live</span></small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Day Test</b><span class="acct-n">$60,289</span></div>
+        <div class="nav-grp">This account</div><div class="nv on"><svg><use href="#i-home"/></svg>Home</div><div class="nv"><svg><use href="#i-act"/></svg>Activity</div>
+        <div class="nav-grp">Workspace</div><div class="nv"><svg><use href="#i-strat"/></svg>Strategies</div><div class="nv"><svg><use href="#i-list"/></svg>Watchlists</div><div class="nv"><svg><use href="#i-replay"/></svg>Replays</div><div class="nv"><svg><use href="#i-acct"/></svg>Accounts</div><div class="nv"><svg><use href="#i-gear"/></svg>Settings</div>
+      </aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>Day Test <span class="tag tag-up"><span class="dot"></span>Market open</span></h2><div class="sub">Day trading · prices every minute · sells everything at the close</div></div>
+          <div class="acts"><button class="btn btn-secondary">Settings</button><button class="btn btn-primary"><svg><use href="#i-buy"/></svg>Buy</button></div></div>
+        <div class="chart-head"><div><div class="hero-value">$60,289.00</div><div class="hero-sub"><span class="dn">▼ $558.50 (−0.92%) since start</span><span class="mute">$0.00 today</span></div></div><div class="range"><button aria-pressed="true">1W</button><button>1M</button><button>3M</button><button>All</button></div></div>
+        <div class="chart" data-chart="60847.5,60620,60289" data-labels="Nov 24,Nov 25,Nov 26" data-h="120"></div>
+        <div class="stats">
+          <div class="stat"><span class="stat-label">Daily loss limit</span><span class="stat-value">$0 <span class="faint" style="font-size:14px">/ $1,206</span></span><div class="meter"><i style="width:0%"></i></div></div>
+          <div class="stat"><span class="stat-label">Trades</span><span class="stat-value">0 <span class="faint" style="font-size:14px">/ 10</span></span><div class="meter ok"><i style="width:0%"></i></div></div>
+          <div class="stat"><span class="stat-label">Open</span><span class="stat-value">0 <span class="faint" style="font-size:14px">/ 5</span></span><div class="meter ok"><i style="width:0%"></i></div></div>
+          <div class="stat"><span class="stat-label">Cash</span><span class="stat-value">$25,000</span><span class="stat-sub">US$24,829</span></div>
+        </div>
+        <div class="notice warn"><span class="dot warn"></span><div class="body"><b>TSX scan unavailable today</b><span class="mute">Using 10 US picks and watchlists.</span></div><button class="btn btn-secondary btn-sm">See picks</button><button class="btn btn-quiet btn-sm">Try again</button></div>
+        <div class="two" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
+          <div style="display:flex;flex-direction:column;gap:var(--s5)">
+            <div class="sec"><div class="sec-head"><h3>Open positions</h3><span class="count">0</span></div>
+              <div class="empty" style="margin-top:12px"><b>No open positions</b>Auto trading buys from today's picks after 9:50. You can also buy by hand.<button class="btn btn-secondary btn-sm"><svg><use href="#i-buy"/></svg>Buy</button></div></div>
+            <div class="sec"><div class="sec-head"><h3>Today's trades</h3><span class="count">0</span></div><div class="row-meta" style="padding:12px 2px">Closed trades show up here with their profit or loss.</div></div>
+          </div>
+          <div class="sec"><div class="sec-head"><h3>What happened</h3><div class="act"><button class="btn btn-quiet btn-sm">All</button></div></div>
+            <div class="feed">
+              <div><time>14:18</time><span>JAGX stop hit, sold 926 at US$11.20 <span class="dn">−US$102.10</span></span></div>
+              <div><time>13:53</time><span>Morning scan: 10 US stocks in play, from Yahoo</span></div>
+              <div><time>13:53</time><span class="wn">TSX scanner unavailable. Canadian stocks come from watchlists only.</span></div>
+              <div><time>13:53</time><span class="wn">IBKR didn't answer in time. Using Yahoo until it's back.</span></div>
+            </div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Header</td><td>Tiny "DAY" tag and "No prices yet today".</td><td>A tag in the title showing market state (open/closed). The subtitle says how the account behaves.</td></tr>
+    <tr><td>Chart</td><td>Green line on a loss.</td><td>Red line and fill, because the period is down.</td></tr>
+    <tr><td>Limits strip</td><td>"$0 CAD / $1,206 CAD" as text inside a filled box.</td><td>A stat strip with a meter under each limit. The meter turns amber past 75%.</td></tr>
+    <tr><td>Scan</td><td>A one-line strip that's easy to miss. Scan failures appear only in the log.</td><td>A notice that turns amber when part of the scan failed, with See picks and Try again.</td></tr>
+    <tr><td>Log</td><td>260px column of raw error text ("TimeoutError: ; yahoo: no scanner…").</td><td>A wider feed in plain sentences. Times use tabular figures, warnings are amber and the money changes are coloured.</td></tr>
+    <tr><td>Empty states</td><td>"No open positions." in grey.</td><td>Says when something will appear and offers the action.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ ALL -->
+<section class="chap" id="all">
+  <div class="eyebrow">Page 5 of 11 · /all</div>
+  <h2 class="chap-title">All accounts</h2>
+  <p class="lede">The total, then one table of accounts grouped by kind, then holdings across accounts as an aligned table. "Needs attention" moves to the top when there's something in it.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/all</span></div>
+    <div class="app">
+      <aside class="side"><div class="logo">invstr <button class="btn btn-icon" aria-label="Notifications"><svg><use href="#i-bell"/></svg></button></div><div class="acct"><small>Overview</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>All accounts</b><span class="acct-n">5 accounts</span></div>
+        <div class="nav-grp">Workspace</div><div class="nv"><svg><use href="#i-strat"/></svg>Strategies</div><div class="nv"><svg><use href="#i-list"/></svg>Watchlists</div><div class="nv"><svg><use href="#i-replay"/></svg>Replays</div><div class="nv"><svg><use href="#i-acct"/></svg>Accounts</div><div class="nv"><svg><use href="#i-gear"/></svg>Settings</div></aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>All accounts</h2><div class="sub">5 accounts · CAD</div></div><div class="acts"><div class="seg"><button aria-pressed="true">All</button><button aria-pressed="false">Investing</button><button aria-pressed="false">Day trading</button></div></div></div>
+        <div class="chart-head"><div><div class="hero-value">$348,865.51</div><div class="hero-sub"><span class="up">▲ $2,784.25 (+4.64%) since start</span><span class="mute">$0.00 today</span></div></div><div class="range"><button>1W</button><button aria-pressed="true">1M</button><button>3M</button><button>1Y</button><button>All</button></div></div>
+        <div class="chart" data-chart="196000,197500,348865,348865" data-labels="Nov 22,Nov 23,Nov 24,Nov 25" data-h="120"></div>
+        <p class="row-meta" style="margin:-12px 0 0">The step on Nov 24 is the Investment Test account being opened with C$150,000. A deposit marker would explain it on the chart.</p>
+        <div class="sec"><div class="sec-head"><h3>Accounts</h3></div>
+          <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Account</th><th>Status</th><th class="n">Value</th><th class="n">Today</th><th class="n">Since start</th><th>30 days</th></tr></thead><tbody>
+            <tr class="grp"><td>Investing <span class="faint">3</span></td><td></td><td class="n">$228,044.01</td><td class="n">$0.00</td><td class="n up">+$3,342.75</td><td></td></tr>
+            <tr><td><a href="#all">Investment Test</a></td><td class="mute">1 order waiting · auto trading</td><td class="n">$150,000.00</td><td class="n">$0.00</td><td class="n">$0.00</td><td><span data-spark="150000,150000,150000,150000"></span></td></tr>
+            <tr><td><a href="#all">Wealthsimple Non-registered</a></td><td class="mute">2 holdings</td><td class="n">$66,534.24</td><td class="n">$0.00</td><td class="n up">+$3,174.54</td><td><span data-spark="63400,69020,67500,66534"></span></td></tr>
+            <tr><td><a href="#all">Wealthsimple RRSP</a></td><td class="mute">5 holdings</td><td class="n">$11,509.77</td><td class="n">$0.00</td><td class="n up">+$168.21</td><td><span data-spark="11340,11320,11420,11509"></span></td></tr>
+            <tr class="grp"><td>Day trading <span class="faint">2</span></td><td></td><td class="n">$120,821.50</td><td class="n">$0.00</td><td class="n dn">−$558.50</td><td></td></tr>
+            <tr><td><a href="#all">Day 2</a> <span class="dot" style="margin-left:4px"></span></td><td class="mute">0 / 5 open · 0 / 10 trades</td><td class="n">$60,532.50</td><td class="n">$0.00</td><td class="n">$0.00</td><td><span data-spark="60532,60532,60532"></span></td></tr>
+            <tr><td><a href="#all">Day Test</a> <span class="dot" style="margin-left:4px"></span></td><td class="mute">0 / 5 open · 0 / 10 trades</td><td class="n">$60,289.00</td><td class="n">$0.00</td><td class="n dn">−$558.50</td><td><span data-spark="60847,60620,60289"></span></td></tr>
+          </tbody></table></div></div>
+        <div class="sec"><div class="sec-head"><h3>Holdings across accounts</h3><span class="count">7</span><div class="act"><button class="btn btn-quiet btn-sm">Show all</button></div></div>
+          <table class="tbl"><thead><tr><th>Stock</th><th>Held in</th><th class="n">Shares</th><th class="n">Value</th><th class="n">Since bought</th></tr></thead><tbody>
+            <tr><td><a href="#all">NVDA</a></td><td class="mute">Wealthsimple Non-registered</td><td class="n">100</td><td class="n">$21,220.01</td><td class="n dn">−3.9%</td></tr>
+            <tr><td><a href="#all">CNQ</a></td><td class="mute">Wealthsimple RRSP</td><td class="n">62.405</td><td class="n">$4,040.10</td><td class="n up">+1.4%</td></tr>
+            <tr><td><a href="#all">ENB</a></td><td class="mute">Wealthsimple RRSP</td><td class="n">57.8993</td><td class="n">$3,860.73</td><td class="n up">+1.2%</td></tr>
+            <tr><td><a href="#all">ZMI</a></td><td class="mute">Wealthsimple RRSP</td><td class="n">111.3223</td><td class="n">$2,164.11</td><td class="n up">+0.1%</td></tr>
+          </tbody></table></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Kind filter</td><td>Three tiny text links in the top-right corner.</td><td>A segmented control in the header.</td></tr>
+    <tr><td>Chart</td><td>Axis from C$0, clipped labels, an unexplained step.</td><td>Axis fitted to the data. The step is explained, and a deposit marker is suggested.</td></tr>
+    <tr><td>Accounts table</td><td>Underlined names, group rows with ▸ triangles.</td><td>Bold names without underlines, shaded group rows, numbers in tabular figures.</td></tr>
+    <tr><td>Holdings</td><td>Broken grid: values float a line above tickers, "Show all 7" touches the next heading.</td><td>An aligned table with columns Stock / Held in / Shares / Value / Since bought.</td></tr>
+    <tr><td>Needs attention</td><td>Sits at the bottom, saying "Nothing needs attention."</td><td>Hidden when empty. When there are items, it shows above the table as a notice list.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ ACTIVITY -->
+<section class="chap" id="activity">
+  <div class="eyebrow">Page 6 of 11 · /a/:id/activity</div>
+  <h2 class="chap-title">Activity</h2>
+  <p class="lede">This is already the most refined page, and many of its patterns (day headers, round icons, period summary) are what the system adopts. The changes are small.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/a/3/activity</span></div>
+    <div class="app">
+      <aside class="side"><div class="logo">invstr</div><div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b></div><div class="nav-grp">This account</div><div class="nv"><svg><use href="#i-home"/></svg>Home</div><div class="nv on"><svg><use href="#i-act"/></svg>Activity</div></aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>Activity</h2><div class="sub">Trades, cash, morning scans and Claude's changes</div></div><div class="acts"><div class="seg"><button aria-pressed="true">30 days</button><button aria-pressed="false">This year</button><button aria-pressed="false">All time</button></div><button class="btn btn-secondary"><svg><use href="#i-down"/></svg>Export CSV</button></div></div>
+        <div class="stats"><div class="stat"><span class="stat-label">Net deposits</span><span class="stat-value">$63,359.70</span></div><div class="stat"><span class="stat-label">Realized P&amp;L</span><span class="stat-value">$0.00</span></div><div class="stat"><span class="stat-label">Fees</span><span class="stat-value">$0.00</span><span class="stat-sub">commissions + FX</span></div><div class="stat"><span class="stat-label">Trades</span><span class="stat-value">0</span></div></div>
+        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div class="seg"><button aria-pressed="true">All</button><button aria-pressed="false">Trades<span class="n">1</span></button><button aria-pressed="false">Cash<span class="n">1</span></button><button aria-pressed="false">Scans</button><button aria-pressed="false">Claude<span class="n">3</span></button></div><div class="search" style="width:220px"><svg><use href="#i-search"/></svg>Search ticker</div></div>
+        <div>
+          <div class="act-day">Tue 24 Nov</div>
+          <div class="row lead"><span class="ico claude"><svg><use href="#i-spark"/></svg></span><div class="row-id"><div class="row-title">Created strategy RSI 25/70 · stop 20% <span class="tag tag-claude">Claude</span></div><div class="row-meta">Buy when RSI 14 &lt; 25 · Sell when RSI 14 &gt; 70 · Stop 20% · all watchlists</div><div class="row-meta faint">14:25 · <u>Why</u></div></div><div class="row-num"><span class="tag">Rules editable</span><small><a href="#strategies" style="color:var(--ink-2)">Open strategy</a></small></div></div>
+          <div class="row lead"><span class="ico claude"><svg><use href="#i-spark"/></svg></span><div class="row-id"><div class="row-title">Created strategy RSI 25/70 · stop 10% <span class="tag tag-claude">Claude</span></div><div class="row-meta">Buy when RSI 14 &lt; 25 · Sell when RSI 14 &gt; 70 · Stop 10% · all watchlists</div><div class="row-meta faint">12:58 · <u>Why</u></div></div><div class="row-num"><span class="tag">Rules editable</span><small><a href="#strategies" style="color:var(--ink-2)">Open strategy</a></small></div></div>
+          <div class="act-day">Sun 22 Nov</div>
+          <div class="row lead"><span class="ico"><svg><use href="#i-down"/></svg></span><div class="row-id"><div class="row-title">Deposit</div><div class="row-meta">Imported cash</div></div><div class="row-num"><b class="up">+$44,843.55</b></div></div>
+          <div class="row lead"><span class="ico"><svg><use href="#i-up"/></svg></span><div class="row-id"><div class="row-title">Imported holdings</div><div class="row-meta">NVDA, ANT from Wealthsimple</div></div><div class="row-num"><b>$18,516.15</b></div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Period</td><td>Its own row above the tiles, in a black-pill style unlike any other segmented control.</td><td>Moves into the header next to Export, using the standard segmented control.</td></tr>
+    <tr><td>Summary</td><td>Four bordered tiles (<code>.act-tile</code>).</td><td>The standard stat strip.</td></tr>
+    <tr><td>Rows</td><td><code>.act-row</code>, <code>.act-ico</code>, a hard-coded Claude orange.</td><td>The standard list row with a leading icon. Claude uses <code>--claude</code>. Deposits show sign and colour.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ STRATEGIES -->
+<section class="chap" id="strategies">
+  <div class="eyebrow">Page 7 of 11 · /strategies</div>
+  <h2 class="chap-title">Strategies</h2>
+  <p class="lede">Cards in two columns that lead with what matters when you compare them: is it live, where it trades, how it has done. Rules are labelled and actions are tucked away.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/strategies</span></div>
+    <div class="app">
+      <aside class="side"><div class="logo">invstr</div><div class="acct"><small>Investing</small><svg class="chev" width="16" height="16"><use href="#i-chev"/></svg><b>Wealthsimple Non-registered</b></div><div class="nav-grp">Workspace</div><div class="nv on"><svg><use href="#i-strat"/></svg>Strategies</div><div class="nv"><svg><use href="#i-list"/></svg>Watchlists</div><div class="nv"><svg><use href="#i-replay"/></svg>Replays</div></aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>Strategies</h2><div class="sub">Rules that find buy and sell signals, and can trade automatically in a paper account.</div></div><div class="acts"><button class="btn btn-quiet">Archived</button><button class="btn btn-primary"><svg><use href="#i-plus"/></svg>New strategy</button></div></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div class="tabs" role="tablist" style="border:0"><button role="tab" aria-selected="true">Investing <span class="faint">12</span></button><button role="tab" aria-selected="false">Day trading <span class="faint">3</span></button></div>
+          <div class="seg"><button aria-pressed="true">All</button><button aria-pressed="false">In use<span class="n">6</span></button><button aria-pressed="false">Not assigned<span class="n">6</span></button></div>
+        </div>
+        <div class="card-grid">
+          <div class="strat-card"><div class="top"><h4>RSI 30/70</h4><span class="switch on"><i></i>Active</span><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div>
+            <div class="rules"><div><span>Buy</span>RSI 14 &lt; 30</div><div><span>Sell</span>RSI 14 &gt; 70</div><div><span>Stop</span>10%</div></div>
+            <div class="chips"><span class="tag tag-line">Wealthsimple Non-registered</span><span class="tag tag-line">Wealthsimple RRSP</span></div>
+            <div class="foot"><span>Open <span class="num">$0</span></span><span>Closed trades <span class="num">0</span></span><span style="margin-left:auto"><button class="btn btn-secondary btn-sm"><svg><use href="#i-replay"/></svg>Replay</button></span></div></div>
+          <div class="strat-card"><div class="top"><h4>Stabilized</h4><span class="switch on"><i></i>Active</span><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div>
+            <div class="rules"><div><span>Buy</span>days since low 120 &gt; 20 and 20 &lt; volatility % &lt; 60</div><div><span>Sell</span>RSI 14 &gt; 70</div><div><span>Stop</span>10%</div></div>
+            <div class="chips"><span class="tag tag-line">Wealthsimple Non-registered</span></div>
+            <div class="foot"><span>Open <span class="num">$0</span></span><span>Closed trades <span class="num">0</span></span><span style="margin-left:auto"><button class="btn btn-secondary btn-sm"><svg><use href="#i-replay"/></svg>Replay</button></span></div></div>
+          <div class="strat-card"><div class="top"><h4>RSI 30/70 · stop 20% <span class="tag tag-claude">Claude</span></h4><span class="switch on"><i></i>Active</span><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div>
+            <div class="rules"><div><span>Buy</span>RSI 14 &lt; 30</div><div><span>Sell</span>RSI 14 &gt; 70</div><div><span>Stop</span>20%</div></div>
+            <div class="chips"><span class="tag tag-line">Investment Test · 5 stocks + scan</span></div>
+            <div class="foot"><span>Replay 6 mo <span class="num up">+12.2%</span></span><span>vs buy-and-hold <span class="num">+1.1%</span></span><span style="margin-left:auto"><button class="btn btn-secondary btn-sm"><svg><use href="#i-replay"/></svg>Replay</button></span></div></div>
+          <div class="strat-card" style="opacity:.8"><div class="top"><h4>Golden cross 50/200</h4><span class="switch on"><i></i>Active</span><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div>
+            <div class="rules"><div><span>Buy</span>SMA 50 crosses above SMA 200</div><div><span>Sell</span>SMA 50 crosses below SMA 200</div><div><span>Stop</span>15%</div></div>
+            <div class="chips"><span class="tag tag-warn">Not assigned to an account</span></div>
+            <div class="foot"><span>Replay 6 mo <span class="num dn">−1.0%</span></span><span style="margin-left:auto;display:flex;gap:4px"><button class="btn btn-quiet btn-sm">Test this strategy</button><button class="btn btn-secondary btn-sm"><svg><use href="#i-replay"/></svg>Replay</button></span></div></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end"><div class="menu" style="width:220px"><div><svg><use href="#i-plan"/></svg>Edit rules</div><div><svg><use href="#i-copy"/></svg>Duplicate</div><div><svg><use href="#i-acct"/></svg>Test in a new account</div><hr><div><svg><use href="#i-down"/></svg>Archive</div><div class="danger"><svg><use href="#i-trash"/></svg>Delete…</div></div></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Filter</td><td>Kind tabs only. Unused strategies mixed in with live ones.</td><td>Kind tabs with counts, plus a segmented control: All / In use / Not assigned.</td></tr>
+    <tr><td>Card</td><td>Full-width blocks with title, one long sentence of rules and grey meta lines.</td><td>Two-column cards. Rules are labelled Buy / Sell / Stop, accounts show as tags, and an unassigned strategy gets an amber tag.</td></tr>
+    <tr><td>Performance</td><td>"No closed trades yet · open $0 CAD" in grey.</td><td>A footer with open value and closed trades. Where a replay exists, its return against buy-and-hold.</td></tr>
+    <tr><td>Actions</td><td>Edit, Duplicate, Replay, Test this strategy and a red Delete on every card.</td><td>Replay stays visible. Edit, Duplicate, Test, Archive and Delete go into ⋯. A locked strategy shows "Rules locked" in amber and the menu offers "Duplicate to change".</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ REPLAYS -->
+<section class="chap" id="replays">
+  <div class="eyebrow">Page 8 of 11 · /replays</div>
+  <h2 class="chap-title">Replays</h2>
+  <p class="lede">The layout works. The fix is to make its three different kinds of toggle use the system's segmented control and tabs, and to give the measures panel the standard look.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/replays/12</span></div>
+    <div class="app">
+      <aside class="side"><div class="logo">invstr</div><div class="nav-grp">Workspace</div><div class="nv"><svg><use href="#i-strat"/></svg>Strategies</div><div class="nv"><svg><use href="#i-list"/></svg>Watchlists</div><div class="nv on"><svg><use href="#i-replay"/></svg>Replays</div></aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>Replays</h2><div class="sub">Run a strategy over past prices and compare it with buy-and-hold. Results are estimates.</div></div><div class="acts"><button class="btn btn-primary"><svg><use href="#i-plus"/></svg>New replay</button></div></div>
+        <div class="rp">
+          <div class="sec">
+            <div class="sec-head"><div class="seg"><button aria-pressed="true">All</button><button aria-pressed="false">Investing</button><button aria-pressed="false">Day</button></div><div class="act"><span class="count">13</span></div></div>
+            <div class="row compact sel"><div class="row-id"><div class="row-title">Golden cross 50/200</div><div class="row-meta">6 mo · scan US + CA · Nov 25</div></div><span data-spark="0,1.2,2.4,1.8,0.4,-0.6,-1.4,-0.8,-1.0"></span><div class="row-num"><b class="dn">−1.0%</b></div></div>
+            <div class="row compact"><div class="row-id"><div class="row-title">RSI 2 pullback</div><div class="row-meta">6 mo · scan US + CA · Nov 25</div></div><span data-spark="0,0.8,1.6,2.9,3.1,4.2,5.5,6.3"></span><div class="row-num"><b class="up">+6.3%</b></div></div>
+            <div class="row compact"><div class="row-id"><div class="row-title">20-day breakout</div><div class="row-meta">6 mo · scan US + CA · Nov 25</div></div><span data-spark="0,-1,-3,-2,-6,-8,-11,-12.2"></span><div class="row-num"><b class="dn">−12.2%</b></div></div>
+            <div class="row compact"><div class="row-id"><div class="row-title">RSI 30/70 · stop 20%</div><div class="row-meta">6 mo · broader list · Nov 25</div></div><span data-spark="0,2,4,3,6,9,11,12.2"></span><div class="row-num"><b class="up">+12.2%</b><small class="faint">B&amp;H +1.1%</small></div></div>
+            <div class="row compact"><div class="row-id"><div class="row-title">Stabilized after a fall</div><div class="row-meta">6 mo · scan US + CA · Nov 25</div></div><span data-spark="0,-2,-5,-9,-12,-15,-18"></span><div class="row-num"><b class="dn">−18.0%</b></div></div>
+            <p class="row-meta" style="padding-top:8px">Tick two or more to compare.</p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:var(--s4);min-width:0">
+            <div class="chart-head"><div><div class="row-title" style="font-size:var(--t-title)">Golden cross 50/200</div><div class="row-meta">25 May – 23 Nov · scan US + CA, top 10 a day</div></div><div class="seg"><button aria-pressed="true">C$ combined</button><button aria-pressed="false">CAD</button><button aria-pressed="false">USD</button></div></div>
+            <div class="stats"><div class="stat"><span class="stat-label">Replay</span><span class="stat-value dn">−$613</span><span class="stat-sub">−1.0% · $59,440 → $58,827</span></div><div class="stat"><span class="stat-label">Buy-and-hold</span><span class="stat-value faint">n/a</span><span class="stat-sub">no comparison this run</span></div><div class="stat"><span class="stat-label">Largest drop</span><span class="stat-value">−3.8%</span></div><div class="stat"><span class="stat-label">Win rate</span><span class="stat-value">0%</span><span class="stat-sub">7 closed trades</span></div></div>
+            <div class="chart-head"><div class="seg"><button aria-pressed="true">% return</button><button aria-pressed="false">C$ value</button></div><div class="legend"><span><i class="swatch-line"></i>Replay</span><span><i class="swatch-bh"></i>Buy-and-hold</span></div></div>
+            <div class="chart" data-chart="0,0.8,1.6,2.2,1.4,0.4,-0.2,0.6,-0.8,-1.6,-2.2,-1.2,-2.6,-1.0" data-labels="Jun,Jul,Aug,Sep,Oct,Nov" data-h="140" data-pct="1" data-color="accent"></div>
+            <div class="tabs" role="tablist"><button role="tab" aria-selected="true">Summary</button><button role="tab" aria-selected="false">Table</button><button role="tab" aria-selected="false">Timeline</button><button role="tab" aria-selected="false">Settings used</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Toggles</td><td>Black segmented control (currency), black-pill buttons (% / C$), a "Trades" button that looks like their sibling, underline tabs for the trades views.</td><td>Currency and units are segmented controls. Summary / Table / Timeline / Settings used are tabs. "Trades" stops posing as a third chart mode.</td></tr>
+    <tr><td>Headline</td><td>Large red serif "−$613" with an em-dash for buy-and-hold beside it.</td><td>A stat strip: Replay, Buy-and-hold ("n/a" with the reason), Largest drop, Win rate.</td></tr>
+    <tr><td>Measures panel</td><td>A 230px fold-out column with its own key/value style.</td><td>The top measures go into the strip. The rest, and the settings, move into the "Settings used" tab.</td></tr>
+    <tr><td>Chart</td><td>The replay line is drawn in series blue. That's correct, because a comparison chart is not a gain/loss chart.</td><td>Keeps the accent blue, with buy-and-hold in grey. The sign rule applies only to single-value history charts.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ WATCHLISTS -->
+<section class="chap" id="watchlists">
+  <div class="eyebrow">Page 9 of 11 · /watchlists</div>
+  <h2 class="chap-title">Watchlists</h2>
+  <p class="lede">Today it's two lines of ticker chips on an empty page. A list and its stocks side by side make it useful: price, today's move, and which accounts use it.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/watchlists</span></div>
+    <div class="app">
+      <aside class="side"><div class="logo">invstr</div><div class="nav-grp">Workspace</div><div class="nv"><svg><use href="#i-strat"/></svg>Strategies</div><div class="nv on"><svg><use href="#i-list"/></svg>Watchlists</div><div class="nv"><svg><use href="#i-replay"/></svg>Replays</div></aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>Watchlists</h2><div class="sub">Accounts choose which lists their strategies may buy from.</div></div><div class="acts"><button class="btn btn-primary"><svg><use href="#i-plus"/></svg>New watchlist</button></div></div>
+        <div class="rp" style="grid-template-columns:240px minmax(0,1fr)">
+          <div class="sec"><div class="sec-head"><h3>Lists</h3><span class="count">2</span></div>
+            <div class="row compact sel"><div class="row-id"><div class="row-title">Main</div><div class="row-meta">4 stocks · 3 accounts</div></div></div>
+            <div class="row compact"><div class="row-id"><div class="row-title">ggg</div><div class="row-meta">1 stock · all accounts</div></div></div>
+          </div>
+          <div class="sec"><div class="sec-head"><h3>Main</h3><span class="count">4 stocks</span><div class="act"><div class="search" style="width:200px"><svg><use href="#i-plus"/></svg>Add a stock</div><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+            <table class="tbl"><thead><tr><th>Stock</th><th class="n">Price</th><th class="n">Today</th><th>Signals</th><th>Held</th><th></th></tr></thead><tbody>
+              <tr><td><a href="#watchlists">ANT</a> <span class="faint">NYSE</span></td><td class="n">US$82.79</td><td class="n up">+1.1%</td><td></td><td><span class="tag tag-line">Held</span></td><td class="n"><button class="btn btn-icon" aria-label="Remove"><svg><use href="#i-x"/></svg></button></td></tr>
+              <tr><td><a href="#watchlists">CNQ</a> <span class="faint">TSE</span></td><td class="n">$64.74</td><td class="n up">+0.8%</td><td><span class="tag tag-up">Buy · 2</span></td><td><span class="tag tag-line">Held</span></td><td class="n"><button class="btn btn-icon" aria-label="Remove"><svg><use href="#i-x"/></svg></button></td></tr>
+              <tr><td><a href="#watchlists">ENB</a> <span class="faint">TSE</span></td><td class="n">$66.68</td><td class="n up">+1.2%</td><td><span class="tag tag-up">Buy</span></td><td><span class="tag tag-line">Held</span></td><td class="n"><button class="btn btn-icon" aria-label="Remove"><svg><use href="#i-x"/></svg></button></td></tr>
+              <tr><td><a href="#watchlists">NVDA</a> <span class="faint">NASDAQ</span></td><td class="n">US$149.30</td><td class="n dn">−3.9%</td><td><span class="tag tag-up">Buy</span></td><td><span class="tag tag-line">Held</span></td><td class="n"><button class="btn btn-icon" aria-label="Remove"><svg><use href="#i-x"/></svg></button></td></tr>
+            </tbody></table>
+            <p class="row-meta" style="padding-top:10px">Used by Wealthsimple Non-registered, Wealthsimple RRSP and Investment Test.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Layout</td><td>One row per list with grey ticker chips. The rest of the page is empty.</td><td>Lists on the left, the chosen list's stocks on the right.</td></tr>
+    <tr><td>Stocks</td><td>Ticker only.</td><td>Exchange, price, today's move, today's signals and whether you hold it. Add and remove happen right in the list.</td></tr>
+    <tr><td>Who uses it</td><td>Not shown. The subtitle still says "Strategies look for signals in these lists", which is out of date since accounts started choosing their stocks.</td><td>The accounts that use the list are named. The subtitle is corrected.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ ACCOUNTS -->
+<section class="chap" id="accounts">
+  <div class="eyebrow">Page 10 of 11 · /accounts</div>
+  <h2 class="chap-title">Accounts</h2>
+  <p class="lede">This page is for managing accounts: add, import, configure, delete. Watching values belongs on All accounts, so this page drops the duplicate money columns and shows what each account is set to do.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/accounts</span></div>
+    <div class="app">
+      <aside class="side"><div class="logo">invstr</div><div class="nav-grp">Workspace</div><div class="nv"><svg><use href="#i-replay"/></svg>Replays</div><div class="nv on"><svg><use href="#i-acct"/></svg>Accounts</div><div class="nv"><svg><use href="#i-gear"/></svg>Settings</div></aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>Accounts</h2><div class="sub">Each account has its own cash, holdings, settings and strategies.</div></div><div class="acts"><button class="btn btn-secondary"><svg><use href="#i-up"/></svg>Import from Wealthsimple</button><button class="btn btn-primary"><svg><use href="#i-plus"/></svg>New account</button></div></div>
+        <div class="sec"><div class="sec-head"><h3>Investing</h3><span class="count">3</span></div>
+          <div class="row"><div class="row-id"><div class="row-title">Wealthsimple Non-registered <span class="tag">Wealthsimple</span></div><div class="row-meta">2 strategies<span class="sep">·</span>all watchlists<span class="sep">·</span>scan off<span class="sep">·</span>auto trading off</div></div><div class="row-num"><b>$66,534</b><small class="faint">value</small></div><div class="row-act"><button class="btn btn-secondary btn-sm">Settings</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+          <div class="row"><div class="row-id"><div class="row-title">Wealthsimple RRSP <span class="tag">Wealthsimple</span></div><div class="row-meta">1 strategy<span class="sep">·</span>all watchlists<span class="sep">·</span>scan off<span class="sep">·</span>auto trading off</div></div><div class="row-num"><b>$11,510</b><small class="faint">value</small></div><div class="row-act"><button class="btn btn-secondary btn-sm">Settings</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+          <div class="row"><div class="row-id"><div class="row-title">Investment Test <span class="tag">Paper</span></div><div class="row-meta">4 strategies<span class="sep">·</span>Main + scan US, CA top 20<span class="sep">·</span><span class="up">auto trading on</span></div></div><div class="row-num"><b>$150,000</b><small class="faint">value</small></div><div class="row-act"><button class="btn btn-secondary btn-sm">Settings</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+        </div>
+        <div class="sec"><div class="sec-head"><h3>Day trading</h3><span class="count">2</span></div>
+          <div class="row"><div class="row-id"><div class="row-title">Day Test <span class="tag">Paper</span></div><div class="row-meta">1 strategy<span class="sep">·</span>scan US top 10<span class="sep">·</span>max 5 open, 10 trades a day</div></div><div class="row-num"><b>$60,289</b><small class="faint">value</small></div><div class="row-act"><button class="btn btn-secondary btn-sm">Settings</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+          <div class="row"><div class="row-id"><div class="row-title">Day 2 <span class="tag">Paper</span></div><div class="row-meta">1 strategy<span class="sep">·</span>scan US top 10<span class="sep">·</span>max 5 open, 10 trades a day</div></div><div class="row-num"><b>$60,533</b><small class="faint">value</small></div><div class="row-act"><button class="btn btn-secondary btn-sm">Settings</button><button class="btn btn-icon" aria-label="More"><svg><use href="#i-more"/></svg></button></div></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>List</td><td>One flat list mixing kinds, with a Total row and percentages ("+501.0%" on an account Home shows at +5.01%).</td><td>Grouped by kind. Each row says what the account does: strategies, stock choice, auto trading, day limits. One rounded value, no percentage.</td></tr>
+    <tr><td>Row actions</td><td>An "Import" link that sometimes appears, beside a "Settings" pill.</td><td>A Settings button. Import, Rename and Delete go into ⋯.</td></tr>
+    <tr><td>Totals</td><td>A Total row at the bottom.</td><td>Removed. The total lives on All accounts.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ SETTINGS -->
+<section class="chap" id="settings">
+  <div class="eyebrow">Page 11 of 11 · /settings</div>
+  <h2 class="chap-title">Settings</h2>
+  <p class="lede">Light changes: settings sit in labelled groups, and price-update history uses tags and the standard table.</p>
+  <div class="mock-scroll"><div class="frame"><div class="frame-bar"><i></i><i></i><i></i><span>localhost/settings</span></div>
+    <div class="app">
+      <aside class="side"><div class="logo">invstr</div><div class="nav-grp">Workspace</div><div class="nv"><svg><use href="#i-acct"/></svg>Accounts</div><div class="nv on"><svg><use href="#i-gear"/></svg>Settings</div></aside>
+      <div class="pg">
+        <div class="pg-head"><div class="t"><h2>Settings</h2><div class="sub">Changes save as you make them.</div></div></div>
+        <div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+          <div class="sec"><div class="sec-head"><h3>Look</h3></div><div class="field"><label>Theme</label><div class="seg"><button aria-pressed="false">Light</button><button aria-pressed="false">Dark</button><button aria-pressed="true">Auto</button></div></div></div>
+          <div class="sec"><div class="sec-head"><h3>IBKR and new accounts</h3></div>
+            <div class="field"><label>IBKR re-login day<span class="help">IB Gateway needs a fresh login once a week. You get a warning the day before.</span></label><input class="input r" value="Sunday" aria-label="IBKR re-login day"></div>
+            <div class="field"><label>Starting cash<span class="help">In CAD, for new accounts.</span></label><input class="input r" value="100,000" aria-label="Starting cash"></div></div>
+        </div>
+        <div class="sec"><div class="sec-head"><h3>Price updates</h3><div class="act"><button class="btn btn-secondary btn-sm"><svg><use href="#i-refresh"/></svg>Run now</button></div></div>
+          <table class="tbl"><thead><tr><th>Market day</th><th>Ran</th><th>Result</th><th>Source</th><th>Note</th></tr></thead><tbody>
+            <tr><td>Wed 25 Nov</td><td class="mute">Wed 25 Nov, 17:00</td><td><span class="tag tag-up">OK</span></td><td>Yahoo</td><td></td></tr>
+            <tr><td>Tue 24 Nov</td><td class="mute">Tue 24 Nov, 17:00</td><td><span class="tag tag-up">OK</span></td><td>IBKR</td><td></td></tr>
+            <tr><td>Mon 23 Nov</td><td class="mute">Mon 23 Nov, 20:47</td><td><span class="tag tag-up">OK</span></td><td>Yahoo, IBKR</td><td class="mute">After 3 incomplete tries</td></tr>
+            <tr><td>Mon 23 Nov</td><td class="mute">Mon 23 Nov, 20:43</td><td><span class="tag tag-warn">Incomplete</span></td><td>Yahoo</td><td class="wrap mute">Missing ANT, NVDA, QQQ, ENPH, RBLX · IBKR unavailable</td></tr>
+          </tbody></table></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes-wrap"><table class="notes"><thead><tr><th>Section</th><th>Today</th><th>Proposed</th></tr></thead><tbody>
+    <tr><td>Fields</td><td>One ungrouped list.</td><td>Groups "Look" and "IBKR and new accounts", standard fields with help text.</td></tr>
+    <tr><td>Run history</td><td>Dot plus word. Repeated tries for one day are listed separately, with long notes.</td><td>Result tags. Retries fold under the final run of the day, and notes are trimmed to what was missing.</td></tr>
+  </tbody></table></div>
+</section>
+
+<!-- ================================================================ STATES -->
+<section class="chap" id="states">
+  <div class="eyebrow">Applies everywhere</div>
+  <h2 class="chap-title">Empty, loading, error</h2>
+  <div class="comp-grid" style="margin-top:var(--s4)">
+    <div class="comp"><h4>Loading: skeleton in the page's shape</h4><div style="display:flex;flex-direction:column;gap:10px"><span class="skel" style="width:40%;height:28px"></span><span class="skel" style="width:70%"></span><span class="skel"></span><span class="skel" style="width:85%"></span></div><p class="rule-text">Replaces the bare "Loading…" text.</p></div>
+    <div class="comp"><h4>Empty: says what will appear and how</h4><div class="empty"><b>No holdings yet</b>Buy from a signal or import from Wealthsimple.<span style="display:flex;gap:6px"><button class="btn btn-primary btn-sm">Buy</button><button class="btn btn-secondary btn-sm">Import</button></span></div></div>
+    <div class="comp"><h4>Error: what went wrong and a way out</h4><div class="notice bad"><span class="dot bad"></span><div class="body"><b>No account 1</b><span class="mute">It may have been deleted.</span></div><button class="btn btn-secondary btn-sm">Go to All accounts</button></div><p class="rule-text">Fixes /a/1, which spins for ever today.</p></div>
+  </div>
+</section>
+
+<!-- ================================================================ DECIDE -->
+<section class="chap" id="decide">
+  <div class="eyebrow">Before any code</div>
+  <h2 class="chap-title">Your calls</h2>
+  <p class="lede">These choices change what gets built. Everything else above I'd treat as settled unless you say otherwise.</p>
+  <ol class="decide">
+    <li><div><b>Bundle Source Serif 4, or stay with Georgia?</b><span>It's about 60 KB served from the NAS, with no outside calls. Georgia looks fine but is heavier at stat sizes.</span></div></li>
+    <li><div><b>Move "Copy research request" into the ⋯ menu?</b><span>This is the biggest drop in clutter on Home. The research badge stays on the row, so you can still see which stocks have research.</span></div></li>
+    <li><div><b>Phone tab bar with 5 tabs and "More"?</b><span>Watchlists, Accounts and Settings move into More.</span></div></li>
+    <li><div><b>Accounts becomes a management page with no totals or percentages?</b><span>All accounts keeps the money view. The "+501%" figure needs checking either way.</span></div></li>
+    <li><div><b>Watchlists gets the two-pane layout with prices and signals?</b><span>This is the only page that needs new data from the backend (prices and signal counts per stock). Every other change is front end only.</span></div></li>
+    <li><div><b>Order of work.</b><span>My plan: tokens and parts first (theme.css plus a small components file, with the old classes mapped across), then Shell, Home, Order ticket, Day home, All accounts, Strategies, Replays, Activity, Watchlists, Accounts, Settings, one page per commit with tests passing.</span></div></li>
+  </ol>
+</section>
+
+</main>
+</div>
+
+<script>
+(function () {
+  // theme toggle for reviewing both palettes
+  var btns = document.querySelectorAll('[data-theme-set]');
+  function setTheme(t) {
+    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.themeSet === t)); });
+    try { localStorage.setItem('ledger-theme', t); } catch (e) {}
+  }
+  btns.forEach(function (b) { b.addEventListener('click', function () { setTheme(b.dataset.themeSet); }); });
+  try { var saved = localStorage.getItem('ledger-theme'); if (saved) setTheme(saved); } catch (e) {}
+
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(name, attrs) { var e = document.createElementNS(NS, name); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
+  function compact(v, pct) {
+    if (pct) return (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+    var a = Math.abs(v);
+    if (a >= 1000) { var k = v / 1000; return 'C$' + (Math.abs(k) >= 100 ? k.toFixed(0) : k.toFixed(1)).replace(/\.0$/, '') + 'k'; }
+    return 'C$' + v.toFixed(0);
+  }
+  function nice(lo, hi) {
+    var span = hi - lo || Math.abs(hi) || 1, step = Math.pow(10, Math.floor(Math.log10(span / 2)));
+    [1, 2, 2.5, 5, 10].some(function (m) { if (span / (step * m) <= 3) { step *= m; return true; } return false; });
+    return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step: step };
+  }
+  document.querySelectorAll('[data-chart]').forEach(function (host) {
+    var vals = host.dataset.chart.split(',').map(Number), labels = (host.dataset.labels || '').split(',').filter(Boolean);
+    var W = Number(host.dataset.w || 760), H = Number(host.dataset.h || 150), pct = !!host.dataset.pct;
+    var L = 52, R = 10, T = 8, B = 22, iw = W - L - R, ih = H - T - B;
+    var sc = nice(Math.min.apply(null, vals), Math.max.apply(null, vals));
+    var y = function (v) { return T + ih - (v - sc.lo) / (sc.hi - sc.lo) * ih; };
+    var x = function (i) { return L + i / (vals.length - 1) * iw; };
+    var color = host.dataset.color === 'accent' ? 'var(--accent)' : (vals[vals.length - 1] >= vals[0] ? 'var(--up)' : 'var(--down)');
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Value over time' });
+    for (var g = sc.lo; g <= sc.hi + 1e-9; g += sc.step) {
+      var gy = y(g);
+      svg.appendChild(el('line', { x1: L, x2: W - R, y1: gy, y2: gy, class: 'grid' }));
+      var t = el('text', { x: L - 8, y: gy + 4, 'text-anchor': 'end' }); t.textContent = compact(g, pct); svg.appendChild(t);
+    }
+    if (pct && sc.lo < 0 && sc.hi > 0) svg.appendChild(el('line', { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: 'var(--ink-3)', 'stroke-dasharray': '3 3' }));
+    var d = vals.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); }).join(' ');
+    var base = pct ? y(Math.max(sc.lo, Math.min(0, sc.hi))) : T + ih;
+    svg.appendChild(el('path', { d: d + ' L' + x(vals.length - 1) + ' ' + base + ' L' + L + ' ' + base + ' Z', fill: color, 'fill-opacity': '.08' }));
+    svg.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    svg.appendChild(el('circle', { cx: x(vals.length - 1), cy: y(vals[vals.length - 1]), r: 3.5, fill: color, stroke: 'var(--paper)', 'stroke-width': '2' }));
+    labels.forEach(function (lab, i) {
+      var lx = labels.length === 1 ? L : L + i / (labels.length - 1) * iw;
+      var anchor = i === 0 ? 'start' : (i === labels.length - 1 ? 'end' : 'middle');
+      var tt = el('text', { x: lx, y: H - 5, 'text-anchor': anchor }); tt.textContent = lab; svg.appendChild(tt);
+    });
+    host.appendChild(svg);
+  });
+  document.querySelectorAll('[data-spark]').forEach(function (host) {
+    var v = host.dataset.spark.split(',').map(Number), W = 64, H = 22;
+    var lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), span = hi - lo || 1;
+    var color = v[v.length - 1] > v[0] ? 'var(--up)' : v[v.length - 1] < v[0] ? 'var(--down)' : 'var(--ink-3)';
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, 'aria-hidden': 'true' });
+    var d = v.map(function (p, i) { return (i ? 'L' : 'M') + (2 + i / (v.length - 1) * (W - 4)).toFixed(1) + ' ' + (hi === lo ? H / 2 : 2 + (hi - p) / span * (H - 4)).toFixed(1); }).join(' ');
+    svg.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    host.appendChild(svg);
+  });
+})();
+</script>
