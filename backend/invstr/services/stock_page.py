@@ -13,19 +13,43 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from invstr import indicators
+from invstr.accounts import account_strategy_ids
+from invstr.api.schemas import open_position_views
 from invstr.calendar import TORONTO, session_open_ts
 from invstr.data.types import SymbolRef
 from invstr.day.data import MinuteBar, in_regular_hours, local_date
 from invstr.day.limits import day_bounds
-from invstr.models import Account, Bar, IntradayBar, Position, Symbol, Trade
-from invstr.money import cash, px
+from invstr.day.replay import replay_result
+from invstr.engine.signals import buy_checks, fundable_flags, visible_signals
+from invstr.models import (
+    Account,
+    Bar,
+    DayReplay,
+    DayScan,
+    HoldingPlan,
+    IntradayBar,
+    OutsideCache,
+    PlanStep,
+    Position,
+    Run,
+    Strategy,
+    Symbol,
+    Trade,
+    Watchlist,
+    WatchlistItem,
+)
+from invstr.money import cash, px, qty_str
+from invstr.paper.plans import plan_figures
+from invstr.services import research
+from invstr.services.quotes import quote
 
 RANGES: dict[str, int | None] = {"1W": 7, "1M": 31, "3M": 92, "1Y": 366, "5Y": 1827, "ALL": None}
 MINUTE_TTL = 60.0
@@ -251,3 +275,175 @@ def key_numbers(s: Session, symbol_id: int, today: date) -> dict:
     v = _last(indicators.volatility(adj, 20))
     out["volatility20"] = None if v is None else round(v, 2)
     return out
+
+
+# --- summary and history ---------------------------------------------------------------
+
+def _symbol_json(sym: Symbol) -> dict:
+    from invstr.data.yahoo import yahoo_symbol
+
+    ref = SymbolRef(sym.ticker, sym.currency, sym.exchange, sym.con_id)
+    return {"id": sym.id, "ticker": sym.ticker, "name": sym.name or "", "exchange": sym.exchange or "",
+            "currency": sym.currency, "yahoo": yahoo_symbol(ref)}
+
+
+def _cached(s: Session, symbol_id: int, part: str):
+    row = s.get(OutsideCache, (symbol_id, part))
+    return row.payload if row is not None and row.ok else None
+
+
+def _hint_earnings(s: Session, symbol_id: int, today: date) -> int | None:
+    data = _cached(s, symbol_id, "company")
+    iso = data.get("next_earnings") if isinstance(data, dict) else None
+    try:
+        days = (date.fromisoformat(iso) - today).days if iso else None
+    except ValueError:
+        return None
+    return days if days is not None and days >= 0 else None
+
+
+def _hint_news(s: Session, symbol_id: int, now: datetime) -> int | None:
+    items = _cached(s, symbol_id, "news")
+    if not isinstance(items, list):
+        return None
+    cutoff = now.astimezone(UTC) - timedelta(hours=24)
+    n = 0
+    for it in items:
+        try:
+            when = datetime.fromisoformat(str(it.get("published_at")))
+        except (ValueError, AttributeError):
+            continue
+        if when >= cutoff:
+            n += 1
+    return n
+
+
+def _plan_summary(s: Session, account_id: int, symbol_id: int, today: date) -> dict | None:
+    plan = s.scalar(select(HoldingPlan).where(HoldingPlan.account_id == account_id,
+                                              HoldingPlan.symbol_id == symbol_id))
+    if plan is None:
+        return None
+    figs = plan_figures(s, plan, today)
+    step = s.scalar(select(PlanStep).where(
+        PlanStep.plan_id == plan.id, PlanStep.status.in_(("WAITING", "READY", "ORDERED")))
+        .order_by(PlanStep.position, PlanStep.id).limit(1))
+    return {"id": plan.id, "max_value_cad": plan.max_value_cad, "room_cad": figs.room_cad,
+            "exit_price": plan.exit_price,
+            "next_step": None if step is None else {
+                "id": step.id, "status": step.status, "amount_kind": step.amount_kind,
+                "amount": step.amount, "trigger": step.trigger}}
+
+
+def stock_summary(s: Session, symbol_id: int, account_id: int, now: datetime,
+                  today: date, *, all_strategies: bool = False) -> dict:
+    """Everything the stock page's header and For you tab need for one account. Raises
+    LookupError for an unknown stock or account (REPLAY accounts count as unknown)."""
+    sym = s.get(Symbol, symbol_id)
+    acc = s.get(Account, account_id)
+    if sym is None or acc is None or acc.kind == "REPLAY":
+        raise LookupError("not found")
+
+    member = set(s.scalars(select(WatchlistItem.watchlist_id).where(
+        WatchlistItem.symbol_id == symbol_id)))
+    watchlists = [{"id": w.id, "name": w.name, "member": w.id in member}
+                  for w in s.scalars(select(Watchlist).order_by(Watchlist.name))]
+    scan_markets = list(s.scalars(
+        select(DayScan.market).where(DayScan.date == today, DayScan.symbol_id == symbol_id,
+                                     DayScan.rank <= acc.scan_top_n)
+        .order_by(DayScan.market).distinct()))
+
+    views = [v for v in open_position_views(s, today, account_id=account_id)
+             if v["symbol_id"] == symbol_id]
+    held_elsewhere = []
+    for other in s.scalars(select(Account).where(Account.id != account_id,
+                                                 Account.kind != "REPLAY").order_by(Account.id)):
+        total = sum((p.shares for p in s.scalars(select(Position).where(
+            Position.account_id == other.id, Position.symbol_id == symbol_id,
+            Position.status == "OPEN"))), Decimal(0))
+        if total > 0:
+            held_elsewhere.append({"account_id": other.id, "account_name": other.name,
+                                   "shares": qty_str(total)})
+
+    # signals of the latest OK run that this account can act on
+    run_date = s.scalar(select(func.max(Run.market_date)).where(Run.status == "OK"))
+    sigs = [x for x in visible_signals(s, account_id=account_id, today=today)
+            if x.run_date == run_date and x.symbol_id == symbol_id and x.replay_id is None] \
+        if run_date is not None else []
+    flags = fundable_flags(s, [x for x in visible_signals(s, account_id=account_id, today=today)
+                               if x.run_date == run_date and x.replay_id is None],
+                           today, account_id=account_id) if sigs else []
+    by_sig = {v.signal.id: v for v in flags}
+    sig_of: dict[int, dict] = {}
+    for x in sorted(sigs, key=lambda y: y.side != "BUY"):  # a BUY wins over a SELL
+        v = by_sig.get(x.id)
+        sig_of.setdefault(x.strategy_id, {
+            "side": x.side, "indicator_value": x.indicator_value,
+            "fundable": None if v is None else v.fundable,
+            "unfundable_reason": None if v is None else v.unfundable_reason})
+
+    assigned = account_strategy_ids(s, account_id)
+    active = list(s.scalars(select(Strategy).where(Strategy.active.is_(True),
+                                                   Strategy.kind == acc.kind)
+                            .order_by(Strategy.id)))
+    chosen = [st for st in active if st.id in assigned or all_strategies]
+    checks = {c["strategy_id"]: c for c in buy_checks(s, symbol_id, [st.id for st in chosen], today)}
+    strategies = [{"strategy_id": st.id, "strategy": st.name, "assigned": st.id in assigned,
+                   "signal": sig_of.get(st.id) if st.id in assigned else None,
+                   "check": checks[st.id]} for st in chosen if st.id in checks]
+
+    note = research.latest_for(s, [symbol_id]).get(symbol_id)
+    kinds = {x["side"] for x in sig_of.values()}
+    hints = {"signal": "BUY" if "BUY" in kinds else "SELL" if "SELL" in kinds else None,
+             "held": bool(views),
+             "stance": note.get("stance") if note else None,
+             "earnings_in_days": _hint_earnings(s, symbol_id, today),
+             "news_24h": _hint_news(s, symbol_id, now)}
+    return {"symbol": _symbol_json(sym), "quote": quote(s, symbol_id, now, extended=True),
+            "key_numbers": key_numbers(s, symbol_id, today), "watchlists": watchlists,
+            "scan_markets": scan_markets, "account": {"id": acc.id, "kind": acc.kind},
+            "positions": views, "held_elsewhere": held_elsewhere,
+            "plan": _plan_summary(s, account_id, symbol_id, today),
+            "strategies": strategies, "hints": hints}
+
+
+def history(s: Session, symbol_id: int) -> dict:
+    """The stock's ledger rows across every non-REPLAY account (newest first, at most 100:
+    buys, sells and imported holdings) and one summary per replay whose trades include it."""
+    rows: list[tuple[str, int, dict]] = []
+    q = (select(Trade, Account).join(Position, Trade.position_id == Position.id)
+         .join(Account, Account.id == Position.account_id)
+         .where(Position.symbol_id == symbol_id, Account.kind != "REPLAY"))
+    for t, acc in s.execute(q):
+        at = (t.filled_at.replace(tzinfo=UTC).isoformat() if t.filled_at
+              else t.fill_date.isoformat())
+        rows.append((t.fill_date.isoformat() + (t.filled_at.isoformat() if t.filled_at else ""),
+                     t.id, {"at": at, "account_id": acc.id, "account_name": acc.name,
+                            "kind": t.side, "shares": t.shares, "price": t.price,
+                            "amount": cash(t.shares * t.price), "currency": t.currency}))
+    sym = s.get(Symbol, symbol_id)
+    q = (select(Position, Account).join(Account, Account.id == Position.account_id)
+         .where(Position.symbol_id == symbol_id, Position.source == "IMPORT",
+                Account.kind != "REPLAY"))
+    for p, acc in s.execute(q):
+        rows.append((p.opened_on.isoformat(), 10**9 + p.id,
+                     {"at": p.opened_on.isoformat(), "account_id": acc.id,
+                      "account_name": acc.name, "kind": "IMPORT", "shares": p.shares,
+                      "price": p.avg_cost, "amount": cash(p.shares * p.avg_cost),
+                      "currency": sym.currency}))
+    rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+
+    replays = []
+    reps = s.scalars(select(DayReplay).where(DayReplay.account_id.in_(
+        select(Position.account_id).where(Position.symbol_id == symbol_id))
+        ).order_by(DayReplay.id.desc()))
+    for rep in reps:
+        n = s.scalar(select(func.count(Trade.id)).join(Position, Trade.position_id == Position.id)
+                     .where(Position.account_id == rep.account_id,
+                            Position.symbol_id == symbol_id, Trade.side == "BUY"))
+        if not n:
+            continue
+        st = s.get(Strategy, rep.strategy_id)
+        res = replay_result(s, rep.id, full=False)
+        replays.append({"replay_id": rep.id, "name": st.name if st else f"Replay {rep.id}",
+                        "months": rep.months, "trades": n, "return_pct": res.get("return_pct")})
+    return {"rows": [r[2] for r in rows[:100]], "replays": replays}

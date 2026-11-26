@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from invstr.api.deps import SessionDep, now_of
+from invstr.api.deps import SessionDep, now_of, today_of
+from invstr.api.schemas import jsonable
 from invstr.models import Symbol
 from invstr.services import outside, stock_page
 
@@ -31,3 +32,21 @@ def stock_bars(request: Request, s: SessionDep, symbol_id: int, range: str = "1Y
     if s.get(Symbol, symbol_id) is None:
         raise HTTPException(404, "unknown stock")
     return stock_page.bars_for(s, symbol_id, range, now_of(request))
+
+
+@router.get("/stocks/{symbol_id}")
+def stock_summary(request: Request, s: SessionDep, symbol_id: int, account_id: int,
+                  all_strategies: int = 0) -> dict:
+    try:
+        out = stock_page.stock_summary(s, symbol_id, account_id, now_of(request),
+                                       today_of(request), all_strategies=bool(all_strategies))
+    except LookupError:
+        raise HTTPException(404, "unknown stock or account") from None
+    return jsonable(out)
+
+
+@router.get("/stocks/{symbol_id}/history")
+def stock_history(s: SessionDep, symbol_id: int) -> dict:
+    if s.get(Symbol, symbol_id) is None:
+        raise HTTPException(404, "unknown stock")
+    return jsonable(stock_page.history(s, symbol_id))
