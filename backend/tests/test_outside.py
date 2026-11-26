@@ -65,7 +65,7 @@ def test_outside_ttl_expiry_refetches(sf, sym):
     assert len(calls) == 1
     later = T0 + timedelta(seconds=1800)
     code, body = get(sf, sym, "news", later)
-    assert (code, body) == (202, {"status": "loading"})
+    assert code == 200 and body["status"] == "ok" and body["data"] == [{"title": "a"}]
     outside.wait_idle()
     assert len(calls) == 2
     with sf() as s2:
@@ -84,7 +84,9 @@ def test_old_row_kept_until_replaced(sf, sym):
                             fetched_at=T0.replace(tzinfo=None), ok=True))
         s2.commit()
     outside.set_fetchers({"company": slow})
-    assert get(sf, sym, "company", T0 + timedelta(days=2))[0] == 202
+    code, body = get(sf, sym, "company", T0 + timedelta(days=2))
+    assert code == 200 and body["status"] == "ok" and body["data"] == {"v": 1}
+    assert body["fetched_at"].startswith("2026-11-26T15:00:00")
     with sf() as s2:
         assert s2.get(OutsideCache, (sym, "company")).payload == {"v": 1}
     gate.set()
@@ -183,3 +185,72 @@ def test_fetch_deadline_marks_unavailable(sf, sym, monkeypatch):
     outside.wait_idle()
     gate.set()
     assert get(sf, sym) == (200, {"status": "unavailable"})
+
+
+def test_failed_refresh_keeps_old_payload_and_waits_five_minutes(sf, sym):
+    calls = []
+    with sf() as s2:
+        s2.add(OutsideCache(symbol_id=sym, part="company", payload={"v": 1},
+                            fetched_at=T0.replace(tzinfo=None), ok=True))
+        s2.commit()
+    outside.set_fetchers({"company": fake(RuntimeError("boom"), calls)})
+    late = T0 + timedelta(days=2)
+    assert get(sf, sym, "company", late)[1]["data"] == {"v": 1}
+    outside.wait_idle()
+    assert len(calls) == 1
+    with sf() as s2:
+        row = s2.get(OutsideCache, (sym, "company"))
+        assert row.ok is True and row.payload == {"v": 1}
+    code, body = get(sf, sym, "company", late + timedelta(minutes=4))
+    outside.wait_idle()
+    assert code == 200 and body["data"] == {"v": 1} and len(calls) == 1
+    get(sf, sym, "company", late + timedelta(minutes=6))
+    outside.wait_idle()
+    assert len(calls) == 2
+
+
+def _company(s, sid, industry, volume, closes=(10.0, 11.0)):
+    from datetime import date
+
+    from invstr.models import Bar
+    s.add(OutsideCache(symbol_id=sid, part="company", payload={"industry": industry},
+                       fetched_at=T0.replace(tzinfo=None), ok=True))
+    for i, c in enumerate(closes):
+        s.add(Bar(symbol_id=sid, date=date(2026, 11, 20 + i), open=c, high=c, low=c, close=c,
+                  adj_close=c, volume=volume, source="t"))
+
+
+def test_related_falls_back_to_industry_peers_by_volume(sf, s, sym):
+    peers = {t: symbol(s, t).id for t in ("BBB", "CCC", "DDD", "EEE")}
+    s.commit()
+    _company(s, sym, "Software", 1)
+    _company(s, peers["BBB"], "Software", 100)
+    _company(s, peers["CCC"], "Software", 900, closes=(20.0, 22.0))
+    _company(s, peers["DDD"], "Banks", 5000)
+    s.commit()  # EEE has no company cache at all
+    outside.set_fetchers({"related": fake([])})
+    assert get(sf, sym, "related")[0] == 202
+    outside.wait_idle()
+    code, body = get(sf, sym, "related")
+    assert code == 200
+    assert [r["ticker"] for r in body["data"]] == ["CCC", "BBB"]
+    assert body["data"][0]["price"] == 22.0 and body["data"][0]["change_pct"] == 10.0
+    assert body["data"][0]["spark"] == [20.0, 22.0]
+
+
+def test_related_fallback_without_company_cache_is_empty(sf, s, sym):
+    other = symbol(s, "BBB").id
+    s.commit()
+    _company(s, other, "Software", 100)
+    s.commit()
+    outside.set_fetchers({"related": fake([])})
+    get(sf, sym, "related")
+    outside.wait_idle()
+    code, body = get(sf, sym, "related")
+    assert (code, body["status"], body["data"]) == (200, "ok", [])
+
+
+def test_related_refs_exchange_from_quote_type():
+    refs = y.related_refs({"finance": {"result": [{"recommendedSymbols": [
+        {"symbol": "MSFT", "exchange": "NMS"}, {"symbol": "KO"}]}]}})
+    assert [r["exchange"] for r in refs] == ["NASDAQ", ""]

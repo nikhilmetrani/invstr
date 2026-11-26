@@ -73,6 +73,13 @@ describe("StockPage", () => {
     expect(screen.getByText("on Tech watchlist · in today's US scan picks")).toBeInTheDocument();
   });
 
+  it("hides a whitespace-only name", async () => {
+    mockFetch(summary({ symbol: { id: 7, ticker: "NVDA", name: "   ", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA" } }));
+    const { container } = renderPage();
+    await screen.findByRole("heading", { name: "NVDA" });
+    expect(container.querySelector(".stock-name")).toBeNull();
+  });
+
   it("hides Sell when the stock is not held and shows it when it is", async () => {
     mockFetch();
     const { unmount } = renderPage();

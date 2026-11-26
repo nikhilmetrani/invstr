@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from invstr.data.types import SymbolRef
-from invstr.data.yahoo import yahoo_symbol
+from invstr.data.yahoo import _SEARCH_EXCHANGES, yahoo_symbol
 
 TIMEOUT = 10
 NEWS_DAYS = 7
@@ -212,7 +212,8 @@ def related_refs(payload: Any, exclude: str | None = None) -> list[dict]:
             out.append({"ticker": s[:-3].replace("-", "."), "currency": "CAD", "exchange": "TSE",
                         "yahoo": s})
         elif "." not in s and "=" not in s and "^" not in s:
-            out.append({"ticker": s.replace("-", " "), "currency": "USD", "exchange": "",
+            out.append({"ticker": s.replace("-", " "), "currency": "USD", "exchange": _SEARCH_EXCHANGES.get(
+                            str(r.get("exchange") or r.get("quoteType") or ""), ("", ""))[1],
                         "yahoo": s})
     return out[:RELATED_MAX]
 

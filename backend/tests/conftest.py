@@ -42,3 +42,18 @@ def _no_quote_network():
     quotes.set_fetcher(None)
     stock_page.set_minute_fetcher(None)
     quotes.set_extended_fetcher(None)
+
+
+@pytest.fixture(autouse=True)
+def _no_outside_network():
+    """Yahoo outside fetchers refuse in tests; a test that wants data calls set_fetchers."""
+    from invstr.services import outside
+
+    def refuse(sym):
+        raise RuntimeError("no network in tests")
+
+    outside.set_fetchers({p: refuse for p in outside.PARTS})
+    outside._failed.clear()
+    yield
+    outside.wait_idle()
+    outside.set_fetchers(None)
