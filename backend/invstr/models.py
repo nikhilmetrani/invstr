@@ -354,6 +354,17 @@ class ResearchNote(Base):
     reason: Mapped[str] = mapped_column(String, default="")
 
 
+class OutsideCache(Base):
+    """Yahoo data for the stock page, one row per stock and part (company, analysts, news,
+    related). Never read by the engine; `ok=False` marks a failed fetch (retried after the TTL)."""
+    __tablename__ = "outside_cache"
+    symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"), primary_key=True)
+    part: Mapped[str] = mapped_column(String, primary_key=True)
+    payload: Mapped[dict | list] = mapped_column(JSON, default=dict)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class ClaudeAction(Base):
     """One applied (confirmed) change made through the Claude connection."""
     __tablename__ = "claude_actions"

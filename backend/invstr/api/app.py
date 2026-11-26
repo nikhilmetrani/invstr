@@ -30,6 +30,7 @@ from invstr.api import (
     routes_runs,
     routes_scans,
     routes_settings,
+    routes_stocks,
     routes_strategies,
     routes_watchlists,
 )
@@ -145,7 +146,7 @@ def create_app(
                    routes_watchlists, routes_settings, routes_runs, routes_strategies,
                    routes_plans, routes_day, routes_replays, routes_notifications,
                    routes_scans, routes_research, routes_quotes,
-                   routes_overview):
+                   routes_overview, routes_stocks):
         app.include_router(module.router)
 
     if config.mcp != "off":
