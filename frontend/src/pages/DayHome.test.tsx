@@ -68,7 +68,12 @@ function setup(payload: DayLive = live()) {
   return calls;
 }
 
-beforeEach(() => { localStorage.clear(); });
+// Pin the clock to a closed-market instant (Sun) so the price line never depends on the real time.
+beforeEach(() => {
+  localStorage.clear();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-22T15:00:00Z"));
+});
 afterEach(() => { vi.useRealTimers(); });
 
 describe("DayHome", () => {
