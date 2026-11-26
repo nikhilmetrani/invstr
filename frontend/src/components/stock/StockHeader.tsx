@@ -44,8 +44,8 @@ function WatchlistsMenu({ s }: { s: StockSummary }) {
 }
 
 /** Ticker, tags, name and the page's actions. Buy and Sell open the tickets (owned by the page). */
-export default function StockHeader({ s, accountId, onBuy, onSell }: {
-  s: StockSummary; accountId: number; onBuy: () => void; onSell: () => void;
+export default function StockHeader({ s, accountId, onBuy, onSell, hideTrade = false }: {
+  s: StockSummary; accountId: number; onBuy: () => void; onSell: () => void; hideTrade?: boolean;
 }) {
   const navigate = useNavigate();
   const [copyNote, setCopyNote] = useState<string | null>(null);
@@ -74,8 +74,8 @@ export default function StockHeader({ s, accountId, onBuy, onSell }: {
       <div className="stock-name">{sym.name}</div>
       {sub && <div className="stock-sub muted small">{sub}</div>}
       <div className="stock-actions">
-        <Button kind="primary" icon="buy" onClick={onBuy}>Buy</Button>
-        {canSell && <Button onClick={onSell}>Sell</Button>}
+        {!hideTrade && <Button kind="primary" icon="buy" onClick={onBuy}>Buy</Button>}
+        {!hideTrade && canSell && <Button onClick={onSell}>Sell</Button>}
         <WatchlistsMenu s={s} />
         <OverflowMenu label="More actions" items={[
           { label: "Copy research request", onSelect: () => void copy() },

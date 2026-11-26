@@ -85,6 +85,28 @@ describe("StockPage", () => {
     expect(await screen.findByRole("button", { name: "Sell" })).toBeInTheDocument();
   });
 
+  it("on a phone: a bottom bar holds Buy and, when held, Sell; tabs sit in the scrolling section", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 699"), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    mockFetch(summary({ positions: [heldPos(3)] }));
+    renderPage();
+    await screen.findByRole("heading", { name: "NVDA" });
+    const bar = screen.getByRole("group", { name: "Trade" });
+    expect(bar).toHaveClass("stock-bar");
+    expect(within(bar).getByRole("button", { name: "Buy" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Sell" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Buy" })).toHaveLength(1);
+    expect(screen.getByRole("tablist", { name: "Stock sections" }).closest(".stock-tabs")).not.toBeNull();
+  });
+
+  it("on a phone without a holding: Buy only", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 699"), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    mockFetch();
+    renderPage();
+    await screen.findByRole("heading", { name: "NVDA" });
+    const bar = screen.getByRole("group", { name: "Trade" });
+    expect(within(bar).queryByRole("button", { name: "Sell" })).not.toBeInTheDocument();
+  });
+
   it("toggles watchlist membership from the menu", async () => {
     const fn = mockFetch();
     renderPage();

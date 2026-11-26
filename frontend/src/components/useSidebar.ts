@@ -48,3 +48,18 @@ export function useDesktop(): boolean {
   }, []);
   return on;
 }
+
+/** True under 700px (phone layout); false without matchMedia (tests). */
+export function useNarrow(): boolean {
+  const Q = "(max-width: 699.98px)";
+  const get = () => typeof window.matchMedia === "function" && window.matchMedia(Q).matches;
+  const [on, setOn] = useState(get);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(Q);
+    const h = () => setOn(mq.matches);
+    mq.addEventListener?.("change", h);
+    return () => mq.removeEventListener?.("change", h);
+  }, []);
+  return on;
+}

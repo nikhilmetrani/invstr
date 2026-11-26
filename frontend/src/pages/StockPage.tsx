@@ -8,6 +8,7 @@ import Drawer from "../components/Drawer";
 import OrderTicket from "../components/OrderTicket";
 import PlanEditor from "../components/PlanEditor";
 import Shell from "../components/Shell";
+import { useNarrow } from "../components/useSidebar";
 import KeyNumbers from "../components/stock/KeyNumbers";
 import ForYouTab from "../components/stock/ForYouTab";
 import MarketTab from "../components/stock/MarketTab";
@@ -18,7 +19,7 @@ import StockTabs, { readStockTab, writeStockTab, type StockTab } from "../compon
 import StockChart from "../components/stock/StockChart";
 import PriceBlock from "../components/stock/PriceBlock";
 import StockHeader from "../components/stock/StockHeader";
-import { Notice, Skeleton } from "../components/ui";
+import { Button, Notice, Skeleton } from "../components/ui";
 
 const LIVE_STATES = ["REGULAR", "PRE", "POST"];
 const REFETCH_MS = 15_000;
@@ -64,9 +65,12 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
   const lastClose = quote.price;
   const analysts = useOutside<Analysts>(sym.id, "analysts");
   const day = s.account.kind === "DAY";
+  const narrow = useNarrow();
+  const canSell = s.positions.length > 0 && !day;
+  const openSell = () => { setSellId(null); setTicket("SELL"); };
   return (
-    <div className="stock-page">
-      <StockHeader s={s} accountId={accountId} onBuy={() => setTicket("BUY")} onSell={() => { setSellId(null); setTicket("SELL"); }} />
+    <div className={`stock-page${narrow ? " has-bar" : ""}`}>
+      <StockHeader s={s} accountId={accountId} hideTrade={narrow} onBuy={() => setTicket("BUY")} onSell={openSell} />
       <section className="stock-price" aria-label="Price"><PriceBlock quote={quote} currency={sym.currency} /></section>
       <section className="stock-chart" aria-label="Chart"><StockChart symbolId={sym.id} currency={sym.currency} closeDate={quote.close_at} /></section>
       <section className="stock-keys" aria-label="Key numbers"><KeyNumbers k={s.key_numbers} currency={sym.currency} /></section>
@@ -83,6 +87,12 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
           {tab === "company" && <CompanyTab symbolId={sym.id} currency={sym.currency} />}
         </div>
       </section>
+      {narrow && (
+        <div className="stock-bar" role="group" aria-label="Trade">
+          <Button kind="primary" icon="buy" onClick={() => setTicket("BUY")}>Buy</Button>
+          {canSell && <Button onClick={openSell}>Sell</Button>}
+        </div>
+      )}
       {planOpen && !day && (
         <PlanEditor accountId={accountId} symbolId={sym.id} ticker={sym.ticker} positions={s.positions}
           onClose={() => setPlanOpen(false)} onExit={() => { setPlanOpen(false); setSellId(null); setTicket("SELL"); }} />

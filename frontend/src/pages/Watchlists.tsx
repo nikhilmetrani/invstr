@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ChangeEvent } from "react";
+import { useId, useState, type ChangeEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,6 +6,7 @@ import {
   removeWatchlistItem, type SymbolRef, type Watchlist, type WatchlistStock,
 } from "../api";
 import TickerLink from "../components/TickerLink";
+import { useNarrow } from "../components/useSidebar";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
@@ -138,20 +139,6 @@ function NewWatchlist({ onDone }: { onDone: (id: number) => void }) {
       <label className="fld">Name <input aria-label="New watchlist name" value={name} onChange={(e) => setName(e.target.value)} /></label>
     </form>
   );
-}
-
-function useNarrow(): boolean {
-  const Q = "(max-width: 699.98px)";
-  const get = () => typeof window.matchMedia === "function" && window.matchMedia(Q).matches;
-  const [on, setOn] = useState(get);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia(Q);
-    const h = () => setOn(mq.matches);
-    mq.addEventListener?.("change", h);
-    return () => mq.removeEventListener?.("change", h);
-  }, []);
-  return on;
 }
 
 export default function Watchlists() {
