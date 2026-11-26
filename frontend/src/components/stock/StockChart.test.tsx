@@ -115,3 +115,14 @@ describe("StockChart fallback", () => {
     await screen.findByRole("img", { name: /1Y price/ });
   });
 });
+
+describe("StockChart style toggle in fallback", () => {
+  it("keeps the saved 1D when toggling Candles", async () => {
+    localStorage.setItem("invstr.stockChart", JSON.stringify({ style: "line", range: "1D" }));
+    responses["1D"] = { range: "1D", bars: [], marks: [], available: ["1W", "1M"] };
+    renderChart();
+    await screen.findByRole("img", { name: /1W price/ });
+    await userEvent.click(screen.getByRole("button", { name: "Candles" }));
+    expect(JSON.parse(localStorage.getItem("invstr.stockChart")!)).toEqual({ style: "candles", range: "1D" });
+  });
+});

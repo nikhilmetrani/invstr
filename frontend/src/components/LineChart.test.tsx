@@ -239,3 +239,19 @@ describe("niceTicks", () => {
     });
   });
 });
+
+describe("LineChart long axes", () => {
+  const series = (days: number): ChartLine => ({ id: "s", label: "S", color: "var(--up)",
+    points: Array.from({ length: 30 }, (_, i) => ({ x: d("2021-01-01") + (i * days * 86_400_000) / 29, y: i })) });
+  const texts = (c: HTMLElement) => [...c.querySelectorAll("svg text")].map((t) => t.textContent!);
+  it("adds the year to month labels over more than 400 days", () => {
+    const { container } = render(<LineChart lines={[series(1500)]} xKind="date" yFormat={fmt} label="c" />);
+    expect(texts(container).some((t) => /^[A-Z][a-z]{2} ’\d\d$/.test(t))).toBe(true);
+  });
+  it("keeps bare month names for a year or less", () => {
+    const { container } = render(<LineChart lines={[series(360)]} xKind="date" yFormat={fmt} label="c" />);
+    const t = texts(container);
+    expect(t.some((x) => /^[A-Z][a-z]{2}$/.test(x))).toBe(true);
+    expect(t.some((x) => x.includes("’"))).toBe(false);
+  });
+});

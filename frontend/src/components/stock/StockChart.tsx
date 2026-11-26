@@ -62,7 +62,7 @@ export default function StockChart({ symbolId, currency, closeDate }: { symbolId
 
   const options = ORDER.map((r) => ({ value: r, label: LABELS[r], disabled: !available.includes(r) }));
   const choose = (r: StockRange) => { setWanted(r); save(style, r); };
-  const chooseStyle = (s: Style) => { setStyle(s); save(s, range); };
+  const chooseStyle = (s: Style) => { setStyle(s); save(s, wanted); };
 
   let body;
   if (q.isError) body = <p className="muted">Could not load the price history.</p>;
