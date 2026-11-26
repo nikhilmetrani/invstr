@@ -437,6 +437,10 @@ def test_preview_pct_fee_and_commission(client):
     # need 505 USD -> 707.00 CAD, fee 2% = 14.14
     assert p["convert_cad"] == "707.00" and p["fx_fee_cad"] == "14.14"
     assert p["total_cad"] == "721.14"
+    assert p["commission"] == "5.00"
+    sell = client.post(f"{A}/orders/preview", json={
+        "side": "SELL", "symbol_id": sym_id, "shares": 10}).json()
+    assert sell["commission"] == "5.00"
 
 
 def test_preview_stop_modes_and_holdings(client):

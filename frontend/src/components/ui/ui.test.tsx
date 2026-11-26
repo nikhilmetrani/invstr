@@ -6,6 +6,14 @@ import { describe, expect, it, vi } from "vitest";
 import { Button, IconButton, OverflowMenu, Range, Row, Seg, Stat, Tabs, Tag, Notice, Empty, Skeleton } from ".";
 
 describe("Seg", () => {
+  it("a disabled option cannot be chosen", async () => {
+    const onChange = vi.fn();
+    render(<Seg label="Side" value="a" onChange={onChange} options={[{ value: "a", label: "A" }, { value: "b", label: "B", disabled: true }]} />);
+    const b = screen.getByRole("button", { name: "B" });
+    expect(b).toBeDisabled();
+    await userEvent.click(b);
+    expect(onChange).not.toHaveBeenCalled();
+  });
   it("marks only the chosen option pressed and reports a click", async () => {
     const onChange = vi.fn();
     render(<Seg label="Kind" value="a" onChange={onChange} options={[{ value: "a", label: "A" }, { value: "b", label: "B", count: 3 }]} />);

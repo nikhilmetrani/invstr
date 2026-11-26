@@ -370,6 +370,22 @@ describe("OrderTicket", () => {
     await screen.findByText("Total in CAD");
   });
 
+  it("a new quote price keeps the summary and the button while the same request is re-previewed", async () => {
+    let at = "2026-11-25T19:59:00Z";
+    const { qc, calls } = setup({}, {}, amd, () => quote({ price_at: at, market_open: true }));
+    const previews = () => calls.filter((c) => c.url.endsWith("/orders/preview")).length;
+    await summaryReady();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
+    const before = previews();
+    at = "2026-11-25T20:00:00Z";
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["quote"] }); });
+    expect(screen.getByText("Total in CAD")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled();
+    await waitFor(() => expect(previews()).toBe(before + 1));
+    expect(screen.getByText("Total in CAD")).toBeInTheDocument();
+  });
+
   it("guard: typing 102 shares shows the Est. cost of 102 shares once the debounce passes", async () => {
     const { calls } = setup();
     await screen.findByText("Total in CAD");

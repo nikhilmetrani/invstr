@@ -116,12 +116,14 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const debounced = useDebounced(key, 300);
   const preview = useQuery({
     queryKey: ["order-preview", accountId, debounced, qd?.price_at ?? null],
-    queryFn: () => previewOrder(accountId, JSON.parse(debounced) as OrderRequest),
+    // The typed request travels with the data, so a refetch for a new quote price (same request) keeps the summary.
+    queryFn: async () => ({ req: debounced, p: await previewOrder(accountId, JSON.parse(debounced) as OrderRequest) }),
     enabled: limitOk,
     placeholderData: keepPreviousData,
     retry: false,
   });
-  const p = preview.data;
+  const p = preview.data?.p;
+  const matches = preview.data?.req === key;
   // The preview knows the signal's strategy stop; the account setting is the fallback.
   const stopPct = p?.default_stop_pct ?? settings.data?.stop_pct;
   const defaultPct = stopPct != null ? `${Number(stopPct)}%` : "Default";
@@ -149,9 +151,9 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
     warnings.push(`this removes the stop on your existing ${symbol.ticker} holding`);
 
   // No blind orders: Review needs a current, successful preview.
-  const stale = debounced !== key || preview.isFetching || preview.isError || !p;
+  const stale = !matches || preview.isError || !p;
   const blocked = !sharesOk || !limitOk || !stopOk || (side === "SELL" && !selected) || overHeld;
-  const showSummary = !!p && !stale && !preview.isPlaceholderData;
+  const showSummary = !!p && !stale;
   const waitingSummary = limitOk && !preview.isError && !showSummary;
   const verb = side === "BUY" ? "buy" : "sell";
 
