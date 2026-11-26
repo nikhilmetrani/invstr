@@ -29,6 +29,12 @@ const PATHS = {
   logout: <><path d="M10 4H5v16h5" /><path d="M15 8l4 4-4 4" /><path d="M19 12H9" /></>,
   filter: <path d="M4 5h16l-6 7v7l-4-2v-5z" />,
   list: <><path d="M9 6h11" /><path d="M9 12h11" /><path d="M9 18h11" /><path d="M4 6h.5" /><path d="M4 12h.5" /><path d="M4 18h.5" /></>,
+  scan: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /><path d="M12 12l6-6" /></>,
+  spark: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6" />,
+  cashIn: <><path d="M12 5v14" /><path d="M5 12l7 7 7-7" /></>,
+  cashOut: <><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></>,
+  swap: <><path d="M4 8h14l-3-3" /><path d="M20 16H6l3 3" /></>,
+  box: <><path d="M3 7l9-4 9 4v10l-9 4-9-4z" /><path d="M3 7l9 4 9-4" /><path d="M12 11v10" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

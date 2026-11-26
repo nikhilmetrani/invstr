@@ -196,6 +196,14 @@ export interface LedgerRow {
   side?: "BUY" | "SELL"; shares?: string; price?: string; reason?: string; ticker?: string;
   created_by?: string | null; created_reason?: string | null;
   commission?: string; realized_pnl?: string | null;
+  // trade rows: the stock, the owning strategy (null for manual or imported) and a sell's P&L in %
+  symbol_id?: number; strategy_id?: number | null; strategy_name?: string | null;
+  value?: string; pnl_pct?: string | null;
+}
+/** Activity totals over `since`..today (all time when `since` is null). */
+export interface ActivitySummary {
+  since: string | null; net_deposits_cad: string | null;
+  realized_pnl: Record<Currency, string>; fees: Record<Currency, string>; buys: number; sells: number;
 }
 export interface Balances { CAD: string; USD: string }
 export interface ConvertBody { from_ccy: Currency; to_ccy: Currency; amount: string; amount_is: "from" | "to" }
@@ -239,6 +247,9 @@ export const getHistory = (a: number, range: HistoryRange = "ALL") =>
   request<HistoryPoint[]>(`${acct(a)}/history?range=${range}`);
 export const getLedger = (a: number, limit = 200) =>
   request<LedgerRow[]>(`${acct(a)}/ledger?limit=${limit}`);
+export const getActivitySummary = (a: number, since: string | null) =>
+  request<ActivitySummary>(`${acct(a)}/activity/summary${since ? `?since=${since}` : ""}`);
+export const ledgerCsvUrl = (a: number) => `${acct(a)}/ledger.csv`;
 export const deposit = (a: number, amount_cad: string) =>
   request<Balances>(`${acct(a)}/deposit`, json("POST", { amount_cad }));
 export const convert = (a: number, body: ConvertBody) =>
@@ -403,6 +414,8 @@ export interface CompareRow {
 const strat = (id: number) => `/api/strategies/${id}`;
 export const getStrategiesFull = (archived = false) =>
   request<StrategyRow[]>(`/api/strategies?archived=${archived}`);
+/** Active strategies of both kinds. */
+export const getAllStrategies = () => request<StrategyRow[]>("/api/strategies?kind=all");
 export const getDayStrategies = (archived = false) =>
   request<DayStrategyRow[]>(`/api/strategies?archived=${archived}&kind=DAY`);
 export const createDayStrategy = (body: { name: string; definition: DayStrategyDef }) =>

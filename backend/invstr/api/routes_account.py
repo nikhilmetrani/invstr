@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
 from sqlalchemy import select
 
 from invstr.api.deps import AccountDep, SessionDep, today_of
 from invstr.api.schemas import ConvertBody, DepositBody, jsonable, trade_view
 from invstr.fees import fx_fee_of
 from invstr.models import AccountFlow, AccountSnapshot, CashEntry, Position, Symbol, Trade
+from invstr.money import cash
 from invstr.paper.cash import InsufficientCash, balances, convert, deposit
 from invstr.paper.valuation import fx_on_or_before
+from invstr.services import activity
 
 router = APIRouter(prefix="/api/accounts/{account_id}")
 
@@ -35,7 +38,11 @@ def ledger(account_id: AccountDep, s: SessionDep, limit: int = Query(200, ge=1, 
         .join(Symbol, Symbol.id == Position.symbol_id)
         .where(Position.account_id == account_id)
         .order_by(Trade.fill_date.desc(), Trade.id.desc()).limit(limit)).all()
-    out += [{"type": "trade", "date": t.fill_date, **trade_view(t, sym, pos)}
+    names = activity.strategy_names(s, {p.strategy_id for _, _, p in trade_rows if p.strategy_id})
+    out += [{"type": "trade", "date": t.fill_date, **trade_view(t, sym, pos),
+             "symbol_id": sym.id, "strategy_id": pos.strategy_id,
+             "strategy_name": names.get(pos.strategy_id) if pos.strategy_id else None,
+             "value": cash(t.shares * t.price), "pnl_pct": activity.pnl_pct(t)}
             for t, sym, pos in trade_rows]
     flow_rows = s.scalars(
         select(AccountFlow).where(AccountFlow.account_id == account_id)
@@ -44,6 +51,19 @@ def ledger(account_id: AccountDep, s: SessionDep, limit: int = Query(200, ge=1, 
              "amount_cad": f.amount_cad, "note": f.note} for f in flow_rows]
     out.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
     return jsonable(out[:limit])
+
+
+@router.get("/ledger.csv")
+def ledger_csv(account_id: AccountDep, s: SessionDep):
+    return Response(activity.ledger_csv(s, account_id), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="activity-{account_id}.csv"'})
+
+
+@router.get("/activity/summary")
+def activity_summary(account_id: AccountDep, request: Request, s: SessionDep,
+                     since: date | None = None):
+    """Totals for the Activity page over `since`..today (all time without `since`)."""
+    return jsonable(activity.summary(s, account_id, today_of(request), since))
 
 
 @router.get("/history")
