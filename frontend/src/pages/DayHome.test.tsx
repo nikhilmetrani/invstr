@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Home from "./Home";
 import { marketOpen } from "../market";
 import type { DayLive } from "../api";
+import css from "../ledger.css?raw";
 
 vi.mock("../components/ValueChart", () => ({ default: () => <div data-testid="chart" /> }));
 
@@ -115,6 +116,13 @@ describe("DayHome", () => {
     expect(screen.getByRole("button", { name: "1W" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("shows cash per currency, CAD first", async () => {
+    setup();
+    await screen.findByText("Cash");
+    expect(statOf("Cash")).toHaveTextContent("$38,120.00");
+    expect(statOf("Cash")).toHaveTextContent("US$1,000.00");
+  });
+
   it("shows the log beside the page with no toggle", async () => {
     setup();
     const log = await screen.findByRole("complementary", { name: "What happened" });
@@ -173,6 +181,14 @@ describe("DayHome", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(lives()).toBeGreaterThan(1);
+  });
+});
+
+describe("day log styles", () => {
+  it("colours amounts and warnings inside the feed", () => {
+    expect(css).toMatch(/\.feed \.up \{ color: var\(--up\)/);
+    expect(css).toMatch(/\.feed \.dn \{ color: var\(--down\)/);
+    expect(css).toMatch(/\.feed \.wn[^{]*\{ color: var\(--warn\)/);
   });
 });
 

@@ -1,5 +1,5 @@
 import type { DayLive } from "../../api";
-import { money, price } from "../../format";
+import { price } from "../../format";
 import { StatStrip, Stat } from "../ui";
 
 const pctOf = (used: number | null, limit: number | null) => (used != null && limit ? (used / limit) * 100 : 0);
@@ -12,7 +12,8 @@ export default function DayStrip({ d }: { d: DayLive }) {
   const { daily_loss: loss, trades, open } = d.limits;
   const lossUsed = loss.used == null ? null : Number(loss.used);
   const lossLimit = loss.limit == null ? null : Number(loss.limit);
-  const cash = ["CAD", "USD"].filter((c) => d.cash[c] != null);
+  const cash = (["CAD", "USD"] as const).filter((c) => d.cash[c] != null)
+    .map((c) => (c === "USD" ? `US${price(d.cash[c])}` : price(d.cash[c])));
   return (
     <StatStrip>
       <Stat label="Daily loss limit"
@@ -22,8 +23,7 @@ export default function DayStrip({ d }: { d: DayLive }) {
         meter={{ pct: pctOf(trades.used, trades.limit) }} />
       <Stat label="Open" value={<>{open.used} <Of>{String(open.limit)}</Of></>}
         meter={{ pct: pctOf(open.used, open.limit) }} />
-      <Stat label="Cash" value={cash.length ? price(d.cash[cash[0]]) : "n/a"}
-        sub={cash.length > 1 ? money(d.cash[cash[1]], cash[1] as "CAD" | "USD") : undefined} />
+      <Stat label="Cash" value={cash[0] ?? "n/a"} sub={cash[1]} />
       <Stat label="Sell at close" value={d.sell_at_close ? "On" : "Off"} />
     </StatStrip>
   );

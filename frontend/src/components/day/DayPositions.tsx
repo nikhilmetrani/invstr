@@ -34,7 +34,7 @@ export default function DayPositions({ rows, accountId, onBuy }: { rows: DayPosi
       <SectionHead title="Open positions" count={rows.length} />
       {sell.isError && <p className="error small" role="alert">{sell.error.message}</p>}
       {rows.length === 0 ? (
-        <div style={{ marginTop: "var(--s3)" }}>
+        <div className="day-empty">
           <Empty title="No open positions" action={<Button size="sm" icon="buy" onClick={onBuy}>Buy</Button>}>
             Auto trading buys from today's picks after 9:50. You can also buy by hand.
           </Empty>

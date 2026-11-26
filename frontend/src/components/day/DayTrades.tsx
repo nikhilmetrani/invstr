@@ -1,7 +1,6 @@
 import type { DayTrade } from "../../api";
 import { price } from "../../format";
-import { Tag } from "../ui";
-import { SectionHead } from "../ui";
+import { SectionHead, Tag } from "../ui";
 import { signed, tone } from "./dayFormat";
 
 const REASONS = new Set(["target", "stop", "rule", "close", "manual", "limit"]);
@@ -11,7 +10,7 @@ export default function DayTrades({ rows }: { rows: DayTrade[] }) {
   return (
     <section className="sec">
       <SectionHead title="Today's trades" count={rows.length} />
-      {rows.length === 0 ? <div className="row-meta" style={{ padding: "12px 2px" }}>Closed trades show up here with their profit or loss.</div> : (
+      {rows.length === 0 ? <div className="row-meta day-note">Closed trades show up here with their profit or loss.</div> : (
         <div className="scroll"><table>
           <thead><tr><th>Time</th><th>Stock</th><th>Buy</th><th>Sell</th><th>Why it closed</th><th>P&amp;L</th></tr></thead>
           <tbody>{rows.map((t) => (
