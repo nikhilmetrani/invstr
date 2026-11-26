@@ -223,7 +223,7 @@ def test_day_account_holder_links_to_the_day_page():
     holders = {"SHOP": [(1, "TFSA", 7, "INVESTING"), (2, "Scalp", 7, "DAY")]}
     h = next(i for i in build(runs, holders=holders) if i["key"].startswith("history"))
     assert [(a["label"], a["to"]) for a in h["actions"]] == [
-        ("Open SHOP in TFSA", "/a/1#holding-7"), ("Open SHOP in Scalp", "/day/2")]
+        ("Open SHOP in TFSA", "/a/1#holding-7"), ("Open SHOP in Scalp", "/a/2")]
 
 
 def test_items_carry_when_they_happened():

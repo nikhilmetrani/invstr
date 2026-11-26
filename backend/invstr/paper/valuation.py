@@ -235,3 +235,14 @@ def all_accounts_summary(s: Session, d: date) -> list[dict]:
                  "total_cad": cash(sum((r["total_cad"] for r in rows), Decimal(0))),
                  "change_pct": total_change})
     return rows
+
+
+def today_change_cad(s: Session, today: date, total: Decimal, *, account_id: int) -> Decimal:
+    """Today's total less the previous snapshot's, net of deposits and withdrawals since."""
+    prev = s.scalar(select(AccountSnapshot).where(
+        AccountSnapshot.account_id == account_id, AccountSnapshot.date < today
+    ).order_by(AccountSnapshot.date.desc()).limit(1))
+    if prev is None:
+        return Decimal("0.00")
+    flows = net_deposits_cad(s, today, account_id=account_id) - prev.net_deposits_cad
+    return cash(total - prev.total_cad - flows)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 
 from fastapi import APIRouter, Request
 from sqlalchemy import select
@@ -20,7 +19,6 @@ from invstr.data.store import last_close_on_or_before
 from invstr.engine.signals import fundable_flags, visible_signals
 from invstr.models import (
     Account,
-    AccountSnapshot,
     HoldingPlan,
     Position,
     Signal,
@@ -30,7 +28,7 @@ from invstr.models import (
 from invstr.money import cash, px
 from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
 from invstr.paper.plans import attention
-from invstr.paper.valuation import account_value, since_start_pct
+from invstr.paper.valuation import account_value, since_start_pct, today_change_cad
 from invstr.services.status import latest_runs, status_view
 from invstr.strategy.rules import StrategyDef
 
@@ -101,17 +99,6 @@ def status(request: Request, s: SessionDep):
     return status_view(request.app.state, s)
 
 
-def _today_change(s: Session, today: date, total: Decimal, *, account_id: int) -> Decimal:
-    """Today's total less the previous snapshot's, net of deposits and withdrawals since."""
-    prev = s.scalar(select(AccountSnapshot).where(
-        AccountSnapshot.account_id == account_id, AccountSnapshot.date < today
-    ).order_by(AccountSnapshot.date.desc()).limit(1))
-    if prev is None:
-        return Decimal("0.00")
-    flows = net_deposits_cad(s, today, account_id=account_id) - prev.net_deposits_cad
-    return cash(total - prev.total_cad - flows)
-
-
 @router.get("/accounts/{account_id}/dashboard")
 def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
     today = today_of(request)
@@ -142,7 +129,7 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
             "fx_fees_cad": fx_charges_total(s, account_id=account_id),
             "change_pct": cash(change or 0),
             "since_start_cad": cash(val.total_cad - net),
-            "today_change_cad": _today_change(s, today, val.total_cad, account_id=account_id),
+            "today_change_cad": today_change_cad(s, today, val.total_cad, account_id=account_id),
             "usd_cad": val.usd_cad if val.usd_cad > 0 else None, "stale_fx": val.stale_fx,
             "auto_trade": bool(s.scalar(select(Account.auto_trade).where(Account.id == account_id))),
         },

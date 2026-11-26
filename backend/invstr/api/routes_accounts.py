@@ -39,6 +39,7 @@ from invstr.paper.imports import (
     parse_template_csv,
     preview,
 )
+from invstr.paper.valuation import today_change_cad
 from invstr.paper.wealthsimple import parse_activities, ref_of
 from invstr.services.accounts import settings_view, summary_rows
 from invstr.services.day import require_day
@@ -48,10 +49,13 @@ router = APIRouter(prefix="/api/accounts")
 
 @router.get("")
 def list_accounts(request: Request, s: SessionDep):
-    rows = summary_rows(s, today_of(request))[:-1]  # the last row is the total
+    today = today_of(request)
+    rows = summary_rows(s, today)[:-1]  # the last row is the total
     return jsonable([{"id": r["account_id"], "name": r["name"], "platform": r["platform"],
                       "kind": r["kind"],
-                      "total_cad": r["total_cad"], "change_pct": r["change_pct"]}
+                      "total_cad": r["total_cad"], "change_pct": r["change_pct"],
+                      "today_change_cad": today_change_cad(s, today, r["total_cad"],
+                                                           account_id=r["account_id"])}
                      for r in rows])
 
 

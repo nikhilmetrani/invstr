@@ -209,7 +209,7 @@ def build_notifications(runs: dict[date, Run], latest: date | None, since: date 
         for ticker in changed:
             links = [{"kind": "link", "label": f"Open {ticker} in {name}",
                       "to": (f"/a/{account_id}#holding-{symbol_id}" if kind == "INVESTING"
-                             else f"/day/{account_id}")}
+                             else f"/a/{account_id}")}
                      for account_id, name, symbol_id, kind
                      in sorted(holders.get(ticker, []))[:MAX_HOLDER_LINKS]]
             found.append((d, _item(

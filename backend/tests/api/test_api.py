@@ -98,6 +98,11 @@ def priced(client, signal_id: int, close=50.0) -> int:
         return sym.id
 
 
+def test_accounts_list_has_today_change(client):
+    rows = client.get("/api/accounts").json()
+    assert rows[0]["today_change_cad"] == "0.00"  # no earlier snapshot
+
+
 def test_health(client):
     assert client.get("/api/health").json() == {"ok": True}
 
@@ -137,7 +142,8 @@ def test_create_account_and_list(client):
     rows = client.get("/api/accounts").json()
     assert [(x["id"], x["name"], x["total_cad"]) for x in rows] == [
         (1, "Paper account", "100000.00"), (created["id"], "Wealthsimple", "25000.00")]
-    assert set(rows[0]) == {"id", "name", "platform", "kind", "total_cad", "change_pct"}
+    assert set(rows[0]) == {"id", "name", "platform", "kind", "total_cad", "change_pct",
+                            "today_change_cad"}
     # no starting cash given: an empty account
     bare = client.post("/api/accounts", json={"name": "Empty"}).json()
     assert bare["total_cad"] == "0.00"
