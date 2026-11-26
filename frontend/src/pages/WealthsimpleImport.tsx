@@ -1,4 +1,5 @@
 import { useState, type ChangeEvent } from "react";
+import { Button, Notice, Tag } from "../components/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -90,16 +91,16 @@ function AccountCard({ a, set }: { a: Acct; set: (patch: Partial<Acct>) => void 
                         <td>{qty(r.p.shares)}{floored && <span className="muted small"> of {Number(r.p.row.shares)}</span>}</td>
                         <td>{r.p.row.avg_cost}</td>
                         <td>
-                          <span className="tag">{BADGE[status]}</span>
+                          <Tag>{BADGE[status]}</Tag>
                           {r.p.status === "INVALID" && <span className="muted small"> {r.p.note}</span>}
                           {unmatched && !r.excluded && (
                             <SymbolSearch label={`Resolve ${r.p.row.ticker}`} onPick={(ref) => resolve.mutate({ key: r.key, ref })} />
                           )}
                         </td>
                         <td>{r.p.status !== "INVALID" && (
-                          <button type="button" className="link" onClick={() => setRow(r.key, { excluded: !r.excluded })}>
+                          <Button kind="quiet" size="sm" onClick={() => setRow(r.key, { excluded: !r.excluded })}>
                             <Icon name={r.excluded ? "plus" : "x"} />{r.excluded ? "Include" : "Exclude"}<span className="sr-only"> {r.p.row.ticker}</span>
-                          </button>
+                          </Button>
                         )}</td>
                       </tr>
                     );
@@ -163,12 +164,12 @@ export default function WealthsimpleImport() {
     <div>
       <PageHeader title="Import Wealthsimple accounts"
         sub="Every account in the export becomes a paper account. Accounts imported before are replaced. Nothing is ordered.">
-        <Link className="ghost" to="/accounts"><Icon name="x" />Cancel</Link>
+        <Link className="btn btn-secondary" to="/accounts"><Icon name="x" />Cancel</Link>
         {accts && (
-          <button type="button" className="primary" disabled={chosen.length === 0 || blocked || commit.isPending}
+          <Button kind="primary" disabled={chosen.length === 0 || blocked || commit.isPending}
             onClick={start}>
             <Icon name="upload" />{commit.isPending ? "Importing…" : `Import ${chosen.length} ${chosen.length === 1 ? "account" : "accounts"}`}
-          </button>
+          </Button>
         )}
       </PageHeader>
 
@@ -190,10 +191,10 @@ export default function WealthsimpleImport() {
 
       {accts && (
         <>
-          <div className="banner" role="note">
-            <b>Built from the activity in this file.</b> Holdings and cash are only complete if the export starts
+          <Notice tone="warn" title="Built from the activity in this file.">
+            {" "}Holdings and cash are only complete if the export starts
             when each account was opened. Check them against Wealthsimple before importing.
-          </div>
+          </Notice>
           {accts.length === 0 && <p className="muted">No accounts found in this file.</p>}
           {accts.map((a) => <AccountCard key={a.src.ref} a={a} set={(p) => setAcct(a.src.ref, p)} />)}
         </>
@@ -201,9 +202,9 @@ export default function WealthsimpleImport() {
 
       {confirming && (
         <Drawer title="Replace accounts?" onClose={() => setConfirming(false)} actions={<>
-          <button type="button" className="primary" disabled={commit.isPending} onClick={() => commit.mutate()}>
-            <Icon name="upload" />Replace and import</button>
-          <button type="button" className="link" onClick={() => setConfirming(false)}><Icon name="x" />Cancel</button>
+          <Button kind="primary" disabled={commit.isPending} onClick={() => commit.mutate()}>
+            <Icon name="upload" />Replace and import</Button>
+          <Button kind="quiet" size="sm" onClick={() => setConfirming(false)}><Icon name="x" />Cancel</Button>
         </>}>
           <p>These were imported before. Their holdings and cash are replaced, and pending orders are cancelled.
             Trade history is kept.</p>

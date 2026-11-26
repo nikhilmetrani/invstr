@@ -66,7 +66,7 @@ describe("toLines", () => {
   it("one buy-and-hold when shared, one per run otherwise", () => {
     const shared = toLines([mk(1), mk(2)], "date", "pct");
     expect(shared.map((l) => l.id)).toEqual(["run-1", "run-2", "bh"]);
-    expect(shared[2]).toMatchObject({ dashed: true, color: "var(--mute)", label: "Buy-and-hold" });
+    expect(shared[2]).toMatchObject({ dashed: true, color: "var(--ink-2)", label: "Buy-and-hold" });
     const split = toLines([mk(1), mk(2, { stock_count: 11 })], "date", "pct");
     expect(split.map((l) => l.label)).toEqual(["S1", "S2", "Buy-and-hold (S1)", "Buy-and-hold (S2)"]);
   });

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Seg } from "./ui";
 import { useQuery } from "@tanstack/react-query";
 import { getScan, type ScanPick, type ScanToday } from "../api";
 import Drawer from "./Drawer";
@@ -111,15 +112,8 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
             ? <p className="muted small picks-meta">Prices as of {asOf(d.prices_as_of)}{marketHours() ? " · live" : ""}</p>
             : d.picks.some((p) => p.price_kind === "close") && <p className="muted small picks-meta">Last closing prices</p>)}
           {d.markets.length > 1 && (
-            <div className="picks-seg" role="group" aria-label="Market">
-              {d.markets.map((m) => {
-                const ok = withPicks.includes(m);
-                return (
-                  <button key={m} type="button" className={m === market ? "on" : ""} aria-pressed={m === market}
-                    disabled={!ok} onClick={() => setChosen(m)}>{marketName(m)} · {statusOf(m)}</button>
-                );
-              })}
-            </div>
+            <Seg label="Market" value={market ?? ""} onChange={setChosen}
+              options={d.markets.map((m) => ({ value: m, label: `${marketName(m)} · ${statusOf(m)}`, disabled: !withPicks.includes(m) }))} />
           )}
           {withPicks.length === 0 && <p className="muted">No picks.</p>}
           {rows.length > 0 && (

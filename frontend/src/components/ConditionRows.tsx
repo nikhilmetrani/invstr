@@ -1,4 +1,5 @@
 import type { CondOp, Condition, Indicator, Operand } from "../api";
+import { Button } from "./ui";
 import Icon from "./Icon";
 import { INDICATOR_LABELS, NEEDS_PERIOD, OP_LABELS } from "../strategyText";
 
@@ -72,13 +73,13 @@ export function Rules({ title, prefix, noun = " rule", rows, set, fresh }: {
               {OPS.map((o) => <option key={o} value={o}>{OP_LABELS[o]}</option>)}
             </select>
             <OperandEditor label={`${n} right type`} o={c.right} allowNumber set={(right) => patch(i, { ...c, right })} />
-            <button type="button" className="link" aria-label={`Remove ${prefix.toLowerCase()}${noun} ${i + 1}`}
-              onClick={() => set(rows.filter((_, j) => j !== i))}><Icon name="x" />Remove</button>
+            <Button kind="quiet" size="sm" aria-label={`Remove ${prefix.toLowerCase()}${noun} ${i + 1}`}
+              onClick={() => set(rows.filter((_, j) => j !== i))}><Icon name="x" />Remove</Button>
           </div>
         );
       })}
       {rows.length < MAX_ROWS &&
-        <button type="button" className="link" onClick={() => set([...rows, fresh()])}><Icon name="plus" />Add {prefix.toLowerCase()}{noun}</button>}
+        <Button kind="quiet" size="sm" onClick={() => set([...rows, fresh()])}><Icon name="plus" />Add {prefix.toLowerCase()}{noun}</Button>}
     </div>
   );
 }

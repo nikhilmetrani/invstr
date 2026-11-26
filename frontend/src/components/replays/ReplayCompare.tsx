@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "../ui";
 import { useQueries } from "@tanstack/react-query";
 import { getReplay, type ReplayRow } from "../../api";
 import { cadCompact, cadWhole, pctPoints } from "../../format";
@@ -108,7 +109,7 @@ export default function ReplayCompare({ ids, onClear }: Props) {
     <section aria-label="Comparison">
       <div style={{ display: "flex", gap: 12, alignItems: "baseline", justifyContent: "space-between" }}>
         <h2>Comparing {ids.length} replays</h2>
-        <button type="button" className="link" onClick={onClear}>Clear</button>
+        <Button kind="quiet" size="sm" onClick={onClear}>Clear</Button>
       </div>
       {diffs.length > 0 && <p className="small muted">{diffs.join(", ")}</p>}
       {failed ? <p className="error" role="alert">Could not load the replays: {(failed.error as Error).message}</p>

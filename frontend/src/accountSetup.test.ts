@@ -13,6 +13,11 @@ describe("setupLine", () => {
       scan_markets: ["US", "CA"], scan_top_n: 20, auto_trade: true }, ["Main"]))
       .toEqual(["4 strategies", "Main + scan US, CA top 20", "auto trading on"]);
   });
+  it("counts lists without names in the singular and plural", () => {
+    const one = { ...base, watchlists_all: false, watchlist_count: 1 };
+    expect(setupLine(one, [])[1]).toBe("1 watchlist");
+    expect(setupLine({ ...one, watchlist_count: 3 }, [])[1]).toBe("3 watchlists");
+  });
   it("a day account with only the scan", () => {
     expect(setupLine({ ...base, strategy_count: 1, watchlists_all: false, scan_on: true, scan_markets: ["US"], scan_top_n: 10,
       day: { max_open_positions: 5, max_trades_per_day: 10 } }, []))

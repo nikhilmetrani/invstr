@@ -160,7 +160,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
         )}
         {(bars ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b, i) => {
           const h = Math.max(1, (b.n / barMax) * 16);
-          return <rect key={i} data-bar x={sx(b.x) - 2.5} y={PAD_T + plotH - h} width={5} height={h} fill="var(--mute)" opacity={0.35} />;
+          return <rect key={i} data-bar x={sx(b.x) - 2.5} y={PAD_T + plotH - h} width={5} height={h} fill="var(--ink-2)" opacity={0.35} />;
         })}
         {ticks.map((t) => (
           <g key={t}>
@@ -168,7 +168,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
             <text x={PAD_L - 8} y={sy(t)} dy="0.32em" textAnchor="end" fill="var(--ink-3)" fontSize={11}>{yFormat(t)}</text>
           </g>
         ))}
-        {zeroLine && <line x1={PAD_L} x2={width - PAD_R} y1={sy(0)} y2={sy(0)} stroke="var(--mute)" strokeWidth={1} strokeDasharray="4 4" />}
+        {zeroLine && <line x1={PAD_L} x2={width - PAD_R} y1={sy(0)} y2={sy(0)} stroke="var(--ink-2)" strokeWidth={1} strokeDasharray="4 4" />}
         {xTicks(xKind, x0, x1, xs, !!xDomain).map((t) => (
           <text key={t.v} x={sx(t.v)} y={height - 6} fill="var(--ink-3)" fontSize={11}
             textAnchor={sx(t.v) < PAD_L + 24 ? "start" : sx(t.v) > width - PAD_R - 24 ? "end" : "middle"}>{t.text}</text>
@@ -185,7 +185,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
           const y = sy(nearY(m.x) ?? yLo), mx = sx(m.x);
           return m.kind === "up"
             ? <path key={i} data-mark="up" fill="var(--up)" d={`M${mx},${y + 5} l-4,7 h8 Z`}>{m.label && <title>{m.label}</title>}</path>
-            : <path key={i} data-mark="down" fill="var(--dn)" d={`M${mx},${y - 5} l-4,-7 h8 Z`}>{m.label && <title>{m.label}</title>}</path>;
+            : <path key={i} data-mark="down" fill="var(--down)" d={`M${mx},${y - 5} l-4,-7 h8 Z`}>{m.label && <title>{m.label}</title>}</path>;
         })}
         {pendingFrom !== undefined && lastPt && first && (
           <g pointerEvents="none">
@@ -198,7 +198,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
         )}
         {cursor !== null && (
           <g pointerEvents="none">
-            <line x1={cx} x2={cx} y1={PAD_T} y2={height - PAD_B} stroke="var(--mute)" strokeWidth={1} />
+            <line x1={cx} x2={cx} y1={PAD_T} y2={height - PAD_B} stroke="var(--ink-2)" strokeWidth={1} />
             {rows.map(({ l, p }) => <circle key={l.id} cx={cx} cy={sy(p.y)} r={3.5} fill={l.color} stroke="var(--paper)" strokeWidth={1.5} />)}
           </g>
         )}

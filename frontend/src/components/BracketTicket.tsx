@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, Seg } from "./ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
@@ -26,19 +27,6 @@ function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
   return v;
-}
-
-function Seg<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: { value: T; text: string }[]; onChange: (v: T) => void;
-}) {
-  return (
-    <div className="seg" role="group" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.value} type="button" aria-pressed={o.value === value}
-          className={o.value === value ? "on" : undefined} onClick={() => onChange(o.value)}>{o.text}</button>
-      ))}
-    </div>
-  );
 }
 
 const positive = (v: string) => Number(v) > 0;
@@ -110,26 +98,26 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
   return (
     <div className="ticket" role="region" aria-label="Bracket ticket">
       <DrawerActions>
-        <button type="button" className="primary" disabled={!ready || stale || refused != null || placing} onClick={place}>
-          <Icon name="buy" />Place buy</button>
+        <Button kind="primary" disabled={!ready || stale || refused != null || placing} onClick={place}>
+          <Icon name="buy" />Place buy</Button>
       </DrawerActions>
 
       {symbol ? (
         <div className="fld"><span><b>{symbol.ticker}</b> <span className="muted small">{symbol.exchange} · {symbol.currency}</span></span>
-          <button type="button" className="link" onClick={() => setSymbol(null)}><Icon name="search" />Change stock</button></div>
+          <Button kind="quiet" size="sm" onClick={() => setSymbol(null)}><Icon name="search" />Change stock</Button></div>
       ) : (
         <div className="fld"><SymbolSearch label="Find a stock" onPick={pick} /></div>
       )}
       {lookupError && <div className="tk-warn" role="alert">{lookupError}</div>}
 
       <Seg label="Size" value={sizing} onChange={setSizing}
-        options={[{ value: "RISK", text: "Size from risk" }, { value: "SHARES", text: "Shares" }]} />
+        options={[{ value: "RISK", label: "Size from risk" }, { value: "SHARES", label: "Shares" }]} />
       {sizing === "SHARES" && (
         <label className="fld"><span>Shares</span>
           <input type="number" min="0" step="any" inputMode="decimal" value={shares} onChange={(e) => setShares(e.target.value)} /></label>
       )}
       <Seg label="Order type" value={orderType} onChange={setOrderType}
-        options={[{ value: "MARKET", text: "Market" }, { value: "LIMIT", text: "Limit" }]} />
+        options={[{ value: "MARKET", label: "Market" }, { value: "LIMIT", label: "Limit" }]} />
       {orderType === "LIMIT" && (
         <label className="fld"><span>Limit price</span>
           <input type="number" min="0" step="0.01" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
@@ -185,7 +173,7 @@ export default function BracketTicket({ accountId, onDone }: { accountId: number
 
       {refused && <div className="tk-warn" role="alert">{refused}</div>}
       {p && !refused && !preview.isPlaceholderData && (
-        <div className="sum" aria-label="Preview">
+        <div className="sum sum-l" aria-label="Preview">
           <div><span>Shares</span><span>{qty(p.shares ?? "0")}</span></div>
           <div><span>Est. cost</span><span>{price(p.est_cost_cad ?? "0", "CAD")}</span></div>
           <div><span>Stop</span><span>{p.stop ? price(p.stop) : "set at the fill"}</span></div>

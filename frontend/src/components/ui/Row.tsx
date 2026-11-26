@@ -30,7 +30,7 @@ export function Row({ title, meta, lines, num, sub, actions, lead, mid, compact,
     <div id={id} className={["row", "row-l", lead && "has-lead", compact && "compact", selected && "sel"].filter(Boolean).join(" ")}>
       {lead && <div className="row-lead">{lead}</div>}
       {onOpen
-        ? <button type="button" className="row-main" aria-label={openLabel} onClick={onOpen}>{main}</button>
+        ? <button type="button" className="row-main" aria-label={openLabel} aria-current={selected ? "true" : undefined} onClick={onOpen}>{main}</button>
         : <div className="row-main">{main}</div>}
       {actions && <div className="row-act">{actions}</div>}
     </div>

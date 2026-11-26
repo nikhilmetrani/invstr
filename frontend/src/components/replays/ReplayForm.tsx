@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Button } from "../ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getAccounts, getAccountSettings, getDayStrategies, getReplays, getStrategiesFull, getWatchlists, startReplay,
@@ -136,9 +137,9 @@ export default function ReplayForm({ strategyId, again, onStarted, onCancel }: {
       </p>
       {start.isError && <p className="error" role="alert">{start.error.message}</p>}
       <div className="actions">
-        <button type="button" className="primary" disabled={!valid || anyBusy || start.isPending} onClick={() => start.mutate()}>
-          <Icon name="play" />Start replay</button>
-        <button type="button" className="link" onClick={onCancel}>Cancel</button>
+        <Button kind="primary" disabled={!valid || anyBusy || start.isPending} onClick={() => start.mutate()}>
+          <Icon name="play" />Start replay</Button>
+        <Button kind="quiet" size="sm" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
   );

@@ -12,9 +12,6 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
   --r-ctl: 8px; --r-box: 12px; --r-pill: 999px;
   --series-1: #3b6ea8; --series-2: #d08a2e; --series-3: #7a5aa6; --series-4: #2a9d8f; --series-5: #c2577a; --series-6: #7d8a3a;
-  /* aliases for styles not yet migrated */
-  --bg: var(--paper); --panel: var(--surface); --soft: var(--sunken); --line: var(--rule); --mute: var(--ink-2);
-  --dn: var(--down); --btn: var(--ink); --btn-ink: var(--on-ink);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

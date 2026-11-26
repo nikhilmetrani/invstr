@@ -10,7 +10,7 @@ import DayLimitsFields, { DEFAULT_LIMITS, limitsBody, validateLimits, type DayLi
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
-import { Button, Empty, OverflowMenu, Row, SectionHead, Tag } from "../components/ui";
+import { Button, Empty, OverflowMenu, Row, SectionHead, Seg, Tag } from "../components/ui";
 
 function NewAccount({ onDone }: { onDone: (id: number) => void }) {
   const qc = useQueryClient();
@@ -46,14 +46,12 @@ function NewAccount({ onDone }: { onDone: (id: number) => void }) {
   return (
     <form id={formId} onSubmit={submit}>
       <DrawerActions>
-        <button className="primary" type="submit" form={formId} disabled={!name.trim() || create.isPending}><Icon name="plus" />Create account</button>
+        <Button kind="primary" type="submit" form={formId} disabled={!name.trim() || create.isPending}><Icon name="plus" />Create account</Button>
       </DrawerActions>
       {localError && <p className="error" role="alert">{localError}</p>}
       {create.isError && <p className="error" role="alert">{create.error.message}</p>}
-      <div className="seg" role="group" aria-label="Kind of account">
-        <button type="button" className={!isDay ? "on" : ""} aria-pressed={!isDay} onClick={() => setKind("INVESTING")}>Investing</button>
-        <button type="button" className={isDay ? "on" : ""} aria-pressed={isDay} onClick={() => setKind("DAY")}>Day trading</button>
-      </div>
+      <Seg label="Kind of account" value={isDay ? "DAY" : "INVESTING"} onChange={setKind}
+        options={[{ value: "INVESTING", label: "Investing" }, { value: "DAY", label: "Day trading" }]} />
       <label className="fld">Name <input aria-label="Account name" value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label className="fld">Platform (optional) <input aria-label="Platform" value={platform} placeholder={isDay ? "Paper" : "Wealthsimple"}
         onChange={(e) => setPlatform(e.target.value)} /></label>

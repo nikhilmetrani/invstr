@@ -96,7 +96,7 @@ export default function Replays() {
                   onStop={(id) => stop.mutate(id)} stopping={stop.isPending} />
               </div>
               <div className="rp-pane">
-                <Link to="/replays" className="rp-back link" onClick={() => { setTicked([]); setNote(null); }}>← All replays</Link>
+                <Link to="/replays" className="btn btn-quiet btn-sm rp-back" onClick={() => { setTicked([]); setNote(null); }}>← All replays</Link>
                 {pane}
               </div>
             </div>

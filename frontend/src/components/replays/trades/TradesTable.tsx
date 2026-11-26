@@ -1,8 +1,9 @@
 import { useState } from "react";
+import { Button, Seg, Tag } from "../../ui";
 import type { ReplayPosition } from "../../../api";
 import type { Ccy } from "../../../format";
 import { day, gain, pctPoints, priceIn, qty } from "../../../format";
-import { applyFilter, counts, groups, type Filter, type Seg } from "./tradeStats";
+import { applyFilter, counts, groups, type Filter, type Seg as SegKey } from "./tradeStats";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const groupLabel = (key: string) => (key.length === 7 ? `${MONTHS[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}` : day(key));
@@ -20,7 +21,7 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
   const r = p.result_cad == null ? null : Number(p.result_cad);
   return (
     <tr>
-      <td>{p.ticker}{p.currency === "USD" && <span className="tr-tag">USD</span>}</td>
+      <td>{p.ticker}{p.currency === "USD" && <> <Tag>USD</Tag></>}</td>
       <td>{day(p.bought_date)}</td>
       <td>{p.sold_date ? day(p.sold_date) : <span className="muted">still open</span>}</td>
       <td>{p.held_minutes != null ? `${p.held_minutes} min` : `${p.held_days} d`}</td>
@@ -36,7 +37,7 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
           {r != null && <span className={`tr-bar ${r < 0 ? "neg" : "pos"}${p.open ? " faint" : ""}`} style={{ width: `${(Math.abs(r) / max) * 50}%` }} />}
         </span>
       </td>
-      <td><span className={`tr-pill${p.exit === "STOP" ? " dn" : ""}`}>{sentence(p.exit)}</span></td>
+      <td><Tag tone={p.exit === "STOP" ? "down" : "neutral"}>{sentence(p.exit)}</Tag></td>
     </tr>
   );
 }
@@ -49,7 +50,7 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
   const shown = applyFilter(rows, filter);
   const max = Math.max(1, ...rows.map((p) => Math.abs(Number(p.result_cad ?? 0))));
   const stocks = [...new Map(rows.map((p) => [p.symbol_id, p.ticker])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const segs: [Seg, string][] = [["ALL", `All ${c.all}`], ["WIN", `Winners ${c.win}`], ["LOSS", `Losers ${c.loss}`], ["OPEN", `Still open ${c.open}`]];
+  const segs: [SegKey, string][] = [["ALL", `All ${c.all}`], ["WIN", `Winners ${c.win}`], ["LOSS", `Losers ${c.loss}`], ["OPEN", `Still open ${c.open}`]];
 
   const clickHead = (col: Col) => setSort(sort?.col === col ? { col, asc: !sort.asc } : { col, asc: true });
   const sorted = sort && [...shown].sort((a, b) => {
@@ -60,12 +61,8 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
   return (
     <div>
       <div className="tr-filters">
-        <div className="seg" role="group" aria-label="Show">
-          {segs.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={filter.seg === k} className={filter.seg === k ? "on" : undefined}
-              onClick={() => onFilter({ ...filter, seg: k })}>{label}</button>
-          ))}
-        </div>
+        <Seg label="Show" value={filter.seg} onChange={(k) => onFilter({ ...filter, seg: k })}
+          options={segs.map(([value, label]) => ({ value, label }))} />
         <select aria-label="Stock" value={filter.symbolId ?? ""} onChange={(e) => onFilter({ ...filter, symbolId: e.target.value === "" ? null : Number(e.target.value) })}>
           <option value="">Stock: any</option>
           {stocks.map(([id, t]) => <option key={id} value={id}>{t}</option>)}
@@ -77,7 +74,7 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
             <thead><tr>
               {COLS.map(([col, label]) => (
                 <th key={col} scope="col" aria-sort={sort?.col === col ? (sort.asc ? "ascending" : "descending") : undefined}>
-                  <button type="button" className="link" onClick={() => clickHead(col)}>{label}{sort?.col === col && (sort.asc ? " ▲" : " ▼")}</button>
+                  <Button kind="quiet" size="sm" onClick={() => clickHead(col)}>{label}{sort?.col === col && (sort.asc ? " ▲" : " ▼")}</Button>
                 </th>
               ))}
               <th scope="col"><span className="sr-only">Result bar</span></th>

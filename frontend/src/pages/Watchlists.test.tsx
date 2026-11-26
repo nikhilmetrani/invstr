@@ -134,4 +134,24 @@ describe("Watchlists", () => {
     expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1" && (i as RequestInit).method === "DELETE")).toBe(true);
     expect(confirmSpy).not.toHaveBeenCalled();
   });
+
+  it("drops a deleted list from the lists at once, before the refetch answers", async () => {
+    const fn = mockFetch();
+    const inner = fn.getMockImplementation()!;
+    let deleted = false;
+    fn.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/watchlists/1" && init?.method === "DELETE") deleted = true;
+      if (deleted && url === "/api/watchlists") return new Promise<Response>(() => {});
+      return inner(url, init);
+    });
+    renderWl();
+    await screen.findByRole("table");
+    const pane = () => within(screen.getByRole("heading", { name: "Lists" }).closest(".sec") as HTMLElement);
+    expect(pane().getByText("Core")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More for Core" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete Core" }));
+    await vi.waitFor(() => expect(pane().queryByText("Core")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Delete Core" })).not.toBeInTheDocument();
+  });
 });

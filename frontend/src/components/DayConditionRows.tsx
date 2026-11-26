@@ -1,4 +1,5 @@
 import type { DayCondition, DayIndicator, DayOp, DayOperand } from "../api";
+import { Button } from "./ui";
 import { DAY_LABELS, DAY_OP_LABELS, DAY_PARAMS } from "../dayStrategyText";
 import Icon from "./Icon";
 
@@ -108,13 +109,13 @@ export function DayRules({ title, prefix, rows, set, fresh }: {
                   <input type="number" min="2" max="20" aria-label={`${n} bars`} value={c.bars}
                     onChange={(e) => patch(i, { ...c, bars: e.target.value })} /><span className="muted small">bars</span></>
               : <OperandEditor label={`${n} right`} o={c.right} allowNumber set={(right) => patch(i, { ...c, right })} />}
-            <button type="button" className="link" aria-label={`Remove ${prefix.toLowerCase()} rule ${i + 1}`}
-              onClick={() => set(rows.filter((_, j) => j !== i))}><Icon name="x" />Remove</button>
+            <Button kind="quiet" size="sm" aria-label={`Remove ${prefix.toLowerCase()} rule ${i + 1}`}
+              onClick={() => set(rows.filter((_, j) => j !== i))}><Icon name="x" />Remove</Button>
           </div>
         );
       })}
       {rows.length < MAX_ROWS &&
-        <button type="button" className="link" onClick={() => set([...rows, fresh()])}><Icon name="plus" />Add {prefix.toLowerCase()} rule</button>}
+        <Button kind="quiet" size="sm" onClick={() => set([...rows, fresh()])}><Icon name="plus" />Add {prefix.toLowerCase()} rule</Button>}
     </div>
   );
 }

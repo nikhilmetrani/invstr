@@ -51,10 +51,10 @@ export function toLines(runs: ReplayRow[], axis: "date" | "start", measure: "pct
   }));
   const withBh = runs.filter((r) => r.kind === "INVESTING" && r.buy_and_hold?.series);
   if (withBh.length > 0 && sharedBuyAndHold(runs)) {
-    lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--mute)", dashed: true, points: points(withBh[0].buy_and_hold!.series) });
+    lines.push({ id: "bh", label: "Buy-and-hold", color: "var(--ink-2)", dashed: true, points: points(withBh[0].buy_and_hold!.series) });
   } else {
     for (const r of withBh) {
-      lines.push({ id: `bh-${r.id}`, label: `Buy-and-hold (${r.strategy ?? "Deleted strategy"})`, color: "var(--mute)", dashed: true, points: points(r.buy_and_hold!.series) });
+      lines.push({ id: `bh-${r.id}`, label: `Buy-and-hold (${r.strategy ?? "Deleted strategy"})`, color: "var(--ink-2)", dashed: true, points: points(r.buy_and_hold!.series) });
     }
   }
   return lines;

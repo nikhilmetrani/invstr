@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Button } from "../../ui";
 import { useQuery } from "@tanstack/react-query";
 import { getReplayPositions, type ReplayRow } from "../../../api";
 import { SectionHead, Tabs } from "../../ui";
@@ -41,7 +42,7 @@ export default function ReplayTradesSection({ replay, settings, hasResult = true
             const label = [filter.seg !== "ALL" && SEG_LABEL[filter.seg], filter.symbolId != null && trades.find((p) => p.symbol_id === filter.symbolId)?.ticker].filter(Boolean).join(" · ");
             return (
               <>
-                {label && <p className="small muted">Filtered: {label} · <button type="button" className="link" onClick={() => setFilter({ seg: "ALL", symbolId: null })}>Clear</button></p>}
+                {label && <p className="small muted">Filtered: {label} · <Button kind="quiet" size="sm" onClick={() => setFilter({ seg: "ALL", symbolId: null })}>Clear</Button></p>}
                 {shown.length === 0 ? <p className="small muted">No trades match.</p> : <Timeline rows={shown} replay={replay} />}
               </>
             );

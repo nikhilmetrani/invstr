@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "./ui";
 import { useQuery } from "@tanstack/react-query";
 import { getLatestResearch, type ResearchNote as Note } from "../api";
 import { copyResearchRequest } from "./copyRequest";
@@ -34,7 +35,7 @@ export function useCopyRequest(accountId: number): { copy: (symbolId: number) =>
     <>
       {failed != null && (
         <div className="toast wide" role="alert">
-          {failed} <button type="button" className="link" onClick={() => setFailed(null)}>Close</button>
+          {failed} <Button kind="quiet" size="sm" onClick={() => setFailed(null)}>Close</Button>
         </div>
       )}
       {toast != null && <div className="toast" role="status">Copied. Paste it into Claude Desktop.</div>}
@@ -42,7 +43,7 @@ export function useCopyRequest(accountId: number): { copy: (symbolId: number) =>
         <div className="toast wide">
           <label>Copy this and paste it into Claude Desktop
             <textarea readOnly rows={6} value={text} onFocus={(e) => e.currentTarget.select()} /></label>
-          <button type="button" className="link" onClick={() => setText(null)}>Close</button>
+          <Button kind="quiet" size="sm" onClick={() => setText(null)}>Close</Button>
         </div>
       )}
     </>

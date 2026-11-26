@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getScan, type AccountScan, type ScanPick } from "../api";
 import { useRetryScan } from "./useRetryScan";
 import type { TicketSymbol } from "./OrderTicket";
-import { Button, Notice } from "./ui";
+import { Button, Notice, Tag } from "./ui";
 import ScanPicks, { dayMonth, marketName, scanIsLate, scanTime, sourceName } from "./ScanPicks";
 
 const MAX_CHIPS = 8;
@@ -21,9 +21,7 @@ function Chips({ picks }: { picks: ScanPick[] }) {
   return (
     <div className="chips">
       {shown.map((p) => (
-        <span key={p.symbol_id} className={["chip", p.today === "BUY" && "sig", p.held && "own"].filter(Boolean).join(" ")}>
-          {p.ticker}
-        </span>
+        <Tag key={p.symbol_id} tone={p.today === "BUY" ? "up" : p.held ? "line" : "neutral"}>{p.ticker}</Tag>
       ))}
       {sorted.length > shown.length && <span className="muted small">+{sorted.length - shown.length} more</span>}
     </div>

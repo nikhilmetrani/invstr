@@ -70,7 +70,11 @@ function Detail({ wl, onDeleted }: { wl: Watchlist; onDeleted: () => void }) {
   const search = useMutation({ mutationFn: searchSymbols });
   const add = useMutation({ mutationFn: (r: SymbolRef) => addWatchlistItem(wl.id, r), onSuccess: inval });
   const remove = useMutation({ mutationFn: (id: number) => removeWatchlistItem(wl.id, id), onSuccess: inval });
-  const del = useMutation({ mutationFn: () => deleteWatchlist(wl.id), onSuccess: () => { void qc.invalidateQueries({ queryKey: ["watchlists"] }); onDeleted(); } });
+  const del = useMutation({ mutationFn: () => deleteWatchlist(wl.id), onSuccess: () => {
+    qc.setQueryData<Watchlist[]>(["watchlists"], (old) => old?.filter((w) => w.id !== wl.id));
+    void qc.invalidateQueries({ queryKey: ["watchlists"] });
+    onDeleted();
+  } });
   const searchError = search.error instanceof ApiError && search.error.status === 503
     ? "IBKR not connected, search unavailable" : search.error?.message;
   const count = wl.items.length;
@@ -100,14 +104,12 @@ function Detail({ wl, onDeleted }: { wl: Watchlist; onDeleted: () => void }) {
       {del.isError && <p className="error">{del.error.message}</p>}
       {searchError && <p className="error">{searchError}</p>}
       {(search.data ?? []).length > 0 && (
-        <ul className="plain wl-results">
+        <div className="wl-results">
           {search.data!.map((r) => (
-            <li className="hrow" key={`${r.ticker}-${r.currency}-${r.exchange}`}>
-              <span className="hrow-main static"><span className="t">{r.ticker} <span className="s">{r.exchange} · {r.currency}</span></span></span>
-              <Button size="sm" icon="plus" aria-label={`Add ${r.ticker}`} onClick={() => add.mutate(r)}>Add</Button>
-            </li>
+            <Row key={`${r.ticker}-${r.currency}-${r.exchange}`} compact title={r.ticker} meta={[`${r.exchange} · ${r.currency}`]}
+              actions={<Button size="sm" icon="plus" aria-label={`Add ${r.ticker}`} onClick={() => add.mutate(r)}>Add</Button>} />
           ))}
-        </ul>
+        </div>
       )}
       {add.isError && <p className="error">{add.error.message}</p>}
       {remove.isError && <p className="error">{remove.error.message}</p>}
@@ -147,7 +149,7 @@ function NewWatchlist({ onDone }: { onDone: (id: number) => void }) {
   return (
     <form id={formId} onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(name.trim()); }}>
       <DrawerActions>
-        <button className="primary" type="submit" form={formId} disabled={!name.trim() || create.isPending}><Icon name="plus" />Create</button>
+        <Button kind="primary" type="submit" form={formId} disabled={!name.trim() || create.isPending}><Icon name="plus" />Create</Button>
       </DrawerActions>
       {create.isError && <p className="error">{create.error.message}</p>}
       <label className="fld">Name <input aria-label="New watchlist name" value={name} onChange={(e) => setName(e.target.value)} /></label>

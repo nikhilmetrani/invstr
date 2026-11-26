@@ -73,6 +73,11 @@ describe("Row", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open AAPL" }));
     expect(onOpen).toHaveBeenCalled();
   });
+  it("marks the open button as current when the row is selected", () => {
+    render(<><Row title="A" selected onOpen={() => {}} openLabel="Open A" /><Row title="B" onOpen={() => {}} openLabel="Open B" /></>);
+    expect(screen.getByRole("button", { name: "Open A" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: "Open B" })).not.toHaveAttribute("aria-current");
+  });
   it("is plain without onOpen", () => {
     render(<Row title="AAPL" num="$1" />);
     expect(screen.queryByRole("button")).toBeNull();

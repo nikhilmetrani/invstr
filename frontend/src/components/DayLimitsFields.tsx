@@ -1,4 +1,5 @@
 import type { DaySettings, DaySettingsBody } from "../api";
+import { Seg } from "./ui";
 
 /** A day account's limits as typed strings until Save (spec 3.5). */
 export interface DayLimits {
@@ -44,10 +45,8 @@ export default function DayLimitsFields({ value: l, onChange }: { value: DayLimi
       <div className="fld" role="group" aria-label="Max daily loss">
         <span>Max daily loss</span>
         <span className="row" style={{ margin: 0, flexWrap: "nowrap" }}>
-          <span className="seg" style={{ margin: 0 }}>
-            <button type="button" className={l.lossKind === "CAD" ? "on" : ""} aria-pressed={l.lossKind === "CAD"} onClick={() => set({ lossKind: "CAD" })}>CAD</button>
-            <button type="button" className={l.lossKind === "PCT" ? "on" : ""} aria-pressed={l.lossKind === "PCT"} onClick={() => set({ lossKind: "PCT" })}>%</button>
-          </span>
+          <Seg label="Max daily loss unit" value={l.lossKind} onChange={(lossKind) => set({ lossKind })}
+            options={[{ value: "CAD", label: "CAD" }, { value: "PCT", label: "%" }]} />
           <input type="number" step="any" min="0" aria-label="Max daily loss value" value={l.lossValue} onChange={(e) => set({ lossValue: e.target.value })} />
         </span>
       </div>

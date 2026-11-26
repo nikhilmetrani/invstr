@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
+import { Button } from "./ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   createDayStrategy, updateDayStrategy, type DayStrategyDef, type DayStrategyRow, type StopSpec, type TargetSpec,
@@ -128,7 +129,7 @@ export default function DayStrategyForm({ row, onDone }: {
   return (
     <form id={formId} className="builder" onSubmit={submit}>
       <DrawerActions>
-        <button className="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save</button>
+        <Button kind="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save</Button>
       </DrawerActions>
       {localError && <p className="error" role="alert">{localError}</p>}
       {save.isError && <p className="error" role="alert">{save.error.message}</p>}

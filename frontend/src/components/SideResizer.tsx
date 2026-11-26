@@ -6,6 +6,7 @@ export default function SideResizer({ width, onWidth, onReset }: { width: number
   const start = useRef<{ x: number; w: number } | null>(null);
   const [drag, setDrag] = useState(false);
   const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     start.current = { x: e.clientX, w: width };
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setDrag(true);

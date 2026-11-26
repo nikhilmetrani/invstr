@@ -46,7 +46,7 @@ it("renders actions in a footer that is the dialog's last child", () => {
   expect(screen.getByRole("button", { name: "Close" })).toHaveClass("drawer-x");
 });
 
-it("footer CSS puts the spacer first on the left and widens legacy primaries on phones", () => {
+it("footer CSS puts the spacer first on the left and widens primaries on phones", () => {
   expect(css).toMatch(/\.drawer-foot \.spacer \{[^}]*margin-right: auto;[^}]*order: -1;/);
-  expect(css).toMatch(/\.drawer-foot > button\.primary/);
+  expect(css).toMatch(/\.drawer-foot > .btn-primary/);
 });

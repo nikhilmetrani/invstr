@@ -116,13 +116,13 @@ describe("RAN", () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, ran);
     expect(await screen.findByText("Today's morning scan (25 Nov) · 9:51")).toBeInTheDocument();
     expect(screen.getByText("11 picks (US 10, Canada 1) from IBKR · 1 gave buy signals today")).toBeInTheDocument();
-    const chips = document.querySelectorAll(".chip");
+    const chips = document.querySelectorAll(".chips .tag");
     expect(chips).toHaveLength(8);
     expect(chips[0]).toHaveTextContent("BUYME");
-    expect(chips[0]).toHaveClass("sig");
+    expect(chips[0]).toHaveClass("tag-up");
     expect(chips[1]).toHaveTextContent("HELD");
-    expect(chips[1]).toHaveClass("own");
-    expect(chips[2]).not.toHaveClass("sig");
+    expect(chips[1]).toHaveClass("tag-line");
+    expect(chips[2]).not.toHaveClass("tag-up");
     expect(screen.getByText("+3 more")).toBeInTheDocument();
   });
   it("a scan after 10:30 reads as late", async () => {
@@ -336,10 +336,10 @@ describe("review fixes", () => {
       picks: [pick({ ticker: "HELD", today: "PENDING", held: true }), pick({ symbol_id: 2, ticker: "OTHER", today: "PENDING" })] }));
     expect(await screen.findByText(/buy signals are checked at the close/)).toBeInTheDocument();
     expect(screen.queryByText(/gave buy signals today/)).not.toBeInTheDocument();
-    const chips = document.querySelectorAll(".chip");
+    const chips = document.querySelectorAll(".chips .tag");
     expect(chips[0]).toHaveTextContent("HELD");
-    expect(chips[0]).toHaveClass("own");
-    expect(chips[1]).not.toHaveClass("own");
+    expect(chips[0]).toHaveClass("tag-line");
+    expect(chips[1]).not.toHaveClass("tag-line");
   });
   it("drawer says Holding for a held pick before and after the run", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, scan({

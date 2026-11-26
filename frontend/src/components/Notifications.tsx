@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "./ui";
 import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
@@ -39,20 +40,20 @@ function NoticeRow({ n, status, run, onNavigate, onDismiss, disabled }: {
         {(n.actions.length > 0 || n.tickers.length > 2) && (
           <div className="nacts">
             {n.actions.map((a, i) => {
-              const cls = i === 0 ? "nbtn pri" : "nbtn";
+              const kind = i === 0 ? "primary" : "secondary";
               return a.kind === "run" ? (
-                <button key={a.label} type="button" className={cls} disabled={run.isPending || status.running}
-                  onClick={() => run.mutate()}>{status.running ? "Updating…" : a.label}</button>
+                <Button key={a.label} kind={kind} size="sm" disabled={run.isPending || status.running}
+                  onClick={() => run.mutate()}>{status.running ? "Updating…" : a.label}</Button>
               ) : a.kind === "scan" ? (
-                <button key={a.label} type="button" className={cls} disabled={retry.isPending}
-                  onClick={() => retry.mutate()}>{a.label}</button>
+                <Button key={a.label} kind={kind} size="sm" disabled={retry.isPending}
+                  onClick={() => retry.mutate()}>{a.label}</Button>
               ) : (
-                <Link key={a.label} to={a.to} className={cls} onClick={onNavigate}>{a.label}</Link>
+                <Link key={a.label} to={a.to} className={`btn btn-${kind} btn-sm`} onClick={onNavigate}>{a.label}</Link>
               );
             })}
             {n.tickers.length > 2 && (
-              <button type="button" className="nbtn" aria-expanded={showTickers}
-                onClick={() => setShowTickers(!showTickers)}>Which stocks?</button>
+              <Button kind="secondary" size="sm" aria-expanded={showTickers}
+                onClick={() => setShowTickers(!showTickers)}>Which stocks?</Button>
             )}
           </div>
         )}
@@ -95,8 +96,8 @@ export function NoticeList({ status, run, onNavigate, dismissAll, heading = true
         <div className="nhead">
           {heading ? <b>Notifications</b> : <span />}
           {notifications.length > 0 && (
-            <button type="button" className="nlink"
-              onClick={() => dismiss(notifications.slice(0, 50).map((n) => n.key))}>Dismiss all</button>
+            <Button kind="quiet" size="sm" className="nlink"
+              onClick={() => dismiss(notifications.slice(0, 50).map((n) => n.key))}>Dismiss all</Button>
           )}
         </div>
       )}
@@ -119,8 +120,8 @@ export function NoticeList({ status, run, onNavigate, dismissAll, heading = true
       {dismissed.length > 0 && (
         <div className="nfoot">
           {dismissed.length} dismissed ·{" "}
-          <button type="button" className="nlink" aria-expanded={showDismissed}
-            onClick={() => setShowDismissed(!showDismissed)}>{showDismissed ? "hide" : "show"}</button>
+          <Button kind="quiet" size="sm" aria-expanded={showDismissed}
+            onClick={() => setShowDismissed(!showDismissed)}>{showDismissed ? "hide" : "show"}</Button>
         </div>
       )}
       {showDismissed && dismissed.length > 0 && (
@@ -129,8 +130,8 @@ export function NoticeList({ status, run, onNavigate, dismissAll, heading = true
             <li key={n.key} className="nitem">
               <span className={`dot${dotTone(n)}`} aria-hidden="true" />
               <div className="nbody"><div className="nt">{n.title}</div></div>
-              <button type="button" className="nbtn" disabled={change.isPending}
-                onClick={() => change.mutate({ keys: [n.key], restore: true })}>Restore</button>
+              <Button kind="secondary" size="sm" disabled={change.isPending}
+                onClick={() => change.mutate({ keys: [n.key], restore: true })}>Restore</Button>
             </li>
           ))}
         </ul>
@@ -177,9 +178,9 @@ export function NoticeBell() {
             <b>Notifications</b>
             {count > 0 && <span className="muted small">{count}</span>}
             {count > 0 && (
-              <button type="button" className="nlink fdis" disabled={change.isPending}
+              <Button kind="quiet" size="sm" className="fdis" disabled={change.isPending}
                 onClick={() => change.mutate({ keys: st.notifications.slice(0, 50).map((x) => x.key), restore: false })}>
-                Dismiss all</button>
+                Dismiss all</Button>
             )}
             <button type="button" className="fx" aria-label="Close" onClick={() => setOpen(false)}>×</button>
           </div>

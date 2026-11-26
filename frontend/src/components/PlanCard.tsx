@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, Row } from "./ui";
 import Icon from "./Icon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -23,18 +24,13 @@ const shortDate = (iso: string) => {
 function ReviewRow({ item, busy, onClose }: { item: ReviewItem; busy: boolean; onClose: (outcome: string) => void }) {
   const [outcome, setOutcome] = useState("");
   return (
-    <div className="hrow plan-row">
-      <div className="hrow-main static">
-        <span>
-          <span className="t">{item.ticker} · review due {shortDate(item.on)}</span>
-          {item.note && <span className="s">{item.note}</span>}
-        </span>
-      </div>
-      <input type="text" aria-label={`Outcome for ${item.ticker} review`} placeholder="Outcome" value={outcome}
-        onChange={(e) => setOutcome(e.target.value)} maxLength={200} />
-      <button type="button" className="link small" aria-label={`Close review ${item.ticker}`}
-        disabled={busy || !outcome.trim()} onClick={() => onClose(outcome.trim())}><Icon name="check" />Close review</button>
-    </div>
+    <Row title={`${item.ticker} · review due ${shortDate(item.on)}`} meta={item.note ? [item.note] : undefined}
+      actions={<>
+        <input type="text" aria-label={`Outcome for ${item.ticker} review`} placeholder="Outcome" value={outcome}
+          onChange={(e) => setOutcome(e.target.value)} maxLength={200} />
+        <Button kind="quiet" size="sm" aria-label={`Close review ${item.ticker}`}
+          disabled={busy || !outcome.trim()} onClick={() => onClose(outcome.trim())}><Icon name="check" />Close review</Button>
+      </>} />
   );
 }
 
@@ -92,31 +88,20 @@ export default function PlanCard({ accountId, items, usdCad, onBuy, onSell }: {
       )}
       {items.map((i) => {
         if (i.kind === "EXIT") return (
-          <div key={`e${i.exit_id}`} className="hrow plan-row">
-            <div className="hrow-main static">
-              <span>
-                <span className="t">{i.ticker} · thesis exit hit</span>
-                <span className="s">{i.text} · {shortDate(i.hit_on)}</span>
-              </span>
-            </div>
-            <button type="button" className="link small" aria-label={`Exit now ${i.ticker}`} onClick={() => onSell(i.symbol_id)}><Icon name="logout" />Exit now</button>
-          </div>
+          <Row key={`e${i.exit_id}`} title={`${i.ticker} · thesis exit hit`} meta={[`${i.text} · ${shortDate(i.hit_on)}`]}
+            actions={<Button kind="quiet" size="sm" aria-label={`Exit now ${i.ticker}`} onClick={() => onSell(i.symbol_id)}><Icon name="logout" />Exit now</Button>} />
         );
         if (i.kind === "STEP") {
           const n = i.position + 1;
           return (
-            <div key={`s${i.step_id}`} className="hrow plan-row">
-              <div className="hrow-main static">
-                <span>
-                  <span className="t">{i.ticker} · step {n} is ready</span>
-                  <span className="s">Buy {i.amount_kind === "SHARES" ? `${qty(i.amount)} shares` : price(i.amount)}</span>
-                </span>
-              </div>
-              <button type="button" className="link small" aria-label={`Buy ${i.ticker} step ${n}`}
-                disabled={buying === i.step_id} onClick={() => void buy(i)}><Icon name="buy" />Buy</button>
-              <button type="button" className="link small" aria-label={`Skip ${i.ticker} step ${n}`}
-                disabled={skip.isPending} onClick={() => skip.mutate(i)}><Icon name="skip" />Skip</button>
-            </div>
+            <Row key={`s${i.step_id}`} title={`${i.ticker} · step ${n} is ready`}
+              meta={[`Buy ${i.amount_kind === "SHARES" ? `${qty(i.amount)} shares` : price(i.amount)}`]}
+              actions={<>
+                <Button kind="quiet" size="sm" aria-label={`Buy ${i.ticker} step ${n}`}
+                  disabled={buying === i.step_id} onClick={() => void buy(i)}><Icon name="buy" />Buy</Button>
+                <Button kind="quiet" size="sm" aria-label={`Skip ${i.ticker} step ${n}`}
+                  disabled={skip.isPending} onClick={() => skip.mutate(i)}><Icon name="skip" />Skip</Button>
+              </>} />
           );
         }
         return <ReviewRow key={`r${i.review_id}`} item={i} busy={close.isPending}

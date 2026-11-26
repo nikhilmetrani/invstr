@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, Tag } from "./ui";
 import type { ScanRow, StockSetting, Watchlist } from "../api";
 import WatchlistPicker from "./WatchlistPicker";
 
@@ -69,7 +70,7 @@ export default function StocksSetting({ value, onChange, lists, todayPicks, show
             onChange={(v) => set({ watchlists_all: v.all, watchlist_ids: v.ids })} />
           {stocks.length > 0 && (
             <div className="chips" aria-label="Some of these stocks">
-              {stocks.slice(0, PREVIEW).map((t, i) => <span className="chip" key={`${t}${i}`}>{t}</span>)}
+              {stocks.slice(0, PREVIEW).map((t, i) => <Tag key={`${t}${i}`}>{t}</Tag>)}
               {stocks.length > PREVIEW && <span className="muted small">+{stocks.length - PREVIEW} more</span>}
             </div>
           )}
@@ -84,10 +85,9 @@ export default function StocksSetting({ value, onChange, lists, todayPicks, show
           {value.scan_on && (
             <>
               <div className="fld" role="group" aria-label="Scan markets">Markets
-                <span className="seg inline">
+                <span className="mkt-btns">
                   {MARKETS.map((m) => (
-                    <button key={m.id} type="button" className={value.scan_markets.includes(m.id) ? "on" : ""}
-                      aria-pressed={value.scan_markets.includes(m.id)} onClick={() => toggleMarket(m.id)}>{m.label}</button>
+                    <Button key={m.id} size="sm" aria-pressed={value.scan_markets.includes(m.id)} onClick={() => toggleMarket(m.id)}>{m.label}</Button>
                   ))}
                 </span>
               </div>

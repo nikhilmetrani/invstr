@@ -72,7 +72,7 @@ function Builder({ row, onDone }: { row: StrategyRow | null; onDone: () => void 
   return (
     <form id={formId} className="builder" onSubmit={submit}>
       <DrawerActions>
-        <button className="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save</button>
+        <Button kind="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save</Button>
       </DrawerActions>
       {localError && <p className="error" role="alert">{localError}</p>}
       {save.isError && <p className="error" role="alert">{save.error.message}</p>}
@@ -116,8 +116,8 @@ function TestForm({ row, onDone, live = false }: {
   return (
     <form id={formId} onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
       <DrawerActions>
-        <button className="primary" type="submit" form={formId} disabled={start.isPending}>
-          <Icon name={live ? "play" : "flask"} />{live ? "Run it live" : "Start test"}</button>
+        <Button kind="primary" type="submit" form={formId} disabled={start.isPending}>
+          <Icon name={live ? "play" : "flask"} />{live ? "Run it live" : "Start test"}</Button>
       </DrawerActions>
       {start.isError && <p className="error" role="alert">{start.error.message}</p>}
       <p className="muted small">{live
@@ -420,9 +420,8 @@ export default function Strategies() {
   return (
     <div className="strategies">
       <PageHeader title="Strategies" sub="Rules that find buy and sell signals, and can trade automatically in a paper account.">
-        <button type="button" className={archived ? "ghost on" : "ghost"} aria-pressed={archived}
-          onClick={() => setArchived(!archived)}><Icon name="archive" />Archived</button>
-        <button type="button" className="primary" onClick={() => setEditing("new")}><Icon name="plus" />New strategy</button>
+        <Button aria-pressed={archived} onClick={() => setArchived(!archived)}><Icon name="archive" />Archived</Button>
+        <Button kind="primary" onClick={() => setEditing("new")}><Icon name="plus" />New strategy</Button>
       </PageHeader>
       <div className="filters">
         <Tabs label="Kind of strategy" value={tab} onChange={setTab} tabs={[

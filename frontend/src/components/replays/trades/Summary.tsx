@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, Tag } from "../../ui";
 import type { ReplayPosition } from "../../../api";
 import { cadWhole, day, gain, pctPoints } from "../../../format";
 import { bestWorst, byStock, summary } from "./tradeStats";
@@ -20,7 +21,7 @@ function Best({ title, rows }: { title: string; rows: ReplayPosition[] }) {
           {rows.map((p) => (
             <li key={p.position_id}>
               <b>{p.ticker}</b> <span className="muted">{day(p.bought_date)} → {p.sold_date ? day(p.sold_date) : "open"}</span>
-              {p.exit === "STOP" && <span className="tr-pill dn">Stop</span>}
+              {p.exit === "STOP" && <Tag tone="down">Stop</Tag>}
               <span className={`tr-best-val ${tone(Number(p.result_cad))}`}>{gain(p.result_cad ?? "0", "CAD")}{p.result_pct != null && ` (${pctPoints(p.result_pct)})`}</span>
             </li>
           ))}
@@ -50,7 +51,7 @@ export default function Summary({ rows, onPickStock }: { rows: ReplayPosition[];
       <ul className="plain tr-stocks" aria-label="Result by stock">
         {shown.map((x) => (
           <li key={x.symbolId}>
-            <button type="button" className="link tr-tick" onClick={() => onPickStock(x.symbolId)}>{x.ticker}</button>
+            <Button kind="quiet" size="sm" className="tr-tick" onClick={() => onPickStock(x.symbolId)}>{x.ticker}</Button>
             <span className="tr-axis" aria-hidden="true">
               <span className="tr-zero" />
               <span className={`tr-bar ${x.resultCad < 0 ? "neg" : "pos"}`} style={{ width: `${(Math.abs(x.resultCad) / max) * 50}%` }} />
@@ -60,7 +61,7 @@ export default function Summary({ rows, onPickStock }: { rows: ReplayPosition[];
         ))}
       </ul>
       {stocks.length > 10 && (
-        <button type="button" className="link" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${stocks.length}`}</button>
+        <Button kind="quiet" size="sm" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${stocks.length}`}</Button>
       )}
       <div className="tr-best-grid">
         <Best title="Best trades" rows={best} />

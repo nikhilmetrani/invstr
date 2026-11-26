@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deleteResearch, getSymbolResearch, type ResearchNote as Note } from "../api";
 import Drawer from "./Drawer";
@@ -80,7 +81,7 @@ export default function ResearchNote({ symbolId, ticker, onCopy, onClose }: {
         <>
           <p className="muted">No research notes for this stock.</p>
           <div className="research-actions">
-            <button type="button" className="link" onClick={onCopy}>Copy research request</button>
+            <Button kind="quiet" size="sm" onClick={onCopy}>Copy research request</Button>
           </div>
         </>
       )}
@@ -90,17 +91,17 @@ export default function ResearchNote({ symbolId, ticker, onCopy, onClose }: {
           <Body n={latest} />
           <div className="research-actions">
             {older.length > 0 && (
-              <button type="button" className="link" aria-expanded={earlier} onClick={() => setEarlier(!earlier)}>
-                Earlier notes ({older.length})</button>
+              <Button kind="quiet" size="sm" aria-expanded={earlier} onClick={() => setEarlier(!earlier)}>
+                Earlier notes ({older.length})</Button>
             )}
-            <button type="button" className="link" onClick={onCopy}>Copy research request</button>
-            {!confirming && <button type="button" className="link" onClick={() => setConfirming(true)}>Delete note</button>}
+            <Button kind="quiet" size="sm" onClick={onCopy}>Copy research request</Button>
+            {!confirming && <Button kind="quiet" size="sm" onClick={() => setConfirming(true)}>Delete note</Button>}
           </div>
           {confirming && (
             <div className="research-confirm" role="alert">
               <span>Delete this note? It can't be undone.</span>
-              <button type="button" className="primary" disabled={remove.isPending} onClick={() => remove.mutate(latest.id)}>Delete</button>
-              <button type="button" className="link" onClick={() => setConfirming(false)}>Cancel</button>
+              <Button kind="primary" disabled={remove.isPending} onClick={() => remove.mutate(latest.id)}>Delete</Button>
+              <Button kind="quiet" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
               {remove.isError && <span className="error small">Could not delete: {remove.error.message}</span>}
             </div>
           )}

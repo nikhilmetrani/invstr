@@ -1,4 +1,5 @@
 import { useState, type ChangeEvent } from "react";
+import { Button, Notice, Tabs, Tag } from "../components/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
@@ -153,14 +154,10 @@ export default function Import() {
     <div>
       <PageHeader title={`Import holdings into ${name}`}
         sub="Copies your real holdings and cash into this paper account to try strategies. Nothing is ordered.">
-        <Link className="ghost" to="/accounts"><Icon name="back" />Back to accounts</Link>
+        <Link className="btn btn-secondary" to="/accounts"><Icon name="back" />Back to accounts</Link>
       </PageHeader>
-      <div className="tabs" role="tablist">
-        {([["ibkr", "From IBKR"], ["csv", "CSV file"], ["manual", "Type in"]] as const).map(([t, l]) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""}
-            onClick={() => setTab(t)}>{l}</button>
-        ))}
-      </div>
+      <Tabs label="Import source" value={tab} onChange={setTab}
+        tabs={[{ value: "ibkr", label: "From IBKR" }, { value: "csv", label: "CSV file" }, { value: "manual", label: "Type in" }]} />
 
       {tab === "ibkr" && (
         <div>
@@ -172,10 +169,10 @@ export default function Import() {
                   {ibkrAccounts.map((a) => <option key={a} value={a}>{a}</option>)}
                 </select>
               )}
-              <button className="primary" disabled={ibkr.isPending || (ibkrAccounts.length > 1 && !code)}
+              <Button kind="primary" disabled={ibkr.isPending || (ibkrAccounts.length > 1 && !code)}
                 onClick={() => { setError(""); ibkr.mutate(code || undefined); }}>
                 <Icon name="download" />{ibkrAccounts.length > 1 ? "Load account" : "Load from IBKR"}
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -199,8 +196,8 @@ export default function Import() {
                 <option value="">Choose an account</option>
                 {wsAccounts.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
               </select>
-              <button className="primary" disabled={!wsAccount || ws.isPending}
-                onClick={() => { setError(""); ws.mutate({ csv: wsCsv, account: wsAccount }); }}><Icon name="download" />Load account</button>
+              <Button kind="primary" disabled={!wsAccount || ws.isPending}
+                onClick={() => { setError(""); ws.mutate({ csv: wsCsv, account: wsAccount }); }}><Icon name="download" />Load account</Button>
             </div>
           )}
         </div>
@@ -212,7 +209,7 @@ export default function Import() {
             <div key={r.key} className="row">
               {r.ref ? (
                 <span><b>{r.ref.ticker}</b> <span className="muted small">{r.ref.exchange}</span>{" "}
-                  <button type="button" className="link" onClick={() => setRow(r.key, { ref: null, symbolId: null })}><Icon name="edit" />change</button></span>
+                  <Button kind="quiet" size="sm" onClick={() => setRow(r.key, { ref: null, symbolId: null })}><Icon name="edit" />change</Button></span>
               ) : <SymbolSearch label={`Search symbol ${r.key + 1}`} onPick={(ref) => pickTyped.mutate({ key: r.key, ref })} />}
               <input type="number" aria-label={`Shares ${r.key + 1}`} placeholder="Shares" value={r.shares}
                 onChange={(e) => setRow(r.key, { shares: e.target.value })} />
@@ -225,8 +222,8 @@ export default function Import() {
             <button type="button" onClick={() => setTyped((c) => [...c, { key: c.length, ref: null, symbolId: null, shares: "", avg_cost: "" }])}>
               <Icon name="plus" />Add row
             </button>
-            <button type="button" className="primary" disabled={typedReady.length === 0 || preview.isPending}
-              onClick={reviewTyped}><Icon name="check" />Review</button>
+            <Button kind="primary" disabled={typedReady.length === 0 || preview.isPending}
+              onClick={reviewTyped}><Icon name="check" />Review</Button>
           </div>
         </div>
       )}
@@ -237,15 +234,15 @@ export default function Import() {
         <section aria-label="Review">
           <h3>Review</h3>
           {wsNotes && (
-            <div className="banner" role="note">
-              <b>Built from the activity in this file.</b> Holdings and cash are only complete if the export
+            <Notice tone="warn" title="Built from the activity in this file.">
+              {" "}Holdings and cash are only complete if the export
               starts when the account was opened. Check them against Wealthsimple before importing.
               {(Number(cad) < 0 || Number(usd) < 0) && (
                 <p className="error">Cash came out negative, so earlier deposits are missing from the file.
                   Export the full history, or correct the cash below.</p>
               )}
               {wsNotes.length > 0 && <ul>{wsNotes.map((n) => <li key={n}>{n}</li>)}</ul>}
-            </div>
+            </Notice>
           )}
           {items.length === 0 && <p className="muted">No holdings found.</p>}
           <div className="scroll">
@@ -267,7 +264,7 @@ export default function Import() {
                       <td>{qty(it.p.shares)}</td>
                       <td>{it.p.row.avg_cost}</td>
                       <td>
-                        <span className="tag">{BADGE[status]}</span>{" "}
+                        <Tag>{BADGE[status]}</Tag>{" "}
                         {note && <span className="muted small">{note}</span>}
                         {unmatched && !it.excluded && (
                           <SymbolSearch label={`Resolve ${it.p.row.ticker}`}
@@ -276,9 +273,9 @@ export default function Import() {
                       </td>
                       <td>
                         {it.p.status === "INVALID" ? <span className="muted small">excluded</span> : (
-                          <button type="button" className="link" onClick={() => setItem(it.key, { excluded: !it.excluded })}>
+                          <Button kind="quiet" size="sm" onClick={() => setItem(it.key, { excluded: !it.excluded })}>
                             <Icon name={it.excluded ? "plus" : "x"} />{it.excluded ? "Include" : "Exclude"} {it.p.row.ticker}
-                          </button>
+                          </Button>
                         )}
                       </td>
                     </tr>
@@ -294,16 +291,16 @@ export default function Import() {
           {pending.length > 0 && <p className="hint">Resolve or exclude the unmatched rows to continue.</p>}
           {negativeCash && <p className="error small">Cash can't be negative. Correct it to continue.</p>}
           {confirming ? (
-            <div className="banner" role="alertdialog" aria-label="Confirm replace">
+            <div className="notice warn" role="alertdialog" aria-label="Confirm replace"><div className="body">
               <p>This replaces all holdings and cash in {name}. Pending orders are cancelled. Trade history is kept.</p>
               <div className="row">
-                <button className="primary" disabled={commit.isPending} onClick={() => commit.mutate(true)}><Icon name="upload" />Replace and import</button>
-                <button className="link" onClick={() => setConfirming(false)}><Icon name="x" />Cancel</button>
+                <Button kind="primary" disabled={commit.isPending} onClick={() => commit.mutate(true)}><Icon name="upload" />Replace and import</Button>
+                <Button kind="quiet" size="sm" onClick={() => setConfirming(false)}><Icon name="x" />Cancel</Button>
               </div>
-            </div>
+            </div></div>
           ) : (
-            <button className="primary" disabled={pending.length > 0 || negativeCash || commit.isPending || dash.isPending || (importable.length === 0 && Number(cad) === 0 && Number(usd) === 0)}
-              onClick={onImport}><Icon name="upload" />Import</button>
+            <Button kind="primary" disabled={pending.length > 0 || negativeCash || commit.isPending || dash.isPending || (importable.length === 0 && Number(cad) === 0 && Number(usd) === 0)}
+              onClick={onImport}><Icon name="upload" />Import</Button>
           )}
         </section>
       )}

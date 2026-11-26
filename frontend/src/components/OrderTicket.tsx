@@ -220,7 +220,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
           <div className="research-box">
             <ResearchBadge note={researchNote} onOpen={() => research.api.open(symbol.id, symbol.ticker)} />
             <span className="research-first">{firstSentence(researchNote.summary)}</span>
-            <button type="button" className="link small" onClick={() => research.api.open(symbol.id, symbol.ticker)}>Read note</button>
+            <Button kind="quiet" size="sm" onClick={() => research.api.open(symbol.id, symbol.ticker)}>Read note</Button>
           </div>
         )}
         <Seg block label="Side" value={side} onChange={(v) => switchSide(v)}
@@ -296,7 +296,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
         {preview.error && !preview.isFetching && (
           <div className="tk-warn" role="alert">
             {(preview.error as Error).message}{" "}
-            <button type="button" className="link" onClick={() => void preview.refetch()}><Icon name="refresh" />Try again</button>
+            <Button kind="quiet" size="sm" onClick={() => void preview.refetch()}><Icon name="refresh" />Try again</Button>
           </div>
         )}
         {warnings.length > 0 && (

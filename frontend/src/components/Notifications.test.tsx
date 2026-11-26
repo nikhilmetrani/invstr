@@ -52,8 +52,8 @@ describe("NoticeList", () => {
     expect(await screen.findByText("Prices weren't updated")).toBeInTheDocument();
     expect(screen.getByText("2 days skipped")).toBeInTheDocument();
     const btns = screen.getAllByRole("button", { name: /Catch up now/ }).concat(screen.getAllByRole("link", { name: "Open watchlists" }));
-    expect(btns[0]).toHaveClass("pri");
-    expect(btns[1]).not.toHaveClass("pri");
+    expect(btns[0]).toHaveClass("btn-primary");
+    expect(btns[1]).not.toHaveClass("btn-primary");
     expect(btns[1]).toHaveAttribute("href", "/watchlists");
   });
 

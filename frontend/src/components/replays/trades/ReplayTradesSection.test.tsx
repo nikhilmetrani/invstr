@@ -128,14 +128,14 @@ describe("ReplayTradesSection", () => {
     expect(bars().find((b) => b.classList.contains("neg"))?.style.width).toBe("20%");
   });
 
-  it("table shows US$ for USD stocks, an Open pill and a block-level bar axis", async () => {
+  it("table shows US$ for USD stocks, an Open tag and a block-level bar axis", async () => {
     setup([...base, pos({ symbol_id: 3, ticker: "OOO", open: true, sold_at: null, sold_date: null, sell_price: null, result_cad: null, result_pct: null, exit: "OPEN" })]);
     await openTable();
     const t = screen.getByRole("table", { name: "Trades" });
     const usd = within(t).getAllByText("BBB")[0].closest("tr") as HTMLElement;
     expect(usd).toHaveTextContent("US$10.00");
     const open = within(t).getByText("OOO").closest("tr") as HTMLElement;
-    expect(within(open).getByText("Open")).toHaveClass("tr-pill");
+    expect(within(open).getByText("Open")).toHaveClass("tag");
     expect(open.querySelector("td.tr-barcell > .tr-axis")).not.toBeNull();
   });
 

@@ -29,14 +29,18 @@ describe("App routes", () => {
     localStorage.setItem("invstr.account", "9");
     mount("/");
     expect(await screen.findByText(/Paper account/)).toBeInTheDocument();
-    expect(localStorage.getItem("invstr.account")).toBe("1");
+    // The name shows as soon as the accounts load (in the switcher); the redirect to /a/1 and the
+    // write of the last account happen a render later, so wait for it instead of reading at once.
+    await waitFor(() => expect(localStorage.getItem("invstr.account")).toBe("1"));
   });
 
   it("/ falls back to the first account when the last used one is gone", async () => {
     localStorage.setItem("invstr.account", "99");
     mount("/", [{ id: 7, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
     expect(await screen.findByText(/Paper account/)).toBeInTheDocument();
-    expect(localStorage.getItem("invstr.account")).toBe("1");
+    // The name shows as soon as the accounts load (in the switcher); the redirect to /a/1 and the
+    // write of the last account happen a render later, so wait for it instead of reading at once.
+    await waitFor(() => expect(localStorage.getItem("invstr.account")).toBe("1"));
   });
 
   it("/ goes to a day account when it was the last used", async () => {

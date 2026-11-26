@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
+import { Button, Seg } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
@@ -71,8 +72,8 @@ function SettingsPanel({ id, s, strategies, day }: { id: number; s: AccountSetti
   return (
     <form id={formId} onSubmit={submit} aria-label={`Settings for ${s.name}`}>
       <DrawerActions>
-        <button className="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save</button>
-        <Link className="ghost" to={`/accounts/${id}/import`}><Icon name="upload" />Import holdings</Link>
+        <Button kind="primary" type="submit" form={formId} disabled={save.isPending}><Icon name="save" />Save</Button>
+        <Link className="btn btn-secondary" to={`/accounts/${id}/import`}><Icon name="upload" />Import holdings</Link>
       </DrawerActions>
       {localError && <p className="error" role="alert">{localError}</p>}
       {save.isError && <p className="error" role="alert">{save.error.message}</p>}
@@ -95,12 +96,8 @@ function SettingsPanel({ id, s, strategies, day }: { id: number; s: AccountSetti
       <div className="fld" role="group" aria-label="FX fee">
         <span>FX fee</span>
         <span className="row" style={{ margin: 0, flexWrap: "nowrap" }}>
-          <span className="seg" style={{ margin: 0 }}>
-            <button type="button" className={f.fx_fee_kind === "PCT" ? "on" : ""} aria-pressed={f.fx_fee_kind === "PCT"}
-              onClick={() => kind("PCT")}>Percent</button>
-            <button type="button" className={f.fx_fee_kind === "FIXED" ? "on" : ""} aria-pressed={f.fx_fee_kind === "FIXED"}
-              onClick={() => kind("FIXED")}>Fixed amount</button>
-          </span>
+          <Seg label="FX fee type" value={f.fx_fee_kind} onChange={kind}
+            options={[{ value: "PCT", label: "Percent" }, { value: "FIXED", label: "Fixed amount" }]} />
           <input type="number" step="any" min="0" aria-label="FX fee value" value={f.fx_fee_value}
             onChange={(e) => setF({ ...f, fx_fee_value: e.target.value })} />
           <span className="muted" data-testid="fx-suffix">{f.fx_fee_kind === "PCT" ? "%" : "CAD"}</span>
@@ -152,7 +149,7 @@ function CashForms({ id }: { id: number }) {
       <form className="row" onSubmit={(e) => { e.preventDefault(); if (amt) dep.mutate(); }}>
         <label>Deposit (CAD) <input type="number" step="any" min="0" aria-label="Deposit amount" value={amt}
           onChange={(e) => setAmt(e.target.value)} /></label>
-        <button className="primary" type="submit" disabled={dep.isPending}><Icon name="plus" />Deposit</button>
+        <Button kind="primary" type="submit" disabled={dep.isPending}><Icon name="plus" />Deposit</Button>
       </form>
       {dep.isError && <p className="error" role="alert">{dep.error.message}</p>}
       {dep.isSuccess && <p className="muted">Deposited.</p>}
@@ -160,7 +157,7 @@ function CashForms({ id }: { id: number }) {
         <label>Convert <select aria-label="Direction" value={dir} onChange={(e) => setDir(e.target.value as typeof dir)}>
           <option value="CAD-USD">CAD to USD</option><option value="USD-CAD">USD to CAD</option></select></label>
         <input type="number" step="any" min="0" aria-label="Convert amount" value={cAmt} onChange={(e) => setCAmt(e.target.value)} />
-        <button className="primary" type="submit" disabled={conv.isPending}><Icon name="refresh" />Convert</button>
+        <Button kind="primary" type="submit" disabled={conv.isPending}><Icon name="refresh" />Convert</Button>
       </form>
       {conv.isError && <p className="error" role="alert">{conv.error.message}</p>}
       {conv.isSuccess && <p className="muted">Converted.</p>}
@@ -179,14 +176,14 @@ function DeleteAccount({ id, name, onDone }: { id: number; name: string; onDone:
     <DrawerActions>
       <span className="spacer" role={asking ? "group" : undefined} aria-label={asking ? "Delete account" : undefined}>
         {!asking ? (
-          <button type="button" className="danger-link" onClick={() => setAsking(true)}><Icon name="trash" />Delete account</button>
+          <Button kind="quiet" size="sm" className="quiet-danger" onClick={() => setAsking(true)}><Icon name="trash" />Delete account</Button>
         ) : (
           <span className="confirm">
             <p className="small">Delete <b>{name}</b>? Its cash, holdings, orders, trades and value history are removed for good.
               Signals and watchlists stay.</p>
-            <button type="button" className="danger" disabled={del.isPending} onClick={() => del.mutate()}>
-              <Icon name="trash" />{del.isPending ? "Deleting…" : `Delete ${name}`}</button>
-            <button type="button" className="link" onClick={() => setAsking(false)}><Icon name="x" />Cancel</button>
+            <Button kind="danger" disabled={del.isPending} onClick={() => del.mutate()}>
+              <Icon name="trash" />{del.isPending ? "Deleting…" : `Delete ${name}`}</Button>
+            <Button kind="quiet" size="sm" onClick={() => setAsking(false)}><Icon name="x" />Cancel</Button>
             {del.isError && <p className="error" role="alert">{del.error.message}</p>}
           </span>
         )}
@@ -213,7 +210,7 @@ export default function AccountPanel({ id, name, kind, onDeleted }: { id: number
         : isDay && daySettings.isError ? <p className="error" role="alert">{daySettings.error.message}</p>
         : <SettingsPanel id={id} s={settings.data} strategies={strategies.data ?? []} day={daySettings.data} />}
       <div className="drawer-sec">
-        <button type="button" className="link" onClick={() => setCash(!cash)}><Icon name="plus" />Deposit or convert cash</button>
+        <Button kind="quiet" size="sm" onClick={() => setCash(!cash)}><Icon name="plus" />Deposit or convert cash</Button>
         {cash && <CashForms id={id} />}
       </div>
       <DeleteAccount id={id} name={name} onDone={onDeleted} />

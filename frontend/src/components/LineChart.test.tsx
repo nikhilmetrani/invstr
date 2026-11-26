@@ -166,10 +166,10 @@ describe("niceTicks", () => {
       expect(container.querySelector("[data-dot],[data-mark],[data-bar]")).toBeNull();
     });
 
-    it("mark fills use the --up and --dn tokens", () => {
+    it("mark fills use the --up and --down tokens", () => {
       const { container } = render(grow({ marks: [{ x: d("2026-09-22"), kind: "up" }, { x: d("2026-10-30"), kind: "down" }] }));
       expect(container.querySelector('[data-mark="up"]')!.getAttribute("fill")).toBe("var(--up)");
-      expect(container.querySelector('[data-mark="down"]')!.getAttribute("fill")).toBe("var(--dn)");
+      expect(container.querySelector('[data-mark="down"]')!.getAttribute("fill")).toBe("var(--down)");
     });
 
     it("hides the Still to replay label when the shade is narrow", () => {
