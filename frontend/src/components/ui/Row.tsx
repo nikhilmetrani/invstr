@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 
-export function Row({ title, meta, num, sub, actions, lead, selected, id, onOpen, openLabel }: {
-  title: ReactNode; meta?: ReactNode[]; num?: ReactNode; sub?: ReactNode; actions?: ReactNode; lead?: ReactNode;
+export function Row({ title, meta, lines, num, sub, actions, lead, selected, id, onOpen, openLabel }: {
+  title: ReactNode; meta?: ReactNode[]; /** Extra meta lines under the first. */ lines?: ReactNode[]; num?: ReactNode; sub?: ReactNode; actions?: ReactNode; lead?: ReactNode;
   selected?: boolean; id?: string; onOpen?: () => void; openLabel?: string;
 }) {
   const main = (
@@ -15,6 +15,7 @@ export function Row({ title, meta, num, sub, actions, lead, selected, id, onOpen
             ))}
           </span>
         )}
+        {lines?.map((l, i) => <span key={i} className="row-meta">{l}</span>)}
       </span>
       {(num !== undefined || sub !== undefined) && (
         <span className="row-num">

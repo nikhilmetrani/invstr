@@ -59,7 +59,7 @@ function setup() {
 describe("Home order ticket drawer", () => {
   it("opens a dialog titled Buy NVDA, outside the page columns", async () => {
     setup();
-    await userEvent.click(await screen.findByRole("button", { name: /^NVDA/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Buy NVDA" }));
     const dlg = await screen.findByRole("dialog", { name: "Buy NVDA" });
     expect(dlg).toHaveClass("drawer");
     expect(document.querySelector(".ticket-col")).toBeNull();
@@ -74,7 +74,7 @@ describe("Home order ticket drawer", () => {
 
   it("Escape closes it", async () => {
     setup();
-    await userEvent.click(await screen.findByRole("button", { name: /^NVDA/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Buy NVDA" }));
     await screen.findByRole("dialog", { name: "Buy NVDA" });
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Buy NVDA" })).not.toBeInTheDocument();
@@ -82,7 +82,7 @@ describe("Home order ticket drawer", () => {
 
   it("the x closes it", async () => {
     setup();
-    await userEvent.click(await screen.findByRole("button", { name: /^NVDA/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Buy NVDA" }));
     const dlg = await screen.findByRole("dialog", { name: "Buy NVDA" });
     await userEvent.click(within(dlg).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Buy NVDA" })).not.toBeInTheDocument();
@@ -90,7 +90,7 @@ describe("Home order ticket drawer", () => {
 
   it("placing the order closes it and refreshes the dashboard", async () => {
     const calls = setup();
-    await userEvent.click(await screen.findByRole("button", { name: /^NVDA/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Buy NVDA" }));
     const dlg = await screen.findByRole("dialog", { name: "Buy NVDA" });
     const review = within(dlg).getByRole("button", { name: "Review buy" });
     await waitFor(() => expect(review).toBeEnabled());

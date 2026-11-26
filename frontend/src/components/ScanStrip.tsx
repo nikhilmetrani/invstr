@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getScan, type AccountScan, type ScanPick } from "../api";
 import { useRetryScan } from "./useRetryScan";
 import type { TicketSymbol } from "./OrderTicket";
+import { Button, Notice } from "./ui";
 import ScanPicks, { dayMonth, marketName, scanIsLate, scanTime, sourceName } from "./ScanPicks";
 
 const MAX_CHIPS = 8;
@@ -51,20 +52,16 @@ export default function ScanStrip({ accountId, onSettings, onPick }: {
   const busy = retry.isPending || s.retrying;
   const worthRetry = s.failed.some((f) => f.open && f.retryable !== false);
   const tryAgain = s.state === "LATE" || worthRetry ? (
-    <button type="button" className="btn" disabled={busy} onClick={() => retry.mutate()}>
-      {busy ? "Scanning…" : "Try again"}
-    </button>
+    <Button size="sm" disabled={busy} onClick={() => retry.mutate()}>{busy ? "Scanning…" : "Try again"}</Button>
   ) : null;
   const waiting = s.state === "LATE" || (s.late ?? []).length > 0 || worthRetry;
-  const note = retry.data?.busy && !retry.isPending && waiting && <p className="muted small" role="status">{retry.data.message}</p>;
+  const note = retry.data?.busy && !retry.isPending && waiting && <p className="muted small">{retry.data.message}</p>;
   const err = retry.isError && <p className="error small" role="alert">{retry.error.message}</p>;
   const body = strip(s, { tryAgain, onSettings, onAll: () => setAll(true) });
   return (
     <>
-      <div className="strip" role="region" aria-label="Morning scan">
-        <span className={`dot ${body.dot}`} aria-hidden="true" />
-        <div className="sbody">{body.main}</div>
-        {body.right && <span className="r">{body.right}</span>}
+      <div role="region" aria-label="Morning scan">
+        <Notice tone={body.tone} title={body.title} action={body.right}>{body.main}</Notice>
       </div>
       {note}
       {err}
@@ -74,31 +71,33 @@ export default function ScanStrip({ accountId, onSettings, onPick }: {
   );
 }
 
-function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () => void; onAll: () => void }) {
+type Strip = { tone: "idle" | "ok" | "warn"; title: string; main?: React.ReactNode; right?: React.ReactNode };
+
+function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () => void; onAll: () => void }): Strip {
   const title = `Today's morning scan (${dayMonth(s.date)})`;
-  const ghost = (label: string, f: () => void) => <button type="button" className="btn" onClick={f}>{label}</button>;
+  const ghost = (label: string, f: () => void) => <Button size="sm" onClick={f}>{label}</Button>;
   switch (s.state) {
     case "OFF":
-      return { dot: "idle", main: <><b>Morning scan is off</b> <span className="meta">This account buys only from its watchlists.</span></>,
-        right: <button type="button" className="btn" aria-label="Scan settings" onClick={a.onSettings}>Settings</button> };
+      return { tone: "idle", title: "Morning scan is off", main: <span className="meta">This account buys only from its watchlists.</span>,
+        right: <Button size="sm" onClick={a.onSettings}>Turn on</Button> };
     case "IDLE":
-      return { dot: "idle", main: <><b>Morning scan</b> <span className="meta">Morning scan is on, but no active strategy uses it</span></>,
-        right: <button type="button" className="btn" aria-label="Scan settings" onClick={a.onSettings}>Settings</button> };
+      return { tone: "idle", title: "Morning scan", main: <span className="meta">Morning scan is on, but no active strategy uses it</span>,
+        right: <Button size="sm" aria-label="Scan settings" onClick={a.onSettings}>Settings</Button> };
     case "CLOSED":
-      return { dot: "idle", main: <><b>Morning scan</b> <span className="meta">No scan today · markets closed</span></> };
+      return { tone: "idle", title: "Morning scan", main: <span className="meta">No scan today · markets closed</span> };
     case "WAITING":
-      return { dot: "idle", main: <><b>{title}</b>{" "}
-        <span className="meta">runs after the open, about 9:50 · {markets(s.markets)}, {s.top_n} picks each</span></> };
+      return { tone: "idle", title,
+        main: <span className="meta">runs after the open, about 9:50 · {markets(s.markets)}, {s.top_n} picks each</span> };
     case "LATE":
-      return { dot: "warn", right: a.tryAgain, main: <>
-        <b>{title} is running late</b>{" "}
-        <span className="meta">The app was off this morning; it scans as soon as it catches up.</span></> };
+      return { tone: "warn", right: a.tryAgain, title: `${title} is running late`,
+        main: <span className="meta">The app was off this morning; it scans as soon as it catches up.</span> };
     case "RAN": {
       const counts = s.markets.filter((m) => s.picks.some((p) => p.market === m))
         .map((m) => `${marketName(m)} ${s.picks.filter((p) => p.market === m).length}`);
       const src = s.sources.map(sourceName).join(", ");
-      return { dot: s.failed.length || (s.late ?? []).length ? "warn" : "", right: ghost("See all picks", a.onAll), main: <>
-        <b>{title}{s.scanned_at ? (scanIsLate(s.scanned_at) ? ` · ran late at ${scanTime(s.scanned_at)}` : ` · ${scanTime(s.scanned_at)}`) : ""}</b>{" "}
+      return { tone: s.failed.length || (s.late ?? []).length ? "warn" : "ok", right: ghost("See all picks", a.onAll),
+        title: `${title}${s.scanned_at ? (scanIsLate(s.scanned_at) ? ` · ran late at ${scanTime(s.scanned_at)}` : ` · ${scanTime(s.scanned_at)}`) : ""}`,
+        main: <>
         <span className="meta">{s.picks.length} picks ({counts.join(", ")}){src && ` from ${src}`} · {s.picks.some((p) => p.today === "PENDING")
           ? "buy signals are checked at the close" : `${s.buy_signals} gave buy signals today`}</span>
         {s.failed.map((f) => (
@@ -113,8 +112,7 @@ function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () =>
         <Chips picks={s.picks} /></> };
     }
     default: // FAILED, NOT_RUN
-      return { dot: "warn", right: a.tryAgain, main: <>
-        <b>{title} didn't run</b>{" "}
+      return { tone: "warn", right: a.tryAgain, title: `${title} didn't run`, main: <>
         <span className="meta">{[...new Set(s.failed.map((f) => sentence(f.reason)))].join(" ")} This account buys from its watchlists only today.</span>
         {[...new Set(s.failed.map((f) => f.hint).filter(Boolean))].map((h) => <div key={h} className="meta">{h}</div>)}</> };
   }

@@ -85,10 +85,51 @@ describe("Home", () => {
   it("shows total and since-start change", async () => {
     setup(dash());
     expect(await screen.findByText("$104,320.18")).toBeInTheDocument();
-    expect(document.querySelector(".chg")).toHaveTextContent("▲ $4,000.00 (+4.32%) since start · ▲ $312.40 today");
-    // Last run lives in the sidebar status now; the tiles are money only.
+    expect(document.querySelector(".hero-sub")).toHaveTextContent("▲ $4,000.00 (+4.32%) since start ▲ $312.40 today");
+    // Last run lives in the sidebar status now; the strip is money only.
     expect(screen.queryByText("OK · IBKR")).not.toBeInTheDocument();
-    expect(screen.getByText("Buying power")).toBeInTheDocument();
+    for (const l of ["Buying power", "CAD cash", "USD cash", "Invested"]) expect(screen.getByText(l)).toBeInTheDocument();
+  });
+
+  it("Invested is total minus both cash balances in CAD, with FX fees in its sub line", async () => {
+    setup(dash());
+    await screen.findByText("$104,320.18");
+    // 104320.18 - 61880.00 - 5.00 * 1.37 = 42433.33
+    const stat = screen.getByText("Invested").closest(".stat") as HTMLElement;
+    expect(stat).toHaveTextContent("$42,433.33");
+    expect(stat).toHaveTextContent("1 holding · FX fees $412.90");
+  });
+
+  it("has a Buy button that opens the Buy a stock drawer", async () => {
+    setup(dash());
+    await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
+    const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
+    expect(within(dlg).getByRole("searchbox", { name: "Search stocks" })).toBeInTheDocument();
+  });
+
+  it("shows an alert for an account that does not exist, without loading its dashboard", async () => {
+    const calls = setup(dash(), "/a/999");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("No account 999");
+    expect(screen.getByRole("link", { name: "Go to All accounts" })).toHaveAttribute("href", "/all");
+    expect(calls.some((c) => c.url.endsWith("/dashboard"))).toBe(false);
+  });
+
+  it("keeps Copy research request in the signal's menu, not on the row", async () => {
+    setup(dash({ buy_signals: [sig({ ticker: "CNQ" })] }));
+    await screen.findByRole("button", { name: "Buy CNQ" });
+    expect(screen.queryByRole("button", { name: /Copy research request/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "More for CNQ" }));
+    expect(screen.getByRole("menuitem", { name: "Skip today" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Copy research request" })).toBeInTheDocument();
+  });
+
+  it("an unfundable signal says No room and offers View instead of Buy", async () => {
+    setup(dash({ buy_signals: [sig({ ticker: "NVDA", fundable: false, unfundable_reason: "no room under risk limits" })] }));
+    expect(await screen.findByText("No room")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Buy NVDA" })).toBeNull();
+    expect(screen.getByText("no room under risk limits")).toBeInTheDocument();
   });
 
   it("opens no ticket until one is chosen, and drops it on close and after an order", async () => {
@@ -109,7 +150,7 @@ describe("Home", () => {
   it("shows the morning scan strip, and its Settings button opens the same drawer", async () => {
     setup(dash());
     expect(await screen.findByText("Morning scan is off")).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "Scan settings" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
     expect(await screen.findByRole("dialog", { name: "TFSA settings" })).toBeInTheDocument();
   });
 
@@ -141,18 +182,20 @@ describe("Home", () => {
     const base = dash();
     setup(dash({ account: { ...base.account, since_start_cad: "-250.50", change_pct: "4.32" } }));
     await screen.findByText("$104,320.18");
-    expect(document.querySelector(".chg")).toHaveTextContent("▼ $250.50 (+4.32%) since start");
-    expect(document.querySelector(".chg .dn")).not.toBeNull();
+    expect(document.querySelector(".hero-sub")).toHaveTextContent("▼ $250.50 (+4.32%) since start");
+    expect(document.querySelector(".hero-sub .dn")).not.toBeNull();
   });
 
   it("signal detail uses the strategy's indicator label", async () => {
     setup(dash({ buy_signals: [sig({ indicator_label: "SMA 50", indicator_value: 142.5 })] }));
-    expect(await screen.findByText("Buy · SMA 50 142.5 · 40 sh suggested")).toBeInTheDocument();
+    expect(await screen.findByText("SMA 50 142.5")).toBeInTheDocument();
+    expect(screen.getByText("40 sh suggested")).toBeInTheDocument();
+    expect(screen.getByText("RSI")).toBeInTheDocument();  // the strategy leads the meta line
   });
 
   it("clicking signal opens ticket prefilled", async () => {
     setup(dash());
-    await userEvent.click(await screen.findByRole("button", { name: /^AMD/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Buy AMD" }));
     expect(screen.getByTestId("ticket")).toHaveTextContent("AMD|BUY|11|");
   });
 
@@ -205,9 +248,10 @@ describe("Home", () => {
 
   it("skip hides signal", async () => {
     const calls = setup(dash());
-    await screen.findByRole("button", { name: /^AMD/ });
-    await userEvent.click(screen.getByRole("button", { name: "Skip AMD" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^AMD/ })).not.toBeInTheDocument());
+    await screen.findByRole("button", { name: "Buy AMD" });
+    await userEvent.click(screen.getByRole("button", { name: "More for AMD" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Skip today" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Buy AMD" })).not.toBeInTheDocument());
     expect(calls.some((c) => c.url.endsWith("/signals/11/skip") && c.method === "POST")).toBe(true);
   });
 
@@ -216,7 +260,8 @@ describe("Home", () => {
       const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
       if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
       if (url.endsWith("/dashboard")) return ok(dash());
-      if (url.includes("/history") || url.endsWith("/api/accounts")) return ok([]);
+      if (url.endsWith("/api/accounts")) return ok([1, 2].map((id) => ({ id, name: `A${id}`, platform: "", kind: "INVESTING" })));
+      if (url.includes("/history")) return ok([]);
       return ok({ id: 1 });
     }));
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -225,13 +270,14 @@ describe("Home", () => {
         <MemoryRouter initialEntries={["/a/1"]}><App /><GoTo to="/a/2" /></MemoryRouter>
       </QueryClientProvider>,
     );
-    await userEvent.click(await screen.findByRole("button", { name: "Skip AMD" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^AMD/ })).not.toBeInTheDocument());
+    await userEvent.click(await screen.findByRole("button", { name: "More for AMD" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Skip today" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Buy AMD" })).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: /^AAPL/ }));
     expect(screen.getByTestId("ticket")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "go /a/2" }));
-    expect(await screen.findByRole("button", { name: /^AMD/ })).toBeInTheDocument();  // same signal id 11
+    expect(await screen.findByRole("button", { name: "Buy AMD" })).toBeInTheDocument();  // same signal id 11
     expect(screen.queryByTestId("ticket")).not.toBeInTheDocument();
   });
 

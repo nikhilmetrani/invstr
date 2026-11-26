@@ -15,7 +15,7 @@ it("puts id holding-<symbol_id> only on the first row of a stock", () => {
   expect(container.querySelectorAll("#holding-7")).toHaveLength(1);
   expect(container.querySelectorAll("#holding-8")).toHaveLength(1);
   expect(container.querySelectorAll('[id^="holding-"]')).toHaveLength(2);
-  expect(container.querySelectorAll(".hrow")[0]).toHaveAttribute("id", "holding-7");
+  expect(container.querySelectorAll(".row")[0]).toHaveAttribute("id", "holding-7");
 });
 
 describe("sell check", () => {

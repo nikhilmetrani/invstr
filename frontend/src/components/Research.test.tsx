@@ -140,24 +140,27 @@ describe("lists", () => {
   const holdings = (r: ReturnType<typeof research>) => render(
     <HoldingsList positions={[pos, { ...pos, id: 2, symbol_id: 8, ticker: "RY" }]} selectedId={null} research={r}
       onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}} />);
-  it("holdings: badge where a note exists, a copy link where it doesn't", async () => {
+  it("holdings: badge where a note exists, Copy research request in the row menu", async () => {
     const r = research({ "7": note() });
     holdings(r);
     await userEvent.click(screen.getByRole("button", { name: /SHOP: ✦ Research · bullish · today/ }));
     expect(r.open).toHaveBeenCalledWith(7, "SHOP");
-    await userEvent.click(screen.getByRole("button", { name: "Copy research request for RY" }));
+    expect(screen.queryByRole("button", { name: /Copy research request/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Menu for RY" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Copy research request" }));
     expect(r.copy).toHaveBeenCalledWith(8);
-    expect(screen.queryByRole("button", { name: "Copy research request for SHOP" })).toBeNull();
   });
-  it("signals: badge where a note exists, a copy link where it doesn't", async () => {
+  it("signals: badge where a note exists, Copy research request in the menu only where it doesn't", async () => {
     const s = (id: number, symbol_id: number, ticker: string) => ({ id, symbol_id, ticker, side: "BUY", indicator_label: "rsi",
       indicator_value: null, fundable: true, suggested_shares: "1" }) as unknown as api.SignalRow;
     const r = research({ "7": note() });
     render(<SignalList signals={[s(1, 7, "SHOP"), s(2, 8, "RY")]} selectedId={null} busy={false}
       research={r} onOpen={() => {}} onSkip={() => {}} />);
     expect(screen.getAllByText(/✦ Research/)).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "Copy research request for SHOP" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Copy research request for RY" }));
+    await userEvent.click(screen.getByRole("button", { name: "More for SHOP" }));
+    expect(screen.queryByRole("menuitem", { name: "Copy research request" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "More for RY" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Copy research request" }));
     expect(r.copy).toHaveBeenCalledWith(8);
   });
   it("signals: empty text names the run's date, or keeps the old text with no run", () => {

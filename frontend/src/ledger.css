@@ -135,3 +135,26 @@ button.row-main { border: 0; background: none; padding: 0; font: inherit; color:
   .drawer-body { padding: 4px 20px 24px; }
   .drawer-foot { padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* ---- home: hero value with range, two columns, tag buttons ---- */
+.hero-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s2); }
+.hero-value { font-family: var(--serif); font-size: var(--t-hero); line-height: 1.05; font-weight: 500; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.hero-sub { font-size: var(--t-small); color: var(--ink-2); margin-top: 6px; display: flex; gap: 10px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.hero-sub .up, .row-num .up { color: var(--up); } .hero-sub .dn, .row-num .dn { color: var(--down); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6); align-items: start; }
+.stack { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+.stack > .sec + .sec { margin-top: 0; }
+button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
+.row-meta .dot { margin-right: 6px; vertical-align: 1px; }
+.row-title .faint { font-weight: 600; }
+.stopform { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; padding: 4px 2px 12px; border-bottom: 1px solid var(--rule); }
+@media (max-width: 699px) {
+  .hero-value { font-size: 34px; }
+  .two { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
+}
+.buy-search { display: flex; gap: var(--s2); align-items: center; margin-bottom: var(--s3); }
+.buy-search input { flex: 1; min-width: 0; background: var(--sunken); border: 1px solid transparent; border-radius: var(--r-ctl); padding: 8px 12px; font-size: var(--t-body); color: var(--ink); }
+.buy-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.home { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.home .hero-head { margin-bottom: 0; }
+.mute { color: var(--ink-2); } .faint { color: var(--ink-3); }

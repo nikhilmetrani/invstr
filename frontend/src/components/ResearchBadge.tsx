@@ -17,19 +17,13 @@ export function badgeText(n: Pick<ResearchNote, "created_at" | "stance">, now?: 
   return { text: `✦ Research · ${n.stance.toLowerCase()} · ${ago(d)}`, old: false };
 }
 
+const tone = { BULLISH: "up", BEARISH: "down", NEUTRAL: "info" } as const;
+
 /** "✦ Research · bullish · today"; a button that opens the note. */
 export default function ResearchBadge({ note, onOpen }: { note: ResearchNote; onOpen: () => void }) {
   const { text, old } = badgeText(note);
   return (
-    <button type="button" className={`research-badge ${old ? "old" : note.stance.toLowerCase()}`}
+    <button type="button" className={`tag tag-${old ? "neutral" : tone[note.stance]} tag-btn`}
       aria-label={`${note.ticker}: ${text}`} onClick={(e) => { e.stopPropagation(); onOpen(); }}>{text}</button>
-  );
-}
-
-/** The "Copy research request" link-button shown where a stock has no note. */
-export function CopyRequestLink({ ticker, onCopy }: { ticker: string; onCopy: () => void }) {
-  return (
-    <button type="button" className="link small research-copy" aria-label={`Copy research request for ${ticker}`}
-      onClick={(e) => { e.stopPropagation(); onCopy(); }}>Copy research request</button>
   );
 }

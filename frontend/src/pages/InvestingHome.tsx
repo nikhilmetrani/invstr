@@ -1,14 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
-import Icon from "../components/Icon";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ApiError, cancelOrder, getAccounts, getDashboard, getHistory, searchSymbols, setStop, skipSignal, upsertSymbol,
-  type HistoryRange, type OrderSide, type OrderView, type SymbolRef,
+  cancelOrder, getAccounts, getDashboard, getHistory, setStop, skipSignal,
+  type HistoryRange, type OrderSide, type OrderView,
 } from "../api";
 import Shell from "../components/Shell";
 import OrderTicket, { type TicketSymbol } from "../components/OrderTicket";
 import ValueChart from "../components/ValueChart";
+import BuySearch from "../components/BuySearch";
+import { Button, Notice, Range, Row, SectionHead, Skeleton, StatStrip, Stat } from "../components/ui";
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
 import { useResearch } from "../components/useResearch";
@@ -18,7 +19,7 @@ import PageHeader from "../components/PageHeader";
 import PlanCard, { type PlanBuy } from "../components/PlanCard";
 import PlanEditor from "../components/PlanEditor";
 import ScanStrip from "../components/ScanStrip";
-import { Change, RANGES } from "../components/valueBits";
+import { Change } from "../components/valueBits";
 import { price, qty } from "../format";
 
 const usd = (v: string) => `US${price(v)}`;
@@ -33,21 +34,15 @@ function shortDate(iso: string) {
 
 function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boolean; onCancel: (o: OrderView) => void }) {
   return (
-    <div>
+    <div className="sec">
+      <SectionHead title="Open orders" count={orders.length} />
       {orders.map((o) => (
-        <div key={o.id} className="hrow">
-          <div className="hrow-main static">
-            <span>
-              <span className="t">{o.ticker ?? "?"} · {o.side === "BUY" ? "Buy" : "Sell"} {qty(o.shares)}</span>
-              <span className="s">
-                {o.order_type === "LIMIT" && o.limit_price ? `Limit ${price(o.limit_price)}` : "Market"}
-                {" · "}{o.tif === "GTC" ? "good till cancelled" : "day order"}
-              </span>
-            </span>
-          </div>
-          <button type="button" className="link small" aria-label={`Cancel order ${o.ticker ?? ""}`} disabled={busy}
-            onClick={() => onCancel(o)}><Icon name="x" />Cancel</button>
-        </div>
+        <Row key={o.id}
+          title={`${o.ticker ?? "?"} · ${o.side === "BUY" ? "Buy" : "Sell"} ${qty(o.shares)}`}
+          meta={[o.order_type === "LIMIT" && o.limit_price ? `Limit ${price(o.limit_price)}` : "Market",
+            o.tif === "GTC" ? "good till cancelled" : "day order"]}
+          actions={<Button kind="quiet" size="sm" aria-label={`Cancel order ${o.ticker ?? ""}`} disabled={busy}
+            onClick={() => onCancel(o)}>Cancel</Button>} />
       ))}
     </div>
   );
@@ -61,7 +56,7 @@ export default function InvestingHome() {
   const [range, setRange] = useState<HistoryRange>("1M");
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
-  const [q, setQ] = useState("");
+  const [buying, setBuying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [planFor, setPlanFor] = useState<{ symbolId: number; ticker: string } | null>(null);
 
@@ -93,32 +88,21 @@ export default function InvestingHome() {
     mutationFn: (v: { id: number; price: string | null }) => setStop(accountId, v.id, v.price),
     onSuccess: () => void refresh(),
   });
-  const search = useMutation({ mutationFn: searchSymbols });
-  const pick = useMutation({
-    mutationFn: (r: SymbolRef) => upsertSymbol(r),
-    onSuccess: (s) => {
-      setTicket({ symbol: { id: s.id, ticker: s.ticker, currency: s.currency, exchange: s.exchange, last_close: null },
-        side: "BUY", key: `search-${s.id}` });
-      search.reset(); setQ("");
-    },
-  });
-
   const investing = (accounts.data?.find((x) => x.id === accountId)?.kind ?? "INVESTING") === "INVESTING";
   const holdResearch = useResearch(accountId, investing ? (dash.data?.positions ?? []).map((p) => p.symbol_id) : []);
   const sigResearch = useResearch(accountId,
     investing ? [...(dash.data?.buy_signals ?? []), ...(dash.data?.sell_signals ?? [])].map((s) => s.symbol_id) : []);
 
   if (!Number.isInteger(accountId)) return <Shell><p className="error" role="alert">Unknown account.</p></Shell>;
-  if (dash.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
-  if (dash.isError) return <Shell><p className="error" role="alert">Could not load the account: {dash.error.message}</p></Shell>;
+  if (dash.isPending) return <Shell><Skeleton lines={6} /></Shell>;
+  if (dash.isError) return <Shell><Notice tone="bad" title="Could not load the account">{dash.error.message}</Notice></Shell>;
 
   const d = dash.data;
   const a = d.account;
   const signals = [...d.buy_signals, ...d.sell_signals].filter((s) => !skipped.has(s.id));
   const me = accounts.data?.find((x) => x.id === accountId);
-  const searchError = search.error instanceof ApiError && search.error.status === 503
-    ? "IBKR not connected, search unavailable" : search.error?.message;
-  const actionError = skip.error ?? cancel.error ?? pick.error;
+  const actionError = skip.error ?? cancel.error;
+  const invested = Number(a.total_cad) - Number(a.cad_cash) - Number(a.usd_cash) * Number(a.usd_cad);
 
   const done = () => { setTicket(null); void refreshAll(); };
   const buyPlanStep = (b: PlanBuy) => setTicket({
@@ -142,83 +126,61 @@ export default function InvestingHome() {
     <Shell>
       <PageHeader title={me?.name ?? "Account"}
         sub={me?.platform ? `${me.platform} · paper copy, nothing is really traded` : "Paper trading, nothing is really traded"}>
-        <form className="search" role="search" onSubmit={(e: FormEvent) => { e.preventDefault(); if (q.trim()) search.mutate(q.trim()); }}>
-          <input type="search" aria-label="Search stocks" placeholder="Search stocks" value={q}
-            onChange={(e) => setQ(e.target.value)} />
-        </form>
-        <button type="button" className="ghost" disabled={!me} onClick={() => setSettingsOpen(true)}><Icon name="settings" />Settings</button>
+        <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
+        <Button kind="primary" icon="buy" onClick={() => setBuying(true)}>Buy</Button>
       </PageHeader>
-      {(searchError || search.data) && (
-        <div className="results">
-          {searchError && <p className="error small">{searchError}</p>}
-          {search.data?.length === 0 && <p className="muted small">No matches.</p>}
-          {search.data?.map((r) => (
-            <button type="button" key={`${r.ticker}-${r.currency}-${r.exchange}`} className="result"
-              disabled={pick.isPending} onClick={() => pick.mutate(r)}>
-              <b>{r.ticker}</b> <span className="muted">{r.exchange} · {r.currency}</span>
-            </button>
-          ))}
-        </div>
-      )}
 
-      <div className="value">
-        <div className="big">{price(a.total_cad)}</div>
-        <div className="chg">
-          <Change cad={a.since_start_cad} suffix={` (${Number(a.change_pct) < 0 ? "-" : "+"}${Math.abs(Number(a.change_pct)).toFixed(2)}%)`} />
-          {" since start · "}<Change cad={a.today_change_cad} />{" today"}
+      <div className="home">
+      <div className="hero-head">
+        <div>
+          <div className="hero-value">{price(a.total_cad)}</div>
+          <div className="hero-sub">
+            <Change cad={a.since_start_cad} suffix={` (${Number(a.change_pct) < 0 ? "-" : "+"}${Math.abs(Number(a.change_pct)).toFixed(2)}%) since start`} />
+            {" "}
+            <span className="mute"><Change cad={a.today_change_cad} />{" today"}</span>
+          </div>
         </div>
-      </div>
-
-      <div className="chart-head">
-        <div className="tabs" role="group" aria-label="Chart range">
-          {RANGES.map((r) => (
-            <button key={r.value} type="button" aria-pressed={r.value === range} className={r.value === range ? "on" : undefined}
-              onClick={() => setRange(r.value)}>{r.label}</button>
-          ))}
-        </div>
+        <Range value={range} onChange={setRange} />
       </div>
       {history.data && history.data.length > 1
         ? <ValueChart points={history.data} />
         : <div className="chart-empty">The chart fills in after a few daily price updates.</div>}
 
-      <div className="tiles">
-        <div className="tile">CAD cash<b>{price(a.cad_cash)}</b></div>
-        <div className="tile">USD cash<b>{usd(a.usd_cash)}</b></div>
-        <div className="tile">Buying power<b>{price(a.buying_power.CAD)}</b>
-          <span className="sub">{usd(a.buying_power.USD)}</span></div>
-        <div className="tile">FX fees paid<b>{price(a.fx_fees_cad)}</b></div>
-      </div>
+      <StatStrip>
+        <Stat label="Buying power" value={price(a.buying_power.CAD)} sub={usd(a.buying_power.USD)} />
+        <Stat label="CAD cash" value={price(a.cad_cash)} />
+        <Stat label="USD cash" value={usd(a.usd_cash)} />
+        <Stat label="Invested" value={price(String(invested))}
+          sub={`${d.positions.length} ${d.positions.length === 1 ? "holding" : "holdings"} · FX fees ${price(a.fx_fees_cad)}`} />
+      </StatStrip>
 
       {notice && <p className="muted small" role="status">{notice}</p>}
       {actionError && <p className="error small" role="status">{actionError.message}</p>}
+      {(me?.kind ?? "INVESTING") === "INVESTING" && (
+        <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)}
+          onPick={(symbol) => setTicket({ symbol, side: "BUY", key: `scan-${symbol.id}` })} />
+      )}
+      {a.auto_trade && (
+        <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>
+      )}
 
-      <div className="cols">
-        <div>
-          <h4>Signals{d.last_run ? ` · ${shortDate(d.last_run.market_date)}` : ""}</h4>
-          {(me?.kind ?? "INVESTING") === "INVESTING" && (
-            <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)}
-              onPick={(symbol) => setTicket({ symbol, side: "BUY", key: `scan-${symbol.id}` })} />
-          )}
-          {a.auto_trade && (
-            <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>
-          )}
-          <SignalList runDate={d.last_run?.market_date} research={investing ? sigResearch.api : undefined} signals={signals} selectedId={selectedSignal} busy={skip.isPending}
+      <div className="two">
+        <div className="stack">
+          <SignalList runDate={d.last_run?.market_date} research={investing ? sigResearch.api : undefined} signals={signals}
+            heading={`${signals.length}${d.last_run ? ` · ${shortDate(d.last_run.market_date)}` : ""}`}
+            selectedId={selectedSignal} busy={skip.isPending}
             onSkip={(s) => skip.mutate(s.id)}
             onOpen={(s) => setTicket({
               symbol: { id: s.symbol_id, ticker: s.ticker, currency: s.currency, exchange: s.exchange, last_close: s.close },
               side: s.side, signalId: s.id, positionId: s.position_id, key: `sig-${s.id}`,
             })} />
           {d.pending_orders.length > 0 && (
-            <>
-              <h4 className="gap">Open orders</h4>
-              <OpenOrders orders={d.pending_orders} busy={cancel.isPending} onCancel={(o) => cancel.mutate(o.id)} />
-            </>
+            <OpenOrders orders={d.pending_orders} busy={cancel.isPending} onCancel={(o) => cancel.mutate(o.id)} />
           )}
         </div>
-        <div>
+        <div className="stack">
           <PlanCard accountId={accountId} items={d.plan_attention} usdCad={a.usd_cad}
             onBuy={buyPlanStep} onSell={sellPlanStock} />
-          <h4>Holdings</h4>
           <HoldingsList research={investing ? holdResearch.api : undefined} positions={d.positions} selectedId={selectedPosition} planSymbolIds={d.plan_symbol_ids}
             onPlan={(p) => setPlanFor({ symbolId: p.symbol_id, ticker: p.ticker })}
             onSaveStop={(p, price) => stop.mutateAsync({ id: p.id, price })}
@@ -228,6 +190,11 @@ export default function InvestingHome() {
             })} />
         </div>
       </div>
+      </div>
+      {buying && (
+        <BuySearch onClose={() => setBuying(false)}
+          onPick={(symbol) => { setBuying(false); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
+      )}
       {planFor && <PlanEditor accountId={accountId} symbolId={planFor.symbolId} ticker={planFor.ticker}
         onClose={() => setPlanFor(null)}
         positions={d.positions.filter((p) => p.symbol_id === planFor.symbolId)}

@@ -33,7 +33,7 @@ describe("ScanStrip states", () => {
     wrap(<ScanStrip accountId={1} onSettings={onSettings} />, scan({ state: "OFF" }));
     expect(await screen.findByText("Morning scan is off")).toBeInTheDocument();
     expect(screen.getByText("This account buys only from its watchlists.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Scan settings" }));
+    await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
     expect(onSettings).toHaveBeenCalled();
   });
   it("IDLE", async () => {
@@ -79,18 +79,18 @@ describe("LATE and busy", () => {
     vi.mocked(api.retryScan).mockResolvedValue({ busy: true, message: "The app is catching up and will scan as soon as it's free." });
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, late);
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("The app is catching up and will scan as soon as it's free.");
+    expect(await screen.findByText("The app is catching up and will scan as soon as it's free.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
   it("the busy note goes away once the state is no longer late", async () => {
     vi.mocked(api.retryScan).mockResolvedValue({ busy: true, message: "The app is catching up and will scan as soon as it's free." });
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, late);
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(await screen.findByText("The app is catching up and will scan as soon as it's free.")).toBeInTheDocument();
     vi.mocked(api.getScan).mockResolvedValue(scan({ state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks: [pick({})] }));
     await act(async () => { await qcOf().invalidateQueries({ queryKey: ["scan"] }); });
     expect(await screen.findByText(/Today's morning scan \(25 Nov\) · 9:51/)).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText("The app is catching up and will scan as soon as it's free.")).not.toBeInTheDocument();
   });
   it("RAN with another market late says so", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({
