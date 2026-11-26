@@ -8,6 +8,8 @@ export type AccountKind = "INVESTING" | "DAY";
 export interface AccountSummary {
   id: number; name: string; platform: string; total_cad: string; change_pct: string | null;
   kind?: AccountKind;
+  /** Today's change in CAD (decimal string). */
+  today_change_cad?: string;
 }
 /** One row of /api/accounts/summary; the last row is the total (account_id null). */
 export interface SummaryRow extends Attribution {

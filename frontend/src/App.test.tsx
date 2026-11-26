@@ -32,9 +32,41 @@ describe("App routes", () => {
     expect(localStorage.getItem("invstr.account")).toBe("1");
   });
 
-  it("/ never picks a DAY account, even a remembered one", async () => {
-    localStorage.setItem("invstr.account", "3");
-    mount("/", [{ id: 3, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
+  it("/ falls back to the first account when the last used one is gone", async () => {
+    localStorage.setItem("invstr.account", "99");
+    mount("/", [{ id: 7, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
     expect(await screen.findByText(/Paper account/)).toBeInTheDocument();
+    expect(localStorage.getItem("invstr.account")).toBe("1");
+  });
+
+  it("/ goes to a day account when it was the last used", async () => {
+    localStorage.setItem("invstr.account", "7");
+    mount("/", [{ id: 7, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
+    expect(await screen.findByText("Day one ▾")).toBeInTheDocument();
+    expect(localStorage.getItem("invstr.account")).toBe("7");
+  });
+
+  it("redirects /day/7 to /a/7", async () => {
+    mount("/day/7", [{ id: 7, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
+    expect(await screen.findByText("Day one ▾")).toBeInTheDocument();
+    expect(localStorage.getItem("invstr.account")).toBe("7");
+  });
+
+  it("/day goes to the first day account", async () => {
+    mount("/day", [{ id: 7, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
+    expect(await screen.findByText("Day one ▾")).toBeInTheDocument();
+    expect(localStorage.getItem("invstr.account")).toBe("7");
+  });
+
+  it("/day with no day account goes to Accounts", async () => {
+    mount("/day");
+    expect(await screen.findByRole("heading", { name: "Accounts" })).toBeInTheDocument();
+  });
+
+  it("/day shows an error when accounts fail to load", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/day"]}><App /></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load accounts");
   });
 });

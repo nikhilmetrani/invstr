@@ -431,7 +431,7 @@ export default function Strategies() {
       )}
       {live && (
         <Drawer title="Run it live" onClose={() => setLive(null)}>
-          <TestForm row={live} live onDone={(id) => { setLive(null); navigate(`/day/${id}`); }} />
+          <TestForm row={live} live onDone={(id) => { setLive(null); navigate(`/a/${id}`); }} />
         </Drawer>
       )}
     </div>

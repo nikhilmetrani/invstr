@@ -14,15 +14,14 @@ import Settings from "./pages/Settings";
 import Watchlists from "./pages/Watchlists";
 import WealthsimpleImport from "./pages/WealthsimpleImport";
 
-/** `/` goes to the last used account, else the first one. */
+/** `/` goes to the last used account of either kind, else the first one. */
 function RootRedirect() {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   if (accounts.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
   if (accounts.isError) return <Shell><p className="error" role="alert">Could not load accounts: {accounts.error.message}</p></Shell>;
-  const list = accounts.data.filter((a) => a.kind !== "DAY");
-  if (list.length === 0) return <Navigate to={accounts.data.length > 0 ? "/day" : "/accounts"} replace />;
+  if (accounts.data.length === 0) return <Navigate to="/accounts" replace />;
   const last = getLastAccount();
-  const target = list.find((a) => a.id === last) ?? list[0];
+  const target = accounts.data.find((a) => a.id === last) ?? accounts.data[0];
   return <Navigate to={`/a/${target.id}`} replace />;
 }
 
@@ -35,10 +34,11 @@ function HomeRoute() {
 /** Old day-trading links: `/day/:id` goes to Home, `/day` to the first day account. */
 function DayRedirect() {
   const { accountId } = useParams();
-  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
+  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts, enabled: !accountId });
   if (accountId) return <Navigate to={`/a/${accountId}`} replace />;
   if (accounts.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
-  const first = accounts.data?.find((a) => a.kind === "DAY");
+  if (accounts.isError) return <Shell><p className="error" role="alert">Could not load accounts: {accounts.error.message}</p></Shell>;
+  const first = accounts.data.find((a) => a.kind === "DAY");
   return <Navigate to={first ? `/a/${first.id}` : "/accounts"} replace />;
 }
 

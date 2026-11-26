@@ -106,7 +106,7 @@ export default function Accounts() {
                     <div className="hrow-main static"><span className="t">{r.name}</span>{value}</div>
                   ) : (
                     <>
-                      <Link className="hrow-main" to={r.kind === "DAY" ? `/day/${id}` : `/a/${id}`} aria-label={`Open ${r.name}`}>
+                      <Link className="hrow-main" to={`/a/${id}`} aria-label={`Open ${r.name}`}>
                         <span><span className="t">{r.name}</span>{r.created_by === "claude" && <ByClaude reason={r.reason} />}{r.platform && <span className="s">{r.platform}</span>}</span>
                         {value}
                       </Link>

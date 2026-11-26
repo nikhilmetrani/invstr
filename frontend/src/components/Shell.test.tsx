@@ -49,7 +49,7 @@ describe("Shell", () => {
     const menu = screen.getByRole("menu");
     expect(within(menu).getByText("RSI swing")).toBeInTheDocument();
     expect(within(menu).getByText("$5,000.00")).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "All accounts" })).toHaveAttribute("href", "/accounts");
+    expect(within(menu).getByRole("menuitem", { name: /All accounts/ })).toBeInTheDocument();
     expect(screen.getByText("ticket here")).toBeInTheDocument();
   });
 
@@ -99,21 +99,80 @@ describe("Shell", () => {
       .toEqual(["Home", "Activity", "Lists", "Strategies", "Replays", "Accounts"]);
   });
 
-  it("shows Day trading only when a DAY account exists", async () => {
+  it("has no Day trading nav item", async () => {
     setup("/a/1", [...accounts, { id: 3, name: "Day", platform: "", total_cad: "1", change_pct: null, kind: "DAY" }]);
-    const side = screen.getByRole("navigation", { name: "Main" });
-    expect(await within(side).findByRole("link", { name: "Day trading" })).toHaveAttribute("href", "/day");
-    expect(within(screen.getByRole("navigation", { name: "Tabs" })).getByRole("link", { name: "Day" })).toBeInTheDocument();
+    await screen.findByText(/Paper account/);
+    expect(within(screen.getByRole("navigation", { name: "Main" })).queryByRole("link", { name: "Day trading" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Tabs" })).queryByRole("link", { name: "Day" })).not.toBeInTheDocument();
   });
 
-  it("lists DAY accounts under Day trading, linking to /day/:id, not as investing accounts", async () => {
-    setup("/a/1", [...accounts, { id: 3, name: "ORB test", platform: "", total_cad: "1", change_pct: null, kind: "DAY" }]);
+  it("lists investing and day accounts in groups with today's change", async () => {
+    setup("/a/1", [
+      { ...accounts[0], today_change_cad: "12.00" },
+      { id: 3, name: "ORB test", platform: "", total_cad: "900.00", change_pct: null, kind: "DAY", today_change_cad: "-4.50" },
+    ]);
     await screen.findByText(/Paper account/);
     await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
     const menu = screen.getByRole("menu");
-    expect(within(menu).getByText("Day trading")).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: /ORB test/ })).toHaveAttribute("href", "/day/3");
-    expect(within(menu).getAllByRole("menuitem").filter((m) => m.tagName === "BUTTON").map((m) => m.textContent))
-      .not.toContainEqual(expect.stringContaining("ORB test"));
+    const inv = within(menu).getByRole("group", { name: "Investing" });
+    const day = within(menu).getByRole("group", { name: "Day trading" });
+    expect(within(inv).getByText("Paper account")).toBeInTheDocument();
+    expect(within(inv).getByText("+$12.00")).toBeInTheDocument();
+    expect(within(day).getByText("ORB test")).toBeInTheDocument();
+    expect(within(day).getByText("-$4.50")).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: /All accounts/ })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "+ New account" })).toHaveAttribute("href", "/accounts");
+    expect(within(menu).getByRole("menuitem", { name: "Manage accounts" })).toHaveAttribute("href", "/accounts");
+    await userEvent.click(within(day).getByRole("menuitem", { name: /ORB test/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/a/3");
+    expect(localStorage.getItem("invstr.account")).toBe("3");
+  });
+
+  it("All accounts goes to /all and the button says so", async () => {
+    setup();
+    await screen.findByText(/Paper account/);
+    await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /All accounts/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/all");
+    expect(screen.getByRole("button", { name: "Switch account" })).toHaveTextContent("All accounts");
+  });
+
+  describe("live dot", () => {
+    afterEach(() => vi.useRealTimers());
+    const dayAcct = { id: 3, name: "ORB test", platform: "", total_cad: "900.00", change_pct: null, kind: "DAY" };
+    it("marks day accounts live while the market is open", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-11-24T16:00:00Z")); // Tuesday 11:00 Toronto
+      setup("/a/1", [...accounts, dayAcct]);
+      await screen.findByText(/Paper account/);
+      await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+      expect(screen.getByRole("menuitem", { name: /ORB test/ })).toHaveTextContent("live");
+    });
+    it("shows no live dot when the market is closed", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-11-22T16:00:00Z")); // Sunday
+      setup("/a/1", [...accounts, dayAcct]);
+      await screen.findByText(/Paper account/);
+      await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+      expect(screen.getByRole("menuitem", { name: /ORB test/ })).not.toHaveTextContent("live");
+    });
+  });
+
+  it("shows a search box over 8 accounts and filters by name", async () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({ id: i + 1, name: `Acct ${i + 1}`, platform: "", total_cad: "1.00", change_pct: null }));
+    setup("/a/1", many);
+    await screen.findByText(/Acct 1/);
+    await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search accounts" }), "Acct 9");
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Acct 9")).toBeInTheDocument();
+    expect(within(menu).queryByText("Acct 2")).not.toBeInTheDocument();
+  });
+
+  it("has no search box with 8 accounts or fewer", async () => {
+    setup();
+    await screen.findByText(/Paper account/);
+    await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 });

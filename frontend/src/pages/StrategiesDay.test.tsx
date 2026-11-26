@@ -81,7 +81,7 @@ describe("Strategies: day trading tab", () => {
     expect(within(dlg).queryByLabelText("Starting cash")).not.toBeInTheDocument();
     expect(within(dlg).getByText(/paused. Running it live resumes it/)).toBeInTheDocument();
     await userEvent.click(within(dlg).getByRole("button", { name: "Run it live" }));
-    await vi.waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/day/55"));
+    await vi.waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/a/55"));
     expect(calls.find((c) => c.url === "/api/strategies/7/test")!.body).toEqual({ name: "ORB + VWAP" });
   });
 

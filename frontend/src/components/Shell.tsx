@@ -1,53 +1,78 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useMatch, useNavigate } from "react-router-dom";
-import { getAccounts } from "../api";
+import { getAccounts, type AccountSummary } from "../api";
+import { marketOpen } from "../market";
 import { setLastAccount } from "../account";
 import { price } from "../format";
 import { NoticeBell, NoticesProvider } from "./Notifications";
 import { StatusBlock, StatusPill } from "./Status";
 
-function AccountSwitcher({ currentId }: { currentId: number | null }) {
+const signed = (v: string) => (Number(v) < 0 ? price(v) : `+${price(v)}`);
+
+function AccountRow({ a, on, live, onChoose }: { a: AccountSummary; on: boolean; live: boolean; onChoose: (id: number) => void }) {
+  const chg = a.today_change_cad;
+  return (
+    <button type="button" role="menuitem" className={on ? "on" : undefined} onClick={() => onChoose(a.id)}>
+      <span className="sw-name">
+        {live && <span className="dot" aria-hidden="true" />}
+        {live && <span className="sr-only">live</span>}
+        {a.name}
+      </span>
+      <span className="sw-nums">
+        <span className="muted">{price(a.total_cad)}</span>
+        {chg !== undefined && <span className={Number(chg) < 0 ? "dn" : "up"}>{signed(chg)}</span>}
+      </span>
+    </button>
+  );
+}
+
+function AccountSwitcher({ currentId, allPage }: { currentId: number | null; allPage: boolean }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   const all = accounts.data ?? [];
-  const list = all.filter((a) => a.kind !== "DAY");
-  const dayList = all.filter((a) => a.kind === "DAY");
-  const current = list.find((a) => a.id === currentId);
+  const current = all.find((a) => a.id === currentId);
+  const live = marketOpen(new Date());
+  const needle = q.trim().toLowerCase();
+  const shown = all.length > 8 && needle ? all.filter((a) => a.name.toLowerCase().includes(needle)) : all;
+  const investing = shown.filter((a) => a.kind !== "DAY");
+  const day = shown.filter((a) => a.kind === "DAY");
+  const close = () => { setOpen(false); setQ(""); };
   const choose = (id: number) => {
     setLastAccount(id);
-    setOpen(false);
+    close();
     navigate(`/a/${id}`);
   };
+  const group = (label: string, rows: AccountSummary[]) => rows.length > 0 && (
+    <div role="group" aria-label={label}>
+      <div className="menu-label muted small" role="presentation">{label}</div>
+      {rows.map((a) => <AccountRow key={a.id} a={a} on={a.id === currentId} live={a.kind === "DAY" && live} onChoose={choose} />)}
+    </div>
+  );
   return (
-    <div className="acctsw">
+    <div className="acctsw" onKeyDown={(e) => { if (e.key === "Escape" && open) { close(); } }}>
       <button type="button" className="acctsw-btn" aria-haspopup="menu" aria-expanded={open}
-        aria-label="Switch account" onClick={() => setOpen(!open)}>
-        <small>{current?.platform || "Account"}</small>
-        <b>{current ? current.name : "All accounts"} ▾</b>
+        aria-label="Switch account" onClick={() => (open ? close() : setOpen(true))}>
+        <small>{allPage ? "" : current ? (current.kind === "DAY" ? "Day trading" : "Investing") : "Account"}</small>
+        <b>{allPage || !current ? "All accounts" : current.name} ▾</b>
       </button>
       {open && (
         <div className="acctsw-menu" role="menu">
-          {list.map((a) => (
-            <button key={a.id} type="button" role="menuitem" className={a.id === currentId ? "on" : undefined}
-              onClick={() => choose(a.id)}>
-              <span>{a.name}</span><span className="muted">{price(a.total_cad)}</span>
-            </button>
-          ))}
-          {dayList.length > 0 && (
-            <>
-              <div className="sep" />
-              <div className="menu-label muted small" role="presentation">Day trading</div>
-              {dayList.map((a) => (
-                <Link key={a.id} to={`/day/${a.id}`} role="menuitem" onClick={() => setOpen(false)}>
-                  <span>{a.name}</span><span className="muted">{price(a.total_cad)}</span>
-                </Link>
-              ))}
-            </>
+          {all.length > 8 && (
+            <input type="search" role="searchbox" className="acctsw-search" aria-label="Search accounts"
+              placeholder="Search accounts" value={q} onChange={(e) => setQ(e.target.value)} />
           )}
+          <button type="button" role="menuitem" className={allPage ? "on" : undefined}
+            onClick={() => { close(); navigate("/all"); }}>
+            <span>All accounts</span>
+          </button>
+          {group("Investing", investing)}
+          {group("Day trading", day)}
           <div className="sep" />
-          <Link to="/accounts" role="menuitem" onClick={() => setOpen(false)}>All accounts</Link>
+          <Link to="/accounts" role="menuitem" onClick={close}>+ New account</Link>
+          <Link to="/accounts" role="menuitem" onClick={close}>Manage accounts</Link>
         </div>
       )}
     </div>
@@ -64,8 +89,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
   const currentId = id !== null && Number.isInteger(id) ? id : null;
   useEffect(() => { if (currentId !== null) setLastAccount(currentId); }, [currentId]);
 
-  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
-  const hasDay = (accounts.data ?? []).some((a) => a.kind === "DAY");
+  const allPage = useMatch("/all") !== null;
   const homeTo = currentId !== null ? `/a/${currentId}` : "/";
   const activity = currentId !== null ? `/a/${currentId}/activity` : "/";
   const links = [
@@ -74,7 +98,6 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
     { to: "/watchlists", label: "Watchlists", short: "Lists", end: false },
     { to: "/strategies", label: "Strategies", short: "Strategies", end: false },
     { to: "/replays", label: "Replays", short: "Replays", end: false },
-    ...(hasDay ? [{ to: "/day", label: "Day trading", short: "Day", end: false }] : []),
     { to: "/accounts", label: "Accounts", short: "Accounts", end: false },
     // Settings lives in the Accounts page header on phones.
     { to: "/settings", label: "Settings", short: "Settings", end: false, tab: false },
@@ -85,7 +108,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
       <header className="side">
         <div className="logo">invstr</div>
         <div className="acct-head">
-          <AccountSwitcher currentId={currentId} />
+          <AccountSwitcher currentId={currentId} allPage={allPage} />
           <NoticeBell />
         </div>
         <nav className="side-nav" aria-label="Main">

@@ -57,6 +57,12 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
   border: 0; background: none; border-radius: 8px; text-align: left; text-decoration: none;
 }
 .acctsw-menu a:hover, .acctsw-menu button:hover, .acctsw-menu .on { background: var(--soft); }
+.acctsw-menu a, .acctsw-menu button { min-height: 44px; align-items: center; }
+.acctsw-menu .menu-label { padding: 6px 10px 2px; }
+.acctsw-menu .sw-name { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acctsw-menu .sw-nums { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; flex: none; }
+.acctsw-menu .sw-nums .up { color: var(--up); } .acctsw-menu .sw-nums .dn { color: var(--dn); }
+.acctsw-search { width: 100%; box-sizing: border-box; min-height: 44px; margin-bottom: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: inherit; }
 .acctsw-menu .sep { border-top: 1px solid var(--line); margin: 4px 0; }
 /* status: pill in the phone top bar, block pinned in the desktop sidebar */
 .side-status { display: none; }
