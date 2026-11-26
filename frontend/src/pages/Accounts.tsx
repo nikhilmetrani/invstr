@@ -1,14 +1,16 @@
 import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { createAccount, getSummary, type AccountKind } from "../api";
-import { money, pct } from "../format";
+import { Link, useNavigate } from "react-router-dom";
+import { createAccount, getSummary, getWatchlists, type AccountKind, type SummaryRow, type Watchlist } from "../api";
+import { setupLine } from "../accountSetup";
+import { cadWhole } from "../format";
 import AccountPanel from "../components/AccountPanel";
 import ByClaude from "../components/ByClaude";
 import DayLimitsFields, { DEFAULT_LIMITS, limitsBody, validateLimits, type DayLimits } from "../components/DayLimitsFields";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
+import { Button, Empty, OverflowMenu, Row, SectionHead, Tag } from "../components/ui";
 
 function NewAccount({ onDone }: { onDone: (id: number) => void }) {
   const qc = useQueryClient();
@@ -75,53 +77,63 @@ function NewAccount({ onDone }: { onDone: (id: number) => void }) {
   );
 }
 
+type SettingsTarget = { id: number; name: string; kind: AccountKind };
+
+function AccountRow({ r, lists, onSettings }: { r: SummaryRow; lists: Watchlist[]; onSettings: (t: SettingsTarget) => void }) {
+  const nav = useNavigate();
+  const id = r.account_id!;
+  const isDay = r.kind === "DAY";
+  const target: SettingsTarget = { id, name: r.name, kind: isDay ? "DAY" : "INVESTING" };
+  const names = lists.filter((l) => r.setup?.watchlist_ids.includes(l.id)).map((l) => l.name);
+  const meta = r.setup
+    ? setupLine(r.setup, names).map((m) =>
+      m === "auto trading on" ? <span key={m} className="up">{m}</span> : m)
+    : undefined;
+  return (
+    <Row
+      title={<>{r.name}{r.platform && <> <Tag>{r.platform}</Tag></>}{r.created_by === "claude" && <ByClaude reason={r.reason} />}</>}
+      meta={meta}
+      num={cadWhole(Math.round(Number(r.total_cad)))} sub="value"
+      onOpen={() => nav(`/a/${id}`)} openLabel={`Open ${r.name}`}
+      actions={(
+        <>
+          <Button size="sm" onClick={() => onSettings(target)}>Settings<span className="sr-only"> {r.name}</span></Button>
+          <OverflowMenu label={`More for ${r.name}`} items={[
+            ...(isDay ? [] : [{ label: "Import", icon: "upload" as const, onSelect: () => nav(`/accounts/${id}/import`) }]),
+            ...(isDay ? [] : ["sep" as const]),
+            { label: "Delete…", icon: "trash" as const, danger: true, onSelect: () => onSettings(target) },
+          ]} />
+        </>
+      )}
+    />
+  );
+}
+
 export default function Accounts() {
   const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
-  const [settingsFor, setSettingsFor] = useState<{ id: number; name: string; kind: AccountKind } | null>(null);
+  const watchlists = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
+  const [settingsFor, setSettingsFor] = useState<SettingsTarget | null>(null);
   const [creating, setCreating] = useState(false);
+  const accounts = summary.data?.filter((r) => r.account_id !== null) ?? [];
+  const groups = [
+    { title: "Investing", rows: accounts.filter((r) => r.kind !== "DAY") },
+    { title: "Day trading", rows: accounts.filter((r) => r.kind === "DAY") },
+  ];
   return (
     <div>
       <PageHeader title="Accounts" sub="Each account has its own cash, holdings, settings and strategies.">
-        <Link className="ghost" to="/import/wealthsimple"><Icon name="upload" />Import Wealthsimple</Link>
-        <button type="button" className="primary" onClick={() => setCreating(true)}><Icon name="plus" />New account</button>
+        <Link className="btn btn-secondary" to="/import/wealthsimple"><Icon name="upload" />Import from Wealthsimple</Link>
+        <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New account</Button>
       </PageHeader>
       {summary.isPending ? <p className="muted">Loading…</p>
         : summary.isError ? <p className="error" role="alert">Could not load accounts: {summary.error.message}</p>
-        : (
-          <ul className="plain">
-            {summary.data.map((r) => {
-              const isTotal = r.account_id === null;
-              const id = r.account_id;
-              const value = (
-                <div className="right">
-                  <span className="t">{money(r.total_cad, "CAD")}</span>
-                  <span className={`s ${r.change_pct != null && Number(r.change_pct) < 0 ? "dn" : ""}`}>
-                    {r.change_pct != null ? pct(r.change_pct) : ""}</span>
-                </div>
-              );
-              return (
-                <li key={id ?? "total"} className="acct-row" data-testid={isTotal ? "total-row" : undefined}>
-                  {isTotal ? (
-                    <div className="hrow-main static"><span className="t">{r.name}</span>{value}</div>
-                  ) : (
-                    <>
-                      <Link className="hrow-main" to={`/a/${id}`} aria-label={`Open ${r.name}`}>
-                        <span><span className="t">{r.name}</span>{r.created_by === "claude" && <ByClaude reason={r.reason} />}{r.platform && <span className="s">{r.platform}</span>}</span>
-                        {value}
-                      </Link>
-                      <span className="row-actions">
-                        {r.kind !== "DAY" && <Link className="ghost" to={`/accounts/${id}/import`} aria-label={`Import into ${r.name}`}><Icon name="upload" />Import</Link>}
-                        <button type="button" className="pill o" onClick={() => setSettingsFor({ id: id!, name: r.name, kind: r.kind === "DAY" ? "DAY" : "INVESTING" })}>
-                          <Icon name="settings" />Settings<span className="sr-only"> {r.name}</span>
-                        </button>
-                      </span>
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        : accounts.length === 0 ? <Empty title="No accounts yet" />
+        : groups.filter((g) => g.rows.length > 0).map((g) => (
+          <div className="sec" key={g.title}>
+            <SectionHead title={g.title} count={g.rows.length} />
+            {g.rows.map((r) => <AccountRow key={r.account_id} r={r} lists={watchlists.data ?? []} onSettings={setSettingsFor} />)}
+          </div>
+        ))}
       {creating && (
         <Drawer title="New account" onClose={() => setCreating(false)}>
           <NewAccount onDone={() => setCreating(false)} />

@@ -159,6 +159,18 @@ def test_summary_total_row(client):
     assert rows[0]["total_cad"] == "100000.00" and rows[1]["name"] == "Second"
 
 
+def test_summary_rows_carry_setup(client):
+    day = client.post("/api/accounts", json={"name": "D", "kind": "DAY", "starting_cash_cad": "25000"}).json()
+    rows = client.get("/api/accounts/summary").json()
+    first = next(r for r in rows if r["account_id"] == 1)["setup"]
+    assert first["watchlists_all"] is True and first["auto_trade"] is False and first["day"] is None
+    assert first["strategy_count"] == 1 and first["scan_on"] is False and first["watchlist_count"] == 0
+    d = next(r for r in rows if r["account_id"] == day["id"])["setup"]
+    assert d["day"] == {"max_open_positions": 5, "max_trades_per_day": 10}
+    assert d["scan_on"] is True and d["scan_markets"] == ["US"] and d["scan_top_n"] == 10
+    assert rows[-1]["account_id"] is None and rows[-1]["setup"] is None
+
+
 def test_account_settings_get_put(client):
     s = client.get(f"{A}/settings").json()
     assert s["name"] == "Paper account" and s["risk_pct"] == "1.0"

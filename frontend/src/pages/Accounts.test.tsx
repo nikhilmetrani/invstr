@@ -14,9 +14,14 @@ const lists = [
   { id: 2, name: "Banks", items: [{ id: 11, ticker: "MSFT" }, { id: 12, ticker: "RY" }] },
 ];
 
-function setup(withClaude = false) {
-  let summary = [
-    { account_id: 1, name: "TFSA", platform: "Wealthsimple", total_cad: "60000", change_pct: "0.02" },
+function setup(withClaude = false, withDay = false) {
+  let summary: Record<string, unknown>[] = [
+    { account_id: 1, name: "TFSA", platform: "Wealthsimple", kind: "INVESTING", total_cad: "60000.40", change_pct: "0.02", setup: {
+      strategy_count: 2, watchlists_all: false, watchlist_count: 1, watchlist_ids: [1], scan_on: true, scan_markets: ["US", "CA"],
+      scan_top_n: 20, auto_trade: true, day: null } },
+    ...(withDay ? [{ account_id: 5, name: "ORB live", platform: "Paper", kind: "DAY", total_cad: "2000", change_pct: "0", setup: {
+      strategy_count: 1, watchlists_all: false, watchlist_count: 0, watchlist_ids: [], scan_on: true, scan_markets: ["US"],
+      scan_top_n: 10, auto_trade: true, day: { max_open_positions: 5, max_trades_per_day: 10 } } }] : []),
     ...(withClaude ? [{ account_id: 7, name: "Trial", platform: "Paper test", total_cad: "1", change_pct: "0",
       created_by: "claude", reason: "Dips bounce" }] : []),
     { account_id: null, name: "Total", platform: "", total_cad: "60000", change_pct: "0.02" },
@@ -54,11 +59,18 @@ async function openPanel() {
 }
 
 describe("Accounts", () => {
-  it("summary total row", async () => {
-    setup();
-    const total = await screen.findByTestId("total-row");
-    expect(within(total).getByText("Total")).toBeInTheDocument();
-    expect(within(total).getByText("$60,000 CAD")).toBeInTheDocument();
+  it("groups accounts by kind with counts and setup lines, no total row and no percentage", async () => {
+    setup(false, true);
+    expect(await screen.findByRole("heading", { name: "Investing" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Day trading" })).toBeInTheDocument();
+    expect(screen.getAllByText("1")).toHaveLength(2);  // one account in each section
+    expect(screen.getByText(/2 strategies/)).toHaveTextContent("2 strategies·Tech + scan US, CA top 20·auto trading on");
+    expect(screen.getByText("auto trading on", { selector: ".up" })).toBeInTheDocument();
+    expect(screen.getByText(/max 5 open/)).toHaveTextContent("1 strategy·scan US top 10·max 5 open, 10 trades a day");
+    expect(screen.getByText("C$60,000")).toBeInTheDocument();
+    expect(screen.queryByText("Total")).not.toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Settings/ })).toHaveLength(2);
   });
 
   it("fixed fee shows CAD suffix and saves kind FIXED", async () => {
@@ -127,15 +139,25 @@ describe("Accounts", () => {
     await userEvent.type(screen.getByLabelText("Platform"), "IBKR");
     await userEvent.type(screen.getByLabelText("Starting cash"), "1000");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText("$1,000 CAD")).toBeInTheDocument();
+    expect(await screen.findByText("C$1,000")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ name: "IBKR", platform: "IBKR", starting_cash_cad: "1000" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();  // the panel closes once created
   });
 
   it("rows open the account and link to its import", async () => {
     setup();
-    expect(await screen.findByRole("link", { name: "Open TFSA" })).toHaveAttribute("href", "/a/1");
-    expect(screen.getByRole("link", { name: "Import into TFSA" })).toHaveAttribute("href", "/accounts/1/import");
+    expect(await screen.findByRole("button", { name: "Open TFSA" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More for TFSA" }));
+    expect(screen.getByRole("menuitem", { name: "Import" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
+  });
+
+  it("a day account's menu has no Import, and Delete… opens the settings drawer", async () => {
+    setup(false, true);
+    await userEvent.click(await screen.findByRole("button", { name: "More for ORB live" }));
+    expect(screen.queryByRole("menuitem", { name: "Import" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(await screen.findByRole("dialog", { name: "ORB live settings" })).toBeInTheDocument();
   });
 
   it("settings panel closes on Escape", async () => {
@@ -152,10 +174,10 @@ describe("Accounts", () => {
     await userEvent.click(within(dlg).getByRole("button", { name: "Delete account" }));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     await userEvent.click(within(dlg).getByRole("button", { name: "Delete TFSA" }));
-    await screen.findByText("Total");
+    await screen.findByText("No accounts yet");
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/accounts/1"]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Open TFSA" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open TFSA" })).not.toBeInTheDocument();
   });
 
   it("auto trade checkbox is sent, and an assigned archived strategy is kept but not listed", async () => {

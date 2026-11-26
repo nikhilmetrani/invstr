@@ -12,8 +12,15 @@ export interface AccountSummary {
   today_change_cad?: string;
 }
 /** One row of /api/accounts/summary; the last row is the total (account_id null). */
+export interface AccountSetup {
+  strategy_count: number; watchlists_all: boolean; watchlist_count: number; watchlist_ids: number[]; scan_on: boolean;
+  scan_markets: string[]; scan_top_n: number; auto_trade: boolean;
+  day: { max_open_positions: number; max_trades_per_day: number } | null;
+}
 export interface SummaryRow extends Attribution {
   kind?: AccountKind | null; account_id: number | null; name: string; platform: string; total_cad: string; change_pct: string | null;
+  /** What the account is set to do; null on the total row. */
+  setup?: AccountSetup | null;
 }
 export interface Gateway {
   connected: boolean; checked_at: string; last_connected_at: string | null;

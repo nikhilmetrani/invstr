@@ -254,9 +254,6 @@ a.ghost { border: 1px solid var(--line); border-radius: 18px; padding: 5px 12px;
   border: 1px dashed var(--line); border-radius: 12px; margin: 8px 0 14px; }
 
 /* ---- lists with row actions ---- */
-.acct-row { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 4px 2px; flex-wrap: wrap; }
-.acct-row .hrow-main { text-decoration: none; color: inherit; }
-.acct-row .row-actions { display: flex; gap: 6px; }
 .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
 .seg.inline { display: inline-flex; } .seg.inline button { flex: none; padding: 6px 16px; }
 .saved { color: var(--up); font-size: 11px; margin-right: 8px; }

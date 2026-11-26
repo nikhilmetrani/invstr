@@ -71,6 +71,7 @@ button.row-main { border: 0; background: none; padding: 0; font: inherit; color:
 .row-title { display: flex; align-items: center; gap: 6px; font-weight: 600; flex-wrap: wrap; }
 .row-meta { display: block; font-size: var(--t-meta); color: var(--ink-2); overflow-wrap: anywhere; }
 .row-meta .sep { color: var(--ink-3); margin: 0 4px; }
+.row-meta .up { color: var(--up); }
 .row-num { display: block; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row-num b { display: block; font-weight: 600; }
 .row-num small { display: block; font-size: var(--t-meta); }
