@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import css from "../ledger.css?raw";
 import Drawer, { DrawerActions } from "./Drawer";
 
 describe("Drawer", () => {
@@ -43,4 +44,9 @@ it("renders actions in a footer that is the dialog's last child", () => {
   expect(foot).toContainElement(screen.getByRole("button", { name: "Save" }));
   expect(dlg.lastElementChild).toBe(foot);
   expect(screen.getByRole("button", { name: "Close" })).toHaveClass("drawer-x");
+});
+
+it("footer CSS puts the spacer first on the left and widens legacy primaries on phones", () => {
+  expect(css).toMatch(/\.drawer-foot \.spacer \{[^}]*margin-right: auto;[^}]*order: -1;/);
+  expect(css).toMatch(/\.drawer-foot > button\.primary/);
 });

@@ -226,13 +226,6 @@ h4 { margin: 0 0 6px; font-size: 14px; } h4.gap { margin-top: 16px; }
 /* ---- drawer: right-hand panel on desktop, bottom sheet on phones ---- */
 .drawer-wrap { position: fixed; inset: 0; z-index: 40; }
 .backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .25); }
-.drawer {
-  position: absolute; left: 0; right: 0; bottom: 0; max-height: 88vh; display: flex; flex-direction: column; overflow: hidden;
-  background: var(--panel); border-radius: 18px 18px 0 0; padding: 0; box-shadow: 0 -8px 30px rgba(0, 0, 0, .18);
-}
-@media (min-width: 700px) {
-  .drawer { left: auto; top: 0; bottom: 0; width: 400px; max-height: none; border-radius: 0; padding: 0; box-shadow: -10px 0 30px rgba(0, 0, 0, .12); }
-}
 .drawer-body .nitem { padding-left: 0; padding-right: 0; }
 .drawer-body .nfoot { padding-left: 0; }
 .drawer-foot .go { display: inline-flex; width: auto; margin-top: 0; padding: 8px 18px; border-radius: 999px; }
