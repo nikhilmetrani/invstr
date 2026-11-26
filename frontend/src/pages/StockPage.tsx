@@ -54,7 +54,7 @@ function StockBody({ s, accountId }: { s: StockSummary; accountId: number }) {
     <div className="stock-page">
       <StockHeader s={s} accountId={accountId} onBuy={() => setTicket("BUY")} onSell={() => setTicket("SELL")} />
       <section className="stock-price" aria-label="Price"><PriceBlock quote={quote} currency={sym.currency} /></section>
-      <section className="stock-chart" aria-label="Chart"><StockChart symbolId={sym.id} currency={sym.currency} /></section>
+      <section className="stock-chart" aria-label="Chart"><StockChart symbolId={sym.id} currency={sym.currency} closeDate={quote.close_at} /></section>
       <section className="stock-keys" aria-label="Key numbers"><KeyNumbers k={s.key_numbers} currency={sym.currency} /></section>
       <section className="stock-tabs">{/* Tasks 8-11: tabs */}</section>
       {ticket && !day && (

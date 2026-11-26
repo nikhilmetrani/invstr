@@ -99,3 +99,19 @@ describe("StockChart", () => {
     expect(document.querySelector('[data-mark="up"]')).not.toBeNull();
   });
 });
+
+describe("StockChart fallback", () => {
+  it("keeps the saved 1D choice while showing 1W", async () => {
+    localStorage.setItem("invstr.stockChart", JSON.stringify({ style: "line", range: "1D" }));
+    responses["1D"] = { range: "1D", bars: [], marks: [], available: ["1W", "1M"] };
+    renderChart();
+    await screen.findByRole("img", { name: /1W price/ });
+    expect(JSON.parse(localStorage.getItem("invstr.stockChart")!).range).toBe("1D");
+  });
+  it("shows 1Y when a saved 5Y has only two years", async () => {
+    localStorage.setItem("invstr.stockChart", JSON.stringify({ style: "line", range: "5Y" }));
+    responses["5Y"] = { range: "5Y", bars: daily, marks: [], available: ["1W", "1M", "3M", "1Y"] };
+    renderChart();
+    await screen.findByRole("img", { name: /1Y price/ });
+  });
+});

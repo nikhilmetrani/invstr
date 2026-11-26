@@ -34,3 +34,16 @@ describe("CandleChart", () => {
     expect(container.querySelectorAll("[data-shade]").length).toBe(2);
   });
 });
+
+describe("CandleChart long axes", () => {
+  const years = (n: number) => Array.from({ length: n }, (_, i) => ({ x: Date.UTC(2021, 0, 1) + i * 7 * 86_400_000, open: 10, high: 12, low: 9, close: 11, volume: 1 }));
+  it("labels months with the year over five years", () => {
+    const { container } = render(<CandleChart bars={years(260)} yFormat={(v) => v.toFixed(0)} label="c" />);
+    expect([...container.querySelectorAll("svg text")].some((t) => /^[A-Z][a-z]{2} ’\d\d$/.test(t.textContent!))).toBe(true);
+  });
+  it("keeps month names under a year", () => {
+    const { container } = render(<CandleChart bars={years(40)} yFormat={(v) => v.toFixed(0)} label="c" />);
+    const texts = [...container.querySelectorAll("svg text")].map((t) => t.textContent!);
+    expect(texts.some((t) => t.includes("’"))).toBe(false);
+  });
+});

@@ -78,7 +78,10 @@ export function xTicks(kind: "date" | "index", lo: number, hi: number, xs: numbe
     t = Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1);
   }
   const every = Math.ceil(months.length / 6) || 1;
-  return months.filter((_, i) => i % every === 0).map((v) => ({ v, text: MONTHS[new Date(v).getUTCMonth()] }));
+  // Over about a year the month alone is ambiguous: add the year ("Jan ’24").
+  const long = hi - lo > 400 * DAY_MS;
+  const name = (v: number) => { const d = new Date(v); return long ? `${MONTHS[d.getUTCMonth()]} ’${String(d.getUTCFullYear()).slice(2)}` : MONTHS[d.getUTCMonth()]; };
+  return months.filter((_, i) => i % every === 0).map((v) => ({ v, text: name(v) }));
 }
 
 export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot, label, height = 240, zeroLine, area, legend, empty = "Not enough days to draw a graph.", xDomain, pendingFrom, marks, bars, emptyText, xFormat, shades, volume }: LineChartProps) {
@@ -122,6 +125,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
   const pendW = pendX === null ? 0 : width - PAD_R - pendX;
   const showEmptyText = !!xDomain && !!emptyText && longest < 2;
   const xLabel = (v: number) => (xKind === "date" ? (xFormat ?? monthDay)(v) : `Day ${v}`);
+  const vw = Math.max(1, Math.min(14, (plotW / Math.max(1, (volume ?? []).length)) * 0.7));
   const volMax = Math.max(1, ...(volume ?? []).map((b) => b.v));
 
   const toggle = (id: string) => setHidden((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
@@ -172,7 +176,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
         ))}
         {(volume ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b, i) => {
           const h = Math.max(1, (b.v / volMax) * VOL_H);
-          return <rect key={i} data-volume x={sx(b.x) - 1.5} y={PAD_T + plotH - h} width={3} height={h} fill={b.today ? "var(--ink-3)" : "var(--rule-strong)"} pointerEvents="none" />;
+          return <rect key={i} data-volume x={sx(b.x) - vw / 2} y={PAD_T + plotH - h} width={vw} height={h} fill={b.today ? "var(--ink-3)" : "var(--rule-strong)"} pointerEvents="none" />;
         })}
         {(bars ?? []).filter((b) => b.x >= x0 && b.x <= x1).map((b, i) => {
           const h = Math.max(1, (b.n / barMax) * 16);
