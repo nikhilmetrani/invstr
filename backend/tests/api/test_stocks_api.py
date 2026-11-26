@@ -1,9 +1,26 @@
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
+from invstr.models import (
+    Account,
+    CashEntry,
+    DayReplay,
+    DayScan,
+    OutsideCache,
+    Position,
+    Run,
+    Signal,
+    Strategy,
+    Symbol,
+    Trade,
+    WatchlistItem,
+)
+from invstr.paper.cash import balances
 from invstr.services import outside
-from tests.api.test_api import client, db  # noqa: F401
+from tests.api.test_api import FRI, bar, client, db, hold, load_bars, new_account, new_signal  # noqa: F401
 from tests.paper.helpers import symbol
 
 
@@ -45,27 +62,7 @@ def test_bars_route(client):  # noqa: F811
     assert r.status_code == 200 and r.json() == {"range": "1W", "bars": [], "marks": [], "available": []}
 
 
-# --- summary and history -------------------------------------------------------------
 
-from datetime import datetime
-from decimal import Decimal
-
-from sqlalchemy import select
-
-from invstr.models import (
-    Account,
-    AccountStrategy,
-    DayReplay,
-    OutsideCache,
-    Position,
-    Run,
-    Signal,
-    Strategy,
-    Symbol,
-    Trade,
-    WatchlistItem,
-)
-from tests.api.test_api import FRI, bar, hold, load_bars, new_account, new_signal
 
 
 def _ok_run(s, d=FRI):
@@ -153,7 +150,6 @@ def test_assigned_vs_all_strategies(client):  # noqa: F811
         extra = Strategy(name="Extra", definition=first.definition, active=True)
         s.add(extra)
         s.flush()
-        assert s.get(AccountStrategy, (1, first.id)) is not None or True
         extra_id = extra.id
         s.commit()
     default = client.get(f"/api/stocks/{sid}?account_id=1").json()["strategies"]
@@ -221,30 +217,70 @@ def test_history_across_accounts_excludes_replay(client):  # noqa: F811
     j = client.get(f"/api/stocks/{sid}/history").json()
     assert [r["kind"] for r in j["rows"]] == ["SELL", "BUY", "BUY", "IMPORT"]
     assert [r["at"] for r in j["rows"]] == ["2026-11-14", "2026-11-12", "2026-11-10", "2026-11-01"]
-    assert {r["account_name"] for r in j["rows"]} <= {"Main", "Other"} or True
+    assert {r["account_name"] for r in j["rows"]} == {"Paper account", "Other"}
     assert all(r["account_name"] != "Hidden" for r in j["rows"])
     assert j["rows"][0]["amount"] == "90.00" and j["rows"][0]["currency"] == "CAD"
     assert j["replays"] == []
 
 
 def test_history_replay_summaries(client):  # noqa: F811
-    sid = _sid(client)
+    sid = _sid(client)  # last close 50 on FRI
     with db(client) as s:
         sym = s.get(Symbol, sid)
         st = s.scalar(select(Strategy))
         hidden = Account(name="Hidden", kind="REPLAY")
         s.add(hidden)
         s.flush()
-        rep = DayReplay(strategy_id=st.id, account_id=hidden.id, days=1, start=FRI, end=FRI,
-                        kind="INVESTING", months=6, status="DONE")
-        s.add(rep)
-        hp = hold(s, sym, 1, "9", account_id=hidden.id)
-        _trade(s, hp, "BUY", 1, "9", date(2026, 11, 13))
-        _trade(s, hp, "BUY", 1, "9", date(2026, 11, 14))
+        s.add(DayReplay(strategy_id=st.id, account_id=hidden.id, days=1, start=FRI, end=FRI,
+                        kind="INVESTING", months=6, status="DONE"))
+        s.add(DayReplay(strategy_id=st.id, account_id=hidden.id, days=1, start=FRI, end=FRI,
+                        kind="INVESTING", months=6, status="RUNNING"))
+        closed = hold(s, sym, 10, "40", account_id=hidden.id)
+        closed.status = "CLOSED"
+        _trade(s, closed, "BUY", 10, "40", date(2026, 11, 13))
+        _trade(s, closed, "SELL", 10, "44", date(2026, 11, 14))
+        open_ = hold(s, sym, 10, "40", account_id=hidden.id)
+        _trade(s, open_, "BUY", 10, "40", date(2026, 11, 13))
         s.commit()
     j = client.get(f"/api/stocks/{sid}/history").json()
     assert j["rows"] == []
-    assert len(j["replays"]) == 1
+    assert len(j["replays"]) == 1  # the running one is left out
     r = j["replays"][0]
     assert r["name"] == st.name and r["months"] == 6 and r["trades"] == 2
+    # cost 800, proceeds 440 + 10 sh at the 50 close = 940 -> +17.5%
+    assert r["return_pct"] == "17.5"
     assert set(r) == {"replay_id", "name", "months", "trades", "return_pct"}
+
+
+def test_fundable_matches_dashboard_when_older_signal_takes_cash(client):  # noqa: F811
+    strong = new_signal(client, "AAA", rank=9.0, close="50.0000")
+    weak = new_signal(client, "BBB", rank=1.0, close="400.0000")
+    with db(client) as s:
+        ids = {k: s.get(Signal, v).symbol_id for k, v in (("strong", strong), ("weak", weak))}
+        for sid in ids.values():
+            load_bars(s, s.get(Symbol, sid), [bar(FRI, 50)])
+        # leave cash for about one position: the stronger signal takes it first
+        s.add(CashEntry(account_id=1, date=FRI, currency="CAD", kind="WITHDRAWAL",
+                        amount=-(balances(s, as_of=FRI, account_id=1)["CAD"] - Decimal(520))))
+        s.add(Run(market_date=FRI, started_at=datetime(2026, 11, 20, 22), status="OK"))
+        s.commit()
+    dash = client.get("/api/accounts/1/dashboard").json()["buy_signals"]
+    want = {x["symbol_id"]: x["fundable"] for x in dash}
+    assert want[ids["strong"]] is True and want[ids["weak"]] is False
+    for key, sid in ids.items():
+        got = client.get(f"/api/stocks/{sid}?account_id=1").json()
+        mine = next(x for x in got["strategies"] if x["signal"])
+        assert mine["signal"]["fundable"] == want[sid], key
+
+
+def test_scan_markets_only_when_scan_on(client):  # noqa: F811
+    sid = _sid(client)
+    with db(client) as s:
+        s.add(DayScan(date=date(2026, 11, 21), market="US", symbol_id=sid, rank=1, source="t",
+                      gap_pct=1.0, rel_volume=1.0))
+        s.commit()
+    assert client.get(f"/api/stocks/{sid}?account_id=1").json()["scan_markets"] == []
+    with db(client) as s:
+        s.get(Account, 1).scan_on = True
+        s.commit()
+    assert client.get(f"/api/stocks/{sid}?account_id=1").json()["scan_markets"] == ["US"]

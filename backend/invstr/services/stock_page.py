@@ -27,7 +27,6 @@ from invstr.calendar import TORONTO, session_open_ts
 from invstr.data.types import SymbolRef
 from invstr.day.data import MinuteBar, in_regular_hours, local_date
 from invstr.day.limits import day_bounds
-from invstr.day.replay import replay_result
 from invstr.engine.signals import buy_checks, fundable_flags, visible_signals
 from invstr.models import (
     Account,
@@ -48,6 +47,7 @@ from invstr.models import (
 )
 from invstr.money import cash, px, qty_str
 from invstr.paper.plans import plan_figures
+from invstr.replays.common import _last_day, _open_mark
 from invstr.services import research
 from invstr.services.quotes import quote
 
@@ -350,7 +350,7 @@ def stock_summary(s: Session, symbol_id: int, account_id: int, now: datetime,
     scan_markets = list(s.scalars(
         select(DayScan.market).where(DayScan.date == today, DayScan.symbol_id == symbol_id,
                                      DayScan.rank <= acc.scan_top_n)
-        .order_by(DayScan.market).distinct()))
+        .order_by(DayScan.market).distinct())) if acc.scan_on else []
 
     views = [v for v in open_position_views(s, today, account_id=account_id)
              if v["symbol_id"] == symbol_id]
@@ -366,13 +366,11 @@ def stock_summary(s: Session, symbol_id: int, account_id: int, now: datetime,
 
     # signals of the latest OK run that this account can act on
     run_date = s.scalar(select(func.max(Run.market_date)).where(Run.status == "OK"))
-    sigs = [x for x in visible_signals(s, account_id=account_id, today=today)
-            if x.run_date == run_date and x.symbol_id == symbol_id and x.replay_id is None] \
-        if run_date is not None else []
-    flags = fundable_flags(s, [x for x in visible_signals(s, account_id=account_id, today=today)
-                               if x.run_date == run_date and x.replay_id is None],
-                           today, account_id=account_id) if sigs else []
+    visible = visible_signals(s, account_id=account_id, today=today)
+    flags = fundable_flags(s, visible, today, account_id=account_id)  # as the dashboard does
     by_sig = {v.signal.id: v for v in flags}
+    sigs = [x for x in visible if run_date is not None and x.run_date == run_date
+            and x.symbol_id == symbol_id and x.replay_id is None]
     sig_of: dict[int, dict] = {}
     for x in sorted(sigs, key=lambda y: y.side != "BUY"):  # a BUY wins over a SELL
         v = by_sig.get(x.id)
@@ -408,14 +406,13 @@ def stock_summary(s: Session, symbol_id: int, account_id: int, now: datetime,
 
 def history(s: Session, symbol_id: int) -> dict:
     """The stock's ledger rows across every non-REPLAY account (newest first, at most 100:
-    buys, sells and imported holdings) and one summary per replay whose trades include it."""
+    buys, sells and imported holdings; `at` is always a date, YYYY-MM-DD) and one summary per replay whose trades include it."""
     rows: list[tuple[str, int, dict]] = []
     q = (select(Trade, Account).join(Position, Trade.position_id == Position.id)
          .join(Account, Account.id == Position.account_id)
          .where(Position.symbol_id == symbol_id, Account.kind != "REPLAY"))
     for t, acc in s.execute(q):
-        at = (t.filled_at.replace(tzinfo=UTC).isoformat() if t.filled_at
-              else t.fill_date.isoformat())
+        at = t.fill_date.isoformat()
         rows.append((t.fill_date.isoformat() + (t.filled_at.isoformat() if t.filled_at else ""),
                      t.id, {"at": at, "account_id": acc.id, "account_name": acc.name,
                             "kind": t.side, "shares": t.shares, "price": t.price,
@@ -432,18 +429,42 @@ def history(s: Session, symbol_id: int) -> dict:
                       "currency": sym.currency}))
     rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
 
-    replays = []
-    reps = s.scalars(select(DayReplay).where(DayReplay.account_id.in_(
-        select(Position.account_id).where(Position.symbol_id == symbol_id))
-        ).order_by(DayReplay.id.desc()))
+    return {"rows": [r[2] for r in rows[:100]], "replays": _replay_summaries(s, symbol_id)}
+
+
+def _replay_summaries(s: Session, symbol_id: int) -> list[dict]:
+    """Finished (DONE or STOPPED) replays that bought the stock, newest first, at most 20.
+    `return_pct` is the stock's own return in that replay: (sale proceeds + value of what is
+    still held at the replay's last close - cost of its buys) / cost x 100, 1 dp."""
+    out: list[dict] = []
+    reps = s.scalars(select(DayReplay).where(
+        DayReplay.status.in_(("DONE", "STOPPED")),
+        DayReplay.account_id.in_(select(Position.account_id).where(Position.symbol_id == symbol_id)))
+        .order_by(DayReplay.id.desc()))
     for rep in reps:
-        n = s.scalar(select(func.count(Trade.id)).join(Position, Trade.position_id == Position.id)
-                     .where(Position.account_id == rep.account_id,
-                            Position.symbol_id == symbol_id, Trade.side == "BUY"))
-        if not n:
+        trades = [t for t in s.scalars(
+            select(Trade).join(Position, Trade.position_id == Position.id)
+            .where(Position.account_id == rep.account_id, Position.symbol_id == symbol_id)
+            .order_by(Trade.id))]
+        buys = [t for t in trades if t.side == "BUY"]
+        if not buys:
             continue
+        cost = sum((t.shares * t.price for t in buys), Decimal(0))
+        sold = sum((t.shares for t in trades if t.side == "SELL"), Decimal(0))
+        proceeds = sum((t.shares * t.price for t in trades if t.side == "SELL"), Decimal(0))
+        held = sum((t.shares for t in buys), Decimal(0)) - sold
+        pct = None
+        if held > 0:
+            mark, _ = _open_mark(s, rep, symbol_id, _last_day(s, rep))
+            value = None if mark is None else held * mark
+        else:
+            value = Decimal(0)
+        if value is not None and cost > 0:
+            pct = ((proceeds + value - cost) / cost * 100).quantize(Decimal("0.1"))
         st = s.get(Strategy, rep.strategy_id)
-        res = replay_result(s, rep.id, full=False)
-        replays.append({"replay_id": rep.id, "name": st.name if st else f"Replay {rep.id}",
-                        "months": rep.months, "trades": n, "return_pct": res.get("return_pct")})
-    return {"rows": [r[2] for r in rows[:100]], "replays": replays}
+        out.append({"replay_id": rep.id, "name": st.name if st else f"Replay {rep.id}",
+                    "months": rep.months, "trades": len(buys),
+                    "return_pct": None if pct is None else str(pct)})
+        if len(out) == 20:
+            break
+    return out
