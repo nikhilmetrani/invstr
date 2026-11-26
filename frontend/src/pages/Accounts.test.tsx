@@ -169,11 +169,6 @@ describe("Accounts", () => {
     expect(calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH")!.body).toMatchObject({ auto_trade: true, strategy_ids: [1, 3, 2] });
   });
 
-  it("phones get a Settings link in the header", async () => {
-    setup();
-    expect(await screen.findByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
-  });
-
   it("tags an account Claude started, with its reason", async () => {
     setup(true);
     expect(await screen.findByText("by Claude")).toHaveAttribute("title", "Dips bounce");

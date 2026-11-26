@@ -166,7 +166,7 @@ export function NoticeBell() {
   const count = st.notifications.length;
   return (
     <div className="bellwrap" ref={wrap}>
-      <button type="button" className={open ? "bell open" : "bell"} aria-label="Notifications"
+      <button type="button" className={open ? "btn btn-icon bell open" : "btn btn-icon bell"} aria-label="Notifications"
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="bell" />
         {count > 0 && <span className="badge" data-testid="bell-badge">{count}</span>}

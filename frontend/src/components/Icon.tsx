@@ -36,6 +36,12 @@ const PATHS = {
   swap: <><path d="M4 8h14l-3-3" /><path d="M20 16H6l3 3" /></>,
   box: <><path d="M3 7l9-4 9 4v10l-9 4-9-4z" /><path d="M3 7l9 4 9-4" /><path d="M12 11v10" /></>,
   more: <><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></>,
+  home: <path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" />,
+  activity: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></>,
+  star: <path d="M12 3l2.6 5.5 6 .8-4.4 4.1 1.1 6L12 16.6 6.7 19.4l1.1-6L3.4 9.3l6-.8z" />,
+  strategy: <><path d="M4 18l5-6 4 3 7-9" /><path d="M15 6h5v5" /></>,
+  replay: <><path d="M4 12a8 8 0 1 0 3-6.2" /><path d="M4 4v5h5" /><path d="M11 9l4 3-4 3z" /></>,
+  account: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /></>,
   chevronDown: <path d="M6 9l6 6 6-6" />,
 } as const;
 

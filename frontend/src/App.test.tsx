@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import App from "./App";
@@ -42,19 +42,19 @@ describe("App routes", () => {
   it("/ goes to a day account when it was the last used", async () => {
     localStorage.setItem("invstr.account", "7");
     mount("/", [{ id: 7, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
-    expect(await screen.findByText("Day one ▾")).toBeInTheDocument();
+    await waitFor(async () => expect(await screen.findByRole("button", { name: "Switch account" })).toHaveTextContent("Day one"));
     expect(localStorage.getItem("invstr.account")).toBe("7");
   });
 
   it("redirects /day/7 to /a/7", async () => {
     mount("/day/7", [{ id: 7, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
-    expect(await screen.findByText("Day one ▾")).toBeInTheDocument();
+    await waitFor(async () => expect(await screen.findByRole("button", { name: "Switch account" })).toHaveTextContent("Day one"));
     expect(localStorage.getItem("invstr.account")).toBe("7");
   });
 
   it("/day goes to the first day account", async () => {
     mount("/day", [{ id: 7, name: "Day one", platform: "", total_cad: "3.00", change_pct: null, kind: "DAY" }]);
-    expect(await screen.findByText("Day one ▾")).toBeInTheDocument();
+    await waitFor(async () => expect(await screen.findByRole("button", { name: "Switch account" })).toHaveTextContent("Day one"));
     expect(localStorage.getItem("invstr.account")).toBe("7");
   });
 

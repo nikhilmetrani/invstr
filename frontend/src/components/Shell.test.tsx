@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -66,6 +66,7 @@ describe("Shell", () => {
   it("pins the status with Run now and no theme switch", async () => {
     const fetchFn = setup();
     const box = await screen.findByRole("region", { name: "Status" });
+    expect(within(box).getByRole("button", { name: "Run now" })).toHaveClass("btn", "btn-secondary", "btn-sm");
     expect(within(box).getByText("IBKR connected")).toBeInTheDocument();
     expect(within(box).getByText("Prices updated")).toBeInTheDocument();
     expect(within(box).getByText("Fri 20 Nov")).toBeInTheDocument();
@@ -85,18 +86,59 @@ describe("Shell", () => {
 
   it("the import page shows its account in the switcher", async () => {
     setup("/accounts/2/import");
-    expect(await screen.findByText("RSI swing ▾")).toBeInTheDocument();
+    expect(await screen.findByText("RSI swing")).toBeInTheDocument();
   });
 
-  it("lists Strategies in both navs and no Settings in the tab bar", async () => {
+  it("groups the sidebar nav and gives the phone bar five tabs", async () => {
     setup();
     await screen.findByText(/Paper account/);
     const side = screen.getByRole("navigation", { name: "Main" });
     const tabs = screen.getByRole("navigation", { name: "Tabs" });
     expect(within(side).getAllByRole("link").map((a) => a.textContent))
-      .toEqual(["Home", "Activity", "Watchlists", "Strategies", "Replays", "Accounts", "Settings"]);
+      .toEqual(["Home", "Activity", "Strategies", "Watchlists", "Replays", "Accounts", "Settings"]);
+    expect(side).toHaveTextContent("This account");
+    expect(side).toHaveTextContent("Workspace");
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent))
-      .toEqual(["Home", "Activity", "Lists", "Strategies", "Replays", "Accounts"]);
+      .toEqual(["Home", "Activity", "Strategies", "Replays"]);
+    expect(within(tabs).getAllByRole("link").length + within(tabs).getAllByRole("button").length).toBe(5);
+  });
+
+  it("More opens a sheet with Watchlists, Accounts and Settings", async () => {
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "More" });
+    expect(within(sheet).getByRole("link", { name: "Watchlists" })).toHaveAttribute("href", "/watchlists");
+    expect(within(sheet).getByRole("link", { name: "Accounts" })).toHaveAttribute("href", "/accounts");
+    expect(within(sheet).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    await userEvent.click(within(sheet).getByRole("link", { name: "Accounts" }));
+    expect(screen.queryByRole("dialog", { name: "More" })).not.toBeInTheDocument();
+  });
+
+  it("hides This account on /all", async () => {
+    setup("/all");
+    await screen.findByRole("button", { name: "Switch account" });
+    const side = screen.getByRole("navigation", { name: "Main" });
+    expect(side).not.toHaveTextContent("This account");
+    expect(screen.getByRole("button", { name: "Switch account" })).toHaveTextContent("Overview");
+  });
+
+  it("keeps the last account on workspace pages", async () => {
+    localStorage.setItem("invstr.account", "2");
+    setup("/strategies");
+    const btn = await screen.findByRole("button", { name: "Switch account" });
+    await waitFor(() => expect(btn).toHaveTextContent("RSI swing"));
+    expect(btn).toHaveTextContent("Investing");
+    const side = screen.getByRole("navigation", { name: "Main" });
+    expect(within(side).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/a/2");
+    expect(within(side).getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/a/2/activity");
+  });
+
+  it("falls back to the first account when the stored one is gone", async () => {
+    localStorage.setItem("invstr.account", "99");
+    setup("/strategies");
+    const btn = await screen.findByRole("button", { name: "Switch account" });
+    await waitFor(() => expect(btn).toHaveTextContent("Paper account"));
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/a/1");
   });
 
   it("has no Day trading nav item", async () => {
@@ -178,8 +220,8 @@ describe("Shell", () => {
 });
 
 describe("Shell switcher label", () => {
-  it("says Choose account when no account is current and not on /all", async () => {
-    setup("/watchlists");
+  it("says Choose account when there are no accounts and not on /all", async () => {
+    setup("/watchlists", []);
     const btn = await screen.findByRole("button", { name: "Switch account" });
     expect(btn).toHaveTextContent("Choose account");
     expect(btn).not.toHaveTextContent("All accounts");

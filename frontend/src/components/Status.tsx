@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AppStatus } from "../api";
 import { ago, day, dateTime } from "../format";
 import Drawer, { DrawerActions } from "./Drawer";
-import Icon from "./Icon";
+import { Button } from "./ui";
 import { NoticeList, useNoticesOpen } from "./Notifications";
 import { useStatus, type RunMutation } from "./useStatus";
 
@@ -52,22 +52,22 @@ function Lines({ lines, onCheck }: { lines: Line[]; onCheck?: () => void }) {
 function RunButton({ st, run }: { st: AppStatus; run: RunMutation }) {
   return (
     <>
-      <button type="button" className="st-run" disabled={run.isPending || st.running} onClick={() => run.mutate()}>
-        <Icon name="refresh" />{st.running ? "Updating…" : "Run now"}
-      </button>
+      <Button kind="secondary" size="sm" icon="refresh" className="st-run" disabled={run.isPending || st.running}
+        onClick={() => run.mutate()}>{st.running ? "Updating…" : "Run now"}</Button>
       {run.isError && <p className="error small" role="alert">{run.error.message}</p>}
     </>
   );
 }
 
-/** Pinned at the bottom of the desktop sidebar on every page. */
-export function StatusBlock() {
+/** Pinned at the bottom of the desktop sidebar on every page, and in the phone More sheet.
+ *  `checkable` makes "N to check" open the notification flyout (desktop only). */
+export function StatusBlock({ checkable = true }: { checkable?: boolean }) {
   const { status, run } = useStatus();
   const { setOpen } = useNoticesOpen();
   if (!status.data) return null;
   return (
     <section className="stbox" aria-label="Status">
-      <Lines lines={statusLines(status.data)} onCheck={() => setOpen(true)} />
+      <Lines lines={statusLines(status.data)} onCheck={checkable ? () => setOpen(true) : undefined} />
       <RunButton st={status.data} run={run} />
     </section>
   );

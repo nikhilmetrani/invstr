@@ -82,7 +82,6 @@ export default function Accounts() {
   return (
     <div>
       <PageHeader title="Accounts" sub="Each account has its own cash, holdings, settings and strategies.">
-        <Link className="ghost phone-only" to="/settings"><Icon name="settings" />Settings</Link>
         <Link className="ghost" to="/import/wealthsimple"><Icon name="upload" />Import Wealthsimple</Link>
         <button type="button" className="primary" onClick={() => setCreating(true)}><Icon name="plus" />New account</button>
       </PageHeader>

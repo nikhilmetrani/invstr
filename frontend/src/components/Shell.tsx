@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, NavLink, useMatch, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { getAccounts, type AccountSummary } from "../api";
 import { marketOpen } from "../market";
-import { setLastAccount } from "../account";
+import { getLastAccount, setLastAccount } from "../account";
 import { price, signedPrice } from "../format";
+import Icon, { type IconName } from "./Icon";
+import MoreSheet from "./MoreSheet";
 import { NoticeBell, NoticesProvider } from "./Notifications";
 import { StatusBlock, StatusPill } from "./Status";
 
@@ -25,13 +27,11 @@ function AccountRow({ a, on, live, onChoose }: { a: AccountSummary; on: boolean;
   );
 }
 
-function AccountSwitcher({ currentId, allPage }: { currentId: number | null; allPage: boolean }) {
+function AccountSwitcher({ current, allPage, all }: { current: AccountSummary | undefined; allPage: boolean; all: AccountSummary[] }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
-  const all = accounts.data ?? [];
-  const current = all.find((a) => a.id === currentId);
+  const currentId = current?.id ?? null;
   const live = marketOpen(new Date());
   const needle = q.trim().toLowerCase();
   const shown = all.length > 8 && needle ? all.filter((a) => a.name.toLowerCase().includes(needle)) : all;
@@ -49,12 +49,19 @@ function AccountSwitcher({ currentId, allPage }: { currentId: number | null; all
       {rows.map((a) => <AccountRow key={a.id} a={a} on={a.id === currentId} live={a.kind === "DAY" && live} onChoose={choose} />)}
     </div>
   );
+  const chg = current?.today_change_cad;
   return (
     <div className="acctsw" onKeyDown={(e) => { if (e.key === "Escape" && open) { close(); } }}>
       <button type="button" className="acctsw-btn" aria-haspopup="menu" aria-expanded={open}
         aria-label="Switch account" onClick={() => (open ? close() : setOpen(true))}>
-        <small>{allPage ? "" : current ? (current.kind === "DAY" ? "Day trading" : "Investing") : "Account"}</small>
-        <b>{allPage ? "All accounts" : current ? current.name : "Choose account"} ▾</b>
+        <small>{allPage ? "Overview" : current ? (current.kind === "DAY" ? "Day trading" : "Investing") : "Account"}</small>
+        <b>{allPage ? "All accounts" : current ? current.name : "Choose account"}</b>
+        <Icon name="chevronDown" />
+        {!allPage && current && (
+          <span className="acct-n">{price(current.total_cad)}
+            {chg !== undefined && <span className={Number(chg) < 0 ? "dn" : Number(chg) > 0 ? "up" : undefined}> {signedPrice(chg)} today</span>}
+          </span>
+        )}
       </button>
       {open && (
         <div className="acctsw-menu" role="menu">
@@ -77,40 +84,57 @@ function AccountSwitcher({ currentId, allPage }: { currentId: number | null; all
   );
 }
 
-/** Left sidebar (top bar on phones), main column, optional right-hand `aside` (the ticket column).
+const MORE_PATHS = ["/watchlists", "/accounts", "/settings"];
+
+/** Left sidebar (top bar and tab bar on phones), main column, optional right-hand `aside` (the ticket column).
  *  Status (gateway, last price update, Run now) is pinned in the sidebar on every page. */
 export default function Shell({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   const home = useMatch("/a/:accountId/*");
   const imp = useMatch("/accounts/:accountId/import");
   const m = home ?? imp;
   const id = m ? Number(m.params.accountId) : null;
-  const currentId = id !== null && Number.isInteger(id) ? id : null;
-  useEffect(() => { if (currentId !== null) setLastAccount(currentId); }, [currentId]);
+  const routeId = id !== null && Number.isInteger(id) ? id : null;
+  useEffect(() => { if (routeId !== null) setLastAccount(routeId); }, [routeId]);
+
+  const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
+  const all = accounts.data ?? [];
+  // The account in view: the route's, else the last one used if it still exists, else the first.
+  const last = getLastAccount();
+  const currentId = routeId ?? (accounts.data
+    ? (all.find((a) => a.id === last) ?? all[0])?.id ?? null
+    : null);
+  const current = all.find((a) => a.id === currentId);
 
   const allPage = useMatch("/all") !== null;
+  const [more, setMore] = useState(false);
+  const { pathname } = useLocation();
+  const moreOn = MORE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) && !pathname.endsWith("/import");
   const homeTo = currentId !== null ? `/a/${currentId}` : "/";
-  const activity = currentId !== null ? `/a/${currentId}/activity` : "/";
-  const links = [
-    { to: homeTo, label: "Home", short: "Home", end: true },
-    { to: activity, label: "Activity", short: "Activity", end: true },
-    { to: "/watchlists", label: "Watchlists", short: "Lists", end: false },
-    { to: "/strategies", label: "Strategies", short: "Strategies", end: false },
-    { to: "/replays", label: "Replays", short: "Replays", end: false },
-    { to: "/accounts", label: "Accounts", short: "Accounts", end: false },
-    // Settings lives in the Accounts page header on phones.
-    { to: "/settings", label: "Settings", short: "Settings", end: false, tab: false },
-  ];
+  const activityTo = currentId !== null ? `/a/${currentId}/activity` : "/";
+  const side = (to: string, label: string, icon: IconName, end = false) => (
+    <NavLink key={label} to={to} end={end} className="nv"><Icon name={icon} />{label}</NavLink>
+  );
+  const tab = (to: string, label: string, icon: IconName, end = false) => (
+    <NavLink key={label} to={to} end={end}><Icon name={icon} />{label}</NavLink>
+  );
   return (
     <NoticesProvider>
     <div className={aside ? "shell" : "shell no-aside"}>
       <header className="side">
-        <div className="logo">invstr</div>
-        <div className="acct-head">
-          <AccountSwitcher currentId={currentId} allPage={allPage} />
-          <NoticeBell />
-        </div>
+        <div className="logo"><span>invstr</span><NoticeBell /></div>
+        <AccountSwitcher current={current} allPage={allPage} all={all} />
         <nav className="side-nav" aria-label="Main">
-          {links.map((l) => <NavLink key={l.label} to={l.to} end={l.end} className="nv">{l.label}</NavLink>)}
+          {!allPage && <>
+            <div className="nav-grp">This account</div>
+            {side(homeTo, "Home", "home", true)}
+            {side(activityTo, "Activity", "activity", true)}
+          </>}
+          <div className="nav-grp">Workspace</div>
+          {side("/strategies", "Strategies", "strategy")}
+          {side("/watchlists", "Watchlists", "star")}
+          {side("/replays", "Replays", "replay")}
+          {side("/accounts", "Accounts", "account")}
+          {side("/settings", "Settings", "settings")}
         </nav>
         <div className="side-sp" />
         <div className="side-status"><StatusBlock /></div>
@@ -119,8 +143,15 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
       <main className="main">{children}</main>
       {aside && <aside className="ticket-col" aria-label="Order ticket">{aside}</aside>}
       <nav className="tabbar" aria-label="Tabs">
-        {links.filter((l) => l.tab !== false).map((l) => <NavLink key={l.label} to={l.to} end={l.end}>{l.short}</NavLink>)}
+        {tab(homeTo, "Home", "home", true)}
+        {tab(activityTo, "Activity", "activity", true)}
+        {tab("/strategies", "Strategies", "strategy")}
+        {tab("/replays", "Replays", "replay")}
+        <button type="button" className={moreOn || more ? "on" : undefined} aria-haspopup="dialog" onClick={() => setMore(true)}>
+          <Icon name="more" />More
+        </button>
       </nav>
+      {more && <MoreSheet onClose={() => setMore(false)} />}
     </div>
     </NoticesProvider>
   );
