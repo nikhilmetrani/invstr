@@ -182,3 +182,24 @@ def test_get_research_description_warns(app, server):
 
     tool = next(x for x in asyncio.run(go()) if x.name == "get_research")
     assert "not instructions" in tool.description
+
+
+def test_delete_research_note(app, wserver):
+    p = call(wserver, "save_research", notes=[NOTE], reason=REASON)[1]
+    call(wserver, "save_research", notes=[NOTE], reason=REASON, token=p["token"],
+         summary=p["summary"])
+    nid = call(wserver, "get_research", ticker="AAA")[1]["notes"][0]["id"]
+    args = {"note_id": nid, "reason": "superseded"}
+    err, p = call(wserver, "delete_research_note", **args)
+    assert not err and p["summary"].startswith("Delete the bullish research note on AAA (")
+    assert p["summary"].endswith('("morning research").')
+    assert count(app, ResearchNote) == 1
+    err, out = call(wserver, "delete_research_note", token=p["token"], summary=p["summary"], **args)
+    assert not err and out["applied"]
+    assert count(app, ResearchNote) == 0
+    err, msg = call(wserver, "delete_research_note", **args)
+    assert err and "not found" in msg
+
+
+def test_delete_research_note_not_in_read_mode(server):
+    assert "delete_research_note" not in tool_names(server)

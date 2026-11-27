@@ -29,7 +29,7 @@ BUSY = "invstr is busy (a daily run or price fetch is in progress); try again sh
 WRITE_TOOLS = {"place_paper_order", "cancel_paper_order", "create_strategy", "update_strategy",
                "duplicate_strategy", "set_strategy_active", "archive_strategy",
                "start_strategy_test", "start_replay", "save_plan", "add_to_watchlist", "remove_from_watchlist",
-               "save_research"}
+               "save_research", "create_watchlist", "delete_watchlist", "delete_research_note"}
 BUY = {"account_id": 1, "ticker_or_symbol_id": "AAA", "side": "BUY", "shares": "5",
        "reason": "RSI is low and the trend is up"}
 NEW_DEF = {"buy_all": [{"left": {"kind": "indicator", "indicator": "rsi", "params": {"period": 14}},
@@ -75,8 +75,10 @@ def test_write_mode_lists_the_write_tools_and_read_mode_does_not(app, wserver):
 
 
 def test_no_delete_tools(wserver):
-    assert not any(w in n for n in tool_names(wserver) for w in ("delete", "remove_plan",
-                                                                "remove_strategy", "remove_account"))
+    """Claude may delete a watchlist or a research note, nothing else."""
+    allowed = {"delete_watchlist", "delete_research_note"}
+    assert not any(w in n for n in tool_names(wserver) - allowed
+                   for w in ("delete", "remove_plan", "remove_strategy", "remove_account"))
 
 
 # --- the preview / confirm contract (through place_paper_order) -------------------------------
@@ -373,15 +375,23 @@ def fake_search(app, *refs, raises=None):
     app.state.symbol_search = search
 
 
+def main_id(app) -> int:
+    with app.state.session_factory() as s:
+        return s.scalar(select(Watchlist.id).where(Watchlist.name == "Main"))
+
+
 def test_add_and_remove_watchlist_stock(app, wserver):
     fake_search(app, SymbolRef("BBB", "USD", "NASDAQ", 111), SymbolRef("BBB", "CAD", "TSE", 222),
                 SymbolRef("BBBX", "USD", "NYSE", 333))
-    with app.state.session_factory() as s:
-        wl = s.scalar(select(Watchlist).where(Watchlist.name == "Main"))
-        wid = wl.id
-    args = {"watchlist_id": wid, "ticker": "bbb", "currency": "USD", "reason": "worth watching"}
+    wid = main_id(app)
+    with app.state.session_factory() as s:  # start from an empty Main
+        s.execute(WatchlistItem.__table__.delete().where(WatchlistItem.watchlist_id == wid))
+        s.commit()
+    args = {"watchlist_id": wid, "stocks": [{"ticker": "bbb", "currency": "USD"}],
+            "reason": "worth watching"}
     p = preview(wserver, "add_to_watchlist", **args)
-    assert p["summary"] == 'Add BBB (NASDAQ, USD) to watchlist "Main"; its prices will be fetched.'
+    assert p["summary"] == ('Add 1 stock to watchlist "Main": BBB (NASDAQ, USD); '
+                            "prices will be fetched for BBB.")
     assert count(app, Symbol, Symbol.ticker == "BBB") == 0
     out = confirm_call(wserver, "add_to_watchlist", p, **args)[1]
     assert out["applied"]
@@ -391,17 +401,67 @@ def test_add_and_remove_watchlist_stock(app, wserver):
         bbb = s.scalars(select(Symbol).where(Symbol.ticker == "BBB")).one()
         assert (bbb.exchange, bbb.con_id, bbb.currency) == ("NASDAQ", 111, "USD")
 
-    fake_search(app, SymbolRef("AAA", "CAD", "TSE", 5))
-    args = {"watchlist_id": wid, "ticker": "AAA", "currency": "CAD", "reason": "x"}
-    p = preview(wserver, "add_to_watchlist", **args)
-    assert p["summary"].startswith('Add AAA (')
-    assert 'to watchlist "Main"; its prices are already stored.' in p["summary"]
-
     args = {"watchlist_id": wid, "ticker_or_symbol_id": "BBB", "reason": "lost interest"}
     p = preview(wserver, "remove_from_watchlist", **args)
     assert p["summary"] == 'Remove BBB (USD) from watchlist "Main".'
     assert confirm_call(wserver, "remove_from_watchlist", p, **args)[1]["applied"]
     assert count(app, WatchlistItem, WatchlistItem.watchlist_id == wid) == 0
+
+
+def test_add_many_skips_what_it_cannot_add(app, wserver):
+    """Known stocks skip the search; unknown, ambiguous and duplicate ones are warnings."""
+    wid = main_id(app)
+    with app.state.session_factory() as s:
+        s.execute(WatchlistItem.__table__.delete().where(WatchlistItem.watchlist_id == wid))
+        s.commit()
+    fake_search(app, SymbolRef("CCC", "USD", "NYSE", 7))
+    stocks = [{"ticker": "AAA", "currency": "CAD"}, {"ticker": "CCC", "currency": "USD"},
+              {"ticker": "CCC", "currency": "usd"}, {"ticker": "ZZZ", "currency": "USD"},
+              {"ticker": "QQQ", "currency": "EUR"}]
+    args = {"watchlist_id": wid, "stocks": stocks, "reason": "a few ideas"}
+    p = preview(wserver, "add_to_watchlist", **args)
+    assert p["summary"].startswith('Add 2 stocks to watchlist "Main": AAA (')
+    assert "CCC (NYSE, USD); prices will be fetched for CCC." in p["summary"]
+    assert len(p["warnings"]) == 2
+    assert p["warnings"][0].startswith("ZZZ USD: no listing of ZZZ in USD")
+    assert p["warnings"][1].startswith("QQQ EUR: not a valid ticker and currency")
+    assert confirm_call(wserver, "add_to_watchlist", p, **args)[1]["applied"]
+    app.state.backfill_thread.join(5)
+    assert count(app, WatchlistItem, WatchlistItem.watchlist_id == wid) == 2
+
+    err, msg = call(wserver, "add_to_watchlist", watchlist_id=wid,
+                    stocks=[{"ticker": "AAA", "currency": "CAD"}], reason="again")
+    assert err and "nothing to add: AAA CAD: already on this watchlist" in msg
+    err, msg = call(wserver, "add_to_watchlist", watchlist_id=wid, stocks=[], reason="x")
+    assert err and "1 to 50" in msg
+
+
+def test_create_and_delete_watchlist(app, wserver):
+    args = {"name": " Ideas ", "reason": "a place for new ideas"}
+    p = preview(wserver, "create_watchlist", **args)
+    assert p["summary"].startswith('Create watchlist "Ideas"')
+    assert count(app, Watchlist, Watchlist.name == "Ideas") == 0
+    out = confirm_call(wserver, "create_watchlist", p, **args)[1]
+    assert out["applied"]
+    wid = out["watchlist_id"]
+    err, msg = call(wserver, "create_watchlist", name="Ideas", reason="again")
+    assert err and "already exists" in msg
+
+    with app.state.session_factory() as s:
+        acc = s.get(Account, 1)
+        acc.watchlists_all, acc.watchlist_ids, acc.scan_on = False, [wid], False
+        aname = acc.name
+        s.commit()
+    args = {"watchlist_id": wid, "reason": "not useful"}
+    p = preview(wserver, "delete_watchlist", **args)
+    assert p["summary"].startswith(f'Delete watchlist "Ideas" (0 stocks); accounts that chose it: {aname}.')
+    assert p["warnings"] == [f'"{aname}" chose only this watchlist, so its strategies will buy nothing']
+    assert confirm_call(wserver, "delete_watchlist", p, **args)[1]["applied"]
+    assert count(app, Watchlist, Watchlist.id == wid) == 0
+    with app.state.session_factory() as s:
+        assert s.get(Account, 1).watchlist_ids == []
+    err, msg = call(wserver, "delete_watchlist", **args)
+    assert err and "not found" in msg
 
 
 # --- the actions log and the lock state -------------------------------------------------------
@@ -479,7 +539,7 @@ def test_tools_carry_read_only_and_destructive_hints(wserver):
 def test_add_to_watchlist_refuses_unresolvable_tickers(app, wserver):
     with app.state.session_factory() as s:
         wid = s.scalar(select(Watchlist.id).where(Watchlist.name == "Main"))
-    args = {"watchlist_id": wid, "ticker": "ZZZ", "currency": "USD", "reason": "x"}
+    args = {"watchlist_id": wid, "stocks": [{"ticker": "ZZZ", "currency": "USD"}], "reason": "x"}
 
     fake_search(app)
     err, msg = call(wserver, "add_to_watchlist", **args)

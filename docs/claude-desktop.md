@@ -65,7 +65,7 @@ Set `MCP: "off"` (quoted: unquoted, YAML reads `off` as false) or remove the lin
 
 ## What Claude can change and how you approve it
 
-In `write` mode Claude can place and cancel paper orders (investing accounts only), create, edit, duplicate, pause and archive strategies, start strategy tests, create and edit day-trading strategies, start replays of them, save holding plans and change watchlists. It cannot do anything outside invstr, and it never places real orders. Each change takes two calls:
+In `write` mode Claude can place and cancel paper orders (investing accounts only), create, edit, duplicate, pause and archive strategies, start strategy tests, create and edit day-trading strategies, start replays of them, save holding plans, manage watchlists and save or delete research notes. It cannot do anything outside invstr, and it never places real orders. Each change takes two calls:
 
 1. **Preview.** Claude calls the tool without a `token`. Nothing is saved. invstr returns a one-line `summary` of what would happen, with the numbers (shares, estimated cost, stop, warnings), and a `token` valid for 10 minutes. Claude should show you this line.
 2. **Confirm.** Claude calls the tool again with the same arguments plus that `token` and the `summary`. Claude Desktop shows you this call, summary included, and asks you to approve it. Approve change tools each time; never choose "Always allow" for them, or Claude can apply changes without you reading them.
@@ -87,6 +87,11 @@ Claude can read day-trading accounts and results, and write day strategies, but 
 
 Replays and day tests are estimates; see `docs/day-trading.md` for how they are computed.
 
+### Watchlists
+
+- Read: `list_watchlists` gives every watchlist's id, name and stocks, and the accounts that buy from it (chosen by name, or through "all watchlists").
+- Write (two-step): `create_watchlist(name, reason)` makes an empty list (accounts set to all watchlists buy from it at once; others only once you tick it in the app). `add_to_watchlist(watchlist_id, stocks, reason)` adds 1 to 50 stocks, each `{ticker, currency}`: a stock invstr already tracks is used as is, a new one must match exactly one listing in the app's stock search; stocks that can't be added (no or several listings, already on the list) are named in the preview's warnings and left out, and the call is refused only if none can be added. `remove_from_watchlist(watchlist_id, ticker_or_symbol_id, reason)` takes one stock off. `delete_watchlist(watchlist_id, reason)` deletes a list; its stocks, prices, holdings and research stay, accounts that chose it stop buying from it, and the preview warns when that leaves an account with only the morning scan or nothing to buy. Which watchlists an account uses is still yours to change, in the app.
+
 ## Research
 
 Claude can research the stocks you follow and save what it finds, so it shows up in invstr next to the stock. invstr itself never goes on the internet: Claude Desktop does the searching, invstr only holds the notes.
@@ -99,7 +104,7 @@ Claude can research the stocks you follow and save what it finds, so it shows up
 
 Each request is filled with live invstr data. You can also ask in your own words, or use "Copy research request" in the app (below) and paste it into Claude Desktop.
 
-**Saving.** Claude reads earlier notes with `get_research` (read-only, any mode). Saving needs `MCP=write`: `save_research` takes 1 to 20 notes per call, each with a stance (bullish, neutral or bearish), a summary (up to 1,200 characters), up to 10 key dates, 10 risks and 10 sources (http or https links only) and a short context (up to 80 characters). It is two-step like Claude's other changes: Claude shows a preview line ("Save 3 research notes: ..."), then Claude Desktop asks you to approve the confirm call; approve it each time, never "Always allow". Only stocks invstr tracks are accepted, and a ticker with several listings needs its exchange or currency. New notes keep the older ones. Saved notes are logged under Activity > "Actions by Claude". In `read` mode Claude can still research and read notes, but it can only tell you the result; nothing is saved.
+**Saving.** Claude reads earlier notes with `get_research` (read-only, any mode). Saving needs `MCP=write`: `save_research` takes 1 to 20 notes per call, each with a stance (bullish, neutral or bearish), a summary (up to 1,200 characters), up to 10 key dates, 10 risks and 10 sources (http or https links only) and a short context (up to 80 characters). It is two-step like Claude's other changes: Claude shows a preview line ("Save 3 research notes: ..."), then Claude Desktop asks you to approve the confirm call; approve it each time, never "Always allow". Only stocks invstr tracks are accepted, and a ticker with several listings needs its exchange or currency. New notes keep the older ones. `delete_research_note(note_id, reason)` deletes one note (ids come from `get_research`). Saved and deleted notes are logged under Activity > "Actions by Claude". In `read` mode Claude can still research and read notes, but it can only tell you the result; nothing is saved.
 
 **Where notes show in the app.**
 

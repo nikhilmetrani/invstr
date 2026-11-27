@@ -1,5 +1,7 @@
 import pytest
+from sqlalchemy import select
 
+from invstr.models import Symbol, Watchlist, WatchlistItem
 from invstr.strategy.text import describe_strategy
 from tests.mcp.conftest import call, tool_names
 
@@ -7,7 +9,7 @@ READ_TOOLS = {"list_accounts", "get_account", "get_trades", "get_value_history",
               "compare_strategies", "get_signals", "list_plans", "get_stock", "get_status",
               "get_cash_ledger", "claude_scorecard", "claude_actions", "get_day_live",
               "get_day_scans", "list_replays", "get_replay", "get_intraday",
-              "get_research"}
+              "get_research", "list_watchlists"}
 
 
 def test_read_mode_lists_exactly_the_read_tools(server):
@@ -25,6 +27,20 @@ def test_describe_strategy_matches_the_frontend_wording():
          "stop_pct": 10.0}
     assert describe_strategy(d) == (
         "Buy when RSI 14 < 30 · Sell when RSI 14 > 70 or Close crosses below SMA 50 · Stop 10%")
+
+
+def test_list_watchlists(app, server):
+    with app.state.session_factory() as s:
+        wid = s.scalar(select(Watchlist.id).where(Watchlist.name == "Main"))
+        sid = s.scalar(select(Symbol.id).order_by(Symbol.id))
+        if s.get(WatchlistItem, (wid, sid)) is None:
+            s.add(WatchlistItem(watchlist_id=wid, symbol_id=sid))
+        s.commit()
+    err, out = call(server, "list_watchlists")
+    assert not err
+    main = next(w for w in out["watchlists"] if w["name"] == "Main")
+    assert {"symbol_id", "ticker", "exchange", "currency", "name"} <= set(main["stocks"][0])
+    assert main["used_by"] and {u["how"] for u in main["used_by"]} <= {"chosen", "all watchlists"}
 
 
 def test_list_accounts(server):

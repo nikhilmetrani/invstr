@@ -19,7 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from invstr import strategies
 from invstr.accounts import day_settings, get_account
@@ -39,7 +39,9 @@ from invstr.models import (
     PlanReview,
     PlanStep,
     Position,
+    ResearchNote,
     Symbol,
+    WatchlistItem,
 )
 from invstr.money import D, cash, px, qty_str
 from invstr.paper import plans
@@ -304,6 +306,14 @@ class KeyDate(BaseModel):
 class Source(BaseModel):
     title: str
     url: str = Field(description="http or https link only")
+
+
+MAX_WATCHLIST_ADD = 50
+
+
+class StockIn(BaseModel):
+    ticker: str = Field(description="Ticker without exchange suffix, e.g. SHOP or AAPL")
+    currency: str = Field(description="CAD or USD")
 
 
 class ResearchNoteIn(BaseModel):
@@ -665,33 +675,133 @@ def register_write_tools(server: MCPServer, state) -> None:
 
         return jsonable(two_step(state, "save_research", args, token, summary, act))
 
-    @tool("Add a stock to a watchlist by `ticker` and `currency` (CAD or USD). The ticker is "
+    @tool("Delete one research note by its `id` (from get_research), e.g. one that is wrong "
+          "or superseded. The stock's other notes stay.")
+    def delete_research_note(note_id: int, reason: str, token: str | None = None,
+                             summary: str | None = None) -> dict:
+        args = {"note_id": note_id, "reason": reason}
+
+        def act(s) -> Outcome:
+            n = s.get(ResearchNote, note_id)
+            if n is None:
+                raise LookupError(f"research note {note_id} not found")
+            sym = s.get(Symbol, n.symbol_id)
+            text = (f"Delete the {n.stance.lower()} research note on {sym.ticker} "
+                    f"({sym.currency}) of {n.created_at.date().isoformat()}")
+            if n.context:
+                text += f' ("{n.context}")'
+            research.delete_note(s, note_id)
+            return Outcome(Preview(text), {"note_id": note_id, "symbol_id": sym.id})
+
+        return jsonable(two_step(state, "delete_research_note", args, token, summary, act))
+
+    @tool("Add 1 to 50 stocks to a watchlist (ids from list_watchlists), each by `ticker` and "
+          "`currency` (CAD or USD). A stock invstr already tracks is used as is; a new one is "
           "looked up with the app's stock search (as in the watchlist screen) and must match "
-          "exactly one listing; if it matches none or several, the error lists the candidates "
-          "and you can try again with the right currency or ticker. A stock new to invstr has "
-          "its price history fetched in the background.")
-    def add_to_watchlist(watchlist_id: int, ticker: str, currency: str, reason: str,
+          "exactly one listing. Stocks that can't be added (no or several listings, already on "
+          "the list) are left out and named in the warnings; if none can be added the call is "
+          "refused. Stocks new to invstr have their price history fetched in the background.")
+    def add_to_watchlist(watchlist_id: int, stocks: list[StockIn], reason: str,
                          token: str | None = None, summary: str | None = None) -> dict:
-        args = {"watchlist_id": watchlist_id, "ticker": ticker, "currency": currency,
-                "reason": reason}
+        if not 1 <= len(stocks) <= MAX_WATCHLIST_ADD:
+            raise ToolError(f"give 1 to {MAX_WATCHLIST_ADD} stocks")
+        args = {"watchlist_id": watchlist_id,
+                "stocks": [st.model_dump(mode="json") for st in stocks], "reason": reason}
 
         def act(s) -> Outcome:
             wl = watchlists.get_watchlist(s, watchlist_id)
-            body = SymbolBody(ticker=ticker, currency=currency.upper())
-            ref = _resolve_listing(state, body.ticker, body.currency)
-            sym = watchlists.find_or_create_symbol(s, ref.ticker, ref.currency, ref.exchange,
-                                                   ref.con_id)
-            if not watchlists.add_to_watchlist(s, wl, sym):
-                raise ValueError(f"{sym.ticker} is already on this watchlist")
-            stored = s.scalar(select(Bar.date).where(Bar.symbol_id == sym.id).limit(1)) is not None
-            where = f"{sym.exchange}, {sym.currency}" if sym.exchange else sym.currency
-            text = (f'Add {sym.ticker} ({where}) to watchlist "{wl.name}"; '
-                    + ("its prices are already stored" if stored else "its prices will be fetched"))
-            sym_id = sym.id
-            return Outcome(Preview(text), {"watchlist_id": wl.id, "symbol_id": sym_id},
-                           after_commit=lambda: watchlists.start_backfill(state, [sym_id]))
+            added: list[Symbol] = []
+            skipped: list[str] = []
+            seen: set[tuple[str, str]] = set()
+            for st in args["stocks"]:
+                ticker, ccy = st["ticker"].strip().upper(), st["currency"].strip().upper()
+                if (ticker, ccy) in seen:
+                    continue
+                seen.add((ticker, ccy))
+                try:
+                    body = SymbolBody(ticker=ticker, currency=ccy)
+                except ValueError:
+                    skipped.append(f"{ticker or '(blank)'} {ccy or '(blank)'}: not a valid "
+                                   "ticker and currency (CAD or USD)")
+                    continue
+                sym = s.scalar(select(Symbol).where(Symbol.ticker == body.ticker,
+                                                    Symbol.currency == body.currency))
+                if sym is None:
+                    try:
+                        ref = _resolve_listing(state, body.ticker, body.currency)
+                    except ValueError as e:
+                        skipped.append(f"{body.ticker} {body.currency}: {e}")
+                        continue
+                    sym = watchlists.find_or_create_symbol(s, ref.ticker, ref.currency,
+                                                           ref.exchange, ref.con_id)
+                if not watchlists.add_to_watchlist(s, wl, sym):
+                    skipped.append(f"{sym.ticker} {sym.currency}: already on this watchlist")
+                    continue
+                added.append(sym)
+            if not added:
+                raise ValueError("nothing to add: " + "; ".join(skipped))
+            fetch = [x for x in added if s.scalar(
+                select(Bar.date).where(Bar.symbol_id == x.id).limit(1)) is None]
+
+            def label(x: Symbol) -> str:
+                return f"{x.ticker} ({x.exchange}, {x.currency})" if x.exchange \
+                    else f"{x.ticker} ({x.currency})"
+
+            n = len(added)
+            text = (f'Add {n} stock{"" if n == 1 else "s"} to watchlist "{wl.name}": '
+                    + ", ".join(label(x) for x in added)
+                    + ("; prices will be fetched for " + ", ".join(x.ticker for x in fetch)
+                       if fetch else "; their prices are already stored"))
+            ids = [x.id for x in added]
+            return Outcome(Preview(text, warnings=skipped),
+                           {"watchlist_id": wl.id, "symbol_ids": ids},
+                           after_commit=lambda: watchlists.start_backfill(state, ids))
 
         return jsonable(two_step(state, "add_to_watchlist", args, token, summary, act))
+
+    @tool("Create an empty watchlist named `name` (unique, up to 100 characters). Add stocks "
+          "with add_to_watchlist. Accounts set to all watchlists buy from it at once; others "
+          "only once the owner ticks it in the app.")
+    def create_watchlist(name: str, reason: str, token: str | None = None,
+                         summary: str | None = None) -> dict:
+        args = {"name": name, "reason": reason}
+
+        def act(s) -> Outcome:
+            wl = watchlists.create_watchlist(s, name)
+            every = [a.name for a in s.scalars(select(Account).where(
+                Account.kind != "REPLAY", Account.watchlists_all.is_(True)).order_by(Account.id))]
+            text = f'Create watchlist "{wl.name}"' + (
+                "; accounts on all watchlists will buy from it: " + ", ".join(every)
+                if every else "")
+            return Outcome(Preview(text), {"watchlist_id": wl.id})
+
+        return jsonable(two_step(state, "create_watchlist", args, token, summary, act))
+
+    @tool("Delete a watchlist. Its stocks stay in invstr with their prices, holdings and "
+          "research; accounts that chose it stop buying from it.")
+    def delete_watchlist(watchlist_id: int, reason: str, token: str | None = None,
+                         summary: str | None = None) -> dict:
+        args = {"watchlist_id": watchlist_id, "reason": reason}
+
+        def act(s) -> Outcome:
+            wl = watchlists.get_watchlist(s, watchlist_id)
+            name = wl.name
+            n = s.scalar(select(func.count()).select_from(WatchlistItem).where(
+                WatchlistItem.watchlist_id == wl.id))
+            ticking = watchlists.accounts_ticking(s, wl)
+            warnings = []
+            for a in ticking:
+                if a.watchlist_ids == [wl.id]:
+                    warnings.append(f'"{a.name}" chose only this watchlist'
+                                    + (", so it will buy only morning scan picks"
+                                       if a.scan_on else ", so its strategies will buy nothing"))
+            watchlists.delete_watchlist(s, wl)
+            text = (f'Delete watchlist "{name}" ({n} stock{"" if n == 1 else "s"})'
+                    + ("; accounts that chose it: " + ", ".join(a.name for a in ticking)
+                       if ticking else ""))
+            return Outcome(Preview(text, warnings=warnings), {"watchlist_id": watchlist_id})
+
+        return jsonable(two_step(state, "delete_watchlist", args, token, summary, act))
 
     @tool("Take a stock off a watchlist.")
     def remove_from_watchlist(watchlist_id: int, ticker_or_symbol_id: int | str, reason: str,

@@ -5,7 +5,7 @@ import io
 from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,9 +13,11 @@ from invstr.api.deps import SessionDep, now_of
 from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
 from invstr.data.types import SourceUnavailable
 from invstr.data.yahoo import slug_for
-from invstr.models import Account, Symbol, Watchlist, WatchlistItem
+from invstr.models import Symbol, Watchlist, WatchlistItem
 from invstr.services.watchlists import (
     add_to_watchlist,
+    create_watchlist,
+    delete_watchlist,
     find_or_create_symbol,
     get_watchlist,
     remove_from_watchlist,
@@ -54,12 +56,11 @@ def list_watchlists(s: SessionDep):
 
 
 @router.post("/watchlists", status_code=201)
-def create_watchlist(body: WatchlistBody, s: SessionDep):
-    wl = Watchlist(name=body.name)
-    s.add(wl)
+def create_watchlist_route(body: WatchlistBody, s: SessionDep):
     try:
+        wl = create_watchlist(s, body.name)
         s.commit()
-    except IntegrityError as e:
+    except (ValueError, IntegrityError) as e:
         s.rollback()
         raise HTTPException(409, "a watchlist with that name already exists") from e
     return jsonable(_watchlist_view(s, wl))
@@ -74,13 +75,8 @@ def get_watchlist_stocks(watchlist_id: int, request: Request, s: SessionDep):
 
 
 @router.delete("/watchlists/{watchlist_id}", status_code=204)
-def delete_watchlist(watchlist_id: int, s: SessionDep):
-    wl = _get(s, watchlist_id)
-    for acc in s.scalars(select(Account)):  # accounts that ticked it no longer buy from it
-        if wl.id in (acc.watchlist_ids or []):
-            acc.watchlist_ids = [i for i in acc.watchlist_ids if i != wl.id]
-    s.execute(delete(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id))
-    s.delete(wl)
+def delete_watchlist_route(watchlist_id: int, s: SessionDep):
+    delete_watchlist(s, _get(s, watchlist_id))
     s.commit()
     return Response(status_code=204)
 

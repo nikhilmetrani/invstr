@@ -7,7 +7,7 @@ import logging
 import threading
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from invstr.calendar import latest_completed_session
@@ -23,6 +23,59 @@ def get_watchlist(s: Session, watchlist_id: int) -> Watchlist:
     if wl is None:
         raise LookupError("watchlist not found")
     return wl
+
+
+def create_watchlist(s: Session, name: str) -> Watchlist:
+    """A new empty watchlist; ValueError if one has that name already. Flushes."""
+    name = name.strip()
+    if not name:
+        raise ValueError("a watchlist needs a name")
+    if len(name) > 100:
+        raise ValueError("a watchlist name is at most 100 characters")
+    if s.scalar(select(Watchlist.id).where(Watchlist.name == name)) is not None:
+        raise ValueError(f'a watchlist named "{name}" already exists')
+    wl = Watchlist(name=name)
+    s.add(wl)
+    s.flush()
+    return wl
+
+
+def accounts_ticking(s: Session, wl: Watchlist) -> list[Account]:
+    """The live accounts that chose `wl` by name (not through "all watchlists")."""
+    return [a for a in s.scalars(select(Account).where(Account.kind != "REPLAY")
+                                 .order_by(Account.id))
+            if not a.watchlists_all and wl.id in (a.watchlist_ids or [])]
+
+
+def delete_watchlist(s: Session, wl: Watchlist) -> None:
+    """Delete `wl` and its items; accounts that ticked it no longer buy from it. The stocks
+    themselves, their prices and positions stay. Flushes."""
+    for acc in s.scalars(select(Account)):
+        if wl.id in (acc.watchlist_ids or []):
+            acc.watchlist_ids = [i for i in acc.watchlist_ids if i != wl.id]
+    s.execute(delete(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id))
+    s.delete(wl)
+    s.flush()
+
+
+def list_watchlists(s: Session) -> list[dict]:
+    """Every watchlist with its stocks (by ticker) and the live accounts that buy from it."""
+    accounts = list(s.scalars(select(Account).where(Account.kind != "REPLAY")
+                              .order_by(Account.id)))
+    out = []
+    for wl in s.scalars(select(Watchlist).order_by(Watchlist.id)):
+        syms = s.scalars(
+            select(Symbol).join(WatchlistItem, WatchlistItem.symbol_id == Symbol.id)
+            .where(WatchlistItem.watchlist_id == wl.id).order_by(Symbol.ticker))
+        out.append({
+            "id": wl.id, "name": wl.name,
+            "used_by": [{"id": a.id, "name": a.name,
+                         "how": "all watchlists" if a.watchlists_all else "chosen"}
+                        for a in accounts
+                        if a.watchlists_all or wl.id in (a.watchlist_ids or [])],
+            "stocks": [{"symbol_id": x.id, "ticker": x.ticker, "exchange": x.exchange,
+                        "currency": x.currency, "name": x.name} for x in syms]})
+    return out
 
 
 def watchlist_stocks(s: Session, watchlist_id: int, now: datetime) -> dict:
