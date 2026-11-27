@@ -1,9 +1,9 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { IconButton } from "../ui";
+import { Button } from "../ui";
 
-/** Back to the page you came from; opened directly (no in-app history), it goes Home. Always icon-only, at the start of the ticker row. */
+/** "‹ Back" at the start of the ticker row, the same in every state: to the page you came from, or Home when opened directly. */
 export default function BackButton() {
   const navigate = useNavigate();
   const { key } = useLocation();
-  return <IconButton icon="back" label="Back" className="stock-back-icon" title="Back" onClick={() => (key === "default" ? navigate("/") : navigate(-1))} />;
+  return <Button kind="quiet" size="sm" icon="back" className="stock-back" onClick={() => (key === "default" ? navigate("/") : navigate(-1))}>Back</Button>;
 }

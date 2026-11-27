@@ -299,11 +299,11 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 
 /* ---- stock page ---- */
 .stock-page { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
-.stock-head { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: var(--s3); border-bottom: 1px solid var(--rule); }
+.stock-head { display: flex; flex-direction: column; gap: var(--s2); padding-top: var(--s4); padding-bottom: var(--s3); border-bottom: 1px solid var(--rule); }
 .stock-id { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .stock-id h2 { margin: 0; }
-.stock-id-pending { margin-bottom: var(--s3); }
-.stock-back-icon { margin-left: calc(-1 * var(--s2)); margin-right: calc(-1 * var(--s2)); }
+.stock-id-pending { padding-top: var(--s4); margin-bottom: var(--s3); }
+.stock-back { margin-left: calc(-1 * var(--s2)); }
 .stock-name { font-size: var(--t-body); color: var(--ink-2); }
 .stock-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
 .wl-menu { left: 0; right: auto; }
