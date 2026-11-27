@@ -103,12 +103,6 @@ describe("DayHome", () => {
     expect(await screen.findByText("Prices as of 14:59 (15 min delayed) from Yahoo (stand-in)")).toBeInTheDocument();
   });
 
-  it("opens the bracket ticket from Buy", async () => {
-    setup();
-    await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
-    expect(await screen.findByRole("dialog", { name: "Buy with a stop and target" })).toBeInTheDocument();
-  });
-
   it("charts the 1W range by default", async () => {
     const calls = setup();
     await screen.findByRole("heading", { name: /Day Test/ });
@@ -148,12 +142,12 @@ describe("DayHome", () => {
     expect(statOf("Cash").querySelector(".meter")).toBeNull();
   });
 
-  it("says what comes next with no positions and offers Buy", async () => {
+  it("says what comes next with no positions and points to the header search to buy", async () => {
     setup(live({ positions: [] }));
     expect(await screen.findByText("No open positions")).toBeInTheDocument();
     const empty = screen.getByText("No open positions").closest(".empty") as HTMLElement;
-    await userEvent.click(within(empty).getByRole("button", { name: "Buy" }));
-    expect(await screen.findByRole("dialog", { name: "Buy with a stop and target" })).toBeInTheDocument();
+    expect(within(empty).getByText(/search for a stock at the top/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Buy" })).not.toBeInTheDocument();
   });
 
   it("shows data warnings in the log as warnings", async () => {

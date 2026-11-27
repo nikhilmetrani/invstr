@@ -25,7 +25,7 @@ export default function GlobalSearch({ account, seed, autoFocus, onDone }: {
   const close = () => {
     setTicket(null); onDone?.();
     if (account) void qc.invalidateQueries({ queryKey: ["dashboard", account.id] });
-    for (const k of ["accounts", "status", "stock"]) void qc.invalidateQueries({ queryKey: [k] });
+    for (const k of ["accounts", "status", "stock", "day-live"]) void qc.invalidateQueries({ queryKey: [k] });
   };
   return (
     <div className="gsearch" role="search">

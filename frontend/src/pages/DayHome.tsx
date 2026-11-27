@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { getAccounts, getDashboard, getHistory, type DayLive, type HistoryRange } from "../api";
 import AccountPanel from "../components/AccountPanel";
-import BracketTicket from "../components/BracketTicket";
 import DayLog from "../components/DayLog";
 import DayPositions from "../components/day/DayPositions";
 import DayStrip from "../components/day/DayStrip";
@@ -29,9 +28,7 @@ function priceLine(d: DayLive, polling: boolean) {
 export default function DayHome() {
   const id = Number(useParams().accountId);
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const [range, setRange] = useState<HistoryRange>("1W");
-  const [buying, setBuying] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
@@ -51,7 +48,6 @@ export default function DayHome() {
         title={<>{me?.name ?? "Account"} <Tag tone={marketOpen(new Date()) ? "up" : "neutral"}>{marketOpen(new Date()) ? "Market open" : "Market closed"}</Tag></>}
         sub={d ? priceLine(d, live.polling) : "Day trading"}>
         <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
-        <Button kind="primary" icon="buy" onClick={() => setBuying(true)}>Buy</Button>
       </PageHeader>
 
       {dash.isError && <p className="error" role="alert">Could not load the account: {dash.error.message}</p>}
@@ -82,7 +78,7 @@ export default function DayHome() {
             <ScanStrip accountId={id} onSettings={() => setSettingsOpen(true)} />
             <div className="two day-two">
               <div className="stack">
-                <DayPositions rows={d.positions} accountId={id} onBuy={() => setBuying(true)} />
+                <DayPositions rows={d.positions} accountId={id} />
                 <DayTrades rows={d.trades} />
               </div>
               <DayLog events={d.events} />
@@ -91,14 +87,6 @@ export default function DayHome() {
         )}
       </div>
 
-      {buying && (
-        <Drawer title="Buy with a stop and target" onClose={() => setBuying(false)}>
-          <BracketTicket accountId={id} onDone={() => {
-            setBuying(false);
-            void qc.invalidateQueries({ queryKey: ["day-live", id] });
-          }} />
-        </Drawer>
-      )}
       {settingsOpen && (
         <Drawer title={`${me?.name ?? "Account"} settings`} onClose={() => setSettingsOpen(false)}>
           <AccountPanel id={id} name={me?.name ?? "Account"} kind="DAY"

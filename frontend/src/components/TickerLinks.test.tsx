@@ -30,7 +30,7 @@ it("day positions and trades link their tickers", () => {
   const pos = { id: 1, symbol_id: 7, ticker: "NVDA", currency: "USD", strategy_id: null, strategy: null, shares: "1", entry: "10", last: "11",
     stop: null, target: null, pnl: "1", opened_at: null } as DayPosition;
   const trade = { id: 2, time: "10:00", symbol_id: 8, ticker: "AMD", currency: "USD", shares: "1", buy: "10", sell: "11", reason: "target", pnl: "1" } as DayTrade;
-  view(<><DayPositions rows={[pos]} accountId={1} onBuy={() => {}} /><DayTrades rows={[trade]} /></>);
+  view(<><DayPositions rows={[pos]} accountId={1} /><DayTrades rows={[trade]} /></>);
   expect(screen.getByRole("link", { name: "NVDA" })).toHaveAttribute("href", "/stocks/NVDA");
   expect(screen.getByRole("link", { name: "AMD" })).toHaveAttribute("href", "/stocks/AMD");
 });

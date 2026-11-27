@@ -24,7 +24,7 @@ function StopTarget({ p }: { p: DayPosition }) {
   );
 }
 
-export default function DayPositions({ rows, accountId, onBuy }: { rows: DayPosition[]; accountId: number; onBuy: () => void }) {
+export default function DayPositions({ rows, accountId }: { rows: DayPosition[]; accountId: number }) {
   const qc = useQueryClient();
   const sell = useMutation({
     mutationFn: (id: number) => sellNow(accountId, id),
@@ -36,8 +36,8 @@ export default function DayPositions({ rows, accountId, onBuy }: { rows: DayPosi
       {sell.isError && <p className="error small" role="alert">{sell.error.message}</p>}
       {rows.length === 0 ? (
         <div className="day-empty">
-          <Empty title="No open positions" action={<Button size="sm" icon="buy" onClick={onBuy}>Buy</Button>}>
-            Auto trading buys from today's picks after 9:50. You can also buy by hand.
+          <Empty title="No open positions">
+            Auto trading buys from today's picks after 9:50. To buy by hand, search for a stock at the top.
           </Empty>
         </div>
       ) : (

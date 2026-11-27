@@ -102,24 +102,6 @@ describe("Home", () => {
     expect(stat).toHaveTextContent("1 holding · FX fees $412.90");
   });
 
-  it("has a Buy button that opens the Buy a stock drawer", async () => {
-    setup(dash());
-    await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
-    const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
-    const box = within(dlg).getByRole("combobox", { name: "Search stocks to buy" });
-    expect(box).toHaveFocus();
-  });
-
-  it("picking a result in the Buy a stock drawer opens the ticket", async () => {
-    setup(dash());
-    await userEvent.click(await screen.findByRole("button", { name: "Buy" }));
-    const dlg = await screen.findByRole("dialog", { name: "Buy a stock" });
-    await userEvent.type(within(dlg).getByRole("combobox", { name: "Search stocks to buy" }), "AMD{Enter}");
-    await userEvent.click(within(await screen.findByRole("option", { name: /AMD/ })).getByRole("button", { name: "Buy AMD" }));
-    expect(await screen.findByTestId("ticket")).toHaveTextContent("AMD|BUY");
-    expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
-  });
-
   it("shows an alert for an account that does not exist, without loading its dashboard", async () => {
     const calls = setup(dash(), "/a/999");
     const alert = await screen.findByRole("alert");

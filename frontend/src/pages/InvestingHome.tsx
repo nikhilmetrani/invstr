@@ -9,7 +9,6 @@ import TickerLink from "../components/TickerLink";
 import Shell from "../components/Shell";
 import OrderTicket, { type TicketSymbol } from "../components/OrderTicket";
 import ValueChart from "../components/ValueChart";
-import BuySearch from "../components/BuySearch";
 import { Button, Notice, Range, Row, SectionHead, Skeleton, StatStrip, Stat } from "../components/ui";
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
@@ -57,7 +56,6 @@ export default function InvestingHome() {
   const [range, setRange] = useState<HistoryRange>("1M");
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
-  const [buying, setBuying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [planFor, setPlanFor] = useState<{ symbolId: number; ticker: string } | null>(null);
 
@@ -128,7 +126,6 @@ export default function InvestingHome() {
       <PageHeader title={me?.name ?? "Account"}
         sub={me?.platform ? `${me.platform} · paper copy, nothing is really traded` : "Paper trading, nothing is really traded"}>
         <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
-        <Button kind="primary" icon="buy" onClick={() => setBuying(true)}>Buy</Button>
       </PageHeader>
 
       <div className="home">
@@ -192,10 +189,6 @@ export default function InvestingHome() {
         </div>
       </div>
       </div>
-      {buying && (
-        <BuySearch onClose={() => setBuying(false)}
-          onPick={(symbol) => { setBuying(false); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
-      )}
       {planFor && <PlanEditor accountId={accountId} symbolId={planFor.symbolId} ticker={planFor.ticker}
         onClose={() => setPlanFor(null)}
         positions={d.positions.filter((p) => p.symbol_id === planFor.symbolId)}
