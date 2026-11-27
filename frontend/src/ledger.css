@@ -299,6 +299,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 
 /* ---- stock page ---- */
 .stock-page { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.stock-back { margin: var(--s3) 0 var(--s1) calc(-1 * var(--s2)); }
 .stock-head { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: var(--s3); border-bottom: 1px solid var(--rule); }
 .stock-id { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .stock-id h2 { margin: 0; }
