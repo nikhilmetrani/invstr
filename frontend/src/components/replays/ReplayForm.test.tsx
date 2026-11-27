@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ReplayForm from "./ReplayForm";
 import type { ReplayRow } from "../../api";
+import { pick } from "../../testing/pick";
 
 const stats = { closed: 0, win_rate: null, avg_gain_pct: null, avg_loss_pct: null, realized_cad: null };
 const inv = { id: 1, name: "RSI swing", kind: "INVESTING", active: true, archived: false, locked: false, accounts: [], stats, open_value_cad: null,
@@ -57,9 +58,11 @@ describe("ReplayForm", () => {
   it("lists archived strategies last, marked", async () => {
     setup([], null, { strategyId: 1 });
     await screen.findByLabelText("Months to replay");
-    const names = screen.getAllByRole("option").map((o) => o.textContent);
-    expect(names.at(-1)).toBe("Old one · investing (archived)");
-    expect(names).toContain("ORB scan · day trading");
+    await userEvent.click(screen.getByRole("combobox", { name: "Strategy" }));
+    const box = within(screen.getByRole("listbox", { name: "Strategy" }));
+    expect(box.getAllByRole("option").map((o) => o.dataset.value)).toEqual(["1", "7", "8", "3"]);
+    expect(box.getAllByRole("presentation").map((g) => g.textContent)).toEqual(["Investing", "Day trading", "Archived · investing"]);
+    expect(screen.getByRole("combobox", { name: "Strategy" })).toHaveTextContent("RSI swingInvesting");
   });
 
   it("day strategy shows trading days, the scan on by default; broader warns", async () => {
@@ -108,7 +111,7 @@ describe("ReplayForm", () => {
 
   it("prefills from the settings-from account", async () => {
     setup([], null, { strategyId: 1 });
-    await userEvent.selectOptions(await screen.findByLabelText("Copy settings from (optional)"), "1");
+    await pick(await screen.findByLabelText("Copy settings from (optional)"), "1");
     await vi.waitFor(() => expect(screen.getByRole("checkbox", { name: "Use the morning scan" })).toBeChecked());
     expect(screen.getByTestId("stocks-summary")).toHaveTextContent("The replay can buy from 2 watchlist stocks + up to 7 scan picks a day");
   });

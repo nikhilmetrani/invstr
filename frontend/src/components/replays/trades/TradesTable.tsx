@@ -5,6 +5,7 @@ import type { ReplayPosition } from "../../../api";
 import type { Ccy } from "../../../format";
 import { day, gain, pctPoints, priceIn, qty } from "../../../format";
 import { applyFilter, counts, groups, type Filter, type Seg as SegKey } from "./tradeStats";
+import MultiPick from "../../MultiPick";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const groupLabel = (key: string) => (key.length === 7 ? `${MONTHS[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}` : day(key));
@@ -50,6 +51,8 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
   const c = counts(rows);
   const shown = applyFilter(rows, filter);
   const max = Math.max(1, ...rows.map((p) => Math.abs(Number(p.result_cad ?? 0))));
+  const tradesOf = new Map<number, number>();
+  rows.forEach((p) => tradesOf.set(p.symbol_id, (tradesOf.get(p.symbol_id) ?? 0) + 1));
   const stocks = [...new Map(rows.map((p) => [p.symbol_id, p.ticker])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const segs: [SegKey, string][] = [["ALL", `All ${c.all}`], ["WIN", `Winners ${c.win}`], ["LOSS", `Losers ${c.loss}`], ["OPEN", `Still open ${c.open}`]];
 
@@ -64,10 +67,10 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
       <div className="tr-filters">
         <Seg label="Show" value={filter.seg} onChange={(k) => onFilter({ ...filter, seg: k })}
           options={segs.map(([value, label]) => ({ value, label }))} />
-        <select aria-label="Stock" value={filter.symbolId ?? ""} onChange={(e) => onFilter({ ...filter, symbolId: e.target.value === "" ? null : Number(e.target.value) })}>
-          <option value="">Stock: any</option>
-          {stocks.map(([id, t]) => <option key={id} value={id}>{t}</option>)}
-        </select>
+        <MultiPick trigger="button" label="Stocks" noun="stocks" sheetTitle="Show stocks"
+          items={stocks.map(([id, t]) => ({ id, label: t, count: tradesOf.get(id) }))} selected={filter.symbolIds}
+          onToggle={(id, on) => onFilter({ ...filter, symbolIds: on ? [...filter.symbolIds, id] : filter.symbolIds.filter((x) => x !== id) })}
+          onClear={() => onFilter({ ...filter, symbolIds: [] })} />
       </div>
       {shown.length === 0 ? <p className="small muted">No trades match.</p> : (
         <div className="cmp-table-wrap">

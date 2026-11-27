@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Import from "./Import";
+import { pick } from "../testing/pick";
 
 const prow = (ticker: string, status: string, over: object = {}) => ({
   row: { ticker, exchange: "NASDAQ", currency: "USD", shares: "10", avg_cost: "150" },
@@ -146,8 +147,7 @@ describe("Import", () => {
     const calls = setup({ ibkr: { accounts: ["U1", "U2"], preview: [], cash: {} } });
     await userEvent.click(screen.getByRole("tab", { name: "From IBKR" }));
     await userEvent.click(await screen.findByRole("button", { name: "Load from IBKR" }));
-    const pick = await screen.findByLabelText("IBKR account");
-    await userEvent.selectOptions(pick, "U2");
+    await pick(await screen.findByLabelText("IBKR account"), "U2");
     await userEvent.click(screen.getByRole("button", { name: "Load account" }));
     const ibkrCalls = calls.filter((c) => c.url.endsWith("/import/ibkr"));
     expect(ibkrCalls[1].body).toEqual({ account_code: "U2" });
@@ -171,7 +171,7 @@ describe("Import", () => {
         : { accounts: two, account: null, preview: [], cash: { CAD: "0", USD: "0" }, notes: [] },
     });
     await upload(WS);
-    await userEvent.selectOptions(await screen.findByLabelText("Wealthsimple account"), "N1");
+    await pick(await screen.findByLabelText("Wealthsimple account"), "N1");
     await userEvent.click(screen.getByRole("button", { name: "Load account" }));
     expect(await screen.findByText(/Built from the activity in this file/)).toBeInTheDocument();
     expect(screen.getByText("Dividend: 1 row counted in cash only")).toBeInTheDocument();

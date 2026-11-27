@@ -10,6 +10,7 @@ import ByClaude from "./ByClaude";
 import Drawer, { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
 import { Rules, condBody, newBuy, operandError, toCondForm, type CondForm } from "./ConditionRows";
+import SinglePick from "./SinglePick";
 
 const MAX = 5;
 type TriggerKind = PlanTrigger["kind"];
@@ -69,12 +70,10 @@ function Templates({ accountId, symbolId, onUse }: {
   const chosen = list.find((t) => t.key === pick);
   return (
     <div className="tpl" role="group" aria-label="Templates">
-      <label className="tpl-pick">Start from a template
-        <select aria-label="Template" value={pick} onChange={(e) => setPick(e.target.value)}>
-          <option value="">Choose…</option>
-          {list.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
-        </select>
-      </label>
+      <div className="tpl-pick"><span>Start from a template</span>
+        <SinglePick label="Template" noun="templates" value={pick || null} onChange={setPick}
+          options={list.map((t) => ({ value: t.key, label: t.name, detail: t.description }))} />
+      </div>
       {chosen && <p className="tpl-desc">{chosen.description}</p>}
       <div className="tpl-act">
         {chosen && <Button kind="secondary" onClick={() => onUse(chosen.body)}><Icon name="check" />Use this template</Button>}
@@ -285,24 +284,18 @@ function Body({ accountId, symbolId, ticker, initial, onClose, positions, onExit
               {s.status && <Tag>{s.status.toLowerCase()}</Tag>}
               <input type="number" min="0" step="any" aria-label={`Step ${n} amount`} disabled={lock} value={s.amount}
                 onChange={(e) => patch({ amount: e.target.value })} />
-              <select aria-label={`Step ${n} amount type`} disabled={lock} value={s.kind}
-                onChange={(e) => patch({ kind: e.target.value as "SHARES" | "CAD" })}>
-                <option value="SHARES">Shares</option><option value="CAD">CAD</option>
-              </select>
+              <SinglePick<"SHARES" | "CAD"> size="inline" label={`Step ${n} amount type`} disabled={lock} value={s.kind}
+                onChange={(kind) => patch({ kind })} options={[{ value: "SHARES", label: "Shares" }, { value: "CAD", label: "CAD" }]} />
             </div>
             <div className="cond">
               <span className="muted small">When</span>
-              <select aria-label={`Step ${n} trigger`} disabled={lock} value={s.trig}
-                onChange={(e) => patch({ trig: e.target.value as TriggerKind })}>
-                <option value="PRICE">Price</option><option value="RULES">Rules</option>
-                <option value="DATE">Date</option><option value="EVENT">Event</option>
-              </select>
+              <SinglePick<TriggerKind> size="inline" label={`Step ${n} trigger`} disabled={lock} value={s.trig}
+                onChange={(trig) => patch({ trig })} options={[{ value: "PRICE", label: "Price" }, { value: "RULES", label: "Rules" },
+                  { value: "DATE", label: "Date" }, { value: "EVENT", label: "Event" }]} />
               {s.trig === "PRICE" && (
                 <>
-                  <select aria-label={`Step ${n} price direction`} disabled={lock} value={s.op}
-                    onChange={(e) => patch({ op: e.target.value as "above" | "below" })}>
-                    <option value="below">closes below</option><option value="above">closes above</option>
-                  </select>
+                  <SinglePick<"above" | "below"> size="inline" label={`Step ${n} price direction`} disabled={lock} value={s.op}
+                    onChange={(op) => patch({ op })} options={[{ value: "below", label: "closes below" }, { value: "above", label: "closes above" }]} />
                   <input type="number" min="0" step="0.01" aria-label={`Step ${n} price`} disabled={lock} value={s.value}
                     onChange={(e) => patch({ value: e.target.value })} />
                 </>

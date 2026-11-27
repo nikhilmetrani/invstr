@@ -12,6 +12,7 @@ import ResearchBadge from "./ResearchBadge";
 import { useResearch } from "./useResearch";
 import { isQty, money, price, priceIn, qty } from "../format";
 import { asOf, moveClass, quotePollMs, signedPct, useFlash } from "./quoteBits";
+import SinglePick from "./SinglePick";
 
 /** The price moves this much (percent) while the ticket is open before it says so. */
 const MOVED_PCT = 0.2;
@@ -236,13 +237,10 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
               onChange={(e) => change(() => setLimit(e.target.value))()} /></label>
         )}
         {side === "SELL" && holdings.length > 1 && (
-          <label className="fld"><span>Holding</span>
-            <select value={chosen ?? ""} onChange={(e) => change(() => {
-              setChosen(e.target.value ? Number(e.target.value) : null); setTouched(false); setShares("");
-            })()}>
-              <option value="">Choose a holding</option>
-              {holdings.map((h) => <option key={h.id} value={h.id}>{holdingLabel(h)}</option>)}
-            </select></label>
+          <div className="fld"><span>Holding</span>
+            <SinglePick label="Holding" noun="holdings" placeholder="Choose a holding" value={chosen}
+              options={holdings.map((h) => ({ value: h.id, label: holdingLabel(h) }))}
+              onChange={(v) => change(() => { setChosen(v); setTouched(false); setShares(""); })()} /></div>
         )}
         <label className="fld"><span>Shares</span>
           <input type="number" min="0" step="any" inputMode="decimal" value={shares}
@@ -252,15 +250,11 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
           : <div className="hint">Your risk rules allow less than 1 share at this price.</div>)}
         {side === "BUY" && (
           <>
-            <label className="fld"><span>Stop loss</span>
-              <select value={stopChoice} onChange={(e) => change(() => {
-                setStopChoice(e.target.value as StopChoice); setStopValue("");
-              })()}>
-                <option value="DEFAULT">{defaultPct}</option>
-                <option value="PCT_CUSTOM">Custom %</option>
-                <option value="PRICE">Price</option>
-                <option value="NONE">None</option>
-              </select></label>
+            <div className="fld"><span>Stop loss</span>
+              <SinglePick<StopChoice> label="Stop loss" value={stopChoice}
+                options={[{ value: "DEFAULT", label: defaultPct }, { value: "PCT_CUSTOM", label: "Custom %" },
+                  { value: "PRICE", label: "Price" }, { value: "NONE", label: "None" }]}
+                onChange={(v) => change(() => { setStopChoice(v); setStopValue(""); })()} /></div>
             {stopChoice === "PCT_CUSTOM" && (
               <label className="fld"><span>Stop %</span>
                 <input type="number" min="0" step="0.1" value={stopValue}
@@ -273,11 +267,9 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
             )}
           </>
         )}
-        <label className="fld"><span>Good for</span>
-          <select value={tif} onChange={(e) => change(() => setTif(e.target.value as Tif))()}>
-            <option value="DAY">Day</option>
-            <option value="GTC">Until cancelled</option>
-          </select></label>
+        <div className="fld"><span>Good for</span>
+          <SinglePick<Tif> label="Good for" value={tif} options={[{ value: "DAY", label: "Day" }, { value: "GTC", label: "Until cancelled" }]}
+            onChange={(v) => change(() => setTif(v))()} /></div>
 
         {showSummary && p && (
           <div className="sum sum-l">

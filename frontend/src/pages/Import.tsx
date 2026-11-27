@@ -11,6 +11,7 @@ import {
   isWealthsimpleCsv, type WsAccount,
   upsertSymbol, type ImportPreviewRow, type ImportRowIn, type SymbolRef,
 } from "../api";
+import SinglePick from "../components/SinglePick";
 
 type Tab = "ibkr" | "csv" | "manual";
 interface Item { key: number; p: ImportPreviewRow; symbolId: number | null; label?: string; excluded: boolean }
@@ -164,10 +165,8 @@ export default function Import() {
           {ibkrOff ? <p className="muted">IBKR is not enabled</p> : (
             <div className="row">
               {ibkrAccounts.length > 1 && (
-                <select aria-label="IBKR account" value={code} onChange={(e) => setCode(e.target.value)}>
-                  <option value="">Choose an account</option>
-                  {ibkrAccounts.map((a) => <option key={a} value={a}>{a}</option>)}
-                </select>
+                <SinglePick label="IBKR account" noun="accounts" placeholder="Choose an account" value={code || null} onChange={setCode}
+                  options={ibkrAccounts.map((a) => ({ value: a, label: a }))} />
               )}
               <Button kind="primary" disabled={ibkr.isPending || (ibkrAccounts.length > 1 && !code)}
                 onClick={() => { setError(""); ibkr.mutate(code || undefined); }}>
@@ -192,10 +191,8 @@ export default function Import() {
             at once, use <Link to="/import/wealthsimple">Import all Wealthsimple accounts</Link>.</p>
           {wsAccounts.length > 1 && (
             <div className="row">
-              <select aria-label="Wealthsimple account" value={wsAccount} onChange={(e) => setWsAccount(e.target.value)}>
-                <option value="">Choose an account</option>
-                {wsAccounts.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
-              </select>
+              <SinglePick label="Wealthsimple account" noun="accounts" placeholder="Choose an account" value={wsAccount || null}
+                onChange={setWsAccount} options={wsAccounts.map((a) => ({ value: a.key, label: a.label }))} />
               <Button kind="primary" disabled={!wsAccount || ws.isPending}
                 onClick={() => { setError(""); ws.mutate({ csv: wsCsv, account: wsAccount }); }}><Icon name="download" />Load account</Button>
             </div>

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Drawer from "./Drawer";
 import DayStrategyForm from "./DayStrategyForm";
+import { pick } from "../testing/pick";
 
 function setup() {
   const posts: { url: string; method?: string; body?: any }[] = [];
@@ -37,11 +38,11 @@ describe("DayStrategyForm", () => {
   it("needs a level for a level stop", async () => {
     const { posts, dlg } = setup();
     await userEvent.type(within(dlg).getByLabelText("Name"), "X");
-    await userEvent.selectOptions(within(dlg).getByLabelText("Stop type"), "LEVEL");
+    await pick(within(dlg).getByLabelText("Stop type"), "LEVEL");
     await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
     expect(await within(dlg).findByText(/Choose the level for the stop/)).toBeInTheDocument();
     expect(posts).toHaveLength(0);
-    await userEvent.selectOptions(within(dlg).getByLabelText("Stop level"), "or_low");
+    await pick(within(dlg).getByLabelText("Stop level"), "or_low");
     await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body.definition.stop).toEqual({ kind: "LEVEL", level: "or_low", buffer_pct: 0 });
@@ -50,9 +51,9 @@ describe("DayStrategyForm", () => {
   it("builds a rising rule with a scaled operand and posts a DAY strategy", async () => {
     const { posts, dlg } = setup();
     await userEvent.type(within(dlg).getByLabelText("Name"), "Trend");
-    await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 operator"), "rising");
-    await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 left"), "ema");
-    await userEvent.selectOptions(within(dlg).getByLabelText("Target type"), "R");
+    await pick(within(dlg).getByLabelText("Buy 1 operator"), "rising");
+    await pick(within(dlg).getByLabelText("Buy 1 left"), "ema");
+    await pick(within(dlg).getByLabelText("Target type"), "R");
     expect(within(dlg).queryByLabelText("Buy 1 right")).not.toBeInTheDocument();
     await userEvent.click(within(dlg).getByRole("button", { name: "Add buy rule" }));
     await userEvent.clear(within(dlg).getByLabelText("Buy 2 right scale"));

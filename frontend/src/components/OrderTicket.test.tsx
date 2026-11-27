@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import OrderTicket from "./OrderTicket";
 import type { Currency, OrderPreview, PreviewHolding, Quote } from "../api";
 import { MemoryRouter } from "react-router-dom";
+import { pick, picked } from "../testing/pick";
 
 const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
@@ -172,8 +173,7 @@ describe("OrderTicket", () => {
 
   it("default stop label uses the strategy stop from the preview", async () => {
     setup({ default_stop_pct: "5.00" });
-    await waitFor(() => expect(screen.getByRole("option", { name: "5%" })).toBeInTheDocument());
-    expect(screen.queryByRole("option", { name: "10%" })).not.toBeInTheDocument();
+    await waitFor(() => expect(picked("Stop loss")).toBe("5%"));
   });
 
   it("limit shows price field and note", async () => {
@@ -227,8 +227,10 @@ describe("OrderTicket", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sell" }));
     expect(screen.getByRole("button", { name: "Review sell" })).toBeDisabled();
     expect(screen.queryByLabelText("Stop loss")).not.toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText("Holding"), "12");
+    await userEvent.click(screen.getByRole("combobox", { name: "Holding" }));
     expect(screen.getByRole("option", { name: "RSI swing · 30 sh" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Holding" }));
+    await pick("Holding", "12");
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(10));
     await waitFor(() => expect(screen.getByRole("button", { name: "Review sell" })).toBeEnabled());
   });
@@ -246,7 +248,7 @@ describe("OrderTicket", () => {
   it("warns when a no-stop buy removes an existing stop", async () => {
     setup(held([{ id: 11, source: "APP", strategy_name: "RSI swing", shares: "30" }]));
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
-    await userEvent.selectOptions(screen.getByLabelText("Stop loss"), "NONE");
+    await pick(screen.getByLabelText("Stop loss"), "NONE");
     expect(await screen.findByText("this removes the stop on your existing AMD holding")).toBeInTheDocument();
   });
 
@@ -255,7 +257,7 @@ describe("OrderTicket", () => {
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
     const sh = screen.getByLabelText("Shares");
     await userEvent.clear(sh); await userEvent.type(sh, "25");
-    await userEvent.selectOptions(screen.getByLabelText("Stop loss"), "PCT_CUSTOM");
+    await pick(screen.getByLabelText("Stop loss"), "PCT_CUSTOM");
     await userEvent.type(screen.getByLabelText("Stop %"), "8");
     await clickReview();
     await userEvent.click(screen.getByRole("button", { name: "Place buy order" }));
@@ -300,7 +302,7 @@ describe("OrderTicket", () => {
   it("review is disabled while the preview lags the inputs", async () => {
     setup();
     await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
-    await userEvent.selectOptions(screen.getByLabelText("Stop loss"), "NONE");
+    await pick(screen.getByLabelText("Stop loss"), "NONE");
     expect(screen.getByRole("button", { name: "Review buy" })).toBeDisabled();
     await waitFor(() => expect(screen.getByRole("button", { name: "Review buy" })).toBeEnabled());
   });

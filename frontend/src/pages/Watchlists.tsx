@@ -11,6 +11,7 @@ import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
 import { Button, Empty, IconButton, Notice, OverflowMenu, Skeleton, Row, Tag } from "../components/ui";
 import { pctPoints, plural, priceIn } from "../format";
+import SinglePick from "../components/SinglePick";
 
 function ImportCsv({ wl, onInvalidate }: { wl: Watchlist; onInvalidate: () => void }) {
   const [csv, setCsv] = useState("");
@@ -165,9 +166,8 @@ export default function Watchlists() {
           <div className="wl-grid">
             {narrow ? (
               <div className="wl-pickrow">
-                <select className="wl-pick" aria-label="Watchlist" value={open?.id} onChange={(e) => selectList(Number(e.target.value))}>
-                  {lists.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.items.length})</option>)}
-                </select>
+                <SinglePick className="wl-pick" label="Watchlist" noun="watchlists" value={open?.id ?? null} onChange={selectList}
+                  options={lists.map((w) => ({ value: w.id, label: w.name, meta: String(w.items.length) }))} />
                 {open && menu(open)}
               </div>
             ) : (

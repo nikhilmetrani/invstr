@@ -2,6 +2,7 @@ import type { CondOp, Condition, Indicator, Operand } from "../api";
 import { Button } from "./ui";
 import Icon from "./Icon";
 import { INDICATOR_LABELS, NEEDS_PERIOD, OP_LABELS } from "../strategyText";
+import SinglePick from "./SinglePick";
 
 const INDICATORS = Object.keys(INDICATOR_LABELS) as Indicator[];
 const OPS = Object.keys(OP_LABELS) as CondOp[];
@@ -36,17 +37,13 @@ export const condBody = (c: CondForm): Condition => ({ left: operandBody(c.left)
 function OperandEditor({ label, o, set, allowNumber }: {
   label: string; o: OperandForm; set: (o: OperandForm) => void; allowNumber: boolean;
 }) {
-  // One select holds "Number" or an indicator; the extra input is its value or period.
+  // One pick holds "Number" or an indicator; the extra input is its value or period.
   const choice = o.kind === "number" ? "number" : o.indicator;
   return (
     <>
-      <select aria-label={label} value={choice} onChange={(e) => {
-        const v = e.target.value;
-        set(v === "number" ? { ...o, kind: "number" } : { ...o, kind: "indicator", indicator: v as Indicator });
-      }}>
-        {allowNumber && <option value="number">Number</option>}
-        {INDICATORS.map((i) => <option key={i} value={i}>{INDICATOR_LABELS[i]}</option>)}
-      </select>
+      <SinglePick size="inline" label={label} noun="values" value={choice}
+        options={[...(allowNumber ? [{ value: "number", label: "Number" }] : []), ...INDICATORS.map((i) => ({ value: i as string, label: INDICATOR_LABELS[i] }))]}
+        onChange={(v) => set(v === "number" ? { ...o, kind: "number" } : { ...o, kind: "indicator", indicator: v as Indicator })} />
       {o.kind === "number"
         ? <input type="number" step="any" aria-label={`${label.replace(/ type$/, "")} value`} value={o.value}
             onChange={(e) => set({ ...o, value: e.target.value })} />
@@ -69,9 +66,8 @@ export function Rules({ title, prefix, noun = " rule", rows, set, fresh }: {
         return (
           <div className="cond" key={i}>
             <OperandEditor label={`${n} indicator`} o={c.left} allowNumber={false} set={(left) => patch(i, { ...c, left })} />
-            <select aria-label={`${n} operator`} value={c.op} onChange={(e) => patch(i, { ...c, op: e.target.value as CondOp })}>
-              {OPS.map((o) => <option key={o} value={o}>{OP_LABELS[o]}</option>)}
-            </select>
+            <SinglePick<CondOp> size="inline" label={`${n} operator`} value={c.op} onChange={(op) => patch(i, { ...c, op })}
+              options={OPS.map((o) => ({ value: o, label: OP_LABELS[o] }))} />
             <OperandEditor label={`${n} right type`} o={c.right} allowNumber set={(right) => patch(i, { ...c, right })} />
             <Button kind="quiet" size="sm" aria-label={`Remove ${prefix.toLowerCase()}${noun} ${i + 1}`}
               onClick={() => set(rows.filter((_, j) => j !== i))}><Icon name="x" />Remove</Button>

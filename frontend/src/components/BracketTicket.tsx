@@ -9,6 +9,7 @@ import {
   type BracketRequest, type BracketStop, type BracketTarget, type SymbolView,
 } from "../api";
 import { isQty, price, qty } from "../format";
+import SinglePick from "./SinglePick";
 
 type Sizing = "RISK" | "SHARES";
 type StopKind = "PCT" | "LEVEL" | "PRICE";
@@ -123,12 +124,9 @@ export default function BracketTicket({ accountId, onDone, initialSymbol }: { ac
           <input type="number" min="0" step="0.01" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
       )}
 
-      <label className="fld"><span>Stop</span>
-        <select value={stopKind} onChange={(e) => setStopKind(e.target.value as StopKind)}>
-          <option value="PCT">Percent below</option>
-          <option value="LEVEL">A level</option>
-          <option value="PRICE">A price</option>
-        </select></label>
+      <div className="fld"><span>Stop</span>
+        <SinglePick<StopKind> label="Stop" value={stopKind} onChange={setStopKind}
+          options={[{ value: "PCT", label: "Percent below" }, { value: "LEVEL", label: "A level" }, { value: "PRICE", label: "A price" }]} /></div>
       {stopKind === "PRICE" && (
         <label className="fld"><span>Stop price</span>
           <input type="number" min="0" step="0.01" value={stopPrice} onChange={(e) => setStopPrice(e.target.value)} /></label>
@@ -138,20 +136,15 @@ export default function BracketTicket({ accountId, onDone, initialSymbol }: { ac
           <input type="number" min="0" step="0.1" value={stopPct} onChange={(e) => setStopPct(e.target.value)} /></label>
       )}
       {stopKind === "LEVEL" && (
-        <label className="fld"><span>Stop level</span>
-          <select value={stopLevel} onChange={(e) => setStopLevel(e.target.value as StopLevel)}>
-            {STOP_LEVELS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-          </select></label>
+        <div className="fld"><span>Stop level</span>
+          <SinglePick<StopLevel> label="Stop level" value={stopLevel} onChange={setStopLevel}
+            options={STOP_LEVELS.map(([value, label]) => ({ value, label }))} /></div>
       )}
 
-      <label className="fld"><span>Target</span>
-        <select value={targetKind} onChange={(e) => setTargetKind(e.target.value as TargetKind)}>
-          <option value="R">Multiple of the risk</option>
-          <option value="PCT">Percent above</option>
-          <option value="LEVEL">A level</option>
-          <option value="PRICE">A price</option>
-          <option value="NONE">None</option>
-        </select></label>
+      <div className="fld"><span>Target</span>
+        <SinglePick<TargetKind> label="Target" value={targetKind} onChange={setTargetKind}
+          options={[{ value: "R", label: "Multiple of the risk" }, { value: "PCT", label: "Percent above" }, { value: "LEVEL", label: "A level" },
+            { value: "PRICE", label: "A price" }, { value: "NONE", label: "None" }]} /></div>
       {targetKind === "R" && (
         <label className="fld"><span>Target × risk</span>
           <input type="number" min="0" step="0.1" value={targetR} onChange={(e) => setTargetR(e.target.value)} /></label>
@@ -165,10 +158,9 @@ export default function BracketTicket({ accountId, onDone, initialSymbol }: { ac
           <input type="number" min="0" step="0.01" value={targetPrice} onChange={(e) => setTargetPrice(e.target.value)} /></label>
       )}
       {targetKind === "LEVEL" && (
-        <label className="fld"><span>Target level</span>
-          <select value={targetLevel} onChange={(e) => setTargetLevel(e.target.value as TargetLevel)}>
-            {TARGET_LEVELS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-          </select></label>
+        <div className="fld"><span>Target level</span>
+          <SinglePick<TargetLevel> label="Target level" value={targetLevel} onChange={setTargetLevel}
+            options={TARGET_LEVELS.map(([value, label]) => ({ value, label }))} /></div>
       )}
 
       {refused && <div className="tk-warn" role="alert">{refused}</div>}

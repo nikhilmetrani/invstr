@@ -18,11 +18,11 @@ const rows = [
 
 describe("tradeStats", () => {
   it("filters by segment and stock", () => {
-    expect(applyFilter(rows, { seg: "WIN", symbolId: null }).map((p) => p.ticker)).toEqual(["AAA"]);
-    expect(applyFilter(rows, { seg: "LOSS", symbolId: null }).map((p) => p.ticker)).toEqual(["BBB", "BBB"]);
-    expect(applyFilter(rows, { seg: "OPEN", symbolId: null })).toHaveLength(2);
-    expect(applyFilter(rows, { seg: "ALL", symbolId: 2 })).toHaveLength(2);
-    expect(applyFilter(rows, { seg: "WIN", symbolId: 2 })).toHaveLength(0);
+    expect(applyFilter(rows, { seg: "WIN", symbolIds: [] }).map((p) => p.ticker)).toEqual(["AAA"]);
+    expect(applyFilter(rows, { seg: "LOSS", symbolIds: [] }).map((p) => p.ticker)).toEqual(["BBB", "BBB"]);
+    expect(applyFilter(rows, { seg: "OPEN", symbolIds: [] })).toHaveLength(2);
+    expect(applyFilter(rows, { seg: "ALL", symbolIds: [2] })).toHaveLength(2);
+    expect(applyFilter(rows, { seg: "WIN", symbolIds: [2] })).toHaveLength(0);
   });
   it("counts add up", () => {
     const c = counts(rows);

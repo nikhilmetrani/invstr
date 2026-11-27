@@ -8,12 +8,23 @@ import {
 import Icon from "../Icon";
 import StocksSetting, { type StocksValue } from "../StocksSetting";
 import { BUSY } from "./replayText";
+import SinglePick, { type PickOption } from "../SinglePick";
+import { describeStrategy } from "../../strategyText";
+import { describeDayStrategy } from "../../dayStrategyText";
 
 const MAX_DAYS = 60;
 const MAX_MONTHS = 36;
-type Pick = { id: number; name: string; archived: boolean; day: boolean; markets: ("US" | "CA")[] };
-const fromInvesting = (r: StrategyRow): Pick => ({ id: r.id, name: r.name, archived: r.archived, day: false, markets: [] });
-const fromDay = (r: DayStrategyRow): Pick => ({ id: r.id, name: r.name, archived: r.archived, day: true, markets: r.definition.markets });
+type Pick = { id: number; name: string; archived: boolean; day: boolean; markets: ("US" | "CA")[]; rules: string };
+/** The rules in plain words for the picker's detail line; none if they can't be described. */
+const rulesText = (f: () => string): string => { try { return f(); } catch { return ""; } };
+const fromInvesting = (r: StrategyRow): Pick => ({ id: r.id, name: r.name, archived: r.archived, day: false, markets: [],
+  rules: rulesText(() => describeStrategy(r.definition)) });
+const fromDay = (r: DayStrategyRow): Pick => ({ id: r.id, name: r.name, archived: r.archived, day: true, markets: r.definition.markets,
+  rules: r.rules_text ?? rulesText(() => describeDayStrategy(r.definition)) });
+const kindName = (p: Pick) => (p.day ? "Day trading" : "Investing");
+const strategyOption = (p: Pick): PickOption<number> => ({
+  value: p.id, label: p.name, detail: p.rules || undefined, tag: kindName(p), group: p.archived ? `Archived · ${kindName(p).toLowerCase()}` : kindName(p),
+});
 
 /** The choice a replay starts from without a "Settings from" account: every watchlist with the scan
  * off (investing), or the scan on in the strategy's markets (day). */
@@ -36,12 +47,10 @@ export default function ReplayForm({ strategyId, again, onStarted, onCancel }: {
     watchlists_all: again.watchlists_all, watchlist_ids: again.watchlist_ids, scan_on: again.scan_on,
     scan_markets: again.scan_markets, scan_top_n: again.scan_top_n, broader: again.broader,
   } : null);
-  const stratId = useId();
   const daysId = useId();
   const monthsId = useId();
   const cadId = useId();
   const usdId = useId();
-  const fromId = useId();
 
   const active = useQuery({ queryKey: ["strategies", "active"], queryFn: () => getStrategiesFull(false) });
   const archived = useQuery({ queryKey: ["strategies", "archived"], queryFn: () => getStrategiesFull(true) });
@@ -89,12 +98,9 @@ export default function ReplayForm({ strategyId, again, onStarted, onCancel }: {
     <div>
       <h3>New replay</h3>
       {every.some((q) => q.isError) && <p className="error" role="alert">Could not load strategies.</p>}
-      <label className="fld" htmlFor={stratId}>Strategy
-        <select id={stratId} value={picked ?? ""} onChange={(e) => { setPicked(e.target.value ? Number(e.target.value) : null); setEdited(null); }}>
-          <option value="">Choose a strategy</option>
-          {choices.map((c) => <option key={`${c.day ? "d" : "i"}${c.id}`} value={c.id}>
-            {c.name} · {c.day ? "day trading" : "investing"}{c.archived ? " (archived)" : ""}</option>)}
-        </select></label>
+      <div className="fld"><span>Strategy</span>
+        <SinglePick label="Strategy" noun="strategies" placeholder="Choose a strategy" value={picked} options={choices.map(strategyOption)}
+          onChange={(v) => { setPicked(v); setEdited(null); }} /></div>
       {invest && (
         <>
           <label className="fld" htmlFor={monthsId}>Months to replay
@@ -104,11 +110,10 @@ export default function ReplayForm({ strategyId, again, onStarted, onCancel }: {
           <label className="fld" htmlFor={usdId}>Starting cash (USD)
             <input id={usdId} type="number" min="0" value={cashUsd} onChange={(e) => setCashUsd(e.target.value)} /></label>
           {settingsFrom.length > 0 && (
-            <label className="fld" htmlFor={fromId}>Copy settings from (optional)
-              <select id={fromId} value={from} onChange={(e) => { setFrom(e.target.value); setEdited(null); }}>
-                <option value="">Default settings</option>
-                {settingsFrom.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select></label>
+            <div className="fld"><span>Copy settings from (optional)</span>
+              <SinglePick label="Copy settings from (optional)" noun="accounts" value={from}
+                options={[{ value: "", label: "Default settings" }, ...settingsFrom.map((a) => ({ value: String(a.id), label: a.name }))]}
+                onChange={(v) => { setFrom(v); setEdited(null); }} /></div>
           )}
         </>
       )}

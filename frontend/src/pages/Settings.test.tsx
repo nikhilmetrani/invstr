@@ -5,6 +5,7 @@ import Settings from "./Settings";
 import styles from "../styles.css?raw";
 import ledger from "../ledger.css?raw";
 import theme from "../theme.css?raw";
+import { pick } from "../testing/pick";
 
 const settings = { starting_cash_cad: "100000", relogin_weekday: 6, theme: "auto" };
 
@@ -41,10 +42,10 @@ describe("Settings", () => {
   it("saves the re-login day as soon as it changes, and shows a failure", async () => {
     const fn = mockFetch();
     renderSettings();
-    await userEvent.selectOptions(await screen.findByRole("combobox"), "Tuesday");
+    await pick(await screen.findByRole("combobox"), "Tuesday");
     expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(puts(fn)).toEqual([{ relogin_weekday: 1 }]);
-    await userEvent.selectOptions(screen.getByRole("combobox"), "Monday");
+    await pick(screen.getByRole("combobox"), "Monday");
     expect(await screen.findByText(/relogin_weekday: Input should be less than or equal to 6/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });

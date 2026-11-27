@@ -5,6 +5,14 @@ import type { ReplayPosition, ReplayRow } from "../../../api";
 import ReplayTradesSection from "./ReplayTradesSection";
 import { MemoryRouter } from "react-router-dom";
 
+/** Tick (or untick) stocks in the Table's Stocks filter, then close it. */
+async function tick(...tickers: string[]) {
+  await userEvent.click(screen.getByRole("button", { name: /^Stocks/ }));
+  const box = within(screen.getByRole("listbox", { name: "Stocks" }));
+  for (const x of tickers) await userEvent.click(box.getByText(x));
+  await userEvent.keyboard("{Escape}");
+}
+
 const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 let n = 0;
@@ -61,7 +69,7 @@ describe("ReplayTradesSection", () => {
     const list = await screen.findByRole("list", { name: "Result by stock" });
     await userEvent.click(within(list).getByRole("button", { name: "BBB" }));
     expect(screen.getByRole("tab", { name: "Table" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("combobox", { name: "Stock" })).toHaveValue("2");
+    expect(screen.getByRole("button", { name: /^Stocks/ })).toHaveTextContent("Stocks · 1");
     const t = screen.getByRole("table", { name: "Trades" });
     expect(within(t).getAllByText("BBB")).toHaveLength(2);
     expect(within(t).queryByText("AAA")).not.toBeInTheDocument();
@@ -152,7 +160,7 @@ describe("ReplayTradesSection", () => {
   it("Timeline shows the active filter, Clear resets it, and an empty match says so", async () => {
     setup(base);
     await openTable();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Stock" }), "2");
+    await tick("BBB");
     await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     expect(screen.getByText(/Filtered: BBB/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
@@ -171,10 +179,25 @@ describe("ReplayTradesSection", () => {
     expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Mon 4 May → Sun 10 May");
   });
 
+  it("the stock filter takes several stocks; Clear in the list drops them", async () => {
+    setup(base);
+    await openTable();
+    await tick("AAA", "BBB");
+    expect(screen.getByRole("button", { name: /^Stocks/ })).toHaveTextContent("Stocks · 2");
+    const t = screen.getByRole("table", { name: "Trades" });
+    expect(within(t).getAllByText("BBB")).toHaveLength(2);
+    expect(within(t).getAllByText("AAA").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    expect(screen.getByText(/Filtered: AAA, BBB/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Table" }));
+    await tick("BBB");
+    expect(within(screen.getByRole("table", { name: "Trades" })).queryByText("BBB")).not.toBeInTheDocument();
+  });
+
   it("stock filter applies to Timeline", async () => {
     setup(base);
     await openTable();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Stock" }), "2");
+    await tick("BBB");
     await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     expect(document.querySelectorAll(".tl-lane")).toHaveLength(1);
     expect(document.querySelectorAll("rect.tl-bar")).toHaveLength(2);

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Strategies from "./Strategies";
+import { pick } from "../testing/pick";
 
 const rsi = (op: string, n: number, p = 14) => ({
   left: { kind: "indicator", indicator: "rsi", params: { period: p } }, op,
@@ -149,11 +150,11 @@ describe("Strategies page", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New strategy" }));
     const dlg = screen.getByRole("dialog", { name: "New strategy" });
     await userEvent.type(within(dlg).getByLabelText("Name"), "Dip buyer");
-    await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 operator"), "crosses_above");
-    await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 right type"), "sma");
+    await pick(within(dlg).getByLabelText("Buy 1 operator"), "crosses_above");
+    await pick(within(dlg).getByLabelText("Buy 1 right type"), "sma");
     await userEvent.clear(within(dlg).getByLabelText("Buy 1 right period"));
     await userEvent.type(within(dlg).getByLabelText("Buy 1 right period"), "50");
-    await userEvent.selectOptions(within(dlg).getByLabelText("Buy 1 indicator"), "close");
+    await pick(within(dlg).getByLabelText("Buy 1 indicator"), "close");
     expect(within(dlg).queryByText(/Stocks to scan/)).not.toBeInTheDocument();
     expect(within(dlg).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(dlg).getByText(/ranked by how far past the first buy rule/)).toBeInTheDocument();

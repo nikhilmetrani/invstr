@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Replays from "./Replays";
+import { picked } from "../testing/pick";
 
 const base = {
   kind: "INVESTING", stocks: "BROADER", watchlists_all: true, watchlist_ids: [], scan_on: false, scan_markets: ["US"], scan_top_n: 10, broader: true, months: 6, strategy_id: 4, strategy: "Golden cross 50/200", account_id: 30,
@@ -127,7 +128,7 @@ describe("Replays page", () => {
     setup([golden], "/replays?new=1&strategy=3");
     expect(await screen.findByRole("heading", { name: "New replay" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Months to replay")).toBeInTheDocument();
-    expect(screen.getByLabelText("Strategy")).toHaveValue("3");
+    expect(picked("Strategy")).toBe("RSI swing");
   });
 
   it("the list shows the day the run was started", async () => {

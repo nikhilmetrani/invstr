@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PlanEditor from "./PlanEditor";
 import type { HoldingPlan, PositionView } from "../api";
+import { pick } from "../testing/pick";
 
 const plan = (over: Partial<HoldingPlan> = {}): HoldingPlan => ({
   id: 3, account_id: 1, symbol_id: 9, ticker: "AAPL", name: "Apple", currency: "USD",
@@ -42,8 +43,8 @@ describe("PlanEditor", () => {
     await userEvent.type(screen.getByLabelText("Thesis exit 1"), "CEO leaves");
     await userEvent.click(screen.getByRole("button", { name: "Add step" }));
     await userEvent.type(screen.getByLabelText("Step 1 amount"), "500");
-    await userEvent.selectOptions(screen.getByLabelText("Step 1 amount type"), "CAD");
-    await userEvent.selectOptions(screen.getByLabelText("Step 1 trigger"), "RULES");
+    await pick(screen.getByLabelText("Step 1 amount type"), "CAD");
+    await pick(screen.getByLabelText("Step 1 trigger"), "RULES");
     await userEvent.click(screen.getByRole("button", { name: "Add review" }));
     await userEvent.type(screen.getByLabelText("Review 1 date"), "2027-01-15");
     await userEvent.type(screen.getByLabelText("Review 1 note"), "Q4 results");
@@ -195,7 +196,7 @@ describe("PlanEditor", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}>
       <PlanEditor accountId={1} symbolId={9} ticker="AAPL" onClose={() => {}} /></QueryClientProvider>);
-    await userEvent.selectOptions(await screen.findByLabelText("Template"), "events");
+    await pick(await screen.findByLabelText("Template"), "events");
     expect(screen.getByText("Add only once questions are answered.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Use this template" }));
     expect(screen.getByLabelText("Hard exit price")).toHaveValue(100);

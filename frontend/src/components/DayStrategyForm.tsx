@@ -10,6 +10,7 @@ import {
 } from "./DayConditionRows";
 import { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
+import SinglePick, { type PickOption } from "./SinglePick";
 
 type Market = "US" | "CA";
 interface DayForm {
@@ -94,10 +95,7 @@ export const dayDefinitionOf = (f: DayForm): DayStrategyDef => ({
   stop: stopOf(f), target: targetOf(f),
 });
 
-const levelOptions = (keys: string[]) => [
-  <option key="" value="">Choose a level</option>,
-  ...keys.map((k) => <option key={k} value={k}>{LEVELS[k]}</option>),
-];
+const levelOptions = (keys: string[]): PickOption[] => keys.map((k) => ({ value: k, label: LEVELS[k] }));
 
 export default function DayStrategyForm({ row, onDone }: {
   row: DayStrategyRow | null; onDone: () => void;
@@ -144,9 +142,9 @@ export default function DayStrategyForm({ row, onDone }: {
             <label className="chk"><input type="checkbox" checked={f.markets.includes("US")} onChange={() => toggleMarket("US")} /> US</label>
             <label className="chk"><input type="checkbox" checked={f.markets.includes("CA")} onChange={() => toggleMarket("CA")} /> TSX</label>
           </div>
-          <label className="fld">Bar size
-            <select aria-label="Bar size" value={f.barMinutes} onChange={(e) => set({ barMinutes: e.target.value as "1" | "5" })}>
-              <option value="1">1 minute</option><option value="5">5 minutes</option></select></label>
+          <div className="fld"><span>Bar size</span>
+            <SinglePick<"1" | "5"> label="Bar size" value={f.barMinutes} onChange={(v) => set({ barMinutes: v })}
+              options={[{ value: "1", label: "1 minute" }, { value: "5", label: "5 minutes" }]} /></div>
           <label className="fld">Buy from (Toronto time)
             <input type="text" aria-label="Entry from" value={f.from} placeholder="09:35" onChange={(e) => set({ from: e.target.value })} /></label>
           <label className="fld">Buy until
@@ -156,18 +154,18 @@ export default function DayStrategyForm({ row, onDone }: {
           <DayRules title="Sell when any of (optional)" prefix="Sell" rows={f.sell} set={(sell) => set({ sell })} fresh={newDaySell} />
           <div role="group" aria-label="Stop">
             <h4>Stop</h4>
-            <label className="fld">Stop type
-              <select aria-label="Stop type" value={f.stopKind} onChange={(e) => set({ stopKind: e.target.value as StopSpec["kind"] })}>
-                <option value="PCT">Percent below entry</option><option value="LEVEL">A level</option><option value="PRICE">A fixed price</option></select></label>
+            <div className="fld"><span>Stop type</span>
+              <SinglePick<StopSpec["kind"]> label="Stop type" value={f.stopKind} onChange={(v) => set({ stopKind: v })}
+                options={[{ value: "PCT", label: "Percent below entry" }, { value: "LEVEL", label: "A level" }, { value: "PRICE", label: "A fixed price" }]} /></div>
             {f.stopKind === "PCT" && (
               <label className="fld">Stop %
                 <input type="number" step="any" min="0" max="50" aria-label="Stop %" value={f.stopPct} onChange={(e) => set({ stopPct: e.target.value })} /></label>
             )}
             {f.stopKind === "LEVEL" && (
               <>
-                <label className="fld">Stop level
-                  <select aria-label="Stop level" value={f.stopLevel} onChange={(e) => set({ stopLevel: e.target.value })}>
-                    {levelOptions(["or_low", "vwap", "day_low"])}</select></label>
+                <div className="fld"><span>Stop level</span>
+                  <SinglePick label="Stop level" placeholder="Choose a level" value={f.stopLevel || null}
+                    options={levelOptions(["or_low", "vwap", "day_low"])} onChange={(v) => set({ stopLevel: v })} /></div>
                 <label className="fld">Buffer below the level, %
                   <input type="number" step="any" min="0" max="5" aria-label="Stop buffer %" value={f.stopBuffer}
                     onChange={(e) => set({ stopBuffer: e.target.value })} /></label>
@@ -180,11 +178,10 @@ export default function DayStrategyForm({ row, onDone }: {
           </div>
           <div role="group" aria-label="Target">
             <h4>Target</h4>
-            <label className="fld">Target type
-              <select aria-label="Target type" value={f.targetKind} onChange={(e) => set({ targetKind: e.target.value as TargetSpec["kind"] })}>
-                <option value="NONE">No target</option><option value="PCT">Percent above entry</option>
-                <option value="R">A multiple of the risk</option><option value="LEVEL">A level</option>
-                <option value="PRICE">A fixed price</option></select></label>
+            <div className="fld"><span>Target type</span>
+              <SinglePick<TargetSpec["kind"]> label="Target type" value={f.targetKind} onChange={(v) => set({ targetKind: v })}
+                options={[{ value: "NONE", label: "No target" }, { value: "PCT", label: "Percent above entry" },
+                  { value: "R", label: "A multiple of the risk" }, { value: "LEVEL", label: "A level" }, { value: "PRICE", label: "A fixed price" }]} /></div>
             {f.targetKind === "PCT" && (
               <label className="fld">Target %
                 <input type="number" step="any" min="0" max="100" aria-label="Target %" value={f.targetPct} onChange={(e) => set({ targetPct: e.target.value })} /></label>
@@ -194,9 +191,9 @@ export default function DayStrategyForm({ row, onDone }: {
                 <input type="number" step="any" min="0.5" max="10" aria-label="Target multiple" value={f.targetR} onChange={(e) => set({ targetR: e.target.value })} /></label>
             )}
             {f.targetKind === "LEVEL" && (
-              <label className="fld">Target level
-                <select aria-label="Target level" value={f.targetLevel} onChange={(e) => set({ targetLevel: e.target.value })}>
-                  {levelOptions(["vwap", "day_high", "or_high"])}</select></label>
+              <div className="fld"><span>Target level</span>
+                <SinglePick label="Target level" placeholder="Choose a level" value={f.targetLevel || null}
+                  options={levelOptions(["vwap", "day_high", "or_high"])} onChange={(v) => set({ targetLevel: v })} /></div>
             )}
             {f.targetKind === "PRICE" && (
               <label className="fld">Target price

@@ -1,7 +1,8 @@
 import type { ReplayPosition } from "../../../api";
 
 export type Seg = "ALL" | "WIN" | "LOSS" | "OPEN";
-export interface Filter { seg: Seg; symbolId: number | null }
+/** `symbolIds` empty = every stock. */
+export interface Filter { seg: Seg; symbolIds: number[] }
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 const result = (p: ReplayPosition) => Number(p.result_cad ?? 0);
@@ -11,7 +12,7 @@ const isLoss = (p: ReplayPosition) => isClosed(p) && result(p) <= 0;
 
 export function applyFilter(rows: ReplayPosition[], f: Filter): ReplayPosition[] {
   return rows.filter((p) => {
-    if (f.symbolId != null && p.symbol_id !== f.symbolId) return false;
+    if (f.symbolIds.length > 0 && !f.symbolIds.includes(p.symbol_id)) return false;
     if (f.seg === "WIN") return isWin(p);
     if (f.seg === "LOSS") return isLoss(p);
     if (f.seg === "OPEN") return p.open;

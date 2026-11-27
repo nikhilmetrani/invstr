@@ -2,6 +2,7 @@ import type { DayCondition, DayIndicator, DayOp, DayOperand } from "../api";
 import { Button } from "./ui";
 import { DAY_LABELS, DAY_OP_LABELS, DAY_PARAMS } from "../dayStrategyText";
 import Icon from "./Icon";
+import SinglePick from "./SinglePick";
 
 const INDICATORS = Object.keys(DAY_LABELS) as DayIndicator[];
 const OPS = Object.keys(DAY_OP_LABELS) as DayOp[];
@@ -67,14 +68,10 @@ function OperandEditor({ label, o, set, allowNumber }: {
   const p = o.kind === "indicator" ? DAY_PARAMS[o.indicator] : undefined;
   return (
     <>
-      <select aria-label={label} value={o.kind === "number" ? "number" : o.indicator} onChange={(e) => {
-        const v = e.target.value;
-        set(v === "number" ? { ...o, kind: "number" }
-          : { ...o, kind: "indicator", indicator: v as DayIndicator, param: String(DAY_PARAMS[v as DayIndicator]?.def ?? "") });
-      }}>
-        {allowNumber && <option value="number">Number</option>}
-        {INDICATORS.map((i) => <option key={i} value={i}>{DAY_LABELS[i]}</option>)}
-      </select>
+      <SinglePick size="inline" label={label} noun="values" value={o.kind === "number" ? "number" : o.indicator}
+        options={[...(allowNumber ? [{ value: "number", label: "Number" }] : []), ...INDICATORS.map((i) => ({ value: i as string, label: DAY_LABELS[i] }))]}
+        onChange={(v) => set(v === "number" ? { ...o, kind: "number" }
+          : { ...o, kind: "indicator", indicator: v as DayIndicator, param: String(DAY_PARAMS[v as DayIndicator]?.def ?? "") })} />
       {o.kind === "number"
         ? <input type="number" step="any" aria-label={`${label} value`} value={o.value} onChange={(e) => set({ ...o, value: e.target.value })} />
         : p && <input type="number" min={p.min} max={p.max} aria-label={`${label} ${p.name}`} title={p.name}
@@ -101,9 +98,8 @@ export function DayRules({ title, prefix, rows, set, fresh }: {
         return (
           <div className="cond" key={i}>
             <OperandEditor label={`${n} left`} o={c.left} allowNumber={false} set={(left) => patch(i, { ...c, left })} />
-            <select aria-label={`${n} operator`} value={c.op} onChange={(e) => patch(i, { ...c, op: e.target.value as DayOp })}>
-              {OPS.map((o) => <option key={o} value={o}>{DAY_OP_LABELS[o]}</option>)}
-            </select>
+            <SinglePick<DayOp> size="inline" label={`${n} operator`} value={c.op} onChange={(op) => patch(i, { ...c, op })}
+              options={OPS.map((o) => ({ value: o, label: DAY_OP_LABELS[o] }))} />
             {trend
               ? <><span className="muted small">over</span>
                   <input type="number" min="2" max="20" aria-label={`${n} bars`} value={c.bars}

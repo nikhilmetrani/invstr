@@ -228,7 +228,7 @@ h4 { margin: 0 0 var(--s2); font-size: 14px; }
 /* ---- strategies ---- */
 .cond { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; margin: var(--s2) 0; }
 .cond input[type="number"] { width: 64px; }
-.cond select { max-width: 130px; }
+.cond .sp-trig { max-width: 170px; }
 .builder h4 { margin: var(--s4) 0 var(--s1); font-size: 13px; }
 .builder .chk { display: block; margin: var(--s1) 0; }
 
@@ -244,7 +244,7 @@ h4 { margin: 0 0 var(--s2); font-size: 14px; }
 .plan-editor input[type="text"], .plan-editor input[type="date"] { font-size: 14px; }
 .tpl { padding: var(--s3) 0; border-top: 1px solid var(--rule); }
 .tpl-pick { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); }
-.tpl-pick select { font-size: 15px; font-weight: 500; min-width: 0; max-width: 60%; }
+
 .tpl-desc { margin: var(--s2) 0 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 .tpl-act { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-top: var(--s3); }
 .tpl-act .muted { flex: 1 1 200px; }

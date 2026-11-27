@@ -5,6 +5,7 @@ import { applyTheme } from "../theme";
 import { dateTime, day } from "../format";
 import PageHeader from "../components/PageHeader";
 import { Button, Empty, Notice, SectionHead, Seg, Skeleton, Tag } from "../components/ui";
+import SinglePick from "../components/SinglePick";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const THEMES: [ThemeSetting, string][] = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
@@ -56,19 +57,15 @@ function SettingsForm({ s }: { s: AppSettings }) {
       </section>
       <section className="sec" aria-label="IBKR and new accounts">
         <SectionHead title="IBKR and new accounts" />
-        <label className="fld">
+        <div className="fld">
           <span>IBKR re-login day
             <span className="help">IB Gateway needs a fresh login once a week. The status shows a warning the day before.</span>
           </span>
           <span className="fld-ctl">{tick("relogin_weekday")}
-            <select value={weekday} onChange={(e) => {
-              setWeekday(e.target.value);
-              save.mutate({ field: "relogin_weekday", body: { relogin_weekday: Number(e.target.value) } });
-            }}>
-              {DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-            </select>
+            <SinglePick label="IBKR re-login day" value={weekday} options={DAYS.map((d, i) => ({ value: String(i), label: d }))}
+              onChange={(v) => { setWeekday(v); save.mutate({ field: "relogin_weekday", body: { relogin_weekday: Number(v) } }); }} />
           </span>
-        </label>
+        </div>
         <label className="fld">
           <span>Starting cash for new accounts
             <span className="help">In CAD. You can give each account a different amount when you create it.</span>

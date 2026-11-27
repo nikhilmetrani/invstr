@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import BracketTicket from "./BracketTicket";
 import Drawer from "./Drawer";
 import type { BracketPreview } from "../api";
+import { pick } from "../testing/pick";
 
 const okPreview: BracketPreview = {
   refused: null, shares: "40.0000", est_cost_cad: "5800.00", stop: "141.00", target: "146.00",
@@ -55,8 +56,8 @@ describe("BracketTicket", () => {
     await userEvent.type(screen.getByLabelText("Shares"), "25");
     await userEvent.click(screen.getByRole("button", { name: "Limit" }));
     await userEvent.type(screen.getByLabelText("Limit price"), "142.5");
-    await userEvent.selectOptions(screen.getByLabelText("Stop"), "LEVEL");
-    await userEvent.selectOptions(screen.getByLabelText("Target"), "NONE");
+    await pick(screen.getByLabelText("Stop"), "LEVEL");
+    await pick(screen.getByLabelText("Target"), "NONE");
     await waitFor(() => {
       const last = calls.filter((c) => c.url.endsWith("/preview")).at(-1)!;
       expect(last.body).toEqual({ symbol_id: 7, shares: "25", order_type: "LIMIT", limit_price: "142.5",
@@ -83,9 +84,9 @@ describe("BracketTicket", () => {
   it("sends a fixed stop price and target price", async () => {
     const { calls } = setup();
     await pickAmd();
-    await userEvent.selectOptions(screen.getByLabelText("Stop"), "PRICE");
+    await pick(screen.getByLabelText("Stop"), "PRICE");
     await userEvent.type(screen.getByLabelText("Stop price"), "98.5");
-    await userEvent.selectOptions(screen.getByLabelText("Target"), "PRICE");
+    await pick(screen.getByLabelText("Target"), "PRICE");
     await userEvent.type(screen.getByLabelText("Target price"), "103");
     await waitFor(() => {
       const last = calls.filter((c) => c.url.endsWith("/preview")).at(-1)!;
