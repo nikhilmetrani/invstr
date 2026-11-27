@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, getAccounts, getStock, getStockQuote, resolveStock, searchSymbols, upsertSymbol, type StockQuote, type StockSummary } from "../api";
 import { stockPath } from "../stockPath";
 import { getLastAccount } from "../account";
@@ -20,6 +20,7 @@ import StockTabs, { readStockTab, writeStockTab, type StockTab } from "../compon
 import StockChart from "../components/stock/StockChart";
 import PriceBlock from "../components/stock/PriceBlock";
 import StockHeader from "../components/stock/StockHeader";
+import BackButton from "../components/stock/BackButton";
 import { Button, Notice, Skeleton } from "../components/ui";
 
 const LIVE_STATES = ["REGULAR", "PRE", "POST"];
@@ -160,6 +161,7 @@ export default function StockPage() {
   useEffect(() => { if (canonical) navigate(stockPath(canonical), { replace: true }); }, [canonical, navigate]);
 
   let body;
+  let loaded = false;
   if (!slug) body = <NotFound text="Unknown stock" />;
   else if (!numeric && resolved.isError) {
     body = resolved.error instanceof ApiError && resolved.error.status === 404
@@ -172,17 +174,6 @@ export default function StockPage() {
       ? <NotFound text="Unknown stock" />
       : <Notice tone="bad" title="Could not load the stock">{summary.error.message}</Notice>;
   } else if (!summary.data) body = <Skeleton lines={6} />;
-  else body = <StockBody key={summary.data.account.id} s={summary.data} accountId={summary.data.account.id} accountName={account?.name ?? null} all={all} onAll={setAll} />;
-  return <Shell><BackButton />{body}</Shell>;
-}
-
-/** Back to the page you came from; opened directly (no in-app history), it goes Home. */
-function BackButton() {
-  const navigate = useNavigate();
-  const { key } = useLocation();
-  return (
-    <div className="stock-back">
-      <Button kind="quiet" size="sm" icon="back" onClick={() => (key === "default" ? navigate("/") : navigate(-1))}>Back</Button>
-    </div>
-  );
+  else { loaded = true; body = <StockBody key={summary.data.account.id} s={summary.data} accountId={summary.data.account.id} accountName={account?.name ?? null} all={all} onAll={setAll} />; }
+  return <Shell>{!loaded && <BackButton />}{body}</Shell>;
 }
