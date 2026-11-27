@@ -260,6 +260,13 @@ export const patchAccount = (a: number, body: AccountSettingsBody) =>
   request<AccountSettings>(acct(a), json("PATCH", body));
 
 export const getDashboard = (a: number) => request<Dashboard>(`${acct(a)}/dashboard`);
+/** A day account's value each minute of one session (today once a market opened, else the last one), ISO UTC times. */
+export interface DayChart {
+  day: string; open: string | null; close: string | null; now: string | null;
+  points: { t: string; value_cad: string }[];
+  marks: (ReplayTrade & { t: string })[];
+}
+export const getDayChart = (a: number) => request<DayChart>(`/api/day/accounts/${a}/chart`);
 export const getHistory = (a: number, range: HistoryRange = "ALL") =>
   request<HistoryPoint[]>(`${acct(a)}/history?range=${range}`);
 export interface OverviewTotals { total_cad: string; today_change_cad: string; since_start_cad: string }

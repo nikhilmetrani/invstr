@@ -162,9 +162,23 @@ def test_all_accounts_summary_totals(s):
     assert rows[2]["change_pct"] != (D("109900") / D("100000") - 1) * 100
 
 
-def test_all_accounts_summary_without_snapshots_has_no_change(s):
+def test_all_accounts_summary_without_money_in_has_no_change(s):
     rows = all_accounts_summary(s, FRI)
     assert [(r["account_id"], r["change_pct"]) for r in rows] == [(1, None), (None, None)]
+
+
+def test_since_start_counts_from_the_deposits_not_the_first_snapshot(s):
+    """A day account trades before its first snapshot (or has none yet): the return starts
+    from the money put in, as the since-start dollar figure does."""
+    sym = symbol(s, "AAA", "CAD")
+    load_bars(s, sym, [bar(FRI, 100.0), bar(MON, 110.0)])
+    deposit(s, D("1000"), FRI, account_id=1)
+    hold(s, sym, 5, "100", on=FRI)  # 500 cash + 5 x close
+    # no snapshot at all: 500 + 550 on Monday = +5% on the 1000 put in
+    assert all_accounts_summary(s, MON)[0]["change_pct"] == D("5")
+    # the first snapshot comes after the gain: still counted from the deposit
+    snapshot(s, MON, fx_for(MON), account_id=1)
+    assert all_accounts_summary(s, MON)[0]["change_pct"] == D("5")
 
 
 def test_exposure_null_stop_uses_notional(s):

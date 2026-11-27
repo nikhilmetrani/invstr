@@ -15,7 +15,8 @@ import ScanStrip from "../components/ScanStrip";
 import Shell from "../components/Shell";
 import ValueChart from "../components/ValueChart";
 import { Button, Range, Tag } from "../components/ui";
-import { Change } from "../components/valueBits";
+import { Change, RANGES } from "../components/valueBits";
+import DayValueChart from "../components/day/DayValueChart";
 import { marketOpen } from "../market";
 import { price, signedPrice } from "../format";
 
@@ -28,12 +29,12 @@ function priceLine(d: DayLive, polling: boolean) {
 export default function DayHome() {
   const id = Number(useParams().accountId);
   const navigate = useNavigate();
-  const [range, setRange] = useState<HistoryRange>("1W");
+  const [range, setRange] = useState<HistoryRange | "1D">("1D");
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   const dash = useQuery({ queryKey: ["dashboard", id], queryFn: () => getDashboard(id) });
-  const history = useQuery({ queryKey: ["history", id, range], queryFn: () => getHistory(id, range) });
+  const history = useQuery({ queryKey: ["history", id, range], queryFn: () => getHistory(id, range as HistoryRange), enabled: range !== "1D" });
   const live = useDayLive(id);
   const me = accounts.data?.find((x) => x.id === id);
 
@@ -64,10 +65,10 @@ export default function DayHome() {
               </>
             )}
           </div>
-          <Range value={range} onChange={setRange} />
+          <Range value={range} onChange={setRange} options={[{ value: "1D", label: "1D" }, ...RANGES]} />
         </div>
-        {history.data && history.data.length > 1
-          ? <ValueChart points={history.data} />
+        {range === "1D" ? <DayValueChart accountId={id} />
+          : history.data && history.data.length > 1 ? <ValueChart points={history.data} />
           : <div className="chart-empty">The chart fills in after a few daily price updates.</div>}
 
         {live.isPending && <p className="muted">Loading…</p>}

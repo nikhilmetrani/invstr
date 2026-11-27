@@ -13,11 +13,17 @@ export interface LineChartProps {
   label: string;
   height?: number;
   zeroLine?: boolean;
+  /** A dashed reference line at this value (for example the day's opening value); zeroLine is baseline 0. */
+  baseline?: number;
   area?: boolean;
   legend?: boolean;
   empty?: string;
   xDomain?: [number, number];
   pendingFrom?: number;
+  /** Text in the shaded part after pendingFrom; default "Still to replay", "" for none. */
+  pendingLabel?: string;
+  /** x values for the axis labels instead of the evenly spread ones (for example whole hours). */
+  xTickValues?: number[];
   marks?: { x: number; kind: "up" | "down"; label?: string }[];
   bars?: { x: number; n: number; label?: string }[];
   emptyText?: string;
@@ -84,7 +90,7 @@ export function xTicks(kind: "date" | "index", lo: number, hi: number, xs: numbe
   return months.filter((_, i) => i % every === 0).map((v) => ({ v, text: name(v) }));
 }
 
-export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot, label, height = 240, zeroLine, area, legend, empty = "Not enough days to draw a graph.", xDomain, pendingFrom, marks, bars, emptyText, xFormat, shades, volume }: LineChartProps) {
+export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot, label, height = 240, zeroLine, baseline, area, legend, empty = "Not enough days to draw a graph.", xDomain, pendingFrom, pendingLabel = "Still to replay", xTickValues, marks, bars, emptyText, xFormat, shades, volume }: LineChartProps) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [cursor, setCursor] = useState<number | null>(null);   // x value of the crosshair
   const [width, setWidth] = useState(600);
@@ -109,7 +115,8 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
   const showLegend = legend ?? lines.length > 1;
   const x0 = xDomain ? xDomain[0] : xs[0] ?? 0;
   const x1 = xDomain ? xDomain[1] : xs.at(-1) ?? 1;
-  const ys = shown.flatMap((l) => l.points.map((p) => p.y)).concat(zeroLine ? [0] : []);
+  const base = baseline ?? (zeroLine ? 0 : undefined);
+  const ys = shown.flatMap((l) => l.points.map((p) => p.y)).concat(base !== undefined ? [base] : []);
   const ticks = niceTicks(ys.length ? Math.min(...ys) : 0, ys.length ? Math.max(...ys) : 1);
   const yLo = ticks[0], yHi = ticks.at(-1)!;
   const plotW = width - PAD_L - PAD_R, plotH = height - PAD_T - PAD_B;
@@ -162,7 +169,7 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
         {pendX !== null && pendW > 0 && !showEmptyText && (
           <g pointerEvents="none">
             <rect data-pending x={pendX} y={PAD_T} width={pendW} height={plotH} fill="var(--sunken)" opacity={0.6} />
-            {pendW >= 80 && <text x={pendX + pendW / 2} y={PAD_T + plotH / 2} textAnchor="middle" fill="var(--ink-3)" fontSize={12}>Still to replay</text>}
+            {pendW >= 80 && pendingLabel && <text x={pendX + pendW / 2} y={PAD_T + plotH / 2} textAnchor="middle" fill="var(--ink-3)" fontSize={12}>{pendingLabel}</text>}
           </g>
         )}
         {showEmptyText && (
@@ -188,8 +195,8 @@ export default function LineChart({ lines, xKind, yFormat, readoutFormat, endDot
             <text x={PAD_L - 8} y={sy(t)} dy="0.32em" textAnchor="end" fill="var(--ink-3)" fontSize={11}>{yFormat(t, ticks[1] - ticks[0])}</text>
           </g>
         ))}
-        {zeroLine && <line x1={PAD_L} x2={width - PAD_R} y1={sy(0)} y2={sy(0)} stroke="var(--ink-2)" strokeWidth={1} strokeDasharray="4 4" />}
-        {xTicks(xKind, x0, x1, xs, !!xDomain, xFormat).map((t) => (
+        {base !== undefined && <line className="lc-base" x1={PAD_L} x2={width - PAD_R} y1={sy(base)} y2={sy(base)} stroke="var(--ink-2)" strokeWidth={1} strokeDasharray="4 4" />}
+        {(xTickValues ? xTickValues.map((v) => ({ v, text: (xFormat ?? monthDay)(v) })) : xTicks(xKind, x0, x1, xs, !!xDomain, xFormat)).map((t) => (
           <text key={t.v} x={sx(t.v)} y={height - 6} fill="var(--ink-3)" fontSize={11}
             textAnchor={sx(t.v) < PAD_L + 24 ? "start" : sx(t.v) > width - PAD_R - 24 ? "end" : "middle"}>{t.text}</text>
         ))}

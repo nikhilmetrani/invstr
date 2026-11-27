@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import pairwise
 
@@ -11,7 +11,16 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from invstr.data.store import FxResult, last_close_on_or_before
-from invstr.models import Account, AccountSnapshot, FxRate, Position, Symbol, Trade
+from invstr.models import (
+    Account,
+    AccountFlow,
+    AccountSnapshot,
+    CashEntry,
+    FxRate,
+    Position,
+    Symbol,
+    Trade,
+)
 from invstr.money import cash, px
 from invstr.paper.cash import balances, net_deposits_cad
 
@@ -164,6 +173,22 @@ def twr(s: Session, start: date, end: date, *, account_id: int) -> Decimal:
 Point = tuple[Decimal, Decimal]  # (total_cad, net_deposits_cad)
 
 
+def start_point(s: Session, account_id: int) -> tuple[date, Point] | None:
+    """The account's starting point: worth exactly its first day's deposits (and import
+    flows), dated the day before them, so the since-start return counts from the money put
+    in, not from the first snapshot (a day account trades before its first snapshot, and
+    one with none yet would have no return at all). None for an account with no money in."""
+    first = min((x for x in (
+        s.scalar(select(func.min(CashEntry.date)).where(
+            CashEntry.account_id == account_id, CashEntry.kind.in_(("DEPOSIT", "WITHDRAWAL")))),
+        s.scalar(select(func.min(AccountFlow.date)).where(AccountFlow.account_id == account_id)),
+    ) if x is not None), default=None)
+    if first is None:
+        return None
+    net = net_deposits_cad(s, first, account_id=account_id)
+    return first - timedelta(days=1), (net, net)
+
+
 def _points_with_live(s: Session, d: date, account_id: int,
                       live: Point | None = None) -> tuple[dict[date, Point], dict[date, Point]]:
     """(snapshot points on or before d, the same plus a live point for d if d has none).
@@ -176,6 +201,9 @@ def _points_with_live(s: Session, d: date, account_id: int,
             .where(AccountSnapshot.account_id == account_id, AccountSnapshot.date <= d)
         )
     }
+    base = start_point(s, account_id)
+    if base is not None and base[0] < d and (not pts or base[0] < min(pts)):
+        pts[base[0]] = base[1]
     if d in pts:
         return pts, pts
     if live is None:

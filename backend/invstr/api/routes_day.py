@@ -18,6 +18,7 @@ from invstr.services.day import (
     require_day,
     scan_rows,
 )
+from invstr.services.day_chart import day_value_series
 
 router = APIRouter(prefix="/api/day")
 logger = logging.getLogger(__name__)
@@ -42,6 +43,14 @@ def _day(s, account_id: int) -> int:
 def live(account_id: int, request: Request, s: SessionDep):
     _day(s, account_id)
     return jsonable(live_state(s, account_id, now=now_of(request)))
+
+
+@router.get("/accounts/{account_id}/chart")
+def chart(account_id: int, request: Request, s: SessionDep, day: date | None = None):
+    """The account's value minute by minute through a session (today once a market has
+    opened, else the latest session), with its fills as marks."""
+    _day(s, account_id)
+    return jsonable(day_value_series(s, account_id, now_of(request), day))
 
 
 @router.post("/accounts/{account_id}/orders/preview")

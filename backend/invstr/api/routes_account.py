@@ -9,13 +9,13 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import select
 
-from invstr.api.deps import AccountDep, SessionDep, today_of
+from invstr.api.deps import AccountDep, SessionDep, fx_fresh_on, today_of
 from invstr.api.schemas import ConvertBody, DepositBody, jsonable, trade_view
 from invstr.fees import fx_fee_of
 from invstr.models import AccountFlow, AccountSnapshot, CashEntry, Position, Symbol, Trade
 from invstr.money import cash
 from invstr.paper.cash import InsufficientCash, balances, convert, deposit
-from invstr.paper.valuation import RANGE_DAYS, fx_on_or_before
+from invstr.paper.valuation import RANGE_DAYS, account_value, fx_on_or_before, start_point
 from invstr.services import activity
 
 router = APIRouter(prefix="/api/accounts/{account_id}")
@@ -67,11 +67,22 @@ def activity_summary(account_id: AccountDep, request: Request, s: SessionDep,
 @router.get("/history")
 def history(account_id: AccountDep, request: Request, s: SessionDep,
             range_: Literal["1W", "1M", "3M", "1Y", "ALL"] = Query("ALL", alias="range")):
+    """Daily snapshots in the range, plus the account's starting point (its first deposits, the
+    day before them) when that is before the first snapshot, and a live point for today when
+    today has no snapshot yet, so a new account (a day account before its first snapshot) has
+    a line and every chart ends at today's value."""
+    today = today_of(request)
+    since = None if range_ == "ALL" else today - timedelta(days=RANGE_DAYS[range_])
     q = select(AccountSnapshot).where(AccountSnapshot.account_id == account_id)
-    if range_ != "ALL":
-        q = q.where(AccountSnapshot.date >= today_of(request) - timedelta(days=RANGE_DAYS[range_]))
-    return jsonable([{"date": r.date, "total_cad": r.total_cad}
-                     for r in s.scalars(q.order_by(AccountSnapshot.date))])
+    pts = {r.date: r.total_cad for r in s.scalars(q.order_by(AccountSnapshot.date))}
+    base = start_point(s, account_id)
+    if base is not None and base[0] < today and (not pts or base[0] < min(pts)):
+        pts[base[0]] = base[1][0]
+    if pts and today not in pts:
+        pts[today] = account_value(s, today, account_id=account_id,
+                                   fx_fresh_on=fx_fresh_on(request)).total_cad
+    return jsonable([{"date": d, "total_cad": v} for d, v in sorted(pts.items())
+                     if since is None or d >= since])
 
 
 @router.post("/deposit")

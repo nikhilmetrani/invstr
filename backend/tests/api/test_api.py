@@ -12,6 +12,7 @@ from invstr.data.types import SourceUnavailable, SymbolRef
 from invstr.engine import daily_run
 from invstr.models import (
     Account,
+    AccountSnapshot,
     CashEntry,
     DayReplay,
     FxRate,
@@ -620,23 +621,26 @@ def test_ledger_and_history_ranges(client):
                                       "shares": 1, "position_id": 1})
     led = client.get(f"{A}/ledger").json()
     assert {r["type"] for r in led} == {"cash"}  # no fills until the next run
-    assert client.get(f"{A}/history").json() == []
+    # before any snapshot: the starting point (the deposit, the day before it) and today live
+    assert client.get(f"{A}/history").json() == [
+        {"date": "2026-11-19", "total_cad": "100000.00"}, {"date": "2026-11-21", "total_cad": "100000.00"}]
     with db(client) as s:
         for d in (date(2026, 1, 5), date(2026, 10, 20), date(2026, 11, 18), FRI):
             snapshot(s, d, fx_for(d), account_id=1)
         s.commit()
     def dates(rng):
         return [r["date"] for r in client.get(f"{A}/history", params={"range": rng}).json()]
-    assert dates("ALL") == ["2026-01-05", "2026-10-20", "2026-11-18", "2026-11-20"]
-    assert dates("1W") == ["2026-11-18", "2026-11-20"]
-    assert dates("1M") == ["2026-11-18", "2026-11-20"]
-    assert dates("3M") == ["2026-10-20", "2026-11-18", "2026-11-20"]
+    # today (Saturday the 21st) has no snapshot: a live point ends every range
+    assert dates("ALL") == ["2026-01-05", "2026-10-20", "2026-11-18", "2026-11-20", "2026-11-21"]
+    assert dates("1W") == ["2026-11-18", "2026-11-20", "2026-11-21"]
+    assert dates("1M") == ["2026-11-18", "2026-11-20", "2026-11-21"]
+    assert dates("3M") == ["2026-10-20", "2026-11-18", "2026-11-20", "2026-11-21"]
     assert dates("1Y") == dates("ALL")
     row = client.get(f"{A}/history").json()[-1]
     assert set(row) == {"date", "total_cad"} and row["total_cad"] == "100000.00"
     assert client.get(f"{A}/history", params={"range": "5Y"}).status_code == 422
     b = new_account(client)
-    assert client.get(f"/api/accounts/{b}/history").json() == []
+    assert [r["date"] for r in client.get(f"/api/accounts/{b}/history").json()] == ["2026-11-20", "2026-11-21"]
 
 
 def test_settings_get_put(client):
@@ -681,8 +685,8 @@ def test_full_flow_run_then_buy_signal(tmp_path):
         assert sig["ticker"] == "AAA" and sig["fundable"] is True and sig["side"] == "BUY"
         assert Decimal(sig["suggested_shares"]) > 0 and sig["late"] is False
         assert d["account"]["change_pct"] == "0.00"
-        assert len(c.get(f"{A}/history").json()) == 1
-        assert len(c.get(f"/api/accounts/{b}/history").json()) == 1
+        with db(c) as s:  # the run snapshotted each account once
+            assert sorted(s.scalars(select(AccountSnapshot.account_id))) == sorted([1, b])
 
 
 def test_money_is_never_a_float(client):
@@ -768,8 +772,8 @@ def test_first_run_snapshot_includes_starting_cash(tmp_path):  # M8
         assert c.get(f"{A}/ledger").json()[0]["date"] == FRI.isoformat()
         with db(c) as s:
             daily_run.run_day(s, FRI, [src], late=False)
-        [snap] = c.get(f"{A}/history").json()
-        assert snap["total_cad"] == "100000.00"
+        by_day = {r["date"]: r["total_cad"] for r in c.get(f"{A}/history").json()}
+        assert by_day[FRI.isoformat()] == "100000.00"
 
 
 def test_csv_import_with_bad_row(client):

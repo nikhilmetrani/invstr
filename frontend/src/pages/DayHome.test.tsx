@@ -44,6 +44,12 @@ const dashboard = {
   pending_orders: [], recent_closed: [], plan_attention: [], plan_symbol_ids: [],
 };
 
+const chart = {
+  day: "2026-11-23", open: "2026-11-23T14:30:00Z", close: "2026-11-23T21:00:00Z", now: "2026-11-23T14:33:00Z",
+  points: ["25000.00", "25010.00", "24990.00", "25040.00"].map((v, i) => ({ t: `2026-11-23T14:3${i}:00Z`, value_cad: v })),
+  marks: [{ t: "2026-11-23T14:31:00Z", side: "BUY", ticker: "AMD", shares: "60", price: "152.10", currency: "USD", result_pct: null, date: "2026-11-23" }],
+};
+
 const statOf = (label: string) => screen.getByText(label).closest(".stat") as HTMLElement;
 
 function setup(payload: DayLive = live()) {
@@ -55,6 +61,7 @@ function setup(payload: DayLive = live()) {
     if (url === "/api/accounts/7/dashboard") return ok(dashboard);
     if (url.startsWith("/api/accounts/7/history")) return ok([]);
     if (url === "/api/day/accounts/7/live") return ok(payload);
+    if (url === "/api/day/accounts/7/chart") return ok(chart);
     if (url.startsWith("/api/accounts/7/scan")) return ok({ date: "2026-11-23", state: "OFF", scanned_at: null, sources: [], markets: [], top_n: 10, failed: [], picks: [], buy_signals: 0 });
     if (url === "/api/day/accounts/7/positions/11/sell") return ok({ id: 9 }, 201);
     if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
@@ -103,11 +110,16 @@ describe("DayHome", () => {
     expect(await screen.findByText("Prices as of 14:59 (15 min delayed) from Yahoo (stand-in)")).toBeInTheDocument();
   });
 
-  it("charts the 1W range by default", async () => {
+  it("charts today (1D) by default with the replay's trade markers; 1W shows the daily history", async () => {
     const calls = setup();
     await screen.findByRole("heading", { name: /Day Test/ });
+    expect(screen.getByRole("button", { name: "1D" })).toHaveAttribute("aria-pressed", "true");
+    const svg = await screen.findByRole("img", { name: /Account value today/ });
+    expect(svg.querySelector("[data-mark=\"up\"] title")).toHaveTextContent("Buy AMD 60 sh at US$152.10");
+    expect(svg.querySelector(".lc-base")).not.toBeNull();
+    expect(calls.map((c) => c.url)).not.toContain("/api/accounts/7/history?range=1W");
+    await userEvent.click(screen.getByRole("button", { name: "1W" }));
     await waitFor(() => expect(calls.map((c) => c.url)).toContain("/api/accounts/7/history?range=1W"));
-    expect(screen.getByRole("button", { name: "1W" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("shows cash per currency, CAD first", async () => {
