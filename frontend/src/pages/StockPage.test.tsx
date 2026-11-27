@@ -73,42 +73,6 @@ describe("StockPage", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/stocks/NVDA");
   });
 
-  it("Back returns to the page you came from", async () => {
-    mockFetch();
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={["/watchlists", "/stocks/NVDA"]} initialIndex={1}>
-          <Routes>
-            <Route path="/stocks/:slug" element={<><StockPage /><Where /></>} />
-            <Route path="*" element={<Where />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    await screen.findByRole("heading", { name: "NVDA" });
-    await userEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/watchlists");
-  });
-
-  it("Back goes Home when the page was opened directly", async () => {
-    mockFetch();
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={["/stocks/NVDA"]}>
-          <Routes>
-            <Route path="/stocks/:slug" element={<><StockPage /><Where /></>} />
-            <Route path="*" element={<Where />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    await screen.findByRole("heading", { name: "NVDA" });
-    await userEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByTestId("where")).toHaveTextContent(/^\/$/);
-  });
-
   it("a lowercase slug is replaced with the canonical one", async () => {
     const fn = mockFetch();
     const base = fn.getMockImplementation()!;

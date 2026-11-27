@@ -8,6 +8,7 @@ import { getLastAccount, setLastAccount } from "../account";
 import { price, signedPrice } from "../format";
 import Icon, { type IconName } from "./Icon";
 import GlobalSearch from "./GlobalSearch";
+import HistoryButtons from "./HistoryButtons";
 import MoreSheet from "./MoreSheet";
 import { NoticeBell, NoticesProvider } from "./Notifications";
 import { StatusBlock, StatusDot, StatusPill } from "./Status";
@@ -219,6 +220,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
       </header>
       <main className="main">
         <div className="topbar">
+          <HistoryButtons />
           <GlobalSearch account={current} seed={seed} />
         </div>
         {children}

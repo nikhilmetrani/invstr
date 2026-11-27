@@ -20,7 +20,6 @@ import StockTabs, { readStockTab, writeStockTab, type StockTab } from "../compon
 import StockChart from "../components/stock/StockChart";
 import PriceBlock from "../components/stock/PriceBlock";
 import StockHeader from "../components/stock/StockHeader";
-import BackButton from "../components/stock/BackButton";
 import { Button, Notice, Skeleton } from "../components/ui";
 
 const LIVE_STATES = ["REGULAR", "PRE", "POST"];
@@ -161,7 +160,6 @@ export default function StockPage() {
   useEffect(() => { if (canonical) navigate(stockPath(canonical), { replace: true }); }, [canonical, navigate]);
 
   let body;
-  let loaded = false;
   if (!slug) body = <NotFound text="Unknown stock" />;
   else if (!numeric && resolved.isError) {
     body = resolved.error instanceof ApiError && resolved.error.status === 404
@@ -174,6 +172,6 @@ export default function StockPage() {
       ? <NotFound text="Unknown stock" />
       : <Notice tone="bad" title="Could not load the stock">{summary.error.message}</Notice>;
   } else if (!summary.data) body = <Skeleton lines={6} />;
-  else { loaded = true; body = <StockBody key={summary.data.account.id} s={summary.data} accountId={summary.data.account.id} accountName={account?.name ?? null} all={all} onAll={setAll} />; }
-  return <Shell>{!loaded && <div className="stock-id stock-id-pending"><BackButton /></div>}{body}</Shell>;
+  else body = <StockBody key={summary.data.account.id} s={summary.data} accountId={summary.data.account.id} accountName={account?.name ?? null} all={all} onAll={setAll} />;
+  return <Shell>{body}</Shell>;
 }

@@ -302,8 +302,6 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .stock-head { display: flex; flex-direction: column; gap: var(--s2); padding-top: var(--s4); padding-bottom: var(--s3); border-bottom: 1px solid var(--rule); }
 .stock-id { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .stock-id h2 { margin: 0; }
-.stock-id-pending { padding-top: var(--s4); margin-bottom: var(--s3); }
-.stock-back { margin-left: calc(-1 * var(--s2)); }
 .stock-name { font-size: var(--t-body); color: var(--ink-2); }
 .stock-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
 .wl-menu { left: 0; right: auto; }
@@ -347,8 +345,10 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .stock-page.has-bar { padding-bottom: calc(44px + var(--s6)); }
 
 /* ---- header search (every page) ---- */
-.topbar { position: sticky; top: 0; z-index: 8; background: var(--paper); border-bottom: 1px solid var(--rule); padding: var(--s2) var(--s4); margin: 0 calc(-1 * var(--s4)); display: flex; justify-content: center; }
-.topbar .gsearch { position: relative; width: 100%; max-width: 640px; }
+.topbar { position: sticky; top: 0; z-index: 8; background: var(--paper); border-bottom: 1px solid var(--rule); padding: var(--s2) var(--s4); margin: 0 calc(-1 * var(--s4)); display: flex; align-items: center; gap: var(--s2); }
+.hist-btns { display: flex; gap: 2px; flex: none; }
+.hist-btns .btn-icon:disabled { opacity: .35; }
+.topbar .gsearch { position: relative; flex: 1; min-width: 0; max-width: 640px; margin: 0 auto; }
 .topbar .stock-search { width: 100%; }
 .topbar .stock-search input[role="combobox"] { width: 100%; background: var(--sunken); border: 1px solid var(--rule); border-radius: var(--r-pill); padding: 9px 40px 9px 40px; font-size: var(--t-body); color: var(--ink); }
 .topbar .stock-search input[role="combobox"]:hover { border-color: var(--rule-strong); }
@@ -359,4 +359,5 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 @media (max-width: 1099px) { .gs-kbd { display: none; } }
 @media (min-width: 1100px) {
   .topbar { margin: 0 calc(-1 * var(--s5)); padding: var(--s3) var(--s5); }
+  .topbar::after { content: ""; flex: none; width: 70px; } /* balances the history buttons so the search stays centered */
 }

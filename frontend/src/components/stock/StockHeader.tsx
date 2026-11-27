@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { addWatchlistItem, removeWatchlistItem, type StockSummary } from "../../api";
 import { copyResearchRequest } from "../copyRequest";
 import { Button, OverflowMenu, Tag, usePopover } from "../ui";
-import BackButton from "./BackButton";
 
 const stanceTone = { BULLISH: "up", BEARISH: "down", NEUTRAL: "info" } as const;
 
@@ -67,7 +66,6 @@ export default function StockHeader({ s, accountId, onBuy, onSell, hideTrade = f
   return (
     <header className="stock-head">
       <div className="stock-id">
-        <BackButton />
         <h2>{sym.ticker}</h2>
         <Tag tone="line">{[sym.exchange, sym.currency].filter(Boolean).join(" · ")}</Tag>
         {held && <Tag tone="info">Held</Tag>}
