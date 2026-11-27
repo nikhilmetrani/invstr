@@ -67,7 +67,7 @@ export default function StockHeader({ s, accountId, onBuy, onSell, hideTrade = f
   return (
     <header className="stock-head">
       <div className="stock-id">
-        <BackButton inline />
+        <BackButton />
         <h2>{sym.ticker}</h2>
         <Tag tone="line">{[sym.exchange, sym.currency].filter(Boolean).join(" · ")}</Tag>
         {held && <Tag tone="info">Held</Tag>}

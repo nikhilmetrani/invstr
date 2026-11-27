@@ -175,5 +175,5 @@ export default function StockPage() {
       : <Notice tone="bad" title="Could not load the stock">{summary.error.message}</Notice>;
   } else if (!summary.data) body = <Skeleton lines={6} />;
   else { loaded = true; body = <StockBody key={summary.data.account.id} s={summary.data} accountId={summary.data.account.id} accountName={account?.name ?? null} all={all} onAll={setAll} />; }
-  return <Shell>{!loaded && <BackButton />}{body}</Shell>;
+  return <Shell>{!loaded && <div className="stock-id stock-id-pending"><BackButton /></div>}{body}</Shell>;
 }
