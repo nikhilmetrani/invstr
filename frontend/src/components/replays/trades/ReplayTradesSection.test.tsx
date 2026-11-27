@@ -52,7 +52,7 @@ describe("ReplayTradesSection", () => {
   it("links tickers in the Table to the stock page", async () => {
     setup(base);
     await openTable();
-    expect(screen.getAllByRole("link", { name: "AAA" })[0]).toHaveAttribute("href", "/stocks/1");
+    expect(screen.getAllByRole("link", { name: "AAA" })[0]).toHaveAttribute("href", "/stocks/AAA.TO");
     expect(document.querySelector("button a")).toBeNull();
   });
 

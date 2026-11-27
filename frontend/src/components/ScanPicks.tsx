@@ -134,7 +134,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
                 return (
                   <div key={p.symbol_id} className={`pick${onPick ? " clickable" : ""}`} {...click}>
                     <span className="pk-rk">{p.rank}</span>
-                    <div className="pk-nm"><b><TickerLink symbolId={p.symbol_id} ticker={p.ticker} /></b>{p.name && <span className="pk-co">{p.name}</span>}</div>
+                    <div className="pk-nm"><b><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} /></b>{p.name && <span className="pk-co">{p.name}</span>}</div>
                     <div className="pk-nums" {...hit}>
                       <PickPrice p={p} ccy={ccy} />
                       <div className="pk-rv">

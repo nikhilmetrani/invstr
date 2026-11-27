@@ -22,7 +22,7 @@ function Chips({ picks }: { picks: ScanPick[] }) {
   return (
     <div className="chips">
       {shown.map((p) => (
-        <Tag key={p.symbol_id} tone={p.today === "BUY" ? "up" : p.held ? "line" : "neutral"}><TickerLink symbolId={p.symbol_id} ticker={p.ticker} /></Tag>
+        <Tag key={p.symbol_id} tone={p.today === "BUY" ? "up" : p.held ? "line" : "neutral"}><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} /></Tag>
       ))}
       {sorted.length > shown.length && <span className="muted small">+{sorted.length - shown.length} more</span>}
     </div>

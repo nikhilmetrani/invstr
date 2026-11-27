@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from invstr.api.deps import SessionDep, now_of
 from invstr.api.schemas import TICKER_MAX, SymbolBody, WatchlistBody, jsonable
 from invstr.data.types import SourceUnavailable
+from invstr.data.yahoo import slug_for
 from invstr.models import Account, Symbol, Watchlist, WatchlistItem
 from invstr.services.watchlists import (
     add_to_watchlist,
@@ -28,7 +29,8 @@ CURRENCIES = {"CAD", "USD"}
 
 def _symbol_view(sym: Symbol) -> dict:
     return {"id": sym.id, "ticker": sym.ticker, "currency": sym.currency,
-            "exchange": sym.exchange, "con_id": sym.con_id, "name": sym.name}
+            "exchange": sym.exchange, "con_id": sym.con_id, "name": sym.name,
+            "slug": slug_for(sym.ticker, sym.currency, sym.exchange or "")}
 
 
 def _watchlist_view(s: Session, wl: Watchlist) -> dict:

@@ -53,7 +53,7 @@ function renderPage() {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/stocks/7"]}>
-        <Routes><Route path="/stocks/:symbolId" element={<StockPage />} /></Routes>
+        <Routes><Route path="/stocks/:slug" element={<StockPage />} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>);
 }

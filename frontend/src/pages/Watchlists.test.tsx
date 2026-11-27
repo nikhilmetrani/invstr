@@ -120,7 +120,7 @@ describe("Watchlists", () => {
     mockFetch();
     renderWl();
     await screen.findByRole("table");
-    expect(screen.getByRole("link", { name: "CNQ" })).toHaveAttribute("href", "/stocks/1");
+    expect(screen.getByRole("link", { name: "CNQ" })).toHaveAttribute("href", "/stocks/CNQ.TO");
   });
 
   it("View stores the stock without adding it to the list", async () => {

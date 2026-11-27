@@ -12,7 +12,7 @@ export interface Analysts {
   changes: { firm: string; action: string; from_grade: string | null; to_grade: string | null; date: string | null }[];
 }
 export interface NewsItem { title: string; publisher: string | null; url: string; published_at: string }
-export interface Related { ticker: string; currency: string; exchange: string; name: string; price: number | null; change_pct: number | null; spark: number[] }
+export interface Related { slug?: string; ticker: string; currency: string; exchange: string; name: string; price: number | null; change_pct: number | null; spark: number[] }
 export interface Company {
   sector: string | null; industry: string | null; market_cap: number | null; pe: number | null;
   dividend_yield: number | null; next_earnings: string | null; employees: number | null;

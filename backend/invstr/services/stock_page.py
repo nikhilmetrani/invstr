@@ -284,7 +284,8 @@ def _symbol_json(sym: Symbol) -> dict:
 
     ref = SymbolRef(sym.ticker, sym.currency, sym.exchange, sym.con_id)
     return {"id": sym.id, "ticker": sym.ticker, "name": sym.name or "", "exchange": sym.exchange or "",
-            "currency": sym.currency, "yahoo": yahoo_symbol(ref)}
+            "currency": sym.currency, "yahoo": yahoo_symbol(ref),
+            "slug": yahoo_symbol(ref)}
 
 
 def _cached(s: Session, symbol_id: int, part: str):

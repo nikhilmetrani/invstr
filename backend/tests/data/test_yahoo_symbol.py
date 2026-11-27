@@ -50,3 +50,19 @@ def test_search_refs_round_trip_to_yahoo_tickers():
     for sym, ex in [("BRK-B", "NYQ"), ("RCI-B.TO", "TOR"), ("ABC.V", "VAN"), ("AAPL", "NMS")]:
         (ref,) = refs_from_quotes([{"symbol": sym, "exchange": ex, "quoteType": "EQUITY"}])
         assert yahoo_symbol(ref) == sym
+
+
+def test_slug_for_and_candidates_round_trip():
+    from invstr.data.yahoo import slug_candidates, slug_for
+    assert slug_for("NVDA", "USD", "NASDAQ") == "NVDA"
+    assert slug_for("BRK B", "USD", "NYSE") == "BRK-B"
+    assert slug_for("SHOP", "CAD", "TSE") == "SHOP.TO"
+    assert slug_for("CTC.A", "CAD", "TSE") == "CTC-A.TO"
+    assert slug_for("ABC", "CAD", "VENTURE") == "ABC.V"
+    assert ("BRK B", "USD", None) in slug_candidates("brk-b")
+    assert slug_candidates("CTC-A.TO")[0] == ("CTC.A", "CAD", None)
+    assert slug_candidates("SHOP.TO")[0] == ("SHOP", "CAD", None)
+    assert slug_candidates("ABC.V")[0] == ("ABC", "CAD", "VENTURE")
+    assert slug_candidates("EURUSD=X") == [] and slug_candidates("") == []
+    for t, c, e in [("BRK B", "USD", "NYSE"), ("CTC.A", "CAD", "TSE"), ("NVDA", "USD", "NASDAQ")]:
+        assert (t, c) in [(a, b) for a, b, _ in slug_candidates(slug_for(t, c, e))]

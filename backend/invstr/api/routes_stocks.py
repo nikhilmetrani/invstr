@@ -3,13 +3,29 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from sqlalchemy import func, select
 
 from invstr.api.deps import SessionDep, now_of, today_of
 from invstr.api.schemas import jsonable
+from invstr.data.yahoo import slug_candidates, slug_for
 from invstr.models import Symbol
 from invstr.services import outside, stock_page
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/stocks/resolve/{slug}")
+def resolve_stock(s: SessionDep, slug: str) -> dict:
+    for ticker, currency, exchange in slug_candidates(slug):
+        q = select(Symbol).where(Symbol.ticker == ticker, Symbol.currency == currency)
+        if exchange is not None:
+            q = q.where(func.upper(Symbol.exchange) == exchange)
+        sym = s.scalars(q.order_by(Symbol.id)).first()
+        if sym is not None:
+            return {"id": sym.id, "ticker": sym.ticker, "currency": sym.currency,
+                    "exchange": sym.exchange or "",
+                    "slug": slug_for(sym.ticker, sym.currency, sym.exchange or "")}
+    raise HTTPException(404, "unknown stock")
 
 
 @router.get("/stocks/{symbol_id}/outside")

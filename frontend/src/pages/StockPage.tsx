@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
-import { ApiError, getAccounts, getStock, getStockQuote, type StockQuote, type StockSummary } from "../api";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ApiError, getAccounts, getStock, getStockQuote, resolveStock, searchSymbols, upsertSymbol, type StockQuote, type StockSummary } from "../api";
+import { stockPath } from "../stockPath";
 import { getLastAccount } from "../account";
 import BracketTicket from "../components/BracketTicket";
 import Drawer from "../components/Drawer";
@@ -113,22 +114,58 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
   );
 }
 
-/** `/stocks/:symbolId`: one stock, for the current account (route, else last used, else first). */
+function UnknownSlug({ slug }: { slug: string }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const lookUp = async () => {
+    setBusy(true); setErr(null);
+    const s = slug.toUpperCase();
+    const cad = /\.(TO|V)$/.test(s);
+    const base = s.replace(/\.(TO|V)$/, "");
+    const norm = (x: string) => x.toUpperCase().replace(/[. ]/g, "-");
+    try {
+      const found = (await searchSymbols(base)).filter((r) => norm(r.ticker) === base && (r.currency === "CAD") === cad);
+      if (found.length === 1) { const st = await upsertSymbol(found[0]); navigate(stockPath(st), { replace: true }); return; }
+      window.dispatchEvent(new CustomEvent("invstr:search", { detail: base }));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Search failed");
+    } finally { setBusy(false); }
+  };
+  return (
+    <Notice tone="warn" title={`invstr doesn't know ${slug} yet`} action={<Button disabled={busy} onClick={() => void lookUp()}>Look it up</Button>}>
+      {err ?? "Search for it to add it, then its page opens."}
+    </Notice>
+  );
+}
+
+/** `/stocks/:slug`: one stock (Yahoo-style symbol, e.g. NVDA, BRK-B, SHOP.TO), for the current account (route, else last used, else first).
+ *  An old numeric link (`/stocks/7`) is resolved by id and replaced with the slug URL. */
 export default function StockPage() {
-  const symbolId = Number(useParams().symbolId);
+  const slug = useParams().slug ?? "";
+  const navigate = useNavigate();
+  const numeric = /^\d+$/.test(slug);
+  const resolved = useQuery({ queryKey: ["stock-slug", slug], queryFn: () => resolveStock(slug), enabled: !numeric && slug !== "", retry: false });
+  const symbolId = numeric ? Number(slug) : resolved.data?.id;
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   const last = getLastAccount();
   const account = accounts.data ? (accounts.data.find((a) => a.id === last) ?? accounts.data[0]) : undefined;
   const accountId = account?.id;
   const [all, setAll] = useState(false);
   const summary = useQuery({
-    queryKey: ["stock", symbolId, accountId, all], queryFn: () => getStock(symbolId, accountId!, all),
-    placeholderData: (prev) => (prev?.account?.id === accountId ? prev : undefined), enabled: accountId !== undefined && Number.isInteger(symbolId), retry: false,
+    queryKey: ["stock", symbolId, accountId, all], queryFn: () => getStock(symbolId!, accountId!, all),
+    placeholderData: (prev) => (prev?.account?.id === accountId ? prev : undefined), enabled: accountId !== undefined && symbolId !== undefined, retry: false,
   });
+  const canonical = numeric ? summary.data?.symbol.slug : undefined;
+  useEffect(() => { if (canonical) navigate(stockPath(canonical), { replace: true }); }, [canonical, navigate]);
 
   let body;
-  if (!Number.isInteger(symbolId)) body = <NotFound text="Unknown stock" />;
-  else if (accounts.isError) body = <Notice tone="bad" title="Could not load accounts">{accounts.error.message}</Notice>;
+  if (!slug) body = <NotFound text="Unknown stock" />;
+  else if (!numeric && resolved.isError) {
+    body = resolved.error instanceof ApiError && resolved.error.status === 404
+      ? <UnknownSlug slug={slug} />
+      : <Notice tone="bad" title="Could not load the stock">{resolved.error.message}</Notice>;
+  } else if (accounts.isError) body = <Notice tone="bad" title="Could not load accounts">{accounts.error.message}</Notice>;
   else if (accounts.data && accountId === undefined) body = <Notice tone="warn" title="No account yet" action={<Link className="btn btn-secondary btn-sm" to="/accounts">Accounts</Link>}>Create an account to see this stock.</Notice>;
   else if (summary.isError) {
     body = summary.error instanceof ApiError && summary.error.status === 404

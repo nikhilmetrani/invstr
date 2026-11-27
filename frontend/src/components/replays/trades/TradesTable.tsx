@@ -22,7 +22,7 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
   const r = p.result_cad == null ? null : Number(p.result_cad);
   return (
     <tr>
-      <td><TickerLink symbolId={p.symbol_id} ticker={p.ticker} />{p.currency === "USD" && <> <Tag>USD</Tag></>}</td>
+      <td><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} />{p.currency === "USD" && <> <Tag>USD</Tag></>}</td>
       <td>{day(p.bought_date)}</td>
       <td>{p.sold_date ? day(p.sold_date) : <span className="muted">still open</span>}</td>
       <td>{p.held_minutes != null ? `${p.held_minutes} min` : `${p.held_days} d`}</td>

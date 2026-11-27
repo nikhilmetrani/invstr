@@ -45,7 +45,7 @@ export default function AllAccounts() {
   const holdingLink = (h: (typeof holdings)[number]) => {
     const inv = h.accounts.find((a) => kindOf.get(a.id) === "INVESTING");
     const target = inv ?? h.accounts[0];
-    const ticker = <TickerLink symbolId={h.symbol_id} ticker={h.ticker} />;
+    const ticker = <TickerLink symbolId={h.symbol_id} ticker={h.ticker} currency={h.currency} />;
     if (!target) return ticker;
     return <>{ticker} <Link className="faint small" to={inv ? `/a/${inv.id}#holding-${h.symbol_id}` : `/a/${target.id}`} aria-label={`Holding: ${h.ticker} in ${(inv ?? target).name}`}>Holding</Link></>;
   };

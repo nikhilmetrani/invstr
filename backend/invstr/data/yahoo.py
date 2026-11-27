@@ -18,6 +18,27 @@ def yahoo_symbol(ref: SymbolRef) -> str:
     return f"{t}.V" if ref.exchange.upper() == "VENTURE" else f"{t}.TO"
 
 
+def slug_for(ticker: str, currency: str, exchange: str = "") -> str:
+    """Stock page URL slug: the Yahoo symbol (BRK B -> BRK-B, CTC.A -> CTC-A.TO)."""
+    return yahoo_symbol(SymbolRef(ticker, currency, exchange))
+
+
+def slug_candidates(slug: str) -> list[tuple[str, str, str | None]]:
+    """(ticker, currency, exchange or None for any) a slug can stand for, most likely first.
+    The reverse of yahoo_symbol: ".TO"/".V" are CAD (share classes "." in IBKR form), a bare
+    symbol is USD (share classes " ", or "." as some feeds store them)."""
+    s = slug.strip().upper()
+    if not s:
+        return []
+    for suffix, exchange in ((".TO", None), (".V", "VENTURE")):
+        if s.endswith(suffix) and len(s) > len(suffix):
+            base = s[: -len(suffix)]
+            return [(base.replace("-", "."), "CAD", exchange), (base.replace("-", " "), "CAD", exchange)]
+    if "." in s or "=" in s or "^" in s:
+        return []
+    return [(s.replace("-", " "), "USD", None), (s.replace("-", "."), "USD", None), (s, "USD", None)]
+
+
 # Yahoo exchange code -> (currency, IBKR-style primary exchange). Anything else is skipped:
 # the app covers US and Canadian listings only.
 _SEARCH_EXCHANGES = {

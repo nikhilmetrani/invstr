@@ -85,7 +85,7 @@ function TradeRow({ r }: { r: LedgerRow }) {
   const why = TRADE_REASON[r.reason ?? ""] ?? r.reason;
   return (
     <Row lead={<Ico name={r.side === "SELL" ? "sell" : "buy"} />}
-      title={<>{r.side === "SELL" ? "Sold" : "Bought"} {r.symbol_id != null && r.ticker ? <TickerLink symbolId={r.symbol_id} ticker={r.ticker} /> : r.ticker}
+      title={<>{r.side === "SELL" ? "Sold" : "Bought"} {r.symbol_id != null && r.ticker ? <TickerLink symbolId={r.symbol_id} ticker={r.ticker} currency={r.currency} /> : r.ticker}
         <Tag>{r.strategy_name ?? "No strategy"}</Tag>
         {r.created_by === "claude" && <ByClaude reason={r.created_reason} />}</>}
       meta={[`${qty(r.shares ?? "0")} sh @ ${priceIn(r.price ?? "0", ccy)}${why ? ` · ${why}` : ""}`]}

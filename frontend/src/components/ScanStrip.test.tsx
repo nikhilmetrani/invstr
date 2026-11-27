@@ -174,7 +174,7 @@ describe("ScanPicks", () => {
     state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["yahoo"], prices_as_of: "2026-11-25T19:59:00Z", picks, ...o });
   it("links each pick's ticker to the stock page without nesting it in a button", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} onPick={() => {}} />, ran());
-    expect(await screen.findByRole("link", { name: "NVDA" })).toHaveAttribute("href", "/stocks/1");
+    expect(await screen.findByRole("link", { name: "NVDA" })).toHaveAttribute("href", "/stocks/NVDA");
     expect(document.querySelector("button a")).toBeNull();
   });
   it("leaves out 'behind' when the price is under 2 minutes old", async () => {

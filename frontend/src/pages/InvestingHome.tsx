@@ -2,15 +2,14 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  cancelOrder, getAccounts, getDashboard, getHistory, setStop, skipSignal, upsertSymbol,
+  cancelOrder, getAccounts, getDashboard, getHistory, setStop, skipSignal,
   type HistoryRange, type OrderSide, type OrderView,
 } from "../api";
 import TickerLink from "../components/TickerLink";
 import Shell from "../components/Shell";
 import OrderTicket, { type TicketSymbol } from "../components/OrderTicket";
 import ValueChart from "../components/ValueChart";
-import BuySearch, { ticketSymbol } from "../components/BuySearch";
-import StockSearch from "../components/StockSearch";
+import BuySearch from "../components/BuySearch";
 import { Button, Notice, Range, Row, SectionHead, Skeleton, StatStrip, Stat } from "../components/ui";
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
@@ -40,7 +39,7 @@ function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boo
       <SectionHead title="Open orders" count={orders.length} />
       {orders.map((o) => (
         <Row key={o.id}
-          title={<>{o.ticker ? <TickerLink symbolId={o.symbol_id} ticker={o.ticker} /> : "?"} · {o.side === "BUY" ? "Buy" : "Sell"} {qty(o.shares)}</>}
+          title={<>{o.ticker ? <TickerLink symbolId={o.symbol_id} ticker={o.ticker} currency={o.currency} /> : "?"} · {o.side === "BUY" ? "Buy" : "Sell"} {qty(o.shares)}</>}
           meta={[o.order_type === "LIMIT" && o.limit_price ? `Limit ${price(o.limit_price)}` : "Market",
             o.tif === "GTC" ? "good till cancelled" : "day order"]}
           actions={<Button kind="quiet" size="sm" aria-label={`Cancel order ${o.ticker ?? ""}`} disabled={busy}
@@ -128,11 +127,6 @@ export default function InvestingHome() {
     <Shell>
       <PageHeader title={me?.name ?? "Account"}
         sub={me?.platform ? `${me.platform} · paper copy, nothing is really traded` : "Paper trading, nothing is really traded"}>
-        <div className="hdr-search" role="search">
-          <StockSearch label="Search stocks" actionLabel="Buy"
-            secondary={{ label: "View", onPick: async (r) => { const s = await upsertSymbol(r); navigate(`/stocks/${s.id}`); } }}
-            onPick={async (r) => { const symbol = await ticketSymbol(r); setTicket({ symbol, side: "BUY", key: `search-${symbol.id}` }); }} />
-        </div>
         <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
         <Button kind="primary" icon="buy" onClick={() => setBuying(true)}>Buy</Button>
       </PageHeader>

@@ -141,9 +141,9 @@ it("links a holding to its first investing account, or to a day account without 
       <MemoryRouter><AllAccounts /></MemoryRouter>
     </QueryClientProvider>,
   );
-  expect(await screen.findByRole("link", { name: "DAYFIRST" })).toHaveAttribute("href", "/stocks/1");
+  expect(await screen.findByRole("link", { name: "DAYFIRST" })).toHaveAttribute("href", "/stocks/DAYFIRST.TO");
   expect(screen.getByRole("link", { name: "Holding: DAYFIRST in RRSP" })).toHaveAttribute("href", "/a/2#holding-1");
-  expect(screen.getByRole("link", { name: "DAYONLY" })).toHaveAttribute("href", "/stocks/2");
+  expect(screen.getByRole("link", { name: "DAYONLY" })).toHaveAttribute("href", "/stocks/DAYONLY.TO");
   expect(screen.getByRole("link", { name: "Holding: DAYONLY in Day A" })).toHaveAttribute("href", "/a/7");
   expect(document.querySelector("button a")).toBeNull();
 });

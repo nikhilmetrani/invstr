@@ -189,7 +189,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   return (
     <>
     <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`}
-      heading={<>{side === "BUY" ? "Buy" : "Sell"} <TickerLink symbolId={symbol.id} ticker={symbol.ticker} /></>} onClose={onClose} actions={footer}>
+      heading={<>{side === "BUY" ? "Buy" : "Sell"} <TickerLink symbolId={symbol.id} ticker={symbol.ticker} currency={symbol.currency} /></>} onClose={onClose} actions={footer}>
       <div className="ticket">
         <div className="tk-s">
           <Tag>{symbol.exchange} · {symbol.currency}</Tag>{lastLine}

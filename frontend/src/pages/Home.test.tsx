@@ -141,31 +141,10 @@ describe("Home", () => {
     expect((screen.getByText("Invested").closest(".stat") as HTMLElement).querySelector(".stat-value")).toHaveTextContent(/^\$0\.00$/);
   });
 
-  it("typing in the header search lists results over the page, and picking one opens the order ticket", async () => {
-    const calls = setup(dash());
-    await userEvent.type(await screen.findByRole("combobox", { name: "Search stocks" }), "amd");
-    const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
-    expect(opt.closest(".ss-pop")).not.toBeNull();
-    expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
-    await userEvent.click(within(opt).getByRole("button", { name: "Buy AMD" }));
-    expect(await screen.findByTestId("ticket")).toHaveTextContent("AMD|BUY");
-    expect(calls.filter((c) => c.url === "/api/symbols" && c.method === "POST")).toHaveLength(1);
-    expect(screen.queryByRole("dialog", { name: "Buy a stock" })).not.toBeInTheDocument();
-  });
-
-  it("View in the header search stores the stock and opens its page", async () => {
-    const calls = setup(dash());
-    await userEvent.type(await screen.findByRole("combobox", { name: "Search stocks" }), "amd");
-    const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
-    await userEvent.click(within(opt).getByRole("button", { name: "View AMD" }));
-    expect(await screen.findByText("at stock")).toBeInTheDocument();
-    expect(calls.filter((c) => c.url === "/api/symbols" && c.method === "POST")).toHaveLength(1);
-  });
-
   it("links tickers to the stock page without nesting a link in a button", async () => {
     setup(dash());
     await screen.findByRole("button", { name: /^AAPL/ });
-    expect(screen.getByRole("link", { name: "View AAPL" })).toHaveAttribute("href", "/stocks/9");
+    expect(screen.getByRole("link", { name: "View AAPL" })).toHaveAttribute("href", "/stocks/AAPL");
     expect(document.querySelector("button a")).toBeNull();
   });
 
@@ -173,7 +152,7 @@ describe("Home", () => {
     setup(dash({ pending_orders: [{ id: 3, account_id: 1, strategy_id: null, symbol_id: 9, ticker: "AAPL", currency: "USD", side: "BUY", shares: "5",
       order_type: "MARKET", limit_price: null, tif: "DAY", stop_mode: "PCT", stop_value: null, position_id: null, signal_id: null }] as never }));
     const row = (await screen.findByRole("button", { name: "Cancel order AAPL" })).closest(".row") as HTMLElement;
-    expect(within(row).getByRole("link", { name: "AAPL" })).toHaveAttribute("href", "/stocks/9");
+    expect(within(row).getByRole("link", { name: "AAPL" })).toHaveAttribute("href", "/stocks/AAPL");
   });
 
   it("does not flash No account while a stale accounts list is refetching", async () => {

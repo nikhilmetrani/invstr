@@ -349,3 +349,13 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 }
 .stock-bar .btn { flex: 1 1 0; }
 .stock-page.has-bar { padding-bottom: calc(44px + var(--s6)); }
+
+/* ---- header search (every page) ---- */
+.topbar { position: sticky; top: 0; z-index: 8; background: var(--paper); border-bottom: 1px solid var(--rule); padding: var(--s2) var(--s4); margin: 0 calc(-1 * var(--s4)); }
+.topbar .stock-search { width: 100%; }
+.topbar .stock-search input[role="combobox"] { background: var(--sunken); border: 1px solid transparent; border-radius: var(--r-pill); padding: 6px 14px; font-size: var(--t-small); color: var(--ink); }
+.topbar .stock-search input[role="combobox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (min-width: 1100px) {
+  .topbar { display: flex; justify-content: flex-end; margin: 0 calc(-1 * var(--s5)); padding: var(--s2) var(--s5); }
+  .topbar .gsearch { width: 320px; max-width: 100%; }
+}

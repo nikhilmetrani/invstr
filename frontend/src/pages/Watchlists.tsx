@@ -1,4 +1,5 @@
 import { useId, useState, type ChangeEvent } from "react";
+import { stockPath } from "../stockPath";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -51,7 +52,7 @@ function StockRow({ s, onRemove, busy }: { s: WatchlistStock; onRemove: () => vo
   const move = s.change_pct;
   return (
     <tr>
-      <td><TickerLink symbolId={s.symbol_id} ticker={s.ticker} /> <span className="faint">{s.exchange || "?"}</span></td>
+      <td><TickerLink symbolId={s.symbol_id} ticker={s.ticker} currency={s.currency} exchange={s.exchange} /> <span className="faint">{s.exchange || "?"}</span></td>
       <td className="n">{s.price != null ? priceIn(s.price, s.currency) : "-"}</td>
       <td className={`n ${move == null ? "" : move < 0 ? "dn" : "up"}`}>{move != null ? pctPoints(String(move)) : "-"}</td>
       <td>{s.buy_signals > 0 && <Tag tone="up">{s.buy_signals > 1 ? `Buy · ${s.buy_signals}` : "Buy"}</Tag>}</td>
@@ -68,7 +69,7 @@ function AddStock({ wl, have, onAdded }: { wl: Watchlist; have: Set<string>; onA
   return (
     <div className="wl-toolbar">
       <StockSearch label="Add a stock" actionLabel="Add" pickedLabel="Added"
-        secondary={{ label: "View", onPick: async (r) => { const s = await upsertSymbol(r); navigate(`/stocks/${s.id}`); } }}
+        secondary={{ label: "View", onPick: async (r) => { const s = await upsertSymbol(r); navigate(stockPath(s)); } }}
         picked={(r) => have.has(`${r.ticker}|${r.currency}`)} onPick={(r) => add.mutateAsync(r)} />
     </div>
   );

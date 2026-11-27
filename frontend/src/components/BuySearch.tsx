@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import { stockPath } from "../stockPath";
 import { upsertSymbol, type SymbolRef } from "../api";
 import Drawer from "./Drawer";
 import type { TicketSymbol } from "./OrderTicket";
@@ -16,7 +17,7 @@ export default function BuySearch({ onPick, onClose }: { onPick: (symbol: Ticket
   return (
     <Drawer title="Buy a stock" onClose={onClose}>
       <StockSearch label="Search stocks to buy" actionLabel="Buy" width="full" autoFocus clearOnPick={false}
-        secondary={{ label: "View", onPick: async (r) => { const s = await upsertSymbol(r); onClose(); navigate(`/stocks/${s.id}`); } }}
+        secondary={{ label: "View", onPick: async (r) => { const s = await upsertSymbol(r); onClose(); navigate(stockPath(s)); } }}
         onPick={async (r) => onPick(await ticketSymbol(r))} />
     </Drawer>
   );

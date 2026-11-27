@@ -23,7 +23,7 @@ function setup(handler: (part: string) => Response) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/stocks/7"]}><Routes>
     <Route path="/stocks/:id" element={<MarketTab symbolId={7} price="149.30" currency="USD" />} />
-    <Route path="/stocks/99" element={<p>AMD page</p>} />
+    <Route path="/stocks/AMD" element={<p>AMD page</p>} />
   </Routes></MemoryRouter></QueryClientProvider>);
   return fn;
 }

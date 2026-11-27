@@ -1,7 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import StockPage from "./StockPage";
 import PriceBlock from "../components/stock/PriceBlock";
 import type { StockQuote } from "../api";
@@ -19,7 +19,7 @@ const nulls = { open: null, prev_close: null, day_low: null, day_high: null, low
 
 function summary(over: Record<string, unknown> = {}) {
   return {
-    symbol: { id: 7, ticker: "NVDA", name: "NVIDIA Corporation", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA" },
+    symbol: { id: 7, ticker: "NVDA", name: "NVIDIA Corporation", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA", slug: "NVDA" },
     quote: quote(), key_numbers: nulls,
     watchlists: [{ id: 1, name: "Tech", member: true }, { id: 2, name: "Spare", member: false }],
     scan_markets: ["US"], account: { id: 1, kind: "INVESTING" }, positions: [], held_elsewhere: [], plan: null,
@@ -32,6 +32,8 @@ function mockFetch(sum: unknown = summary(), status = 200) {
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, st = 200) => new Response(JSON.stringify(b), { status: st });
     if (url === "/api/accounts") return ok([{ id: 1, name: "Main", platform: "x", total_cad: "1000", change_pct: null, kind: "INVESTING" }]);
+    if (url === "/api/stocks/resolve/NVDA") return ok({ id: 7, ticker: "NVDA", currency: "USD", exchange: "NASDAQ", slug: "NVDA" });
+    if (url.startsWith("/api/stocks/resolve/")) return ok({ detail: "unknown stock" }, 404);
     if (url.startsWith("/api/stocks/7?")) return ok(sum, status);
     if (url.startsWith("/api/stocks/")) return ok({ detail: "unknown stock or account" }, 404);
     if (url === "/api/watchlists/2/items" && init?.method === "POST") return ok({ id: 2, name: "Spare", items: [] }, 201);
@@ -43,12 +45,14 @@ function mockFetch(sum: unknown = summary(), status = 200) {
   return fn;
 }
 
-function renderPage(id = 7) {
+function Where() { return <p data-testid="where">{useLocation().pathname}</p>; }
+
+function renderPage(slug: string | number = "NVDA") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[`/stocks/${id}`]}>
-        <Routes><Route path="/stocks/:symbolId" element={<StockPage />} /></Routes>
+      <MemoryRouter initialEntries={[`/stocks/${slug}`]}>
+        <Routes><Route path="/stocks/:slug" element={<><StockPage /><Where /></>} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -60,6 +64,49 @@ const heldPos = (id: number) => ({ id, source: "APP", strategy_id: null, strateg
 
 describe("StockPage", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("resolves the slug to the stock", async () => {
+    const fn = mockFetch();
+    renderPage("NVDA");
+    expect(await screen.findByRole("heading", { name: "NVDA" })).toBeInTheDocument();
+    expect(fn.mock.calls.some(([u]) => u === "/api/stocks/resolve/NVDA")).toBe(true);
+    expect(screen.getByTestId("where")).toHaveTextContent("/stocks/NVDA");
+  });
+
+  it("an old numeric link loads by id and is replaced with the slug", async () => {
+    mockFetch();
+    renderPage(7);
+    expect(await screen.findByRole("heading", { name: "NVDA" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/stocks/NVDA"));
+  });
+
+  it("an unknown slug offers to look it up: one match upserts and opens it", async () => {
+    const fn = mockFetch();
+    const base = fn.getMockImplementation()!;
+    fn.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/symbols/search")) return new Response(JSON.stringify([{ ticker: "ZZZ", currency: "USD", exchange: "NYSE", con_id: null }]), { status: 200 });
+      if (url === "/api/symbols" && init?.method === "POST") return new Response(JSON.stringify({ id: 9, ticker: "ZZZ", currency: "USD", exchange: "NYSE", con_id: null, name: "", slug: "ZZZ" }), { status: 201 });
+      return base(url, init);
+    });
+    renderPage("ZZZ");
+    expect(await screen.findByText("invstr doesn't know ZZZ yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Look it up" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/stocks/ZZZ"));
+  });
+
+  it("an unknown slug with no single match focuses the header search with the text", async () => {
+    const fn = mockFetch();
+    const base = fn.getMockImplementation()!;
+    fn.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/symbols/search")) return new Response("[]", { status: 200 });
+      return base(url, init);
+    });
+    const heard: string[] = [];
+    window.addEventListener("invstr:search", (e) => heard.push(String((e as CustomEvent).detail)));
+    renderPage("ZZZ");
+    await userEvent.click(await screen.findByRole("button", { name: "Look it up" }));
+    await waitFor(() => expect(heard).toEqual(["ZZZ"]));
+  });
 
   it("shows the ticker, tags, name and sub line", async () => {
     mockFetch(summary({ positions: [heldPos(3)], hints: { signal: null, held: true, stance: "BULLISH", earnings_in_days: null, news_24h: null } }));
@@ -74,7 +121,7 @@ describe("StockPage", () => {
   });
 
   it("hides a whitespace-only name", async () => {
-    mockFetch(summary({ symbol: { id: 7, ticker: "NVDA", name: "   ", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA" } }));
+    mockFetch(summary({ symbol: { id: 7, ticker: "NVDA", name: "   ", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA", slug: "NVDA" } }));
     const { container } = renderPage();
     await screen.findByRole("heading", { name: "NVDA" });
     expect(container.querySelector(".stock-name")).toBeNull();
@@ -116,7 +163,7 @@ describe("StockPage", () => {
   });
 
   it("leaves out the name line when the stored name is the ticker", async () => {
-    mockFetch(summary({ symbol: { id: 7, ticker: "NVDA", name: "NVDA", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA" } }));
+    mockFetch(summary({ symbol: { id: 7, ticker: "NVDA", name: "NVDA", exchange: "NASDAQ", currency: "USD", yahoo: "NVDA", slug: "NVDA" } }));
     renderPage();
     await screen.findByRole("heading", { name: "NVDA" });
     expect(document.querySelector(".stock-name")).toBeNull();

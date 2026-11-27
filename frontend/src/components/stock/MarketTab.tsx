@@ -4,6 +4,7 @@ import { upsertSymbol, type Currency } from "../../api";
 import { day, plural, priceIn } from "../../format";
 import Spark from "../Spark";
 import { safeUrl } from "../ResearchNote";
+import { stockPath } from "../../stockPath";
 import { Empty, SectionHead, Skeleton, Tag } from "../ui";
 import { useOutside, type Analysts, type NewsItem, type Related } from "./useOutside";
 
@@ -113,7 +114,7 @@ function RelatedBlock({ symbolId }: { symbolId: number }) {
     setBusy(r.ticker); setFailed(null);
     try {
       const s = await upsertSymbol({ ticker: r.ticker, currency: r.currency as Currency, exchange: r.exchange, con_id: null });
-      nav(`/stocks/${s.id}`);
+      nav(stockPath(s));
     } catch { setFailed(r.ticker); } finally { setBusy(null); }
   };
   return (

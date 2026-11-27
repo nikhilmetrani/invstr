@@ -357,7 +357,7 @@ export const importCommit = (a: number, body: ImportCommitBody) =>
 
 // --- symbols, watchlists, settings, runs ---
 export interface SymbolRef { ticker: string; currency: Currency; exchange: string; con_id: number | null }
-export interface SymbolView { id: number; ticker: string; currency: Currency; exchange: string; con_id: number | null; name: string }
+export interface SymbolView { id: number; ticker: string; currency: Currency; exchange: string; con_id: number | null; name: string; slug?: string }
 export interface Watchlist { id: number; name: string; items: SymbolView[] }
 export interface WatchlistStock {
   symbol_id: number; ticker: string; exchange: string; currency: Currency;
@@ -754,7 +754,7 @@ export interface StockPlanSummary {
   next_step: { id: number; status: string; amount_kind: string; amount: string; trigger: unknown } | null;
 }
 export interface StockSummary {
-  symbol: { id: number; ticker: string; name: string; exchange: string; currency: Currency; yahoo: string };
+  symbol: { id: number; ticker: string; name: string; exchange: string; currency: Currency; yahoo: string; slug: string };
   quote: StockQuote;
   key_numbers: StockKeyNumbers;
   watchlists: { id: number; name: string; member: boolean }[];
@@ -779,6 +779,8 @@ export type OutsidePartName = "company" | "analysts" | "news" | "related";
 export type OutsidePart<T> = { status: "loading" } | { status: "unavailable" } | { status: "ok"; fetched_at: string; data: T };
 export const getStock = (id: number, accountId: number, all = false) =>
   request<StockSummary>(`/api/stocks/${id}?account_id=${accountId}&all_strategies=${all ? 1 : 0}`);
+export interface StockResolved { id: number; ticker: string; currency: Currency; exchange: string; slug: string }
+export const resolveStock = (slug: string) => request<StockResolved>(`/api/stocks/resolve/${encodeURIComponent(slug)}`);
 export const getStockBars = (id: number, range: StockRange) => request<StockBars>(`/api/stocks/${id}/bars?range=${range}`);
 export const getStockHistory = (id: number) => request<StockHistory>(`/api/stocks/${id}/history`);
 export const getStockOutside = <T = unknown>(id: number, part: OutsidePartName) =>

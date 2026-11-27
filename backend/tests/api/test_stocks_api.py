@@ -284,3 +284,20 @@ def test_scan_markets_only_when_scan_on(client):  # noqa: F811
         s.get(Account, 1).scan_on = True
         s.commit()
     assert client.get(f"/api/stocks/{sid}?account_id=1").json()["scan_markets"] == ["US"]
+
+
+def test_resolve_slug(client):  # noqa: F811
+    with db(client) as s:
+        a = symbol(s, "NVDA", "USD")
+        b = Symbol(ticker="CTC.A", currency="CAD", exchange="TSE", name="Canadian Tire")
+        c = Symbol(ticker="BRK B", currency="USD", exchange="NYSE", name="Berkshire")
+        s.add_all([b, c])
+        s.commit()
+        aid, bid, cid = a.id, b.id, c.id
+    r = client.get("/api/stocks/resolve/NVDA")
+    assert r.status_code == 200 and r.json()["id"] == aid and r.json()["slug"] == "NVDA"
+    r = client.get("/api/stocks/resolve/CTC-A.TO")
+    assert r.json()["id"] == bid and r.json()["currency"] == "CAD" and r.json()["slug"] == "CTC-A.TO"
+    assert client.get("/api/stocks/resolve/BRK-B").json()["id"] == cid
+    assert client.get("/api/stocks/resolve/NOPE").status_code == 404
+    assert client.get("/api/stocks/resolve/NVDA.TO").status_code == 404

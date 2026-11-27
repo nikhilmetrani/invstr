@@ -65,7 +65,7 @@ const held = (rows: PreviewHolding[]) => ({ holdings: rows });
 describe("OrderTicket quote", () => {
   it("the title's ticker links to the stock page", async () => {
     setup();
-    expect(await screen.findByRole("link", { name: "AMD" })).toHaveAttribute("href", "/stocks/7");
+    expect(await screen.findByRole("link", { name: "AMD" })).toHaveAttribute("href", "/stocks/AMD");
     expect(screen.getByRole("dialog", { name: "Buy AMD" })).toBeInTheDocument();
   });
 

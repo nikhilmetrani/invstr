@@ -210,11 +210,11 @@ def related_refs(payload: Any, exclude: str | None = None) -> list[dict]:
             continue
         if s.endswith(".TO"):
             out.append({"ticker": s[:-3].replace("-", "."), "currency": "CAD", "exchange": "TSE",
-                        "yahoo": s})
+                        "yahoo": s, "slug": s})
         elif "." not in s and "=" not in s and "^" not in s:
             out.append({"ticker": s.replace("-", " "), "currency": "USD", "exchange": _SEARCH_EXCHANGES.get(
                             str(r.get("exchange") or r.get("quoteType") or ""), ("", ""))[1],
-                        "yahoo": s})
+                        "yahoo": s, "slug": s})
     return out[:RELATED_MAX]
 
 

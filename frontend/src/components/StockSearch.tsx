@@ -6,7 +6,7 @@ import { usePopover } from "./ui";
 /** The one stock search: type to search (debounced), results float over the page, arrow keys and Enter pick.
  *  `onPick` may return a promise: the options are disabled while it runs and its error shows in the popover. */
 export default function StockSearch({
-  label, placeholder, actionLabel, onPick, picked, pickedLabel = "Added", autoFocus, width = "fixed", clearOnPick = true, secondary,
+  label, placeholder, actionLabel, onPick, picked, pickedLabel = "Added", autoFocus, width = "fixed", clearOnPick = true, secondary, seed,
 }: {
   label: string; placeholder?: string; actionLabel: string;
   onPick: (ref: SymbolRef) => void | Promise<unknown>;
@@ -14,6 +14,8 @@ export default function StockSearch({
   autoFocus?: boolean; width?: "fixed" | "full"; clearOnPick?: boolean;
   /** A second action shown before the primary one (e.g. View). When set, a click on the result's name and Ctrl/Cmd+Enter use it; Enter and the primary button keep the primary action. */
   secondary?: { label: string; onPick: (ref: SymbolRef) => void | Promise<unknown> };
+  /** Fills the box with `text`, searches and focuses it each time `n` changes (the page asks the header search to look something up). */
+  seed?: { text: string; n: number };
 }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SymbolRef[]>([]);
@@ -47,6 +49,10 @@ export default function StockSearch({
       setOpen(true);
     });
   };
+  useEffect(() => {
+    if (!seed || !seed.text.trim()) return;
+    setQ(seed.text); run(seed.text); input.current?.focus();
+  }, [seed?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!q.trim() || q.trim() === last.current) return;
     const t = setTimeout(() => { if (q.trim() !== last.current) run(q); }, 300);

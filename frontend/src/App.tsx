@@ -58,7 +58,7 @@ export default function App() {
       <Route path="/accounts" element={page(<Accounts />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
       <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />
-      <Route path="/stocks/:symbolId" element={<StockPage />} />
+      <Route path="/stocks/:slug" element={<StockPage />} />
       <Route path="/watchlists" element={page(<Watchlists />)} />
       <Route path="/strategies" element={page(<Strategies />)} />
       <Route path="/replays" element={page(<Replays />)} />

@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr.data.yahoo import slug_for
 from invstr.models import Bar, OutsideCache, Symbol
 
 log = logging.getLogger(__name__)
@@ -120,6 +121,7 @@ def related_from_cache(s: Session, symbol_id: int) -> list[dict]:
             if len(closes) > 1 and closes[-2] else None
         out.append({"ticker": other.ticker, "currency": other.currency,
                     "exchange": other.exchange, "name": other.name,
+                    "slug": slug_for(other.ticker, other.currency, other.exchange),
                     "price": round(closes[-1], 4), "change_pct": change,
                     "spark": [round(c, 4) for c in closes]})
     return out

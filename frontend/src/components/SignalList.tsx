@@ -42,7 +42,7 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy, 
         return (
           <Row key={s.id} selected={s.id === selectedId}
             title={<>
-              <span className={room ? undefined : "faint"}><TickerLink symbolId={s.symbol_id} ticker={s.ticker} /></span>
+              <span className={room ? undefined : "faint"}><TickerLink symbolId={s.symbol_id} ticker={s.ticker} currency={s.currency} /></span>
               {!room && <Tag tone="warn">No room</Tag>}
               {note && <ResearchBadge note={note} onOpen={() => research.open(s.symbol_id, s.ticker)} />}
             </>}
