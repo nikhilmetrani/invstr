@@ -156,7 +156,7 @@ export default function StockPage() {
     queryKey: ["stock", symbolId, accountId, all], queryFn: () => getStock(symbolId!, accountId!, all),
     placeholderData: (prev) => (prev?.account?.id === accountId ? prev : undefined), enabled: accountId !== undefined && symbolId !== undefined, retry: false,
   });
-  const canonical = numeric ? summary.data?.symbol.slug : undefined;
+  const canonical = numeric ? summary.data?.symbol.slug : (resolved.data && resolved.data.slug !== slug ? resolved.data.slug : undefined);
   useEffect(() => { if (canonical) navigate(stockPath(canonical), { replace: true }); }, [canonical, navigate]);
 
   let body;

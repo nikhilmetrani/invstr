@@ -73,6 +73,16 @@ describe("StockPage", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/stocks/NVDA");
   });
 
+  it("a lowercase slug is replaced with the canonical one", async () => {
+    const fn = mockFetch();
+    const base = fn.getMockImplementation()!;
+    fn.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === "/api/stocks/resolve/nvda" ? base("/api/stocks/resolve/NVDA", init) : base(url, init));
+    renderPage("nvda");
+    expect(await screen.findByRole("heading", { name: "NVDA" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/stocks/NVDA"));
+  });
+
   it("an old numeric link loads by id and is replaced with the slug", async () => {
     mockFetch();
     renderPage(7);

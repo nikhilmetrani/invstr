@@ -48,6 +48,15 @@ describe("header search", () => {
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/stocks/AMD"));
   });
 
+  it("clicking the result's name opens the stock page", async () => {
+    desktop(true);
+    setup();
+    await userEvent.type(await screen.findByRole("combobox", { name: "Search stocks" }), "amd");
+    const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
+    await userEvent.click(within(opt).getByText("AMD"));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/stocks/AMD"));
+  });
+
   it("Buy opens the order ticket for the account in view", async () => {
     desktop(true);
     setup();
@@ -71,6 +80,32 @@ describe("header search", () => {
     expect(other).toHaveFocus();
     expect(other.value).toBe("/");
     other.remove();
+  });
+
+  it("/ does nothing while a dialog is open", async () => {
+    desktop(true);
+    setup();
+    const box = await screen.findByRole("combobox", { name: "Search stocks" });
+    const dlg = document.createElement("div");
+    dlg.setAttribute("role", "dialog"); dlg.setAttribute("aria-modal", "true");
+    document.body.appendChild(dlg);
+    await userEvent.keyboard("/");
+    expect(box).not.toHaveFocus();
+    dlg.remove();
+  });
+
+  it("on phones Escape closes the row from the toggle too and returns focus to it", async () => {
+    desktop(false);
+    setup();
+    const toggle = await screen.findByRole("button", { name: "Search stocks" });
+    expect(toggle).toHaveAttribute("aria-controls", "top-search");
+    await userEvent.click(toggle);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(toggle).toHaveFocus());
+    await userEvent.click(toggle);
+    toggle.focus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox", { name: "Search stocks" })).not.toBeInTheDocument();
   });
 
   it("on phones a top-bar button opens a search row that Escape closes", async () => {

@@ -6,7 +6,7 @@ import { usePopover } from "./ui";
 /** The one stock search: type to search (debounced), results float over the page, arrow keys and Enter pick.
  *  `onPick` may return a promise: the options are disabled while it runs and its error shows in the popover. */
 export default function StockSearch({
-  label, placeholder, actionLabel, onPick, picked, pickedLabel = "Added", autoFocus, width = "fixed", clearOnPick = true, secondary, seed,
+  label, placeholder, actionLabel, onPick, picked, pickedLabel = "Added", autoFocus, width = "fixed", clearOnPick = true, secondary, seed, nameAction = "secondary",
 }: {
   label: string; placeholder?: string; actionLabel: string;
   onPick: (ref: SymbolRef) => void | Promise<unknown>;
@@ -16,6 +16,8 @@ export default function StockSearch({
   secondary?: { label: string; onPick: (ref: SymbolRef) => void | Promise<unknown> };
   /** Fills the box with `text`, searches and focuses it each time `n` changes (the page asks the header search to look something up). */
   seed?: { text: string; n: number };
+  /** Which action a click on the result's name runs when `secondary` is set (default: the secondary one). */
+  nameAction?: "primary" | "secondary";
 }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SymbolRef[]>([]);
@@ -132,7 +134,7 @@ export default function StockSearch({
               return (
                 <div key={`${r.ticker}-${r.currency}-${r.exchange}-${r.con_id ?? i}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}
                   aria-disabled={off || undefined} className={["ss-opt", i === active && "on", off && "off"].filter(Boolean).join(" ")}
-                  onClick={() => { if (!secondary) void pick(r); else if (!done) void pick(r, secondary.onPick, false); }}>
+                  onClick={() => { if (!secondary || nameAction === "primary") void pick(r); else if (!done) void pick(r, secondary.onPick, false); }}>
                   <b>{r.ticker}</b>{" "}<span className="faint">{r.exchange} · {r.currency}</span>{" "}
                   {secondary && (
                     <button type="button" className="ss-opt-act ss-opt-btn" disabled={busy}

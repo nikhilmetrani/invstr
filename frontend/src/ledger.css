@@ -167,11 +167,6 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .home { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
 .home .hero-head { margin-bottom: 0; }
 .mute { color: var(--ink-2); } .faint { color: var(--ink-3); }
-.hdr-search { width: 220px; max-width: 100%; }
-.hdr-search .stock-search { width: 100%; }
-.hdr-search .stock-search input[role="combobox"] { background: var(--sunken); border: 1px solid transparent; border-radius: var(--r-pill); padding: 6px 14px; font-size: var(--t-small); color: var(--ink); }
-.hdr-search .stock-search input[role="combobox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-@media (max-width: 699px) { .hdr-search { flex-basis: 100%; width: auto; } }
 
 /* ---- order ticket ---- */
 .ticket .tk-s { display: flex; align-items: center; gap: var(--s1, 4px); flex-wrap: wrap; font-size: var(--t-meta); color: var(--ink-2); margin-bottom: 12px; }

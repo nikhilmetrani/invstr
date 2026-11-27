@@ -162,6 +162,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if (document.querySelector("[role=dialog][aria-modal=true]")) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       e.preventDefault();
@@ -171,9 +172,17 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
       const text = String((e as CustomEvent).detail ?? "");
       setSearchOpen(true); setSeed((s) => ({ text, n: (s?.n ?? 0) + 1 }));
     };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setSearchOpen((o) => {
+        if (o) setTimeout(() => document.getElementById("search-toggle")?.focus(), 0);
+        return false;
+      });
+    };
+    window.addEventListener("keydown", onEsc);
     window.addEventListener("keydown", onKey);
     window.addEventListener("invstr:search", onAsk);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("invstr:search", onAsk); };
+    return () => { window.removeEventListener("keydown", onEsc); window.removeEventListener("keydown", onKey); window.removeEventListener("invstr:search", onAsk); };
   }, []);
   useEffect(() => {
     if (focusN > 0) document.querySelector<HTMLInputElement>(".topbar input[role=\"combobox\"]")?.focus();
@@ -217,11 +226,11 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
         <div className="side-status">{rail ? <StatusDot /> : <StatusBlock />}</div>
         {desktop && !rail && <SideResizer width={sb.width} onWidth={sb.setWidth} onReset={sb.reset} />}
         <div className="top-status"><StatusPill /></div>
-        {!desktop && <IconButton icon="search" label="Search stocks" aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)} />}
+        {!desktop && <IconButton icon="search" label="Search stocks" id="search-toggle" aria-controls="top-search" aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)} />}
       </header>
       <main className="main">
         {showSearch && (
-          <div className="topbar" onKeyDown={(e) => { if (e.key === "Escape" && !desktop) setSearchOpen(false); }}>
+          <div className="topbar" id="top-search">
             <GlobalSearch account={current} seed={seed} autoFocus={!desktop} onDone={() => { if (!desktop) setSearchOpen(false); }} />
           </div>
         )}

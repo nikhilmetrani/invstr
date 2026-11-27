@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { upsertSymbol } from "../api";
 import { stockPath } from "../stockPath";
@@ -13,16 +14,21 @@ export default function GlobalSearch({ account, seed, autoFocus, onDone }: {
   account: { id: number; kind?: string } | undefined; seed?: { text: string; n: number }; autoFocus?: boolean; onDone?: () => void;
 }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [ticket, setTicket] = useState<TicketSymbol | null>(null);
   const view = async (r: Parameters<typeof upsertSymbol>[0]) => { const s = await upsertSymbol(r); onDone?.(); navigate(stockPath(s)); };
   const buy = async (r: Parameters<typeof upsertSymbol>[0]) => {
     if (!account) throw new Error("Create an account to buy");
     setTicket(await ticketSymbol(r));
   };
-  const close = () => { setTicket(null); onDone?.(); };
+  const close = () => {
+    setTicket(null); onDone?.();
+    if (account) void qc.invalidateQueries({ queryKey: ["dashboard", account.id] });
+    for (const k of ["accounts", "status", "stock"]) void qc.invalidateQueries({ queryKey: [k] });
+  };
   return (
     <div className="gsearch" role="search">
-      <StockSearch label="Search stocks" placeholder="Search stocks" actionLabel="View" autoFocus={autoFocus} seed={seed}
+      <StockSearch label="Search stocks" placeholder="Search stocks" actionLabel="View" nameAction="primary" autoFocus={autoFocus} seed={seed}
         secondary={{ label: "Buy", onPick: buy }} onPick={view} />
       {ticket && account && account.kind !== "DAY" && (
         <OrderTicket key={ticket.id} accountId={account.id} symbol={ticket} side="BUY" onDone={close} onClose={() => setTicket(null)} />
