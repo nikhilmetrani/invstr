@@ -1,17 +1,14 @@
 import { useId, useState, type ChangeEvent } from "react";
-import { stockPath } from "../stockPath";
-import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  addWatchlistItem, createWatchlist, deleteWatchlist, getWatchlists, getWatchlistStocks, importCsv, upsertSymbol,
-  removeWatchlistItem, type SymbolRef, type Watchlist, type WatchlistStock,
+  createWatchlist, deleteWatchlist, getWatchlists, getWatchlistStocks, importCsv,
+  removeWatchlistItem, type Watchlist, type WatchlistStock,
 } from "../api";
 import TickerLink from "../components/TickerLink";
 import { useNarrow } from "../components/useSidebar";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
-import StockSearch from "../components/StockSearch";
 import { Button, Empty, IconButton, Notice, OverflowMenu, Skeleton, Row, Tag } from "../components/ui";
 import { pctPoints, plural, priceIn } from "../format";
 
@@ -62,19 +59,6 @@ function StockRow({ s, onRemove, busy }: { s: WatchlistStock; onRemove: () => vo
   );
 }
 
-/** Add-stock box: the shared type-ahead; results float over the table. */
-function AddStock({ wl, have, onAdded }: { wl: Watchlist; have: Set<string>; onAdded: () => void }) {
-  const navigate = useNavigate();
-  const add = useMutation({ mutationFn: (r: SymbolRef) => addWatchlistItem(wl.id, r), onSuccess: onAdded });
-  return (
-    <div className="wl-toolbar">
-      <StockSearch label="Add a stock" actionLabel="Add" pickedLabel="Added"
-        secondary={{ label: "View", onPick: async (r) => { const s = await upsertSymbol(r); navigate(stockPath(s)); } }}
-        picked={(r) => have.has(`${r.ticker}|${r.currency}`)} onPick={(r) => add.mutateAsync(r)} />
-    </div>
-  );
-}
-
 function Detail({ wl, confirming, onCancel, onDelete, deleting, deleteError }: {
   wl: Watchlist; confirming: boolean; onCancel: () => void; onDelete: () => void; deleting: boolean; deleteError: string | null;
 }) {
@@ -87,7 +71,6 @@ function Detail({ wl, confirming, onCancel, onDelete, deleting, deleteError }: {
   const remove = useMutation({ mutationFn: (id: number) => removeWatchlistItem(wl.id, id), onSuccess: inval });
   const rows = stocks.data?.stocks ?? [];
   const usedBy = stocks.data?.used_by ?? [];
-  const have = new Set(wl.items.map((i) => `${i.ticker}|${i.currency}`));
   return (
     <div className="sec">
       {confirming && (
@@ -99,11 +82,10 @@ function Detail({ wl, confirming, onCancel, onDelete, deleting, deleteError }: {
         )}>Accounts that chose it stop buying from it. The stocks stay in your other lists.</Notice>
       )}
       {deleteError && <p className="error">{deleteError}</p>}
-      <AddStock wl={wl} have={have} onAdded={inval} />
       {remove.isError && <p className="error">{remove.error.message}</p>}
       {stocks.isError ? <p className="error" role="alert">Could not load the stocks: {stocks.error.message}</p>
         : stocks.isPending ? <Skeleton lines={4} />
-        : rows.length === 0 ? <Empty title="No stocks yet">Search above to add some, or import a CSV.</Empty>
+        : rows.length === 0 ? <Empty title="No stocks yet">Search for a stock at the top, open its page and add it with Watchlists, or import a CSV.</Empty>
         : (
           <div className="tbl-wrap">
             <table className="tbl wl-tbl">

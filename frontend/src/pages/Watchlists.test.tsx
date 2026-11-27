@@ -85,132 +85,11 @@ describe("Watchlists", () => {
     expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items/2" && (i as RequestInit).method === "DELETE")).toBe(true);
   });
 
-  it("adds a stock from the combobox: results float, add clears, refocuses and closes", async () => {
-    const fn = mockFetch();
-    renderWl();
-    await screen.findByRole("table");
-    const box = screen.getByRole("combobox", { name: "Add a stock" });
-    expect(box).toHaveAttribute("aria-expanded", "false");
-    await userEvent.type(box, "AMD");
-    const opt = await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 });
-    expect(box).toHaveAttribute("aria-expanded", "true");
-    expect(box).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
-    expect(opt.closest(".ss-pop")).not.toBeNull();
-    expect(opt.closest(".tbl-wrap")).toBeNull();
-    await userEvent.click(within(opt).getByRole("button", { name: "Add AMD" }));
-    const call = fn.mock.calls.find(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")!;
-    expect(String((call[1] as RequestInit).body)).toContain("AMD");
-    await vi.waitFor(() => expect(box).toHaveValue(""));
-    expect(box).toHaveFocus();
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-  });
-
-  it("Enter searches at once and Enter on the active option adds it", async () => {
-    const fn = mockFetch();
-    renderWl();
-    await screen.findByRole("table");
-    const box = screen.getByRole("combobox", { name: "Add a stock" });
-    await userEvent.type(box, "AMD{Enter}");
-    await screen.findByRole("option", { name: /AMD/ });
-    await userEvent.keyboard("{ArrowDown}{Enter}");
-    await vi.waitFor(() => expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")).toBe(true));
-  });
-
   it("links each stock's ticker to its page", async () => {
     mockFetch();
     renderWl();
     await screen.findByRole("table");
     expect(screen.getByRole("link", { name: "CNQ" })).toHaveAttribute("href", "/stocks/CNQ.TO");
-  });
-
-  it("View stores the stock without adding it to the list", async () => {
-    const fn = mockFetch();
-    renderWl();
-    await screen.findByRole("table");
-    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "AMD");
-    await userEvent.click(within(await screen.findByRole("option", { name: /AMD/ }, { timeout: 2000 })).getByRole("button", { name: "View AMD" }));
-    await vi.waitFor(() => expect(fn.mock.calls.some(([u, i]) => u === "/api/symbols" && (i as RequestInit).method === "POST")).toBe(true));
-    expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items" && (i as RequestInit).method === "POST")).toBe(false);
-    expect(document.querySelector("button a")).toBeNull();
-  });
-
-  it("closes the results on Escape, on an outside click and when the input is cleared", async () => {
-    mockFetch();
-    renderWl();
-    await screen.findByRole("table");
-    const box = screen.getByRole("combobox", { name: "Add a stock" });
-    await userEvent.type(box, "AMD{Enter}");
-    await screen.findByRole("listbox");
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    await userEvent.type(box, "{Enter}");
-    await screen.findByRole("listbox");
-    await userEvent.click(document.body);
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    await userEvent.type(box, "{Enter}");
-    await screen.findByRole("listbox");
-    await userEvent.clear(box);
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-  });
-
-  it("marks stocks already in the list as Added", async () => {
-    const fn = mockFetch();
-    const inner = fn.getMockImplementation()!;
-    fn.mockImplementation(async (url: string, init?: RequestInit) => url.startsWith("/api/symbols/search")
-      ? new Response(JSON.stringify([{ ticker: "CNQ", currency: "CAD", exchange: "TSE", con_id: 1 }]), { status: 200 })
-      : inner(url, init));
-    renderWl();
-    await screen.findByRole("table");
-    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "CNQ{Enter}");
-    const opt = await screen.findByRole("option", { name: /CNQ/ });
-    expect(opt).toHaveAttribute("aria-disabled", "true");
-    expect(opt).toHaveTextContent("Added");
-  });
-
-  it("shows the 503 message inside the popover; Escape closes it", async () => {
-    mockFetch();
-    renderWl();
-    await screen.findByRole("table");
-    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "XYZ{Enter}");
-    const msg = await screen.findByText("IBKR not connected, search unavailable");
-    expect(msg.closest(".ss-pop")).not.toBeNull();
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByText("IBKR not connected, search unavailable")).not.toBeInTheDocument();
-  });
-
-  it("shows No matches for an empty result", async () => {
-    const fn = mockFetch();
-    const inner = fn.getMockImplementation()!;
-    fn.mockImplementation(async (url: string, init?: RequestInit) => url.startsWith("/api/symbols/search")
-      ? new Response("[]", { status: 200 }) : inner(url, init));
-    renderWl();
-    await screen.findByRole("table");
-    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "QQQQ{Enter}");
-    expect(await screen.findByText('No matches for "QQQQ"')).toBeInTheDocument();
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-  });
-
-  it("does not search twice when Enter already searched the same text", async () => {
-    const fn = mockFetch();
-    renderWl();
-    await screen.findByRole("table");
-    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "AMD{Enter}");
-    await screen.findByRole("option", { name: /AMD/ });
-    await new Promise((r) => setTimeout(r, 450));
-    expect(fn.mock.calls.filter(([u]) => String(u).startsWith("/api/symbols/search"))).toHaveLength(1);
-  });
-
-  it("marks Added on a ticker+currency match even on another exchange", async () => {
-    const fn = mockFetch();
-    const inner = fn.getMockImplementation()!;
-    fn.mockImplementation(async (url: string, init?: RequestInit) => url.startsWith("/api/symbols/search")
-      ? new Response(JSON.stringify([{ ticker: "CNQ", currency: "CAD", exchange: "VENTURE", con_id: 9 }]), { status: 200 })
-      : inner(url, init));
-    renderWl();
-    await screen.findByRole("table");
-    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "CNQ{Enter}");
-    expect(await screen.findByRole("option", { name: /CNQ/ })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("clears a pending delete confirm when another list is picked", async () => {
@@ -224,14 +103,14 @@ describe("Watchlists", () => {
     expect(screen.queryByRole("button", { name: "Delete Core" })).not.toBeInTheDocument();
   });
 
-  it("puts the list menu on each list row, not in the toolbar", async () => {
+  it("puts the list menu on each list row and has no add box (the header search finds stocks)", async () => {
     mockFetch();
     renderWl();
     await screen.findByRole("table");
     const lists = within(document.querySelector(".wl-lists") as HTMLElement);
     expect(lists.getByRole("button", { name: "More for Core" })).toBeInTheDocument();
     expect(lists.getByRole("button", { name: "More for Spare" })).toBeInTheDocument();
-    expect(document.querySelector(".wl-toolbar")!.querySelector("[aria-haspopup]")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
     await userEvent.click(lists.getByRole("button", { name: "More for Spare" }));
     expect(screen.getByRole("menuitem", { name: "Import CSV" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
@@ -243,14 +122,6 @@ describe("Watchlists", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New watchlist" }));
     expect(screen.getByRole("dialog", { name: "New watchlist" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
-  });
-
-  it("shows the unavailable message when search returns 503", async () => {
-    mockFetch();
-    renderWl();
-    await screen.findByRole("table");
-    await userEvent.type(screen.getByRole("combobox", { name: "Add a stock" }), "XYZ{Enter}");
-    expect(await screen.findByText("IBKR not connected, search unavailable")).toBeInTheDocument();
   });
 
   it("imports a CSV from the menu and shows skipped rows with reasons", async () => {
