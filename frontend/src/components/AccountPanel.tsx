@@ -12,6 +12,7 @@ import { describeStrategy } from "../strategyText";
 import DayLimitsFields, { DEFAULT_LIMITS, limitsBody, limitsFrom, validateLimits, type DayLimits } from "./DayLimitsFields";
 import { DrawerActions } from "./Drawer";
 import Icon from "./Icon";
+import MultiPick from "./MultiPick";
 import StocksSetting, { pickedToday } from "./StocksSetting";
 
 type Form = Omit<AccountSettings, "strategy_ids"> & { strategy_ids: number[] };
@@ -109,22 +110,12 @@ function SettingsPanel({ id, s, strategies, day }: { id: number; s: AccountSetti
           onChange={(e) => setF({ ...f, auto_trade: e.target.checked })} /> Trade signals automatically</label>
       </div>
       {day && <DayLimitsFields value={limits} onChange={setLimits} />}
-      <div className="pick" role="group" aria-label="Strategies">
-        <span className="pick-title">Strategies</span>
-        <span className="muted small">{day ? "Only day-trading strategies can run on this account." : "Signals from the ticked strategies show on this account\u2019s Home."}</span>
-        <ul className="pick-list">
-          {strategies.map((st) => (
-            <li key={st.id}>
-              <label className="pick-row">
-                <input type="checkbox" checked={f.strategy_ids.includes(st.id)} onChange={() => toggle(st.id)} />
-                <span>
-                  <span className="t">{st.name}</span>
-                  {st.text && <span className="s">{st.text}</span>}
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
+      <div className="fld-col">
+        <span className="lbl">Strategies</span>
+        <MultiPick label="Strategies" noun="strategies" placeholder="No strategies" sheetTitle="Strategies on this account"
+          items={strategies.map((st) => ({ id: st.id, label: st.name, detail: st.text || undefined }))}
+          selected={f.strategy_ids} onToggle={(sid) => toggle(sid)} onClear={() => setF({ ...f, strategy_ids: [] })} />
+        <span className="help">{day ? "Only day-trading strategies can run on this account." : "Signals from these strategies show on this account\u2019s Home."}</span>
       </div>
     </form>
   );

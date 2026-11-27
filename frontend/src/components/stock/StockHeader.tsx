@@ -1,45 +1,45 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { addWatchlistItem, removeWatchlistItem, type StockSummary } from "../../api";
+import { addWatchlistItem, createWatchlist, removeWatchlistItem, type StockSummary } from "../../api";
+import MultiPick from "../MultiPick";
 import { copyResearchRequest } from "../copyRequest";
-import { Button, OverflowMenu, Tag, usePopover } from "../ui";
+import { Button, OverflowMenu, Tag } from "../ui";
 
 const stanceTone = { BULLISH: "up", BEARISH: "down", NEUTRAL: "info" } as const;
 
+/** The stock's watchlists as one MultiPick: each tick saves at once; a new name creates the list and adds the stock. */
 function WatchlistsMenu({ s }: { s: StockSummary }) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  usePopover(open, (refocus) => { setOpen(false); if (refocus) trigger.current?.focus(); }, [wrap]);
   const sym = s.symbol;
+  const [saved, setSaved] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const ref = { ticker: sym.ticker, currency: sym.currency, exchange: sym.exchange, con_id: null };
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ["stock", sym.id] });
+    void qc.invalidateQueries({ queryKey: ["watchlists"] });
+    setSaved(true); window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setSaved(false), 1500);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const toggle = useMutation({
-    mutationFn: (v: { id: number; member: boolean }) => v.member
-      ? removeWatchlistItem(v.id, sym.id)
-      : addWatchlistItem(v.id, { ticker: sym.ticker, currency: sym.currency, exchange: sym.exchange, con_id: null }),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ["stock", sym.id] });
-      void qc.invalidateQueries({ queryKey: ["watchlists"] });
-    },
+    mutationFn: (v: { id: number; on: boolean }) => v.on ? addWatchlistItem(v.id, ref) : removeWatchlistItem(v.id, sym.id),
+    onSuccess: done,
+    onError: () => void qc.invalidateQueries({ queryKey: ["stock", sym.id] }),
   });
+  const create = useMutation({
+    mutationFn: async (name: string) => { const w = await createWatchlist(name); await addWatchlistItem(w.id, ref); },
+    onSuccess: done,
+  });
+  const err = toggle.error ?? create.error;
   return (
-    <span className="menu-wrap" ref={wrap}>
-      <button type="button" ref={trigger} className="btn btn-secondary" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Watchlists</button>
-      {open && (
-        <div className="menu wl-menu" role="group" aria-label={`Watchlists for ${sym.ticker}`}>
-          {s.watchlists.length === 0 && <div className="muted small wl-menu-empty">No watchlists yet.</div>}
-          {s.watchlists.map((w) => (
-            <label key={w.id} className="wl-menu-row">
-              <input type="checkbox" checked={w.member} disabled={toggle.isPending}
-                onChange={() => toggle.mutate({ id: w.id, member: w.member })} />
-              {w.name}
-            </label>
-          ))}
-          {toggle.isError && <div className="error small" role="status">{toggle.error.message}</div>}
-        </div>
-      )}
-    </span>
+    <MultiPick trigger="button" label="Watchlists" noun="watchlists" sheetTitle={`Watchlists for ${sym.ticker}`}
+      items={s.watchlists.map((w) => ({ id: w.id, label: w.name }))}
+      selected={s.watchlists.filter((w) => w.member).map((w) => w.id)}
+      busy={toggle.isPending || create.isPending}
+      onToggle={(id, on) => toggle.mutate({ id, on })}
+      onCreate={(name) => create.mutateAsync(name)} createLabel={(name) => `+ Create “${name}” and add ${sym.ticker}`}
+      status={err ? <span className="error">{err.message}</span> : saved ? <span className="saved">Saved</span> : undefined} />
   );
 }
 

@@ -182,13 +182,15 @@ describe("StockPage", () => {
   it("toggles watchlist membership from the menu", async () => {
     const fn = mockFetch();
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Watchlists" }));
-    const menu = screen.getByRole("group", { name: "Watchlists for NVDA" });
-    expect(within(menu).getAllByRole("checkbox")).toHaveLength(2);
-    expect(within(menu).getByLabelText("Tech")).toBeChecked();
-    expect(within(menu).getByLabelText("Spare")).not.toBeChecked();
-    await userEvent.click(within(menu).getByLabelText("Spare"));
-    await userEvent.click(within(menu).getByLabelText("Tech"));
+    await userEvent.click(await screen.findByRole("button", { name: /^Watchlists/ }));
+    const menu = within(screen.getByRole("listbox", { name: "Watchlists" }));
+    expect(menu.getAllByRole("option")).toHaveLength(2);
+    expect(menu.getByRole("option", { name: "Tech" })).toHaveAttribute("aria-selected", "true");
+    expect(menu.getByRole("option", { name: "Spare" })).toHaveAttribute("aria-selected", "false");
+    await userEvent.click(menu.getByRole("option", { name: "Spare" }));
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument());
+    await userEvent.click(menu.getByRole("option", { name: "Tech" }));
+    await waitFor(() => expect(fn.mock.calls.some(([u, i]) => u === "/api/watchlists/1/items/7" && (i as RequestInit | undefined)?.method === "DELETE")).toBe(true));
     const calls = fn.mock.calls.map(([u, i]) => `${(i as RequestInit | undefined)?.method ?? "GET"} ${u}`);
     expect(calls).toContain("POST /api/watchlists/2/items");
     expect(calls).toContain("DELETE /api/watchlists/1/items/7");

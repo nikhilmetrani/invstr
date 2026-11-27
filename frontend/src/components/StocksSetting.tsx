@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Tag } from "./ui";
 import type { ScanRow, StockSetting, Watchlist } from "../api";
-import WatchlistPicker from "./WatchlistPicker";
+import MultiPick from "./MultiPick";
 
 /** The stock choice of an account or a replay (`broader` only for a replay). */
 export type StocksValue = StockSetting & { broader?: boolean };
@@ -66,8 +66,16 @@ export default function StocksSetting({ value, onChange, lists, todayPicks, show
             Watchlists<span className="count">{stocks.length} stocks</span>
           </div>
           <p className="what">The stocks on the watchlists you tick.</p>
-          <WatchlistPicker lists={lists} all={value.watchlists_all} ids={value.watchlist_ids}
-            onChange={(v) => set({ watchlists_all: v.all, watchlist_ids: v.ids })} />
+          <MultiPick label="Watchlists" noun="watchlists" placeholder="No watchlists"
+            items={lists.map((w) => ({ id: w.id, label: w.name, count: w.items.length }))}
+            selected={value.watchlist_ids.filter((id) => known.has(id))}
+            all={{ on: value.watchlists_all, label: "All watchlists", count: new Set(lists.flatMap((w) => w.items.map((i) => i.id))).size,
+              detail: "Includes lists you make later", onChange: (on) => set({ watchlists_all: on, watchlist_ids: [] }) }}
+            onToggle={(id, on) => {
+              const now = value.watchlists_all ? lists.map((w) => w.id) : value.watchlist_ids.filter((x) => known.has(x));
+              set({ watchlists_all: false, watchlist_ids: on ? [...now, id] : now.filter((x) => x !== id) });
+            }}
+            onClear={() => set({ watchlists_all: false, watchlist_ids: [] })} />
           {stocks.length > 0 && (
             <div className="chips" aria-label="Some of these stocks">
               {stocks.slice(0, PREVIEW).map((t, i) => <Tag key={`${t}${i}`}>{t}</Tag>)}

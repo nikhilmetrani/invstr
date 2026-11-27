@@ -97,7 +97,7 @@ describe("Accounts", () => {
     expect(await within(form).findByTestId("today-picks")).toHaveTextContent("Today: AMD, PLTR");
     expect(within(form).getByTestId("account-strategies")).toHaveTextContent("Strategies on it: RSI");
     await userEvent.click(within(form).getByRole("button", { name: "Watchlists" }));
-    await userEvent.click(within(form).getByRole("checkbox", { name: /Banks/ }));
+    await userEvent.click(within(screen.getByRole("listbox", { name: "Watchlists" })).getByRole("option", { name: /^Banks/ }));
     await userEvent.click(within(form).getByRole("button", { name: "Canada" }));
     await userEvent.clear(within(form).getByLabelText("Picks a day per market"));
     await userEvent.type(within(form).getByLabelText("Picks a day per market"), "7");
@@ -183,9 +183,11 @@ describe("Accounts", () => {
   it("auto trade checkbox is sent, and an assigned archived strategy is kept but not listed", async () => {
     const calls = setup();
     const form = await openPanel();
-    expect(within(form).queryByRole("checkbox", { name: "Old" })).not.toBeInTheDocument();
     await userEvent.click(within(form).getByRole("checkbox", { name: "Trade signals automatically" }));
-    await userEvent.click(within(form).getByRole("checkbox", { name: "SMA" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Strategies" }));
+    const picker = within(screen.getByRole("listbox", { name: "Strategies" }));
+    expect(picker.queryByRole("option", { name: /^Old/ })).not.toBeInTheDocument();
+    await userEvent.click(picker.getByRole("option", { name: /^SMA/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
     expect(calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH")!.body).toMatchObject({ auto_trade: true, strategy_ids: [1, 3, 2] });
@@ -234,9 +236,11 @@ describe("Accounts", () => {
       expect(within(form).getByRole("group", { name: "Day trading limits" })).toBeInTheDocument();
       expect(within(form).getByLabelText("No new buys after")).toHaveValue("15:30");
       expect(within(form).getByText(/Changes to sell at close apply from the next close/)).toBeInTheDocument();
-      const picker = within(within(form).getByRole("group", { name: "Strategies" }));
+      await userEvent.click(within(form).getByRole("button", { name: "Strategies" }));
+      const picker = within(screen.getByRole("listbox", { name: "Strategies" }));
       expect(picker.getByText("ORB + VWAP")).toBeInTheDocument();
       expect(picker.queryByText("RSI")).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
       await userEvent.clear(within(form).getByLabelText("Max trades per day"));
       await userEvent.type(within(form).getByLabelText("Max trades per day"), "6");
       await userEvent.click(within(form).getByRole("checkbox", { name: /Sell everything at the close/ }));
@@ -251,7 +255,8 @@ describe("Accounts", () => {
       await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[0]);
       const form = await screen.findByRole("form", { name: "Settings for TFSA" });
       expect(within(form).queryByRole("group", { name: "Day trading limits" })).not.toBeInTheDocument();
-      expect(within(within(form).getByRole("group", { name: "Strategies" })).getByText("RSI")).toBeInTheDocument();
+      await userEvent.click(within(form).getByRole("button", { name: "Strategies" }));
+      expect(within(screen.getByRole("listbox", { name: "Strategies" })).getByText("RSI")).toBeInTheDocument();
       expect(calls.some((c) => c.url.includes("day-settings"))).toBe(false);
     });
 

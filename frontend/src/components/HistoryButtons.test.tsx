@@ -27,17 +27,17 @@ describe("HistoryButtons", () => {
 
     await userEvent.click(screen.getByRole("link", { name: "to b" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/b");
-    expect(back).toBeEnabled();
+    await waitFor(() => expect(back).toBeEnabled());
     expect(fwd).toBeDisabled();
 
     await userEvent.click(back);
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/a"));
-    expect(back).toBeDisabled();
+    await waitFor(() => expect(back).toBeDisabled());
     expect(fwd).toBeEnabled();
 
     await userEvent.click(fwd);
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/b"));
-    expect(fwd).toBeDisabled();
+    await waitFor(() => expect(fwd).toBeDisabled());
   });
 
   it("a new page after going back drops what was ahead", async () => {
@@ -46,6 +46,6 @@ describe("HistoryButtons", () => {
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/a"));
     await userEvent.click(screen.getByRole("link", { name: "to b" }));
-    expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled());
   });
 });
