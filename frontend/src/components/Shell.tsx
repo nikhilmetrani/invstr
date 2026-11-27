@@ -154,11 +154,9 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
     document.documentElement.style.setProperty("--side-w", sideW);
     return () => { document.documentElement.style.removeProperty("--side-w"); };
   }, [sideW]);
-  // Header search: always shown on desktop; on phones a top-bar button opens a row under the bar.
-  const [searchOpen, setSearchOpen] = useState(false);
+  // Header search: the top bar's main element on every page and width; "/" focuses it.
   const [seed, setSeed] = useState<{ text: string; n: number } | undefined>();
   const [focusN, setFocusN] = useState(0);
-  const showSearch = desktop || searchOpen;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
@@ -166,23 +164,15 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
       e.preventDefault();
-      setSearchOpen(true); setFocusN((n) => n + 1);
+      setFocusN((n) => n + 1);
     };
     const onAsk = (e: Event) => {
       const text = String((e as CustomEvent).detail ?? "");
-      setSearchOpen(true); setSeed((s) => ({ text, n: (s?.n ?? 0) + 1 }));
+      setSeed((s) => ({ text, n: (s?.n ?? 0) + 1 }));
     };
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setSearchOpen((o) => {
-        if (o) setTimeout(() => document.getElementById("search-toggle")?.focus(), 0);
-        return false;
-      });
-    };
-    window.addEventListener("keydown", onEsc);
     window.addEventListener("keydown", onKey);
     window.addEventListener("invstr:search", onAsk);
-    return () => { window.removeEventListener("keydown", onEsc); window.removeEventListener("keydown", onKey); window.removeEventListener("invstr:search", onAsk); };
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("invstr:search", onAsk); };
   }, []);
   useEffect(() => {
     if (focusN > 0) document.querySelector<HTMLInputElement>(".topbar input[role=\"combobox\"]")?.focus();
@@ -226,14 +216,11 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
         <div className="side-status">{rail ? <StatusDot /> : <StatusBlock />}</div>
         {desktop && !rail && <SideResizer width={sb.width} onWidth={sb.setWidth} onReset={sb.reset} />}
         <div className="top-status"><StatusPill /></div>
-        {!desktop && <IconButton icon="search" label="Search stocks" id="search-toggle" aria-controls="top-search" aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)} />}
       </header>
       <main className="main">
-        {showSearch && (
-          <div className="topbar" id="top-search">
-            <GlobalSearch account={current} seed={seed} autoFocus={!desktop} onDone={() => { if (!desktop) setSearchOpen(false); }} />
-          </div>
-        )}
+        <div className="topbar">
+          <GlobalSearch account={current} seed={seed} />
+        </div>
         {children}
       </main>
       {aside && <aside className="ticket-col" aria-label="Order ticket">{aside}</aside>}

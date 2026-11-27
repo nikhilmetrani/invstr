@@ -94,28 +94,10 @@ describe("header search", () => {
     dlg.remove();
   });
 
-  it("on phones Escape closes the row from the toggle too and returns focus to it", async () => {
+  it("on phones the search is in the top bar on every page, with no toggle", async () => {
     desktop(false);
     setup();
-    const toggle = await screen.findByRole("button", { name: "Search stocks" });
-    expect(toggle).toHaveAttribute("aria-controls", "top-search");
-    await userEvent.click(toggle);
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(toggle).toHaveFocus());
-    await userEvent.click(toggle);
-    toggle.focus();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("combobox", { name: "Search stocks" })).not.toBeInTheDocument();
-  });
-
-  it("on phones a top-bar button opens a search row that Escape closes", async () => {
-    desktop(false);
-    setup();
-    expect(screen.queryByRole("combobox", { name: "Search stocks" })).not.toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "Search stocks" }));
-    const box = await screen.findByRole("combobox", { name: "Search stocks" });
-    expect(box).toHaveFocus();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("combobox", { name: "Search stocks" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Search stocks" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search stocks" })).not.toBeInTheDocument();
   });
 });

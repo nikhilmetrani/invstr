@@ -7,9 +7,10 @@ import BracketTicket from "./BracketTicket";
 import Drawer from "./Drawer";
 import { ticketSymbol } from "./BuySearch";
 import OrderTicket, { type TicketSymbol } from "./OrderTicket";
+import Icon from "./Icon";
 import StockSearch from "./StockSearch";
 
-/** The header search on every page: Enter opens the stock page, ⌘/Ctrl+Enter or Buy opens the order ticket for the account in view. */
+/** The header search, the top bar's main element on every page: Enter opens the stock page, ⌘/Ctrl+Enter or Buy opens the order ticket for the account in view. */
 export default function GlobalSearch({ account, seed, autoFocus, onDone }: {
   account: { id: number; kind?: string } | undefined; seed?: { text: string; n: number }; autoFocus?: boolean; onDone?: () => void;
 }) {
@@ -28,8 +29,10 @@ export default function GlobalSearch({ account, seed, autoFocus, onDone }: {
   };
   return (
     <div className="gsearch" role="search">
-      <StockSearch label="Search stocks" placeholder="Search stocks" actionLabel="View" nameAction="primary" autoFocus={autoFocus} seed={seed}
-        secondary={{ label: "Buy", onPick: buy }} onPick={view} />
+      <span className="gs-icon"><Icon name="search" /></span>
+      <StockSearch label="Search stocks" placeholder="Search stocks by name or ticker" actionLabel="View" nameAction="primary" autoFocus={autoFocus} seed={seed}
+        secondary={{ label: "Buy", onPick: buy }} onPick={view} width="full" />
+      <kbd className="gs-kbd" aria-hidden="true">/</kbd>
       {ticket && account && account.kind !== "DAY" && (
         <OrderTicket key={ticket.id} accountId={account.id} symbol={ticket} side="BUY" onDone={close} onClose={() => setTicket(null)} />
       )}
