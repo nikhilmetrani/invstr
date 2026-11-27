@@ -1616,3 +1616,11 @@ def test_watchlist_stocks_without_any_run_has_no_buy_signals(client):
     got = client.get(f"/api/watchlists/{wl}/stocks")
     assert got.status_code == 200
     assert [x["buy_signals"] for x in got.json()["stocks"]] == [0, 0]
+
+
+def test_account_positions_endpoint(client):
+    j = client.get(f"{A}/positions", params={"range": "ALL"}).json()
+    assert j["kind"] == "INVESTING" and j["end"] == "2026-11-21" and isinstance(j["positions"], list)
+    today = client.get(f"{A}/positions", params={"range": "TODAY"}).json()
+    assert today["start"] == today["end"] == "2026-11-21"
+    assert client.get(f"{A}/positions", params={"range": "5Y"}).status_code == 422

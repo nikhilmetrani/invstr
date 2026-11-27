@@ -267,6 +267,11 @@ export interface DayChart {
   marks: (ReplayTrade & { t: string })[];
 }
 export const getDayChart = (a: number) => request<DayChart>(`/api/day/accounts/${a}/chart`);
+export type TradesRange = "TODAY" | "1W" | "1M" | "3M" | "1Y" | "ALL";
+/** An account's positions held at some point in the range (sold ones included), shaped like a replay's. */
+export interface AccountPositions { kind: "DAY" | "INVESTING"; start: string; end: string; positions: ReplayPosition[] }
+export const getAccountPositions = (a: number, range: TradesRange) =>
+  request<AccountPositions>(`${acct(a)}/positions?range=${range}`);
 export const getHistory = (a: number, range: HistoryRange = "ALL") =>
   request<HistoryPoint[]>(`${acct(a)}/history?range=${range}`);
 export interface OverviewTotals { total_cad: string; today_change_cad: string; since_start_cad: string }
@@ -589,6 +594,8 @@ export interface ReplayPosition {
   result_cad: string | null; result_pct: string | null;
   /** The last sell's reason (SIGNAL, STOP, RULE, LIMIT, MANUAL, ...), or OPEN. */
   exit: string;
+  /** An imported holding: "bought" is its import date at its average cost. */
+  imported?: boolean;
 }
 export interface ReplayStart {
   strategy_id: number; days?: number; months?: number;

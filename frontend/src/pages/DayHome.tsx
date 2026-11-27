@@ -6,7 +6,7 @@ import AccountPanel from "../components/AccountPanel";
 import DayLog from "../components/DayLog";
 import DayPositions from "../components/day/DayPositions";
 import DayStrip from "../components/day/DayStrip";
-import DayTrades from "../components/day/DayTrades";
+import AccountTrades from "../components/AccountTrades";
 import { tone } from "../components/day/dayFormat";
 import { useDayLive } from "../components/day/useDayLive";
 import Drawer from "../components/Drawer";
@@ -80,10 +80,10 @@ export default function DayHome() {
             <div className="two day-two">
               <div className="stack">
                 <DayPositions rows={d.positions} accountId={id} />
-                <DayTrades rows={d.trades} />
               </div>
               <DayLog events={d.events} />
             </div>
+            <AccountTrades accountId={id} kind="DAY" />
           </>
         )}
       </div>

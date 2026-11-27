@@ -436,13 +436,13 @@ def _last_day(s: Session, rep: DayReplay) -> date:
     return min(snaps[-1].date, rep.end) if snaps else rep.end
 
 
-def _open_mark(s: Session, rep: DayReplay, symbol_id: int,
+def _open_mark(s: Session, day: bool, symbol_id: int,
                last_day: date) -> tuple[Decimal | None, datetime | None]:
     """The price of a stock still held after the replay's last day, and when it was struck
     (day replays, from a minute bar): investment replays take the last daily close on or
     before `last_day`; day replays the last minute bar through the end of `last_day`
     (Toronto), else the last stored daily close."""
-    if rep.kind != "DAY":
+    if not day:
         bar = last_close_on_or_before(s, symbol_id, last_day)
         return (None if bar is None else Decimal(str(bar.close))), None
     until = datetime.combine(last_day + timedelta(days=1), time.min, tzinfo=TORONTO)
@@ -459,18 +459,40 @@ def _open_mark(s: Session, rep: DayReplay, symbol_id: int,
 
 
 def replay_positions(s: Session, rep: DayReplay) -> list[dict]:
-    """The replay's positions, one row each (every buy of it with its sells), by first buy
-    time then position id. Closed: result is the sells' realized P&L in CAD. Still open after
-    the last day: marked at the last close, plus what partial sells realized. Money in CAD
-    is trade amount times the trade's own FX rate (no commission)."""
+    """The replay's positions (see account_positions), marked after its last day."""
+    return account_positions(s, rep.account_id, day=rep.kind == "DAY", last_day=_last_day(s, rep))
+
+
+def account_positions(s: Session, account_id: int, *, day: bool, last_day: date,
+                      since: date | None = None) -> list[dict]:
+    """An account's positions, one row each (every buy of it with its sells), by first buy
+    time then position id; with `since`, only those still held on or after it. Closed: result
+    is the sells' realized P&L in CAD. Still open after `last_day`: marked at the last close
+    (day accounts: the last minute bar), plus what partial sells realized. Money in CAD is
+    trade amount times the trade's own FX rate (no commission). An imported holding (no buy
+    trade) counts as bought on its import date at its average cost, `imported` true; holdings
+    a later import replaced are left out. `day` gives times and minutes held."""
     by_pos: dict[int, list[tuple[Trade, Symbol]]] = {}
-    for t, sym in replay_trades(s, rep.account_id):
+    for t, sym in replay_trades(s, account_id):
         by_pos.setdefault(t.position_id, []).append((t, sym))
-    day = rep.kind == "DAY"
-    last_day = _last_day(s, rep)
+    positions = {p.id: p for p in s.scalars(select(Position).where(
+        Position.account_id == account_id, Position.status != "REPLACED"))}
+    for p in positions.values():
+        if p.source == "IMPORT" and not any(t.side == "BUY" for t, _ in by_pos.get(p.id, [])):
+            sold = sum((t.shares for t, _ in by_pos.get(p.id, []) if t.side == "SELL"), Decimal(0))
+            sym = s.get(Symbol, p.symbol_id)
+            at = fx_on_or_before(s, p.opened_on)
+            rate = Decimal(1) if sym.currency == "CAD" or at is None else at.rate
+            # a stand-in buy for the drill-down only: never added to the session
+            buy = Trade(position_id=p.id, side="BUY", shares=p.shares + sold, price=p.avg_cost,
+                        currency=sym.currency, fill_date=p.opened_on, reason="IMPORT",
+                        fx_rate=rate, filled_at=None)
+            by_pos.setdefault(p.id, []).insert(0, (buy, sym))
     fx = fx_on_or_before(s, last_day)
     rows = []
     for pid, items in by_pos.items():
+        if pid not in positions:
+            continue
         buys = [t for t, _ in items if t.side == "BUY"]
         sells = [t for t, _ in items if t.side == "SELL"]
         if not buys:
@@ -488,7 +510,7 @@ def replay_positions(s: Session, rep: DayReplay) -> list[dict]:
         sold_at = sold_date = sell_price = None
         marked_at = None
         if is_open:
-            mark, marked_at = _open_mark(s, rep, sym.id, last_day)
+            mark, marked_at = _open_mark(s, day, sym.id, last_day)
             rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else None)
             if mark is None or rate is None:
                 result = None
@@ -506,8 +528,10 @@ def replay_positions(s: Session, rep: DayReplay) -> list[dict]:
         if day and first.filled_at and end_at:
             minutes = max(0, int((end_at - first.filled_at).total_seconds() // 60))
         bought_date = first.fill_date
+        if since is not None and (held_to if is_open else last.fill_date) < since:
+            continue
         rows.append({
-            "position_id": pid, "symbol_id": sym.id, "ticker": sym.ticker,
+            "position_id": pid, "imported": first.reason == "IMPORT", "symbol_id": sym.id, "ticker": sym.ticker,
             "currency": sym.currency, "open": is_open,
             "bought_at": (_toronto_iso(first.filled_at) if day and first.filled_at
                           else bought_date.isoformat()),

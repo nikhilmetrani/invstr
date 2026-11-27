@@ -456,7 +456,7 @@ def _replay_summaries(s: Session, symbol_id: int) -> list[dict]:
         held = sum((t.shares for t in buys), Decimal(0)) - sold
         pct = None
         if held > 0:
-            mark, _ = _open_mark(s, rep, symbol_id, _last_day(s, rep))
+            mark, _ = _open_mark(s, rep.kind == "DAY", symbol_id, _last_day(s, rep))
             value = None if mark is None else held * mark
         else:
             value = Decimal(0)

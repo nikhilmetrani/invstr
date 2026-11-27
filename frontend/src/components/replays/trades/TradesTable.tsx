@@ -4,7 +4,7 @@ import TickerLink from "../../TickerLink";
 import type { ReplayPosition } from "../../../api";
 import type { Ccy } from "../../../format";
 import { day, gain, pctPoints, priceIn, qty } from "../../../format";
-import { applyFilter, counts, groups, type Filter, type Seg as SegKey } from "./tradeStats";
+import { applyFilter, counts, groups, when, type Filter, type Seg as SegKey } from "./tradeStats";
 import MultiPick from "../../MultiPick";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -24,8 +24,8 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
   return (
     <tr>
       <td><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} />{p.currency === "USD" && <> <Tag>USD</Tag></>}</td>
-      <td>{day(p.bought_date)}</td>
-      <td>{p.sold_date ? day(p.sold_date) : <span className="muted">still open</span>}</td>
+      <td>{when(p, "bought")}</td>
+      <td>{p.sold_date ? when(p, "sold") : <span className="muted">still open</span>}</td>
       <td>{p.held_minutes != null ? `${p.held_minutes} min` : `${p.held_days} d`}</td>
       <td>{qty(p.shares)}</td>
       <td>{priceIn(p.buy_price, p.currency as Ccy)}</td>
@@ -39,7 +39,7 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
           {r != null && <span className={`tr-bar ${r < 0 ? "neg" : "pos"}${p.open ? " faint" : ""}`} style={{ width: `${(Math.abs(r) / max) * 50}%` }} />}
         </span>
       </td>
-      <td><Tag tone={p.exit === "STOP" ? "down" : "neutral"}>{sentence(p.exit)}</Tag></td>
+      <td>{p.imported && <><Tag>Imported</Tag> </>}<Tag tone={p.exit === "STOP" ? "down" : "neutral"}>{sentence(p.exit)}</Tag></td>
     </tr>
   );
 }

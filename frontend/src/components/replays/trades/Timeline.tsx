@@ -16,10 +16,24 @@ const dmt = (iso: string, withTime: boolean) => (withTime ? `${dm(iso)} ${iso.sl
 
 interface Tick { v: number; text: string }
 
-/** Month starts (investment) or day starts (day replays) inside the span, thinned to fit. */
+/** What the timeline spans: a replay's period or an account's chosen range. Dates are YYYY-MM-DD; `last` is the
+ *  last day with data (open bars run to it; a stopped replay ends before `end`). */
+export interface TradeSpan { kind: "DAY" | "INVESTING"; start: string; end: string; last?: string }
+
+/** A replay's span: its period, open bars running to its last replayed day. */
+export const spanOf = (r: ReplayRow): TradeSpan => ({
+  kind: r.kind, start: r.start, end: r.end, last: r.series?.length ? r.series[r.series.length - 1].date : undefined,
+});
+
+const HOUR_MS = 3_600_000;
+const hhmm = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+/** Hours (one session), month starts (investment) or day starts (day trading) inside the span, thinned to fit. */
 function ticks(isDay: boolean, lo: number, hi: number, plotW: number): Tick[] {
   const all: Tick[] = [];
-  if (isDay) {
+  if (isDay && hi - lo < DAY_MS) {
+    for (let t = Math.ceil(lo / HOUR_MS) * HOUR_MS; t <= hi; t += HOUR_MS) all.push({ v: t, text: hhmm(t) });
+  } else if (isDay) {
     for (let t = lo; t < hi; t += DAY_MS) { const d = new Date(t); all.push({ v: t, text: `${d.getDate()} ${MONTHS[d.getMonth()]}` }); }
   } else {
     const s = new Date(lo);
@@ -32,8 +46,9 @@ function ticks(isDay: boolean, lo: number, hi: number, plotW: number): Tick[] {
   return all.filter((_, i) => i % every === 0);
 }
 
-/** One lane per stock, one bar per position from bought to sold; open positions run to the last day replayed, hatched. */
-export default function Timeline({ rows, replay }: { rows: ReplayPosition[]; replay: ReplayRow }) {
+/** One lane per stock, one bar per position from bought to sold; open positions run to the span's last day, hatched.
+ *  A day-trading span of one day runs over the session, 9:30 to 16:00. */
+export default function Timeline({ rows, span }: { rows: ReplayPosition[]; span: TradeSpan }) {
   const [width, setWidth] = useState(600);
   const [showAll, setShowAll] = useState(false);
   const [active, setActive] = useState<number | null>(null);
@@ -48,15 +63,17 @@ export default function Timeline({ rows, replay }: { rows: ReplayPosition[]; rep
     return () => ro.disconnect();
   }, []);
 
-  const isDay = replay.kind === "DAY";
-  const lo = ms(isDay ? `${replay.start.slice(0, 10)}T00:00:00` : replay.start.slice(0, 10));
-  const hi = isDay ? ms(`${replay.end.slice(0, 10)}T00:00:00`) + DAY_MS : ms(replay.end.slice(0, 10));
+  const isDay = span.kind === "DAY";
+  const first = span.start.slice(0, 10), final = span.end.slice(0, 10);
+  const oneDay = isDay && first === final;
+  const lo = oneDay ? ms(`${first}T09:30:00`) : ms(isDay ? `${first}T00:00:00` : first);
+  const hi = oneDay ? ms(`${first}T16:00:00`) : isDay ? ms(`${final}T00:00:00`) + DAY_MS : ms(final);
   const plotW = Math.max(1, width - PAD_L - PAD_R);
   const sx = (t: number) => PAD_L + Math.min(1, Math.max(0, (t - lo) / (hi - lo || 1))) * plotW;
   const startOf = (p: ReplayPosition) => ms(isDay ? p.bought_at : p.bought_date);
   // an open bar runs to the last day replayed (a stopped replay ends before `end`)
-  const lastDate = replay.series?.length ? replay.series[replay.series.length - 1].date.slice(0, 10) : replay.end.slice(0, 10);
-  const openEnd = Math.min(hi, isDay ? ms(`${lastDate}T00:00:00`) + DAY_MS : ms(lastDate));
+  const lastDate = (span.last ?? span.end).slice(0, 10);
+  const openEnd = oneDay ? Math.min(hi, Date.now()) : Math.min(hi, isDay ? ms(`${lastDate}T00:00:00`) + DAY_MS : ms(lastDate));
   const endOf = (p: ReplayPosition) => (p.open || !p.sold_at ? openEnd : ms(isDay ? p.sold_at : p.sold_date ?? p.sold_at));
 
   const order = byStock(rows);

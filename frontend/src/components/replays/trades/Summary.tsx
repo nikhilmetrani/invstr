@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Button, Tag } from "../../ui";
 import type { ReplayPosition } from "../../../api";
-import { cadWhole, day, gain, pctPoints } from "../../../format";
-import { bestWorst, byStock, summary } from "./tradeStats";
+import { cadWhole, gain, pctPoints } from "../../../format";
+import { bestWorst, byStock, summary, when } from "./tradeStats";
 
 const signed = (n: number) => `${n > 0 ? "+" : ""}${cadWhole(n)}`;
 const tone = (n: number) => (n > 0 ? "up" : n < 0 ? "dn" : "");
@@ -20,7 +20,7 @@ function Best({ title, rows }: { title: string; rows: ReplayPosition[] }) {
         <ul className="plain small tr-best" aria-label={title}>
           {rows.map((p) => (
             <li key={p.position_id}>
-              <b>{p.ticker}</b> <span className="muted">{day(p.bought_date)} → {p.sold_date ? day(p.sold_date) : "open"}</span>
+              <b>{p.ticker}</b> <span className="muted">{when(p, "bought", null)} → {p.sold_date ? when(p, "sold") : "open"}</span>
               {p.exit === "STOP" && <Tag tone="down">Stop</Tag>}
               <span className={`tr-best-val ${tone(Number(p.result_cad))}`}>{gain(p.result_cad ?? "0", "CAD")}{p.result_pct != null && ` (${pctPoints(p.result_pct)})`}</span>
             </li>

@@ -50,7 +50,16 @@ const chart = {
   marks: [{ t: "2026-11-23T14:31:00Z", side: "BUY", ticker: "AMD", shares: "60", price: "152.10", currency: "USD", result_pct: null, date: "2026-11-23" }],
 };
 
-const statOf = (label: string) => screen.getByText(label).closest(".stat") as HTMLElement;
+const positions = {
+  kind: "DAY", start: "2026-11-23", end: "2026-11-23",
+  positions: [{
+    position_id: 5, symbol_id: 4, ticker: "RIVN", currency: "USD", open: false, bought_at: "2026-11-23T09:45:00", bought_date: "2026-11-23",
+    sold_at: "2026-11-23T09:52:00", sold_date: "2026-11-23", group: "2026-11-23", held_days: 0, held_minutes: 7, shares: "10",
+    buy_price: "13.05", sell_price: "12.80", cost_cad: "180.00", result_cad: "-3.45", result_pct: "-1.92", exit: "STOP",
+  }],
+};
+
+const statOf = (label: string) => screen.getAllByText(label).map((e) => e.closest(".stat")).find(Boolean) as HTMLElement;
 
 function setup(payload: DayLive = live()) {
   const calls: { url: string; method?: string }[] = [];
@@ -62,6 +71,7 @@ function setup(payload: DayLive = live()) {
     if (url.startsWith("/api/accounts/7/history")) return ok([]);
     if (url === "/api/day/accounts/7/live") return ok(payload);
     if (url === "/api/day/accounts/7/chart") return ok(chart);
+    if (url.startsWith("/api/accounts/7/positions")) return ok(positions);
     if (url.startsWith("/api/accounts/7/scan")) return ok({ date: "2026-11-23", state: "OFF", scanned_at: null, sources: [], markets: [], top_n: 10, failed: [], picks: [], buy_signals: 0 });
     if (url === "/api/day/accounts/7/positions/11/sell") return ok({ id: 9 }, 201);
     if (url === "/api/status") return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
@@ -96,10 +106,14 @@ describe("DayHome", () => {
     expect(statOf("Daily loss limit")).toHaveTextContent("$0.00 / $500.00");
     expect(statOf("Trades")).toHaveTextContent("4 / 10");
     expect(screen.getByText("Open positions")).toBeInTheDocument();
-    expect(screen.getByText("Today's trades")).toBeInTheDocument();
+    const trades = await screen.findByRole("region", { name: "Trades" });
+    expect(within(trades).getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(trades).getByRole("tab", { name: "Table" }));
     const amd = screen.getByRole("row", { name: /AMD ORB \+ VWAP/ });
     expect(within(amd).getByRole("img", { name: /67% of the way/ })).toBeInTheDocument();
-    expect(within(screen.getByRole("row", { name: /RIVN/ })).getByText("stop")).toHaveClass("tag");
+    const rivn = within(trades).getByRole("row", { name: /RIVN/ });
+    expect(within(rivn).getByText("Stop")).toHaveClass("tag");
+    expect(rivn).toHaveTextContent("09:45");
     const log = screen.getByRole("complementary", { name: "What happened" });
     expect(within(log).getByText("RIVN stop hit, sold at 12.80")).toBeInTheDocument();
     expect(screen.queryByText("Sell at close")).toBeInTheDocument();
@@ -149,7 +163,7 @@ describe("DayHome", () => {
 
   it("draws a meter under the Trades limit", async () => {
     setup();
-    await screen.findByText("Trades");
+    await screen.findAllByText("Trades");
     expect(statOf("Trades").querySelector(".meter")).not.toBeNull();
     expect(statOf("Cash").querySelector(".meter")).toBeNull();
   });

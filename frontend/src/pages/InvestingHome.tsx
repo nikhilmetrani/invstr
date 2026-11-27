@@ -21,6 +21,7 @@ import PlanEditor from "../components/PlanEditor";
 import ScanStrip from "../components/ScanStrip";
 import { Change } from "../components/valueBits";
 import { price, qty } from "../format";
+import AccountTrades from "../components/AccountTrades";
 
 const usd = (v: string) => `US${price(v)}`;
 
@@ -188,6 +189,7 @@ export default function InvestingHome() {
             })} />
         </div>
       </div>
+      {investing && <AccountTrades accountId={accountId} kind="INVESTING" />}
       </div>
       {planFor && <PlanEditor accountId={accountId} symbolId={planFor.symbolId} ticker={planFor.ticker}
         onClose={() => setPlanFor(null)}

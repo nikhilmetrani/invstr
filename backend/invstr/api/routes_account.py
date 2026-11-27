@@ -12,10 +12,11 @@ from sqlalchemy import select
 from invstr.api.deps import AccountDep, SessionDep, fx_fresh_on, today_of
 from invstr.api.schemas import ConvertBody, DepositBody, jsonable, trade_view
 from invstr.fees import fx_fee_of
-from invstr.models import AccountFlow, AccountSnapshot, CashEntry, Position, Symbol, Trade
+from invstr.models import Account, AccountFlow, AccountSnapshot, CashEntry, Position, Symbol, Trade
 from invstr.money import cash
 from invstr.paper.cash import InsufficientCash, balances, convert, deposit
 from invstr.paper.valuation import RANGE_DAYS, account_value, fx_on_or_before, start_point
+from invstr.replays.common import account_positions
 from invstr.services import activity
 
 router = APIRouter(prefix="/api/accounts/{account_id}")
@@ -83,6 +84,21 @@ def history(account_id: AccountDep, request: Request, s: SessionDep,
                                    fx_fresh_on=fx_fresh_on(request)).total_cad
     return jsonable([{"date": d, "total_cad": v} for d, v in sorted(pts.items())
                      if since is None or d >= since])
+
+
+@router.get("/positions")
+def positions(account_id: AccountDep, request: Request, s: SessionDep,
+              range_: Literal["TODAY", "1W", "1M", "3M", "1Y", "ALL"] = Query("ALL", alias="range")):
+    """The account's positions held at some point in the range (sold ones included), shaped
+    like a replay's (`replays.common.account_positions`), for the Trades section; `start` and
+    `end` bound its timeline."""
+    today = today_of(request)
+    since = (None if range_ == "ALL" else today if range_ == "TODAY"
+             else today - timedelta(days=RANGE_DAYS[range_]))
+    acc = s.get(Account, account_id)
+    rows = account_positions(s, account_id, day=acc.kind == "DAY", last_day=today, since=since)
+    start = since or min((date.fromisoformat(r["bought_date"]) for r in rows), default=today)
+    return jsonable({"kind": acc.kind, "start": start, "end": today, "positions": rows})
 
 
 @router.post("/deposit")

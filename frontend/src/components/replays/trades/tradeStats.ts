@@ -1,4 +1,5 @@
 import type { ReplayPosition } from "../../../api";
+import { day } from "../../../format";
 
 export type Seg = "ALL" | "WIN" | "LOSS" | "OPEN";
 /** `symbolIds` empty = every stock. */
@@ -60,4 +61,14 @@ export function groups(rows: ReplayPosition[]): { key: string; rows: ReplayPosit
   }
   return [...m.entries()].sort(([a], [b]) => a.localeCompare(b))
     .map(([key, rs]) => ({ key, rows: rs, resultCad: cents(rs.reduce((s, p) => s + result(p), 0)) }));
+}
+
+/** When a position was bought or sold: a day trade's time ("10:45", or "Tue 24 Nov 15:58" when it differs from
+ *  `sameDay`'s date, which defaults to the buy's), else the date. */
+export function when(p: ReplayPosition, side: "bought" | "sold", sameDay: string | null = p.bought_date): string {
+  const at = side === "bought" ? p.bought_at : p.sold_at;
+  const date = (side === "bought" ? p.bought_date : p.sold_date) ?? "";
+  if (p.held_minutes == null || !at || at.length <= 10) return day(date);
+  const t = at.slice(11, 16);
+  return date === sameDay ? t : `${day(date)} ${t}`;
 }
