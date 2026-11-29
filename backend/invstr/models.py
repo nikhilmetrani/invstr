@@ -465,7 +465,7 @@ class DayEvent(Base):
     account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"), nullable=True)
     strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
     symbol_id: Mapped[int | None] = mapped_column(ForeignKey("symbols.id"), nullable=True)
-    kind: Mapped[str] = mapped_column(String)  # BUY|SELL|SKIP|LIMIT|SCAN|DATA|INFO
+    kind: Mapped[str] = mapped_column(String)  # BUY|SELL|SHORT|COVER|SKIP|LIMIT|SCAN|DATA|INFO
     text: Mapped[str] = mapped_column(String)
 
 

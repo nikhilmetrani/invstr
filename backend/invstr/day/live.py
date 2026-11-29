@@ -267,14 +267,15 @@ def symbol_history(s: Session, day: date, sym: Symbol, days: int
 def minute_context(minute: datetime, bars: dict[int, MinuteBar], frames: dict[int, pd.DataFrame],
                    history: dict[int, pd.DataFrame | None], prev_close: dict[int, float | None],
                    *, stocks: dict[int, set[int]], close_ts: dict[int, datetime],
-                   symbols: dict[int, Symbol]) -> MinuteContext:
+                   symbols: dict[int, Symbol],
+                   short_stocks: dict[int, set[int]] | None = None) -> MinuteContext:
     """The `run_minute` context for `minute`'s bars: each stock's session frame cut at the
     minute, its history and previous close. Shared by the live loop and replays."""
     return MinuteContext(
         day_frames={sid: frames[sid][frames[sid].index <= minute] for sid in bars},
         history={sid: history.get(sid) for sid in bars},
         prev_close={sid: prev_close.get(sid) for sid in bars},
-        stocks=stocks, close_ts=close_ts, symbols=symbols)
+        stocks=stocks, close_ts=close_ts, symbols=symbols, short_stocks=short_stocks)
 
 
 def close_market(s: Session, account_id: int, currency: str, close: datetime) -> None:
@@ -561,7 +562,8 @@ class DayLive:
         start = day_bounds(day)[0]
         frames = {sid: _frame(load_minutes(s, sid, start, now_utc), fresh[sid], src)
                   for sid, (_, src) in got.bars.items()}
-        stocks = {acc: day_stocks(s, acc, day) for acc in accounts}
+        stocks = {acc: day_stocks(s, acc, day, direction.LONG) for acc in accounts}
+        short_stocks = {acc: day_stocks(s, acc, day, direction.SHORT) for acc in accounts}
         close_ts = {sid: session_close_ts(sym.currency, day) for sid, sym in syms.items()}
         every = sorted(new)
         # The cap applies while any market is open; after the last close the whole backlog is
@@ -576,7 +578,8 @@ class DayLive:
                 store_minutes(s, sid, [b], got.bars[sid][1])
             s.commit()
             ctx = minute_context(minute, bars_m, frames, self._history, self._prev_close,
-                                 stocks=stocks, close_ts=close_ts, symbols=syms)
+                                 stocks=stocks, close_ts=close_ts, symbols=syms,
+                                 short_stocks=short_stocks)
             buyable = {sid for sid in bars_m if sid in buy_from and minute >= buy_from[sid]}
             for acc in accounts:
                 mine = {sid: b for sid, b in bars_m.items() if sid in watches[acc]}

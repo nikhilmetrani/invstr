@@ -87,16 +87,24 @@ def scanning_accounts(s: Session) -> list[Account]:
         Account.id.in_(in_use)).order_by(Account.id)))
 
 
-def day_stocks(s: Session, account_id: int, day: date) -> set[int]:
-    """The stocks a day account's strategies may buy on `day`: its stocks (`stocks_for`) in
-    the markets of its active DAY strategies."""
-    currencies = {MARKET_CURRENCY[m] for st in day_strategies(s, account_id)
-                  for m in definition(st).markets}
-    ids = stocks_for(s, s.get(Account, account_id), day)
-    if not ids or not currencies:
-        return set()
-    return set(s.scalars(select(Symbol.id).where(Symbol.id.in_(ids),
-                                                 Symbol.currency.in_(currencies))))
+def day_stocks(s: Session, account_id: int, day: date, direction: str | None = None) -> set[int]:
+    """The stocks a day account's strategies of `direction` may buy (LONG) or short (SHORT) on
+    `day`: its stocks for that direction (`stocks_for`: the scan's gainers or losers) in the
+    markets of its active DAY strategies of that direction. None: the union over the
+    directions of its active strategies."""
+    markets: dict[str, set[str]] = {}
+    for st in day_strategies(s, account_id):
+        defn = definition(st)
+        if direction is None or defn.direction == direction:
+            markets.setdefault(defn.direction, set()).update(defn.markets)
+    acc = s.get(Account, account_id)
+    out: set[int] = set()
+    for dirn, mkts in markets.items():
+        ids = stocks_for(s, acc, day, dirn)
+        if ids:
+            out |= set(s.scalars(select(Symbol.id).where(
+                Symbol.id.in_(ids), Symbol.currency.in_({MARKET_CURRENCY[m] for m in mkts}))))
+    return out
 
 
 def watch_list(s: Session, account_id: int, day: date) -> list[int]:

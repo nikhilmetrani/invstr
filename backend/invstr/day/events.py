@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from invstr.models import DayEvent
 
-KINDS = ("BUY", "SELL", "SKIP", "LIMIT", "SCAN", "DATA", "INFO")
+KINDS = ("BUY", "SELL", "SHORT", "COVER", "SKIP", "LIMIT", "SCAN", "DATA", "INFO")
 
 
 def log(s: Session, *, at: datetime, kind: str, text: str, account_id: int | None = None,
