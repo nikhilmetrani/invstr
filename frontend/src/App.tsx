@@ -10,6 +10,7 @@ import AllAccounts from "./pages/AllAccounts";
 import Activity from "./pages/Activity";
 import Home from "./pages/Home";
 import Import from "./pages/Import";
+import NewAccount from "./pages/NewAccount";
 import Replays from "./pages/Replays";
 import StockPage from "./pages/StockPage";
 import Strategies from "./pages/Strategies";
@@ -58,6 +59,7 @@ export default function App() {
       <Route path="/day/:accountId" element={<DayRedirect />} />
       <Route path="/all" element={page(<AllAccounts />)} />
       <Route path="/accounts" element={page(<Accounts />)} />
+      <Route path="/accounts/new" element={page(<NewAccount />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
       <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />
       <Route path="/stocks/:slug" element={<StockPage />} />

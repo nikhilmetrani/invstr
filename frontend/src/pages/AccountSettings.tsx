@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
-  getAccountSettings, getAccounts, getDashboard, getDayScans, getDaySettings, getDayStrategies, getStrategiesFull,
+  getAccountSettings, getAccounts, getDashboard, getDayScans, getDaySettings,
   getWatchlists, patchAccount, patchDaySettings, type AccountKind, type AccountSettings, type DaySettings,
 } from "../api";
 import { DEFAULT_LIMITS, limitsBody, limitsFrom, validateLimits, type DayLimits } from "../components/DayLimitsFields";
@@ -25,9 +25,8 @@ import {
   FIELD_SECTION, SECTION_TITLES, changedSections, fieldErrors, navValue, sectionsFor,
   type FieldErrors, type Form, type SectionId,
 } from "../components/settings/settingsForm";
-import { describeDayStrategy } from "../dayStrategyText";
+import { useStrategyRows } from "../components/settings/useStrategyRows";
 import { useLeaveGuard } from "../useLeaveGuard";
-import { describeStrategy } from "../strategyText";
 
 const INVALIDATE = ["accounts", "summary", "account-settings", "compare", "strategies", "dashboard", "day-settings", "day-live"];
 
@@ -46,17 +45,7 @@ function AccountSettingsPage({ id }: { id: number }) {
   const isDay = kind === "DAY";
   const settings = useQuery({ queryKey: ["account-settings", id], queryFn: () => getAccountSettings(id) });
   const daySettings = useQuery({ queryKey: ["day-settings", id], queryFn: () => getDaySettings(id), enabled: isDay });
-  const strategies = useQuery({
-    queryKey: ["strategies", isDay ? "day" : "investing-active", "settings-rows"],
-    enabled: kind !== undefined,
-    queryFn: async (): Promise<StrategyRow[]> => isDay
-      ? (await getDayStrategies(false)).map((r) => ({
-        id: r.id, name: r.name, text: r.rules_text ?? describeDayStrategy(r.definition), direction: r.definition.direction ?? "LONG",
-      }))
-      : (await getStrategiesFull(false)).map((r) => ({
-        id: r.id, name: r.name, text: r.definition ? describeStrategy(r.definition) : "", direction: r.definition?.direction ?? "LONG",
-      })),
-  });
+  const strategies = useStrategyRows(kind);
 
   const err = accounts.error ?? settings.error ?? (isDay ? daySettings.error : null) ?? strategies.error;
   if (err) return <p className="error" role="alert">Could not load the settings: {err.message}</p>;
