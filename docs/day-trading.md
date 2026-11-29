@@ -16,7 +16,7 @@ or open it from All accounts. Old `/day` and `/day/<id>` links redirect to the a
 - **The bar a buy fills.** The target is not credited on the bar the buy fills in, while the stop
   is. A bar that opens and spikes through the target could have done so before your fill; one
   that drops through the stop could have come after it.
-- **Sell at close.** With "sell at close" on (labelled "Flatten at close" once shorting exists), open positions are sold, and shorts covered, on the last bar before the
+- **Flatten at close.** With it on (the `sell_at_close` setting), open positions are sold, and shorts covered, on the last bar before the
   close (Toronto 16:00), and unfilled orders are cancelled.
 - **Shorts.** With shorting on for the account (Account settings > Shorting), a bracket can be a Short.
   Its stop sits above the entry and its target below; a bar that reaches both counts as the stop, and
@@ -26,6 +26,11 @@ or open it from All accounts. Old `/day` and `/day/<id>` links redirect to the a
   call). A short still open at the session close pays the borrow fee for the nights until the next
   session; one flattened at the close pays nothing. "No new buys after" also blocks new shorts, and
   "Sell now" reads "Cover now" on a short.
+- **Short cap during the day.** The cap on shorts (% of the account's value) is checked against the
+  account valued at daily closes, so during the session it is approximate.
+- **Margin call at the close.** A margin call raised on the last bar before the close is cancelled
+  with the close's other orders. With flatten at close on the short is covered there anyway; with it
+  off the short stays open and is called again on the next session's first bar.
 - **Short scan.** The morning scan also stores each market's biggest decliners ("Falling"). Strategies
   that short see the decliners and the volume picks; strategies that buy see the gainers and the volume
   picks, as before.
