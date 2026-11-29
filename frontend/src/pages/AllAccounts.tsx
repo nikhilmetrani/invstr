@@ -8,7 +8,8 @@ import PageHeader from "../components/PageHeader";
 import { useStatus } from "../components/useStatus";
 import ValueChart from "../components/ValueChart";
 import { Change } from "../components/valueBits";
-import { Button, Empty, Range, SectionHead, Seg, Skeleton } from "../components/ui";
+import { Button, Empty, FilterBar, Range, SectionHead, Skeleton } from "../components/ui";
+import SinglePick from "../components/SinglePick";
 import { pctPoints, plural, price, qty, signedPrice } from "../format";
 
 type Filter = "ALL" | AccountKind;
@@ -65,7 +66,7 @@ export default function AllAccounts() {
   return (
     <>
       <PageHeader title="All accounts" sub={o ? `${plural(o.accounts.length, "account")} · CAD` : ""}>
-        <Seg label="Show accounts" value={filter} options={FILTERS} onChange={choose} />
+        <FilterBar><SinglePick size="filter" label="Show accounts" value={filter} reset="ALL" options={FILTERS} onChange={choose} /></FilterBar>
       </PageHeader>
       {ov.isError && <p className="error" role="alert">Could not load the accounts: {ov.error.message}</p>}
       {ov.isPending && <Skeleton lines={4} />}

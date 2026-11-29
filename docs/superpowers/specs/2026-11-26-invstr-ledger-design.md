@@ -46,7 +46,8 @@ The app's look (warm paper, ink buttons, serif figures) is right, but every feat
 - Money and counts use tabular figures and are right-aligned in rows and tables.
 - Serif only for the hero value and stat values.
 - A single-value history chart's line is `--up` when the period's last value ≥ first, else `--down`. Comparison charts (replays, compare) keep series colours. Y labels sit on the left in compact form (C$66k); the last point has a dot.
-- Segmented control = filter what's shown; tabs = switch views.
+- Tabs = switch views; segmented control = switch how a view is drawn, or a form choice. Both look the same (one pill track, since 2026-11-28); tabs keep tab semantics and arrow keys, and every tab row sits on its own line with a gap before the content and scrolls sideways when it does not fit.
+- Filters (narrow the list in view) look nothing like either (since 2026-11-28): a `FilterBar` row (funnel icon, filters, a result line on the right) of square, dashed "Name: value ▾" buttons that open the pick-one or pick-several list (`SinglePick size="filter"`, `MultiPick trigger="filter"`, counts in the list); a filter that narrows turns blue (`--accent-soft` fill, `--accent` border) with a × that clears it. Mockups: the "Tabs vs Filters" artifact, option A2.
 - Drawers put their action bar in a sticky footer at the bottom.
 - Empty states say what will appear and offer the action; loading uses skeletons; errors say what went wrong and offer a way out.
 

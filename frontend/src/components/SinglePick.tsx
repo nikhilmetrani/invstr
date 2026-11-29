@@ -17,12 +17,14 @@ const SEARCH_FROM = 8;
 
 /** The one "pick one" control (MultiPick's single-choice twin): a field that opens a popover list, grouped,
  *  with an optional detail line per option and a search box for long lists; a sheet on phones. `size="inline"`
- *  is the compact trigger for rows that mix it with inputs (rule rows, plan steps). The trigger is a combobox
- *  named by `label`; `value` null (or one not in `options`) shows the placeholder. */
+ *  is the compact trigger for rows that mix it with inputs (rule rows, plan steps); `size="filter"` is a list filter
+ *  ("Result: All ▾", inside a FilterBar) that turns blue with a × back to `reset` while it narrows the list. The trigger
+ *  is a combobox named by `label`; `value` null (or one not in `options`) shows the placeholder. */
 export default function SinglePick<V extends string | number>({ label, value, options, onChange, placeholder = "Choose…",
-  size = "field", disabled, noun = "options", sheetTitle, id, className }: {
+  size = "field", disabled, noun = "options", sheetTitle, id, className, reset }: {
   label: string; value: V | null; options: PickOption<V>[]; onChange: (v: V) => void; placeholder?: string;
-  size?: "field" | "inline"; disabled?: boolean; /** Plural, for "Search strategies" / "No strategies match". */ noun?: string;
+  size?: "field" | "inline" | "filter"; /** Filters: the value that narrows nothing (All); any other shows a ×. */ reset?: V;
+  disabled?: boolean; /** Plural, for "Search strategies" / "No strategies match". */ noun?: string;
   sheetTitle?: string; id?: string; className?: string;
 }) {
   const narrow = useNarrow();
@@ -61,7 +63,7 @@ export default function SinglePick<V extends string | number>({ label, value, op
     const r = el.getBoundingClientRect();
     const vw = document.documentElement.clientWidth, vh = window.innerHeight;
     const wide = options.some((o) => o.detail) || searchable;
-    const width = Math.min(Math.max(r.width, wide ? 320 : 200), vw - 32);
+    const width = Math.min(Math.max(r.width, wide ? 320 : size === "filter" ? 240 : 200), vw - 32);
     // Left-aligned with the trigger; right-aligned when that would run off the page (fields sit on the right of a row).
     const left = Math.max(16, r.left + width <= vw - 16 ? r.left : Math.min(r.right, vw - 16) - width);
     const below = vh - r.bottom - 8, above = r.top - 8;
@@ -138,7 +140,7 @@ export default function SinglePick<V extends string | number>({ label, value, op
             {o.group && o.group !== rows[k - 1]?.group && <div className="mp-grp" role="presentation">{o.group}</div>}
             <div id={optId(k)} data-k={k} data-value={o.value} role="option" aria-selected={o.value === value}
               className={`mp-opt sp-opt${k === active ? " act" : ""}`} onMouseEnter={() => setActive(k)} onClick={() => choose(o)}>
-              <span className="sp-ck" aria-hidden="true">{o.value === value ? "✓" : ""}</span>
+              <span className={`mp-radio${o.value === value ? " on" : ""}`} aria-hidden="true" />
               <span className="mp-t">{o.label}</span>
               {o.meta ? <span className="mp-n">{o.meta}</span> : <span />}
               {o.detail && <span className="mp-d">{o.detail}</span>}
@@ -150,15 +152,21 @@ export default function SinglePick<V extends string | number>({ label, value, op
     </>
   );
 
+  const filter = size === "filter";
+  const narrowing = filter && reset !== undefined && value != null && value !== reset;
   return (
-    <div className={`sp sp-${size}${className ? ` ${className}` : ""}`} ref={wrap}>
-      <button type="button" id={id} ref={opener} className="sp-trig" role="combobox" aria-label={label} aria-haspopup="listbox"
+    <div className={`sp sp-${size}${filter ? ` flt${narrowing ? " set" : ""}` : ""}${className ? ` ${className}` : ""}`} ref={wrap}>
+      <button type="button" id={id} ref={opener} className={filter ? "sp-trig flt-trig" : "sp-trig"} role="combobox" aria-label={label} aria-haspopup="listbox"
         aria-expanded={open} aria-controls={open ? listId : undefined} aria-activedescendant={searchable ? undefined : activeId}
         disabled={disabled} onClick={() => (open ? hide(false) : show())} onKeyDown={(e) => onKey(e, false)}>
+        {filter && <span className="flt-k">{label}:</span>}
         <span className={current ? "sp-v" : "sp-ph"}>{current ? current.label : placeholder}</span>
         {current?.tag && <span className="sp-tag">{current.tag}</span>}
         <span className="sp-chev" aria-hidden="true">▾</span>
       </button>
+      {narrowing && (
+        <button type="button" className="flt-x" aria-label={`Clear ${label}`} onClick={() => onChange(reset)}>×</button>
+      )}
       {open && !narrow && createPortal(
         <div className="mp-pop sp-pop" ref={pop} style={pos} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input")) e.preventDefault(); }}>{list}</div>,
         document.body)}

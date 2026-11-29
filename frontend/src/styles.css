@@ -309,7 +309,6 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 .tr-best-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s4); margin-top: var(--s4); }
 .tr-best li { display: flex; gap: var(--s2); align-items: baseline; padding: 3px 0; border-top: 1px solid var(--rule); }
 .tr-best-val { margin-left: auto; white-space: nowrap; }
-.tr-filters { display: flex; gap: var(--s3); flex-wrap: wrap; align-items: flex-start; margin-bottom: var(--s2); }
 .tr-table th button { font-weight: 500; color: var(--ink-2); padding: 0; }
 .tr-group th, .tr-group td { background: var(--sunken); font-weight: 500; color: var(--ink); }
 .tr-barcell { width: 90px; min-width: 90px; }
@@ -408,9 +407,8 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 @keyframes toast-fade { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 
 /* Activity: one timeline grouped by day */
-.act-tools { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; margin: var(--s4) 0; }
-.act-search { display: flex; align-items: center; gap: var(--s2); background: var(--sunken); border-radius: var(--r-pill); padding: var(--s2) var(--s3); color: var(--ink-3); width: 220px; max-width: 100%; }
-.act-search input { font: inherit; font-size: var(--t-small); background: none; border: 0; color: var(--ink); outline: none; width: 100%; padding: 0; }
+.act-tools { margin: var(--s4) 0; }
+.act-search { width: 220px; max-width: 100%; }
 .act-day h3 { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin: var(--s5) 0 var(--s1); }
 .act-ico { width: 30px; height: 30px; border-radius: 50%; background: var(--sunken); color: var(--ink-3); display: flex; align-items: center; justify-content: center; }
 .act-ico.claude { background: color-mix(in srgb, var(--claude) 18%, transparent); color: var(--claude); }
@@ -419,7 +417,6 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 .row-meta b.up { color: var(--up); }
 .act-more { display: flex; justify-content: center; padding: var(--s4) 0; border-top: 1px solid var(--rule); }
 @media (max-width: 640px) {
-  .act-tools .seg { overflow-x: auto; max-width: 100%; }
   .act-search { width: 100%; }
 }
 

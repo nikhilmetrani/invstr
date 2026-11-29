@@ -9,7 +9,8 @@ import { day, pctPoints, priceIn, qty } from "../format";
 import ByClaude from "../components/ByClaude";
 import Icon, { type IconName } from "../components/Icon";
 import PageHeader from "../components/PageHeader";
-import { Button, Empty, Row, Seg, Skeleton, Stat, StatStrip, Tag } from "../components/ui";
+import { Button, Empty, FilterBar, Row, Seg, Skeleton, Stat, StatStrip, Tag } from "../components/ui";
+import SinglePick from "../components/SinglePick";
 import TickerLink from "../components/TickerLink";
 import ScanPicks, { sourceName } from "../components/ScanPicks";
 import { buildTimeline, byDay, matches, splitSummary, type Item, type ItemKind } from "./activityTimeline";
@@ -205,15 +206,15 @@ export default function Activity() {
         <a className="btn btn-secondary" href={ledgerCsvUrl(accountId)} download><Icon name="download" />Export CSV</a>
       </PageHeader>
       <Summary accountId={accountId} period={period} />
-      <div className="act-tools">
-        <Seg label="Show" value={filter} onChange={setFilter}
-          options={FILTERS.map(([value, label]) => ({ value, label, count: value !== "all" && counts[value] > 0 ? counts[value] : undefined }))} />
-        <label className="act-search">
+      <FilterBar className="act-tools">
+        <SinglePick size="filter" label="Show" value={filter} reset="all" onChange={setFilter}
+          options={FILTERS.map(([value, label]) => ({ value, label, meta: String(counts[value]) }))} />
+        <label className="flt-search act-search">
           <Icon name="search" />
           <input type="search" placeholder="Search ticker" aria-label="Search ticker" value={search}
             onChange={(e) => setSearch(e.target.value)} />
         </label>
-      </div>
+      </FilterBar>
       {ledger.isPending ? <Skeleton lines={4} />
         : ledger.isError ? <p className="error" role="alert">Could not load activity: {ledger.error.message}</p>
         : shown.length === 0 ? <Empty title={search.trim() ? "Nothing matches." : "Nothing here yet."} />

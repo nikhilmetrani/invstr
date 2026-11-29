@@ -4,10 +4,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReplayPosition, ReplayRow } from "../../../api";
 import ReplayTradesSection from "./ReplayTradesSection";
 import { MemoryRouter } from "react-router-dom";
+import { pick } from "../../../testing/pick";
 
 /** Tick (or untick) stocks in the Table's Stocks filter, then close it. */
 async function tick(...tickers: string[]) {
-  await userEvent.click(screen.getByRole("button", { name: /^Stocks/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Stocks" }));
   const box = within(screen.getByRole("listbox", { name: "Stocks" }));
   for (const x of tickers) await userEvent.click(box.getByText(x));
   await userEvent.keyboard("{Escape}");
@@ -69,7 +70,7 @@ describe("ReplayTradesSection", () => {
     const list = await screen.findByRole("list", { name: "Result by stock" });
     await userEvent.click(within(list).getByRole("button", { name: "BBB" }));
     expect(screen.getByRole("tab", { name: "All trades" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("button", { name: /^Stocks/ })).toHaveTextContent("Stocks · 1");
+    expect(screen.getByRole("button", { name: "Stocks" })).toHaveTextContent("Stocks:BBB");
     const t = screen.getByRole("table", { name: "Trades" });
     expect(within(t).getAllByText("BBB")).toHaveLength(2);
     expect(within(t).queryByText("AAA")).not.toBeInTheDocument();
@@ -87,7 +88,8 @@ describe("ReplayTradesSection", () => {
   it("Winners segment shows only winners", async () => {
     setup(base);
     await openTable();
-    await userEvent.click(screen.getByRole("button", { name: "Winners 2" }));
+    await pick("Result", "WIN");
+    expect(screen.getByRole("status")).toHaveTextContent("2 of 4 trades");
     const t = screen.getByRole("table", { name: "Trades" });
     expect(within(t).getAllByRole("row")).toHaveLength(1 + 2 + 2); // header, two group rows, two winners
     expect(within(t).queryByText("-$20 CAD")).not.toBeInTheDocument();
@@ -142,7 +144,7 @@ describe("ReplayTradesSection", () => {
     expect(win).toHaveClass("pos");
     const loss = bars().find((b) => b.classList.contains("neg"));
     expect(loss?.style.width).toBe("20%");
-    await userEvent.click(screen.getByRole("button", { name: "Losers 2" }));
+    await pick("Result", "LOSS");
     expect(bars().find((b) => b.classList.contains("neg"))?.style.width).toBe("20%");
   });
 
@@ -167,7 +169,7 @@ describe("ReplayTradesSection", () => {
     expect(screen.queryByText(/Filtered:/)).not.toBeInTheDocument();
     expect(document.querySelectorAll(".tl-lane")).toHaveLength(2);
     await userEvent.click(screen.getByRole("tab", { name: "All trades" }));
-    await userEvent.click(screen.getByRole("button", { name: "Open 0" }));
+    await pick("Result", "OPEN");
     await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     expect(screen.getByText("No trades match.")).toBeInTheDocument();
     expect(screen.getByText(/Filtered: Open/)).toBeInTheDocument();
@@ -183,7 +185,10 @@ describe("ReplayTradesSection", () => {
     setup(base);
     await openTable();
     await tick("AAA", "BBB");
-    expect(screen.getByRole("button", { name: /^Stocks/ })).toHaveTextContent("Stocks · 2");
+    expect(screen.getByRole("button", { name: "Stocks" })).toHaveTextContent("Stocks:2 stocks");
+    await userEvent.click(screen.getByRole("button", { name: "Clear Stocks" }));
+    expect(screen.getByRole("button", { name: "Stocks" })).toHaveTextContent("Stocks:All");
+    await tick("AAA", "BBB");
     const t = screen.getByRole("table", { name: "Trades" });
     expect(within(t).getAllByText("BBB")).toHaveLength(2);
     expect(within(t).getAllByText("AAA").length).toBeGreaterThan(0);

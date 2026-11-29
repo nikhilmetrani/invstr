@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import AllAccounts from "./AllAccounts";
 import Spark from "../components/Spark";
+import { pick, picked } from "../testing/pick";
 import type { Overview, OverviewAccount } from "../api";
 
 vi.mock("../components/ValueChart", () => ({ default: ({ points }: { points: unknown[] }) => <div data-testid="chart">{points.length}</div> }));
@@ -91,10 +92,9 @@ it("sorts by today's change", async () => {
 });
 
 it("filters to day accounts and refetches the chart for DAY", async () => {
-  const user = userEvent.setup();
   const urls = setup();
   await screen.findByRole("link", { name: "TFSA" });
-  await user.click(screen.getByRole("button", { name: "Day trading" }));
+  await pick("Show accounts", "DAY");
   expect(screen.queryByRole("link", { name: "TFSA" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Day A" })).toBeInTheDocument();
   expect(screen.getAllByText("$30,000.00")).toHaveLength(2); // the headline and the group subtotal
@@ -177,11 +177,16 @@ it("has no Needs attention section when nothing needs attention", async () => {
   expect(screen.queryByText(/Nothing needs attention/)).toBeNull();
 });
 
-it("filters with a pressed-button group in the header", async () => {
+it("filters with a Show accounts filter in the header that clears back to All", async () => {
   setup();
-  const group = await screen.findByRole("group", { name: "Show accounts" });
-  expect(within(group).getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
-  expect(within(group).getByRole("button", { name: "Investing" })).toHaveAttribute("aria-pressed", "false");
+  await screen.findByRole("link", { name: "TFSA" });
+  const head = within(document.querySelector(".phdr") as HTMLElement);
+  expect(picked(head.getByRole("combobox", { name: "Show accounts" }))).toBe("All");
+  await pick("Show accounts", "INVESTING");
+  expect(screen.queryByRole("link", { name: "Day A" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Clear Show accounts" }));
+  expect(picked("Show accounts")).toBe("All");
+  expect(screen.getByRole("link", { name: "Day A" })).toBeInTheDocument();
 });
 
 it("opens an account from its row", async () => {

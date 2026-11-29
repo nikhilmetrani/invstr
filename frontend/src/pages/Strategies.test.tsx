@@ -93,17 +93,19 @@ describe("Strategies page", () => {
     const b = await card("Traded one");
     expect(b.getByText("Rules locked")).toHaveClass("tag-warn");
     expect(screen.getByRole("tab", { name: "Investing 2" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("button", { name: "In use1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Not assigned1" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Show" }));
+    expect(screen.getByRole("option", { name: /In use\s*1/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Not assigned\s*1/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
   });
 
   it("the Not assigned filter shows only cards with no accounts", async () => {
     setup();
     await card("RSI swing");
-    await userEvent.click(screen.getByRole("button", { name: /Not assigned/ }));
+    await pick("Show", "unused");
     expect(screen.queryByRole("article", { name: "RSI swing" })).not.toBeInTheDocument();
     expect(screen.getByRole("article", { name: "Traded one" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /In use/ }));
+    await pick("Show", "used");
     expect(screen.getByRole("article", { name: "RSI swing" })).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: "Traded one" })).not.toBeInTheDocument();
   });

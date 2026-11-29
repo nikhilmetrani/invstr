@@ -29,7 +29,7 @@ export default function AccountTrades({ accountId, kind }: { accountId: number; 
       {q.isPending && <p className="muted small">Loading…</p>}
       {q.isError && <p className="error" role="alert">Could not load the trades: {q.error.message}</p>}
       {q.data && (
-        <TradesView rows={rows} empty={empty} switcher="seg" tools={period}
+        <TradesView rows={rows} empty={empty} tools={period}
           span={{ kind: q.data.kind ?? kind, start: q.data.start ?? "", end: q.data.end ?? "" }} />
       )}
     </section>

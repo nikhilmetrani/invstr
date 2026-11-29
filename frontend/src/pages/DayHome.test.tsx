@@ -114,7 +114,7 @@ describe("DayHome", () => {
     await userEvent.click(screen.getByRole("tab", { name: /^Trades/ }));
     const trades = await screen.findByRole("region", { name: "Trades" });
     expect(within(trades).getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(within(trades).getByRole("button", { name: "All trades" }));
+    await userEvent.click(within(trades).getByRole("tab", { name: "All trades" }));
     const rivn = within(trades).getByRole("row", { name: /RIVN/ });
     expect(within(rivn).getByText("Stop")).toHaveClass("tag");
     expect(rivn).toHaveTextContent("09:45");

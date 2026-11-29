@@ -21,7 +21,7 @@ width. The two-column middle band and the standalone scan strip go away.
 | **Trades** | `AccountTrades` with its ranges; Summary / Table / Timeline as a `Seg` switch, not a second tab row | same, day ranges |
 | **Scan** (picks count, or a warning mark) | `ScanStrip` (status, chips, See all picks, Try again, Turn on) | same |
 
-- Tabs use the shared `Tabs` component (underline style). Under 700px the row scrolls sideways, like the stock page.
+- Tabs use the shared `Tabs` component (the pill look shared with `Seg`, since 2026-11-28). When the row does not fit it scrolls sideways.
 - The Scan label shows a warning mark when the scan failed, didn't run, is late, or a market failed / is late
   (`scanNeedsLook`), so it is visible from other tabs. The label count is the picks when it ran.
 - **Which tab opens** (implementer's call, the owner did not choose): the last tab used on that account
@@ -31,7 +31,7 @@ width. The two-column middle band and the standalone scan strip go away.
 
 ## Unchanged
 
-- Replays keep their Trades section as it is (`TradesView` default switch is still `Tabs`).
+- Replays and account homes render the same `TradesView` (one `Tabs` row; account homes add the period on the right via `tools`).
 - Order ticket, plan editor, research drawers, scan picks drawer, account settings drawer.
 - Backend: no API change. The day Next up uses the existing `DELETE /api/day/accounts/{id}/orders/{order_id}`
   (a `cancelDayOrder` client call is added) and the dashboard's `pending_orders`.

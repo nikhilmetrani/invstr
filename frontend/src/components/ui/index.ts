@@ -2,6 +2,7 @@ export { Button, IconButton } from "./Button";
 export type { ButtonProps, IconButtonProps } from "./Button";
 export { Seg, Range } from "./Seg";
 export { Tabs } from "./Tabs";
+export { FilterBar } from "./FilterBar";
 export { Tag } from "./Tag";
 export { StatStrip, Stat } from "./Stats";
 export { SectionHead } from "./Section";

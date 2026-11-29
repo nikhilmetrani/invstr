@@ -10,7 +10,8 @@ import {
 import DayStrategyForm from "../components/DayStrategyForm";
 import { describeDayStrategy, describeUniverse } from "../dayStrategyText";
 import ByClaude from "../components/ByClaude";
-import { Button, Empty, OverflowMenu, SectionHead, Seg, Tabs, Tag, type MenuItem } from "../components/ui";
+import SinglePick from "../components/SinglePick";
+import { Button, Empty, FilterBar, OverflowMenu, SectionHead, Seg, Tabs, Tag, type MenuItem } from "../components/ui";
 import CompareChart from "../components/CompareChart";
 import Drawer, { DrawerActions } from "../components/Drawer";
 import Icon from "../components/Icon";
@@ -428,10 +429,10 @@ export default function Strategies() {
           { value: "investing", label: <>Investing{list.data && <> <span className="faint">{list.data.length}</span></>}</> },
           { value: "day", label: <>Day trading{dayList.data && <> <span className="faint">{dayList.data.length}</span></>}</> },
         ]} />
-        {!archived && <Seg label="Show" value={show} onChange={setShow} options={[
-          { value: "all", label: "All" }, { value: "used", label: "In use", count: used },
-          { value: "unused", label: "Not assigned", count: rows.length - used },
-        ]} />}
+        {!archived && <FilterBar><SinglePick size="filter" label="Show" value={show} reset="all" onChange={setShow} options={[
+          { value: "all", label: "All", meta: String(rows.length) }, { value: "used", label: "In use", meta: String(used) },
+          { value: "unused", label: "Not assigned", meta: String(rows.length - used) },
+        ]} /></FilterBar>}
       </div>
       {cur.isPending ? <p className="muted">Loading…</p>
         : cur.isError ? <p className="error" role="alert">Could not load strategies: {cur.error.message}</p>

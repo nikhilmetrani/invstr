@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { pick } from "../testing/pick";
 import Activity from "./Activity";
 
 const ledger = [
@@ -49,17 +50,19 @@ it("shows trades with their strategy, value and P&L, and cash without a repeated
 it("filters by kind, with counts, and searches by ticker", async () => {
   setup();
   await screen.findByRole("link", { name: "AMD" });
-  await userEvent.click(screen.getByRole("button", { name: /^Trades/ }));
+  await pick("Show", "trades");
   expect(screen.getByRole("link", { name: "AMD" })).toBeInTheDocument();
   expect(screen.queryByText("Deposit")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /^Cash/ }));
+  await pick("Show", "cash");
   expect(screen.queryByRole("link", { name: "AMD" })).not.toBeInTheDocument();
   expect(screen.getByText("Deposit")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "All" }));
+  await userEvent.click(screen.getByRole("button", { name: "Clear Show" }));
   await userEvent.type(screen.getByRole("searchbox", { name: "Search ticker" }), "amd");
   expect(screen.getByRole("link", { name: "AMD" })).toBeInTheDocument();
   expect(screen.queryByText("Deposit")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Trades/ })).toHaveTextContent("Trades1");
+  await userEvent.click(screen.getByRole("combobox", { name: "Show" }));
+  expect(screen.getByRole("option", { name: /Trades\s*1/ })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
 });
 
 it("shows the period summary and refetches for another period", async () => {
@@ -71,7 +74,7 @@ it("shows the period summary and refetches for another period", async () => {
   const head = within(document.querySelector(".phdr") as HTMLElement);
   expect(head.getByRole("group", { name: "Period" })).toHaveClass("seg-l");
   expect(head.getByRole("link", { name: /Export CSV/ })).toHaveClass("btn", "btn-secondary");
-  expect(screen.getByRole("group", { name: "Show" })).toHaveClass("seg-l");
+  expect(screen.getByRole("combobox", { name: "Show" })).toHaveClass("flt-trig");
   await userEvent.click(head.getByRole("button", { name: "All time" }));
   expect(urls).toContain("/api/accounts/3/activity/summary");
   expect(urls.some((u) => u.startsWith("/api/accounts/3/activity/summary?since="))).toBe(true);
@@ -88,9 +91,9 @@ it("shows import and re-import markers with the trades", async () => {
   expect(screen.getByText("Re-imported holdings")).toBeInTheDocument();
   expect(screen.getByText("$60.00")).toBeInTheDocument();
   expect(screen.getByText("-$120.00")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /^Trades/ }));
+  await pick("Show", "trades");
   expect(screen.getByText("Re-imported holdings")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /^Cash/ }));
+  await pick("Show", "cash");
   expect(screen.queryByText("Imported holdings")).not.toBeInTheDocument();
 });
 
@@ -116,7 +119,7 @@ it("lists Claude's actions in the timeline with a short title, the reason and th
   expect(within(row).queryByText(/rules editable/)).not.toBeInTheDocument();
   expect(within(row).getByRole("link", { name: "Open strategy" })).toHaveAttribute("href", "/strategies");
   expect(urls).toContain("/api/claude/actions?limit=50&account_id=3");
-  await userEvent.click(screen.getByRole("button", { name: /^Claude/ }));
+  await pick("Show", "claude");
   expect(screen.queryByText("Sold AMD")).not.toBeInTheDocument();
 });
 

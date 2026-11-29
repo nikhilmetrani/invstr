@@ -3,7 +3,7 @@
   color-scheme: light;
   --paper: #faf9f6; --surface: #ffffff; --sunken: #f2f0eb; --rule: #e7e4dc; --rule-strong: #d3cfc4;
   --ink: #1c1d1f; --ink-2: #5f5d58; --ink-3: #8f8c85;
-  --up: #1d7f47; --down: #c23b33; --warn: #a86d12; --accent: #2d5d93; --claude: #b85c38;
+  --up: #1d7f47; --down: #c23b33; --warn: #a86d12; --accent: #2d5d93; --claude: #b85c38; --accent-soft: rgb(45 93 147 / .10);
   --on-ink: #ffffff;
   --shadow-pop: 0 10px 30px rgb(28 29 31 / .14); --shadow-drawer: -12px 0 36px rgb(28 29 31 / .12); --shadow-sheet: 0 -8px 30px rgb(28 29 31 / .16);
   --scrim: rgb(0 0 0 / .25);
@@ -19,7 +19,7 @@
     color-scheme: dark;
     --paper: #121316; --surface: #1a1b1f; --sunken: #22242a; --rule: #2b2d33; --rule-strong: #3d4048;
     --ink: #ececec; --ink-2: #a9abb2; --ink-3: #7d8088;
-    --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --on-ink: #121316;
+    --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --accent-soft: rgb(122 167 220 / .14); --on-ink: #121316;
     --shadow-pop: 0 10px 30px rgb(0 0 0 / .5); --shadow-drawer: -12px 0 36px rgb(0 0 0 / .45); --shadow-sheet: 0 -8px 30px rgb(0 0 0 / .5);
     --scrim: rgb(0 0 0 / .5);
     --series-1: #6aa0dc; --series-2: #e6a652; --series-3: #a58bd0; --series-4: #4cc2b3; --series-5: #e07f9c; --series-6: #a5b360;
@@ -29,7 +29,7 @@
   color-scheme: dark;
   --paper: #121316; --surface: #1a1b1f; --sunken: #22242a; --rule: #2b2d33; --rule-strong: #3d4048;
   --ink: #ececec; --ink-2: #a9abb2; --ink-3: #7d8088;
-  --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --on-ink: #121316;
+  --up: #3cc777; --down: #ff6b61; --warn: #e3a640; --accent: #7aa7dc; --claude: #e08a68; --accent-soft: rgb(122 167 220 / .14); --on-ink: #121316;
   --shadow-pop: 0 10px 30px rgb(0 0 0 / .5); --shadow-drawer: -12px 0 36px rgb(0 0 0 / .45); --shadow-sheet: 0 -8px 30px rgb(0 0 0 / .5);
   --scrim: rgb(0 0 0 / .5);
   --series-1: #6aa0dc; --series-2: #e6a652; --series-3: #a58bd0; --series-4: #4cc2b3; --series-5: #e07f9c; --series-6: #a5b360;

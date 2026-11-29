@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Button, Seg, Tag } from "../../ui";
+import { Button, FilterBar, Tag } from "../../ui";
 import TickerLink from "../../TickerLink";
 import type { ReplayPosition } from "../../../api";
 import type { Ccy } from "../../../format";
 import { day, gain, pctPoints, priceIn, qty } from "../../../format";
 import { applyFilter, counts, groups, when, type Filter, type Seg as SegKey } from "./tradeStats";
 import MultiPick from "../../MultiPick";
+import SinglePick from "../../SinglePick";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const groupLabel = (key: string) => (key.length === 7 ? `${MONTHS[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}` : day(key));
@@ -54,7 +55,7 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
   const tradesOf = new Map<number, number>();
   rows.forEach((p) => tradesOf.set(p.symbol_id, (tradesOf.get(p.symbol_id) ?? 0) + 1));
   const stocks = [...new Map(rows.map((p) => [p.symbol_id, p.ticker])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const segs: [SegKey, string][] = [["ALL", `All ${c.all}`], ["WIN", `Winners ${c.win}`], ["LOSS", `Losers ${c.loss}`], ["OPEN", `Open ${c.open}`]];
+  const segs: [SegKey, string, number][] = [["ALL", "All", c.all], ["WIN", "Winners", c.win], ["LOSS", "Losers", c.loss], ["OPEN", "Open", c.open]];
 
   const clickHead = (col: Col) => setSort(sort?.col === col ? { col, asc: !sort.asc } : { col, asc: true });
   const sorted = sort && [...shown].sort((a, b) => {
@@ -64,14 +65,14 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
 
   return (
     <div>
-      <div className="tr-filters">
-        <Seg label="Show" value={filter.seg} onChange={(k) => onFilter({ ...filter, seg: k })}
-          options={segs.map(([value, label]) => ({ value, label }))} />
-        <MultiPick trigger="button" label="Stocks" noun="stocks" sheetTitle="Show stocks"
+      <FilterBar result={`${shown.length} of ${rows.length} ${rows.length === 1 ? "trade" : "trades"}`}>
+        <SinglePick size="filter" label="Result" value={filter.seg} reset="ALL" onChange={(k) => onFilter({ ...filter, seg: k })}
+          options={segs.map(([value, label, n]) => ({ value, label, meta: String(n) }))} />
+        <MultiPick trigger="filter" label="Stocks" noun="stocks" sheetTitle="Show stocks"
           items={stocks.map(([id, t]) => ({ id, label: t, count: tradesOf.get(id) }))} selected={filter.symbolIds}
           onToggle={(id, on) => onFilter({ ...filter, symbolIds: on ? [...filter.symbolIds, id] : filter.symbolIds.filter((x) => x !== id) })}
           onClear={() => onFilter({ ...filter, symbolIds: [] })} />
-      </div>
+      </FilterBar>
       {shown.length === 0 ? <p className="small muted">No trades match.</p> : (
         <div className="cmp-table-wrap">
           <table className="cmp-table tr-table" aria-label="Trades">

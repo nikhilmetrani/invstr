@@ -10,12 +10,13 @@ export interface PickItem { id: number; label: string; /** Grey second line, als
 export interface PickAll { on: boolean; label: string; detail?: string; count?: number; onChange: (on: boolean) => void }
 
 /** One searchable multi-select for every "pick several" choice. `trigger="field"` shows chips (form fields);
- *  `trigger="button"` is a button with a count (e.g. the stock page's Watchlists). Each tick calls `onToggle`;
+ *  `trigger="button"` is a button with a count (e.g. the stock page's Watchlists); `trigger="filter"` is a list
+ *  filter ("Stocks: All ▾", inside a FilterBar; blue with a × that calls `onClear` while anything is ticked). Each tick calls `onToggle`;
  *  whether that saves at once or with a form's Save is the caller's business. On phones it opens as a sheet. */
 export default function MultiPick({ label, items, selected, onToggle, onClear, all, trigger = "field", placeholder, noun,
   onCreate, createLabel, status, busy, sheetTitle }: {
   label: string; items: PickItem[]; selected: number[]; onToggle: (id: number, on: boolean) => void; onClear?: () => void;
-  all?: PickAll; trigger?: "field" | "button"; placeholder?: string; /** Plural, for "No strategies match". */ noun: string;
+  all?: PickAll; trigger?: "field" | "button" | "filter"; placeholder?: string; /** Plural, for "No strategies match". */ noun: string;
   onCreate?: (name: string) => Promise<void> | void; createLabel?: (name: string) => string;
   /** Replaces the footer's "N of M chosen" (e.g. "Saved", an error). */ status?: ReactNode; busy?: boolean; sheetTitle?: string;
 }) {
@@ -49,7 +50,7 @@ export default function MultiPick({ label, items, selected, onToggle, onClear, a
     if (!el) return;
     const r = el.getBoundingClientRect();
     const vw = document.documentElement.clientWidth, vh = window.innerHeight;
-    const width = Math.min(trigger === "button" ? 320 : Math.max(r.width, 320), vw - 32);
+    const width = Math.min(trigger === "filter" ? Math.max(r.width, 240) : trigger === "button" ? 320 : Math.max(r.width, 320), vw - 32);
     const left = Math.max(16, Math.min(r.left, vw - 16 - width));
     const below = vh - r.bottom - 8, above = r.top - 8;
     const flip = below < 240 && above > below;
@@ -90,7 +91,16 @@ export default function MultiPick({ label, items, selected, onToggle, onClear, a
   };
 
   const shownChips = chosen.length > 3 ? chosen.slice(0, 2) : chosen;
-  const triggerEl = trigger === "button" ? (
+  const filterValue = chosen.length === 0 ? (placeholder ?? "All") : chosen.length === 1 ? chosen[0].label : `${chosen.length} ${noun}`;
+  const triggerEl = trigger === "filter" ? (
+    <>
+      <button type="button" ref={opener} className="flt-trig" aria-label={label} aria-haspopup="listbox" aria-expanded={open}
+        onClick={() => (open ? hide(false) : show())}>
+        <span className="flt-k">{label}:</span><span className="flt-v">{filterValue}</span><span className="sp-chev" aria-hidden="true">▾</span>
+      </button>
+      {chosen.length > 0 && onClear && <button type="button" className="flt-x" aria-label={`Clear ${label}`} onClick={onClear}>×</button>}
+    </>
+  ) : trigger === "button" ? (
     <button type="button" ref={opener} className="btn btn-secondary" aria-haspopup="listbox" aria-expanded={open}
       onClick={() => (open ? hide(false) : show())}>
       {label}{chosen.length > 0 && <span className="mp-count"> · {chosen.length}</span>}
@@ -156,7 +166,7 @@ export default function MultiPick({ label, items, selected, onToggle, onClear, a
   );
 
   return (
-    <div className={`mp mp-${trigger}`} ref={wrap}>
+    <div className={`mp mp-${trigger}${trigger === "filter" ? ` flt${chosen.length > 0 ? " set" : ""}` : ""}`} ref={wrap}>
       {triggerEl}
       {open && !narrow && createPortal(<div className="mp-pop" ref={pop} style={pos} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input")) e.preventDefault(); }}>{list}</div>, document.body)}
       {open && narrow && (
