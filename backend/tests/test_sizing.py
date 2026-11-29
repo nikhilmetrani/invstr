@@ -65,3 +65,32 @@ def test_stop_price_not_below_price_rejected():
         size_position(_i(stop_price=D("50")))
     with pytest.raises(ValueError):
         size_position(_i(stop_price=D("51")))
+
+
+def _short(**kw):
+    base = {
+        "portfolio_value_cad": D("25000"), "risk_pct": D("1"), "concentration_pct": D("25"),
+        "stop_pct": D("10"), "price": D("152.30"), "direction": "SHORT",
+    }
+    base.update(kw)
+    return _i(**base)
+
+
+def test_short_sizing_uses_stop_above():
+    r = size_position(_short())
+    assert r.stop_price == D("167.53") and r.shares == 16
+
+
+def test_short_cap_limits():
+    r = size_position(_short(short_room_cad=D(1000)))
+    assert r.shares == 6 and r.limited_by == "short cap"
+
+
+def test_short_room_none_or_nonpositive():
+    assert size_position(_short()).limited_by in ("risk", "cap")
+    assert size_position(_short(short_room_cad=D(-5))).shares == 0
+
+
+def test_short_stop_below_price_rejected():
+    with pytest.raises(ValueError, match="stop - price"):
+        size_position(_short(stop_price=D("150")))

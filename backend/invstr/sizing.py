@@ -2,13 +2,14 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
+from invstr.direction import SHORT, stop_from_pct
 from invstr.money import D, px, whole
 
 _ZERO = D(0)
 
 
-def stop_for(price: Decimal, stop_pct: Decimal) -> Decimal:
-    return px(D(price) * (1 - D(stop_pct) / 100))
+def stop_for(price: Decimal, stop_pct: Decimal, direction: str = "LONG") -> Decimal:
+    return stop_from_pct(D(price), D(stop_pct), direction)
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,9 @@ class SizingInput:
     fx_to_cad: Decimal
     existing_planned_loss_cad: Decimal = _ZERO
     existing_exposure_cad: Decimal = _ZERO
-    stop_price: Decimal | None = None  # overrides stop_pct; must be below price
+    stop_price: Decimal | None = None  # overrides stop_pct; below price (above for a short)
+    direction: str = "LONG"
+    short_room_cad: Decimal | None = None  # room under the short cap; adds a third cut
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,7 @@ class Sizing:
     cap_cad: Decimal
     by_risk: Decimal
     by_cap: Decimal
-    limited_by: Literal["risk", "cap"]
+    limited_by: Literal["risk", "cap", "short cap"]
     cost_cad: Decimal
 
 
@@ -41,15 +44,23 @@ def _floor_shares(amount: Decimal, per_share: Decimal) -> Decimal:
 
 
 def size_position(i: SizingInput) -> Sizing:
-    stop = stop_for(i.price, i.stop_pct) if i.stop_price is None else px(i.stop_price)
-    risk_per_share = i.price - stop
+    stop = stop_for(i.price, i.stop_pct, i.direction) if i.stop_price is None else px(i.stop_price)
+    short = i.direction == SHORT
+    risk_per_share = stop - i.price if short else i.price - stop
     if i.price <= 0 or risk_per_share <= 0:
-        raise ValueError("price and price - stop must be positive")
+        raise ValueError(
+            "price and stop - price must be positive" if short else "price and price - stop must be positive"
+        )
     max_loss = i.portfolio_value_cad * i.risk_pct / 100
     cap = i.portfolio_value_cad * i.concentration_pct / 100
     by_risk = _floor_shares(max_loss - i.existing_planned_loss_cad, risk_per_share * i.fx_to_cad)
     by_cap = _floor_shares(cap - i.existing_exposure_cad, i.price * i.fx_to_cad)
     shares = min(by_risk, by_cap)
+    limited_by = "risk" if by_risk < by_cap else "cap"
+    if i.short_room_cad is not None:
+        by_short = _floor_shares(i.short_room_cad, i.price * i.fx_to_cad)
+        if by_short < shares:
+            shares, limited_by = by_short, "short cap"
     return Sizing(
         shares=shares,
         stop_price=stop,
@@ -57,6 +68,6 @@ def size_position(i: SizingInput) -> Sizing:
         cap_cad=cap,
         by_risk=by_risk,
         by_cap=by_cap,
-        limited_by="risk" if by_risk < by_cap else "cap",
+        limited_by=limited_by,
         cost_cad=i.price * i.fx_to_cad * shares,
     )
