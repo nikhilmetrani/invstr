@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from invstr.accounts import list_accounts, require_investing
 from invstr.calendar import TORONTO
+from invstr.direction import SHORT
 from invstr.engine.signals import visible_signals
 from invstr.models import HoldingPlan, PlanStep, Position, ResearchNote, Symbol
 from invstr.money import qty_str
@@ -240,6 +241,9 @@ def _holding(s: Session, account_id: int, symbol_id: int) -> str | None:
         return None
     shares = sum((p.shares for p in pos), Decimal(0))
     cost = sum((p.shares * p.avg_cost for p in pos), Decimal(0)) / shares if shares else Decimal(0)
+    if pos[0].direction == SHORT:  # one direction per stock per account
+        return (f"short: {qty_str(shares)} shares at an average price of "
+                f"{cost.quantize(Decimal('0.01'))}")
     return f"held: {qty_str(shares)} shares at an average cost of {cost.quantize(Decimal('0.01'))}"
 
 

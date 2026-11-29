@@ -20,11 +20,12 @@ from pydantic import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr import direction
 from invstr.data.store import last_close_on_or_before
 from invstr.day.orders import BracketRequest
 from invstr.day.rules import StopSpec, TargetSpec
 from invstr.engine.signals import sell_checks
-from invstr.models import Order, Position, Run, Strategy, Symbol, Trade
+from invstr.models import CashEntry, Order, Position, Run, Strategy, Symbol, Trade
 from invstr.money import cash, px
 from invstr.paper.orders import OrderRequest
 
@@ -276,11 +277,24 @@ def position_view(s: Session, pos: Position, sym: Symbol, today: date) -> dict:
         "strategy_name": st.name if st else None, "symbol_id": pos.symbol_id,
         "ticker": sym.ticker, "currency": sym.currency, "exchange": sym.exchange, "shares": pos.shares,
         "avg_cost": pos.avg_cost, "stop_price": pos.stop_price, "opened_on": pos.opened_on,
-        "last_price": last,
-        "market_value": None if last is None else cash(last * pos.shares),
-        "unrealized_pnl": None if last is None else cash((last - pos.avg_cost) * pos.shares),
+        "last_price": last, "direction": pos.direction, "collateral": pos.collateral,
+        "borrow_fees_paid": borrow_fees_paid(s, pos),
+        "market_value": None if last is None else direction.market_value(
+            pos.direction, pos.shares, last),
+        "unrealized_pnl": None if last is None else direction.unrealized(
+            pos.direction, pos.shares, pos.avg_cost, last),
         "created_by": pos.created_by, "reason": pos.reason,
     }
+
+
+def borrow_fees_paid(s: Session, pos: Position) -> Decimal:
+    """The positive total of the position's BORROW_FEE entries (0 for a long)."""
+    if pos.direction != direction.SHORT:
+        return Decimal("0.00")
+    paid = -sum(s.scalars(select(CashEntry.amount).where(
+        CashEntry.account_id == pos.account_id, CashEntry.position_id == pos.id,
+        CashEntry.kind == "BORROW_FEE")), Decimal(0))
+    return cash(paid)
 
 
 def open_position_views(s: Session, today: date, *, account_id: int) -> list[dict]:
@@ -303,12 +317,13 @@ def pending_order_views(s: Session, *, account_id: int) -> list[dict]:
 
 
 def recent_closed_views(s: Session, today: date, *, account_id: int, days: int = 7) -> list[dict]:
-    """Sells (stops, signals, manual) of the account in the last `days` days, newest first."""
+    """Sells and covers (stops, signals, manual) of the account in the last `days` days,
+    newest first."""
     rows = s.execute(
         select(Trade, Symbol, Position)
         .join(Position, Position.id == Trade.position_id)
         .join(Symbol, Symbol.id == Position.symbol_id)
-        .where(Position.account_id == account_id, Trade.side == "SELL",
+        .where(Position.account_id == account_id, Trade.side.in_(direction.CLOSING_SIDES),
                Trade.fill_date >= today - timedelta(days=days))
         .order_by(Trade.fill_date.desc(), Trade.id.desc())
     ).all()

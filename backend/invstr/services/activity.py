@@ -10,6 +10,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr.direction import CLOSING_SIDES, OPENING_SIDES, closing_pct
 from invstr.models import AccountFlow, CashEntry, Position, Strategy, Symbol, Trade
 from invstr.money import cash
 from invstr.paper.cash import net_deposits_cad
@@ -18,10 +19,10 @@ CCYS = ("CAD", "USD")
 
 
 def pnl_pct(t: Trade) -> Decimal | None:
-    """A sell's realized P&L as a % of what the sold shares cost (None for buys and old sells)."""
-    if t.side != "SELL" or t.realized_pnl is None or not t.avg_cost or not t.shares:
-        return None
-    return cash(t.realized_pnl / (t.avg_cost * t.shares) * 100)
+    """A sell's or cover's realized P&L as a % of `avg_cost x shares` (None for buys, shorts
+    and old sells)."""
+    pct = closing_pct(t)
+    return None if pct is None else cash(pct)
 
 
 def strategy_names(s: Session, ids: set[int]) -> dict[int, str]:
@@ -32,8 +33,9 @@ def strategy_names(s: Session, ids: set[int]) -> dict[int, str]:
 
 def summary(s: Session, account_id: int, today: date, since: date | None) -> dict:
     """Over `since`..`today` (all time without `since`): net deposits in CAD (imports
-    included, like the dashboard), realized P&L and fees (commissions + FX fees) per currency,
-    and the number of buys and sells. `net_deposits_cad` is None when a USD entry has no rate."""
+    included, like the dashboard), realized P&L, fees (commissions + FX fees) and borrow fees
+    per currency, and the number of buys (shorts included) and sells (covers included).
+    `net_deposits_cad` is None when a USD entry has no rate."""
     try:
         net = net_deposits_cad(s, today, account_id=account_id)
         if since is not None:
@@ -44,26 +46,29 @@ def summary(s: Session, account_id: int, today: date, since: date | None) -> dic
     trades = select(Trade.side, Trade.currency, Trade.realized_pnl).join(
         Position, Position.id == Trade.position_id).where(
         Position.account_id == account_id, Trade.fill_date <= today)
-    fees_q = select(CashEntry.currency, CashEntry.amount).where(
+    fees_q = select(CashEntry.kind, CashEntry.currency, CashEntry.amount).where(
         CashEntry.account_id == account_id, CashEntry.date <= today,
-        CashEntry.kind.in_(("COMMISSION", "FX_CHARGE")))
+        CashEntry.kind.in_(("COMMISSION", "FX_CHARGE", "BORROW_FEE")))
     if since is not None:
         trades = trades.where(Trade.fill_date >= since)
         fees_q = fees_q.where(CashEntry.date >= since)
     pnl = dict.fromkeys(CCYS, Decimal(0))
     fees = dict.fromkeys(CCYS, Decimal(0))
+    borrow = dict.fromkeys(CCYS, Decimal(0))
     buys = sells = 0
     for side, ccy, rp in s.execute(trades):
-        if side == "BUY":
+        if side in OPENING_SIDES:
             buys += 1
-        else:
+        elif side in CLOSING_SIDES:
             sells += 1
             pnl[ccy] += rp or 0
-    for ccy, amt in s.execute(fees_q):
-        fees[ccy] -= amt
+    for kind, ccy, amt in s.execute(fees_q):
+        (borrow if kind == "BORROW_FEE" else fees)[ccy] -= amt
     return {"since": since, "net_deposits_cad": net,
             "realized_pnl": {k: cash(v) for k, v in pnl.items()},
-            "fees": {k: cash(v) for k, v in fees.items()}, "buys": buys, "sells": sells}
+            "fees": {k: cash(v) for k, v in fees.items()},
+            "borrow_fees": {k: cash(v) for k, v in borrow.items()},
+            "buys": buys, "sells": sells}
 
 
 CSV_HEADER = ["date", "type", "kind", "ticker", "side", "shares", "price", "currency",

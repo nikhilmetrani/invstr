@@ -62,6 +62,7 @@ import pandas as pd
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from invstr import direction
 from invstr.accounts import day_settings, get_account
 from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
 from invstr.data.store import last_close_on_or_before
@@ -111,7 +112,7 @@ from invstr.models import (
     Symbol,
     Trade,
 )
-from invstr.money import cash, qty_str
+from invstr.money import qty_str
 from invstr.paper.cash import balances
 
 logger = logging.getLogger(__name__)
@@ -696,7 +697,9 @@ def _positions(s: Session, account_id: int, now_utc: datetime) -> list[dict]:
             "strategy_id": pos.strategy_id, "strategy": st_name, "shares": qty_str(pos.shares),
             "entry": str(pos.avg_cost), "last": _money(last), "stop": _money(pos.stop_price),
             "target": _money(pos.target_price),
-            "pnl": None if last is None else str(cash((last - pos.avg_cost) * pos.shares)),
+            "direction": pos.direction,
+            "pnl": None if last is None else str(direction.unrealized(
+                pos.direction, pos.shares, pos.avg_cost, last)),
             "opened_at": _iso(pos.opened_at),
         })
     return out
@@ -707,13 +710,13 @@ def _trades(s: Session, account_id: int, day: date) -> list[dict]:
     for t, sym in s.execute(
             select(Trade, Symbol).join(Position, Position.id == Trade.position_id)
             .join(Symbol, Symbol.id == Position.symbol_id)
-            .where(Position.account_id == account_id, Trade.side == "SELL",
-                   Trade.fill_date == day)
+            .where(Position.account_id == account_id,
+                   Trade.side.in_(direction.CLOSING_SIDES), Trade.fill_date == day)
             .order_by(Trade.filled_at, Trade.id)):
         out.append({
             "id": t.id, "at": _iso(t.filled_at), "filled_at": _iso(t.filled_at),
             "time": None if t.filled_at is None else _hhmm(t.filled_at),
-            "symbol_id": sym.id, "ticker": sym.ticker, "currency": sym.currency,
+            "symbol_id": sym.id, "ticker": sym.ticker, "currency": sym.currency, "side": t.side,
             "shares": qty_str(t.shares), "buy": _money(t.avg_cost), "sell": str(t.price),
             "reason": t.reason, "pnl": _money(t.realized_pnl),
         })

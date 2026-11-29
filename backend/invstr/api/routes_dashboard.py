@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr import direction
 from invstr.api.deps import AccountDep, SessionDep, fx_fresh_on, today_of
 from invstr.api.schemas import (
     jsonable,
@@ -84,7 +85,7 @@ def _signal_row(s: Session, sig: Signal, view, today, latest_run_date: date | No
         last = px(b.close) if b is not None else sig.close
         row["shares"] = pos.shares
         row["suggested_shares"] = row["max_shares"] = pos.shares
-        row["unrealized_pnl"] = cash((last - pos.avg_cost) * pos.shares)
+        row["unrealized_pnl"] = direction.unrealized(pos.direction, pos.shares, pos.avg_cost, last)
     return row
 
 

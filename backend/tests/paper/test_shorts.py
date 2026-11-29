@@ -9,7 +9,7 @@ from invstr.money import D, px
 from invstr.paper.cash import balances, deposit, spendable
 from invstr.paper.orders import NO_CASH, OrderRequest, fill_orders_for, place_order
 from invstr.paper.positions import sell_shares
-from tests.paper.helpers import FRI, MON, TUE, bar, fx_for, hold, load_bars, symbol
+from tests.paper.helpers import FRI, MON, TUE, bar, fx_for, hold, load_bars, short, symbol
 
 
 def open_short(s, sym, shares, price, collateral):
@@ -203,3 +203,70 @@ def test_partial_cover_then_merge_adds_up(s):
     assert sum((t.realized_pnl for t in covers), D(0)) == D("200.00")
     assert pos.status == "CLOSED"
     assert spendable(s, thu, account_id=1) == balances(s, account_id=1)
+
+
+# --- Task 9: direction-aware value and P&L ------------------------------------------------
+
+def test_position_view_short(s):
+    from invstr.api.schemas import position_view
+
+    sym = symbol(s, "AAA")
+    deposit(s, D("10000"), FRI, account_id=1)
+    load_bars(s, sym, [bar(FRI, 150.0), bar(MON, 141.10)])
+    pos = short(s, sym, "40", "152.30", "9138.00")
+    s.add(CashEntry(account_id=1, date=MON, currency="CAD", amount=D("-1.25"),
+                    kind="BORROW_FEE", position_id=pos.id))
+    s.flush()
+    v = position_view(s, pos, sym, MON)
+    assert v["direction"] == "SHORT"
+    assert v["market_value"] == D("-5644.00")
+    assert v["unrealized_pnl"] == D("448.00")
+    assert v["collateral"] == D("9138.00")
+    assert v["borrow_fees_paid"] == D("1.25")
+
+
+def test_trade_stats_count_covers(s):
+    from invstr.paper.metrics import trade_stats
+    from invstr.services.activity import pnl_pct
+
+    sym = symbol(s, "AAA")
+    deposit(s, D("10000"), FRI, account_id=1)
+    pos = short(s, sym, "40", "152.30", "9138.00")
+    t = sell_shares(s, pos, D("40"), price=D("141.10"), on=MON, reason="cover",
+                    commission=D(0), fx_rate=D(1))
+    assert t.realized_pnl == D("448.00")
+    stats = trade_stats(list(s.query(Trade).order_by(Trade.id)))
+    assert stats.closed == 1 and stats.win_rate == D("100.00")
+    assert stats.avg_gain_pct == D("7.35")
+    assert stats.realized_cad == D("448.00")
+    assert pnl_pct(t) == D("7.35")
+
+
+def test_plan_exit_price_skips_shorts(s):
+    from invstr.paper import plans
+    from invstr.paper.plans import PlanBody
+
+    sym = symbol(s, "AAA")
+    load_bars(s, sym, [bar(FRI, 150.0)])
+    pos = short(s, sym, "40", "152.30", "9138.00", stop="167.53")
+    plan = plans.create_plan(s, account_id=1, symbol_id=sym.id, today=FRI)
+    plans.save_plan(s, plan.id, PlanBody.model_validate({"exit_price": "120"}), today=FRI)
+    assert pos.stop_price == D("167.53")
+    figs = plans.plan_figures(s, plan, FRI)
+    assert figs.shares == D(0)  # plans read long positions only
+
+
+def test_activity_summary_counts_shorts_and_borrow_fees(s):
+    from invstr.services.activity import summary
+
+    sym = symbol(s, "AAA")
+    deposit(s, D("10000"), FRI, account_id=1)
+    pos = short(s, sym, "40", "152.30", "9138.00")
+    s.add(CashEntry(account_id=1, date=MON, currency="CAD", amount=D("-1.25"),
+                    kind="BORROW_FEE", position_id=pos.id))
+    sell_shares(s, pos, D("40"), price=D("141.10"), on=MON, reason="cover",
+                commission=D(0), fx_rate=D(1))
+    out = summary(s, 1, MON, None)
+    assert (out["buys"], out["sells"]) == (1, 1)
+    assert out["realized_pnl"]["CAD"] == D("448.00")
+    assert out["borrow_fees"]["CAD"] == D("1.25") and out["fees"]["CAD"] == D("0.00")

@@ -27,6 +27,16 @@ from invstr.calendar import TORONTO, session_open_ts
 from invstr.data.types import SymbolRef
 from invstr.day.data import MinuteBar, in_regular_hours, local_date
 from invstr.day.limits import day_bounds
+from invstr.direction import (
+    CLOSE_SIDE,
+    CLOSING_SIDES,
+    DIRECTION_OF,
+    LONG,
+    OPEN_SIDE,
+    OPENING_SIDES,
+    SHORT,
+    sign,
+)
 from invstr.engine.signals import buy_checks, fundable_flags, visible_signals
 from invstr.models import (
     Account,
@@ -180,7 +190,7 @@ def _adj(b: Bar) -> tuple[float, float, float, float]:
 def _label(t: Trade, ccy: str, account: str) -> str:
     prefix = "US$" if ccy == "USD" else "C$"
     shares = format(t.shares.normalize(), "f")
-    verb = "Buy" if t.side == "BUY" else "Sell"
+    verb = t.side.capitalize()  # Buy, Sell, Short, Cover
     return f"{verb} {shares} sh at {prefix}{cash(t.price)} · {account}"
 
 
@@ -193,7 +203,8 @@ def _marks(s: Session, sym: Symbol, start: date, end: date) -> list[dict]:
         .order_by(Trade.fill_date, Trade.id)).all()
     return [{"t": (t.filled_at.replace(tzinfo=UTC).isoformat() if t.filled_at and start == end
                    else t.fill_date.isoformat()),
-             "kind": "up" if t.side == "BUY" else "down", "label": _label(t, sym.currency, name)}
+             "kind": "up" if t.side in ("BUY", "COVER") else "down",
+             "label": _label(t, sym.currency, name)}
             for t, name in rows]
 
 
@@ -434,9 +445,10 @@ def history(s: Session, symbol_id: int) -> dict:
 
 
 def _replay_summaries(s: Session, symbol_id: int) -> list[dict]:
-    """Finished (DONE or STOPPED) replays that bought the stock, newest first, at most 20.
-    `return_pct` is the stock's own return in that replay: (sale proceeds + value of what is
-    still held at the replay's last close - cost of its buys) / cost x 100, 1 dp."""
+    """Finished (DONE or STOPPED) replays that bought or shorted the stock, newest first, at
+    most 20. `return_pct` is the stock's own return in that replay: per direction, the gain
+    (long: sale proceeds + value still held at the replay's last close - cost of the buys;
+    short: the mirror) over what the opening trades were worth x 100, 1 dp."""
     out: list[dict] = []
     reps = s.scalars(select(DayReplay).where(
         DayReplay.status.in_(("DONE", "STOPPED")),
@@ -447,21 +459,24 @@ def _replay_summaries(s: Session, symbol_id: int) -> list[dict]:
             select(Trade).join(Position, Trade.position_id == Position.id)
             .where(Position.account_id == rep.account_id, Position.symbol_id == symbol_id)
             .order_by(Trade.id))]
-        buys = [t for t in trades if t.side == "BUY"]
+        buys = [t for t in trades if t.side in OPENING_SIDES]
         if not buys:
             continue
         cost = sum((t.shares * t.price for t in buys), Decimal(0))
-        sold = sum((t.shares for t in trades if t.side == "SELL"), Decimal(0))
-        proceeds = sum((t.shares * t.price for t in trades if t.side == "SELL"), Decimal(0))
-        held = sum((t.shares for t in buys), Decimal(0)) - sold
-        pct = None
-        if held > 0:
+        held = {d: sum((t.shares for t in trades if t.side == OPEN_SIDE[d]), Decimal(0))
+                - sum((t.shares for t in trades if t.side == CLOSE_SIDE[d]), Decimal(0))
+                for d in (LONG, SHORT)}
+        mark = Decimal(0)
+        if any(n > 0 for n in held.values()):
             mark, _ = _open_mark(s, rep.kind == "DAY", symbol_id, _last_day(s, rep))
-            value = None if mark is None else held * mark
-        else:
-            value = Decimal(0)
-        if value is not None and cost > 0:
-            pct = ((proceeds + value - cost) / cost * 100).quantize(Decimal("0.1"))
+        gain = None
+        if mark is not None:  # per direction: closing proceeds + value still held - opening cost
+            gain = sum((sign(DIRECTION_OF[t.side]) * t.shares * t.price
+                        * (1 if t.side in CLOSING_SIDES else -1) for t in trades), Decimal(0))
+            gain += sum((sign(d) * max(n, Decimal(0)) * mark for d, n in held.items()), Decimal(0))
+        pct = None
+        if gain is not None and cost > 0:
+            pct = (gain / cost * 100).quantize(Decimal("0.1"))
         st = s.get(Strategy, rep.strategy_id)
         out.append({"replay_id": rep.id, "name": st.name if st else f"Replay {rep.id}",
                     "months": rep.months, "trades": len(buys),

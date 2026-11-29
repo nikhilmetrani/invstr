@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from invstr.accounts import get_account
 from invstr.calendar import RUN_TIME, TORONTO
 from invstr.data.store import bar_on, get_frame, last_close_on_or_before
+from invstr.direction import LONG
 from invstr.models import (
     Account,
     HoldingPlan,
@@ -280,7 +281,7 @@ def save_plan(s: Session, plan_id: int, body: PlanBody, *, today: date) -> Holdi
     if plan.exit_price is not None and plan.exit_price != old_exit_price:
         for pos in s.scalars(select(Position).where(
                 Position.account_id == plan.account_id, Position.symbol_id == plan.symbol_id,
-                Position.status == "OPEN")):
+                Position.status == "OPEN", Position.direction == LONG)):
             pos.stop_price = plan.exit_price
         _log(s, plan_id, today, "EXIT_PRICE", f"Exit price set to {plan.exit_price}")
     s.flush()
@@ -368,9 +369,10 @@ class PlanFigures:
 
 
 def _open_positions(s: Session, account_id: int, symbol_id: int) -> list[Position]:
+    """The OPEN long positions: plans are long only and never read shorts."""
     return list(s.scalars(select(Position).where(
         Position.account_id == account_id, Position.symbol_id == symbol_id,
-        Position.status == "OPEN").order_by(Position.id)))
+        Position.status == "OPEN", Position.direction == LONG).order_by(Position.id)))
 
 
 def plan_figures(s: Session, plan: HoldingPlan, today: date) -> PlanFigures:

@@ -13,6 +13,7 @@ from invstr.api.schemas import jsonable
 from invstr.calendar import TORONTO
 from invstr.data.store import last_close_on_or_before
 from invstr.day.limits import LossUnknown, buys_on, daily_loss, open_count
+from invstr.direction import sign
 from invstr.models import Account, AccountSnapshot, Order, Position, Symbol
 from invstr.money import cash, px, qty_str
 from invstr.paper.cash import net_deposits_cad
@@ -83,7 +84,7 @@ def _holdings(s, today: date, total: Decimal) -> list[dict]:
             .where(Position.status == "OPEN", Account.kind != "REPLAY")
             .order_by(Position.id)):
         h = by_symbol.setdefault(pos.symbol_id, {"shares": ZERO, "accounts": {}})
-        h["shares"] += pos.shares
+        h["shares"] += sign(pos.direction) * pos.shares  # net: a short counts as owed
         h["accounts"].setdefault(acc.id, acc.name)
     out = []
     for sid, h in by_symbol.items():

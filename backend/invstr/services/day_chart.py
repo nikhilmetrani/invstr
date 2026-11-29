@@ -3,7 +3,7 @@
 Nothing is stored for this: the value is rebuilt from what is (cash entries, trades with their
 fill minute, stored 1-minute bars). Cash is the balance before the day plus the day's entries,
 a trade's entries counted from its fill minute and other entries (deposits) from the open.
-Each stock held is valued at its latest 1-minute close so far (before its first bar of the
+Each stock held (a short as negative shares) is valued at its latest 1-minute close so far (before its first bar of the
 day, its last stored minute or daily close, else the trade price); USD at the day's rate.
 """
 
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from invstr.calendar import TORONTO, exchange_open, is_run_day, session_close_ts, session_open_ts
 from invstr.data.store import last_close_on_or_before
+from invstr.direction import CLOSING_SIDES, DIRECTION_OF, sign, signed_shares
 from invstr.models import CashEntry, IntradayBar, Position, Symbol, Trade
 from invstr.money import cash, qty_str
 from invstr.paper.cash import balances
@@ -54,8 +55,8 @@ def chart_day(now: datetime) -> date:
 
 def _mark(t: Trade, sym: Symbol) -> dict:
     result = None
-    if t.side == "SELL" and t.avg_cost:
-        result = (t.price / t.avg_cost - 1) * 100
+    if t.side in CLOSING_SIDES and t.avg_cost:
+        result = sign(DIRECTION_OF[t.side]) * (t.price / t.avg_cost - 1) * 100
     return {"t": t.filled_at.isoformat() + "Z", "side": t.side, "ticker": sym.ticker,
             "shares": qty_str(t.shares), "price": t.price, "currency": t.currency,
             "result_pct": None if result is None else cash(result)}
@@ -93,7 +94,7 @@ def day_value_series(s: Session, account_id: int, now: datetime, day: date | Non
     for t, sid in trades:
         at = when(t)
         trade_at[t.id] = at
-        delta = t.shares if t.side == "BUY" else -t.shares
+        delta = signed_shares(t.side, t.shares)  # a short is held as negative shares
         if at < open_ts:
             held[sid] += delta
         else:

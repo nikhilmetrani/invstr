@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
+from invstr import direction
 from invstr.api.schemas import jsonable
 from invstr.data.store import last_close_on_or_before
 from invstr.models import Account, AccountStrategy, Order, Position, Strategy, Symbol, Trade
@@ -49,7 +50,8 @@ def _block(s, where: tuple, *, today: date, trade_since: date | None,
         rate = Decimal(1) if sym.currency == "CAD" else (None if fx is None else fx.rate)
         if bar is None or rate is None:
             continue
-        open_pnl += (Decimal(str(bar.close)) - pos.avg_cost) * pos.shares * rate
+        open_pnl += direction.gain(pos.direction, pos.shares, pos.avg_cost,
+                                   Decimal(str(bar.close))) * rate
         counted += 1
     return {**asdict(stats), "open_positions": counted, "open_pnl_cad": cash(open_pnl)}
 

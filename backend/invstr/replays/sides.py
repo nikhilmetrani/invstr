@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr.direction import signed_shares
 from invstr.models import Bar, CashEntry, DayDailyBar, DayReplay, Position, Symbol, Trade
 from invstr.money import D, cash, px
 from invstr.paper.metrics import pct
@@ -98,7 +99,7 @@ def _side(ccy: str, dates: list[date], entries: list, trades: list,
             ci += 1
         while ti < len(trades) and trades[ti].fill_date <= d:
             t = trades[ti]
-            held[t.symbol_id] += t.shares if t.side == "BUY" else -t.shares
+            held[t.symbol_id] += signed_shares(t.side, t.shares)  # a short is negative
             price.setdefault(t.symbol_id, t.price)  # no close yet: its trade price
             ti += 1
         value = balance + sum((n * price[sid] for sid, n in held.items() if n), Decimal(0))

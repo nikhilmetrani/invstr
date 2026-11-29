@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from invstr.direction import CLOSING_SIDES, closing_pct
 from invstr.models import Trade
 from invstr.money import cash
 
@@ -30,15 +31,16 @@ def _mean(xs: list[Decimal]) -> Decimal | None:
 
 
 def trade_stats(trades: list[Trade]) -> TradeStats:
-    """Stats over SELL trades. Win = realized_pnl > 0; % = pnl / (avg_cost x shares)."""
-    sells = [t for t in trades if t.side == "SELL" and t.realized_pnl is not None]
+    """Stats over closing trades (SELL and COVER). Win = realized_pnl > 0; % = pnl /
+    (avg_cost x shares) for both directions."""
+    sells = [t for t in trades if t.side in CLOSING_SIDES and t.realized_pnl is not None]
     wins = sum(1 for t in sells if t.realized_pnl > 0)
     gains: list[Decimal] = []
     losses: list[Decimal] = []
     for t in sells:
-        if t.avg_cost is None or t.avg_cost * t.shares == 0:
+        pct = closing_pct(t)
+        if pct is None:
             continue
-        pct = t.realized_pnl / (t.avg_cost * t.shares) * 100
         if t.realized_pnl > 0:
             gains.append(pct)
         elif t.realized_pnl < 0:

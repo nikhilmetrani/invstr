@@ -13,6 +13,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from invstr import direction
 from invstr.accounts import DaySettings
 from invstr.data.store import last_close_on_or_before
 from invstr.day.data import TORONTO, UTC, local_date
@@ -67,7 +68,7 @@ class DailyLoss:
 
 def _buy_rate(s: Session, position_id: int) -> Decimal:
     return s.scalar(select(Trade.fx_rate).where(Trade.position_id == position_id,
-                                                Trade.side == "BUY").limit(1))
+                                                Trade.side.in_(direction.OPENING_SIDES)).limit(1))
 
 
 def daily_loss(s: Session, account_id: int, *, day: date, at: datetime,
@@ -83,15 +84,15 @@ def daily_loss(s: Session, account_id: int, *, day: date, at: datetime,
     for realized, rate in s.execute(
             select(Trade.realized_pnl, Trade.fx_rate)
             .join(Position, Position.id == Trade.position_id)
-            .where(Position.account_id == account_id, Trade.side == "SELL",
-                   Trade.fill_date == day)):
+            .where(Position.account_id == account_id,
+                   Trade.side.in_(direction.CLOSING_SIDES), Trade.fill_date == day)):
         pnl += (realized or 0) * rate
     for pos, ccy in s.execute(
             select(Position, Symbol.currency).join(Symbol, Symbol.id == Position.symbol_id)
             .where(Position.account_id == account_id, Position.status == "OPEN")):
         price = latest_price(s, pos.symbol_id, at) or pos.avg_cost
         rate = Decimal(1) if ccy == "CAD" else (fx.rate if fx else _buy_rate(s, pos.id))
-        pnl += (price - pos.avg_cost) * pos.shares * rate
+        pnl += direction.gain(pos.direction, pos.shares, pos.avg_cost, price) * rate
     if settings.max_daily_loss_kind == "CAD":
         limit = settings.max_daily_loss_value
     else:

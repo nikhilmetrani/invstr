@@ -22,6 +22,19 @@ def market_value(direction: str, shares: Decimal, price: Decimal) -> Decimal:
     return cash(sign(direction) * shares * price)
 
 
+def signed_shares(side: str, shares: Decimal) -> Decimal:
+    """A trade's change to the signed holding: BUY and COVER add, SELL and SHORT take away."""
+    return shares if side in ("BUY", "COVER") else -shares
+
+
+def closing_pct(t) -> Decimal | None:
+    """A closing trade's realized P&L as a % of `avg_cost x shares` (both directions); None
+    for opening trades and trades without a stored avg_cost."""
+    if t.side not in CLOSING_SIDES or t.realized_pnl is None or not t.avg_cost or not t.shares:
+        return None
+    return t.realized_pnl / (t.avg_cost * t.shares) * 100
+
+
 def gain(direction: str, shares: Decimal, avg_cost: Decimal, price: Decimal) -> Decimal:
     """Unrounded gain of a position at a price."""
     return sign(direction) * (price - avg_cost) * shares
