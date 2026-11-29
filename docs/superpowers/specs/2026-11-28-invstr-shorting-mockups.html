@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shorting mockups</title>
+<style>
+:root{--paper:#faf9f6;--surface:#fff;--sunken:#f2f0eb;--rule:#e7e4dc;--rule-strong:#d3cfc4;--ink:#1c1d1f;--ink-2:#5f5d58;--ink-3:#8f8c85;--up:#1d7f47;--down:#c23b33;--warn:#a86d12;--accent:#2d5d93;--accent-soft:rgb(45 93 147/.10);--on-ink:#fff;
+--serif:"Source Serif 4",Georgia,serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;--r-ctl:8px;--r-box:12px;--r-pill:999px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--sans)}
+.wrap{max-width:1180px;margin:0 auto;padding:32px 16px 64px}
+h1{font:500 28px/1.2 var(--serif);margin:0 0 6px}
+.lede{color:var(--ink-2);max-width:760px;margin:0 0 8px}
+.chap{margin-top:40px;padding-top:28px;border-top:1px solid var(--rule)}
+.chap h2{font:500 20px/1.3 var(--serif);margin:0 0 4px}
+.chap .why{color:var(--ink-2);max-width:760px;margin:0 0 18px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;align-items:start}
+.frame{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-box);overflow:hidden}
+.frame .cap{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);padding:10px 14px;border-bottom:1px solid var(--rule);background:var(--sunken)}
+.frame .body{padding:16px}
+.num{font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.dn{color:var(--down)}.wn{color:var(--warn)}.mute{color:var(--ink-2)}.faint{color:var(--ink-3)}
+.seg{display:inline-flex;background:var(--sunken);border-radius:var(--r-pill);padding:3px;gap:2px}
+.seg span{padding:5px 14px;border-radius:var(--r-pill);font-size:13px;color:var(--ink-2)}
+.seg span.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.12);font-weight:500}
+.seg span.off{color:var(--ink-3);opacity:.55}
+.field{margin-top:12px}
+.field label{display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px}
+.input{border:1px solid var(--rule-strong);border-radius:var(--r-ctl);padding:7px 10px;background:var(--surface);display:flex;justify-content:space-between}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kv{display:flex;justify-content:space-between;padding:5px 0;font-size:13px}
+.kv.tot{border-top:1px solid var(--rule);margin-top:6px;padding-top:9px;font-weight:600}
+.btn{display:inline-block;border-radius:var(--r-ctl);padding:9px 16px;font-weight:500;font-size:14px;text-align:center}
+.btn.primary{background:var(--ink);color:var(--on-ink)}
+.btn.block{display:block;margin-top:14px}
+.btn.ghost{border:1px solid var(--rule-strong)}
+.notice{border-radius:var(--r-ctl);padding:8px 10px;font-size:12px;margin-top:10px;background:var(--sunken);color:var(--ink-2)}
+.notice.warn{background:rgb(168 109 18/.10);color:var(--warn)}
+.tag{display:inline-block;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;border-radius:4px;padding:1px 6px;vertical-align:1px}
+.tag.short{background:rgb(194 59 51/.10);color:var(--down)}
+.tag.long{background:var(--sunken);color:var(--ink-2)}
+.tag.acc{background:var(--accent-soft);color:var(--accent)}
+.hold{display:grid;grid-template-columns:minmax(0,1.4fr) 1fr 1fr 28px;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid var(--rule)}
+.hold:last-child{border-bottom:0}
+.hold .t{font-weight:600}.hold .s{font-size:12px;color:var(--ink-2)}
+.hold .r{text-align:right}
+.dots{color:var(--ink-3);text-align:center}
+.stats{display:flex;flex-wrap:wrap;gap:22px;margin-bottom:14px}
+.stat .l{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.stat .v{font:500 20px/1.2 var(--serif)}
+.big{font:500 36px/1.05 var(--serif);letter-spacing:-.5px}
+.rule{display:flex;gap:6px;align-items:center;flex-wrap:wrap;border:1px solid var(--rule);border-radius:var(--r-ctl);padding:7px 9px;margin-top:6px;font-size:13px}
+.pill{border:1px solid var(--rule-strong);border-radius:6px;padding:2px 8px;background:var(--surface)}
+.sh{font-size:12px;font-weight:600;color:var(--ink-2);margin:14px 0 2px}
+.toggle{display:inline-block;width:34px;height:20px;border-radius:10px;background:var(--accent);position:relative;vertical-align:middle}
+.toggle:after{content:"";position:absolute;right:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff}
+.menu{border:1px solid var(--rule);border-radius:var(--r-ctl);box-shadow:0 10px 30px rgb(28 29 31/.14);background:var(--surface);width:200px;margin:8px 0 0 auto;font-size:13px}
+.menu div{padding:8px 12px}.menu div+div{border-top:1px solid var(--rule)}
+.bar{position:relative;height:6px;border-radius:3px;background:var(--sunken);margin:22px 0 22px}
+.bar .seg-dn{position:absolute;top:0;bottom:0;background:rgb(194 59 51/.25);border-radius:3px}
+.bar .seg-up{position:absolute;top:0;bottom:0;background:rgb(29 127 71/.25);border-radius:3px}
+.bar .mk{position:absolute;top:-4px;width:2px;height:14px;background:var(--ink)}
+.bar .lb{position:absolute;font-size:11px;white-space:nowrap;transform:translateX(-50%)}
+.bar .lb.a{top:-20px}.bar .lb.b{top:12px}
+.callout{font-size:12px;color:var(--accent);margin-top:10px}
+.callout b{font-weight:600}
+.card{border:1px solid var(--rule);border-radius:var(--r-box);padding:12px 14px;margin-bottom:10px}
+.card .h{display:flex;justify-content:space-between;align-items:center}
+.card .n{font-weight:600}
+</style></head><body><div class="wrap">
+
+<h1>Shorting in invstr: first mockups</h1>
+<p class="lede">Built on the Ledger look. A position gets a direction (Long or Short) and its shares stay positive. Orders become Buy and Sell (long) plus Short and Cover (short). Blue notes under a mockup are my guesses for you to react to.</p>
+
+<!-- ================= 1. ORDER TICKET ================= -->
+<section class="chap">
+<h2>1 · Order ticket: Short and Cover beside Buy and Sell</h2>
+<p class="why">One ticket with four sides. You can hold a stock one way only, so the sides that don't apply are greyed out with a reason, just like Sell is greyed out today when you hold nothing.</p>
+<div class="grid">
+
+<div class="frame"><div class="cap">Opening a short · SHOP.TO, nothing held</div><div class="body">
+  <div style="display:flex;justify-content:space-between;align-items:baseline"><div><b>SHOP.TO</b> <span class="mute">Shopify</span></div><div class="num">C$152.30 <span class="dn">−2.1%</span></div></div>
+  <div style="margin-top:12px"><span class="seg"><span>Buy</span><span class="off">Sell</span><span class="on">Short</span><span class="off">Cover</span></span></div>
+  <div class="row2">
+    <div class="field"><label>Shares</label><div class="input num"><span>40</span><span class="faint">max 98</span></div></div>
+    <div class="field"><label>Order</label><div class="input"><span>Market · Day</span><span class="faint">▾</span></div></div>
+  </div>
+  <div class="field"><label>Stop (buys back if it rises to)</label><div class="input num"><span>C$167.53</span><span class="faint">+10% · from account</span></div></div>
+  <div style="margin-top:14px">
+    <div class="kv"><span class="mute">Sale value (held as collateral)</span><span class="num">C$6,092.00</span></div>
+    <div class="kv"><span class="mute">Extra margin set aside (50%)</span><span class="num">C$3,046.00</span></div>
+    <div class="kv"><span class="mute">Borrow fee (3%/yr)</span><span class="num">≈ C$0.50 / day</span></div>
+    <div class="kv"><span class="mute">Loss if stopped</span><span class="num dn">−C$609.20 · 2.4%</span></div>
+    <div class="kv tot"><span>Buying power after</span><span class="num">C$9,384.00</span></div>
+  </div>
+  <span class="btn primary block">Short 40 SHOP.TO</span>
+  <div class="callout"><b>Guess:</b> the 50% extra comes out of your cash. The sale money never shows up as spendable cash.</div>
+</div></div>
+
+<div class="frame"><div class="cap">Holding a short · Cover is the closing side</div><div class="body">
+  <div style="display:flex;justify-content:space-between;align-items:baseline"><div><b>SHOP.TO</b> <span class="tag short">Short 40</span></div><div class="num">C$141.10 <span class="dn">−0.8%</span></div></div>
+  <div style="margin-top:12px"><span class="seg"><span class="off">Buy</span><span class="off">Sell</span><span>Short</span><span class="on">Cover</span></span></div>
+  <div class="row2">
+    <div class="field"><label>Shares</label><div class="input num"><span>40</span><span class="faint">of 40</span></div></div>
+    <div class="field"><label>Order</label><div class="input"><span>Limit · GTC</span><span class="faint">▾</span></div></div>
+  </div>
+  <div class="field"><label>Limit (buy back at or below)</label><div class="input num"><span>C$138.00</span><span class="faint"></span></div></div>
+  <div style="margin-top:14px">
+    <div class="kv"><span class="mute">Cost to buy back</span><span class="num">C$5,520.00</span></div>
+    <div class="kv"><span class="mute">Borrow fees so far (9 days)</span><span class="num">C$4.48</span></div>
+    <div class="kv"><span class="mute">Commission</span><span class="num">C$1.00</span></div>
+    <div class="kv tot"><span>Profit if filled</span><span class="num up">+C$566.52</span></div>
+  </div>
+  <span class="btn primary block">Cover 40 SHOP.TO</span>
+  <div class="notice">Buy is off while you're short. Cover first, then buy.</div>
+</div></div>
+
+</div>
+</section>
+
+<!-- ================= 2. HOME / HOLDINGS ================= -->
+<section class="chap">
+<h2>2 · Account home: shorts in the Open list</h2>
+<p class="why">Shorts sit in the same list as longs, tagged and with their value shown as negative (it's money you owe back). Green still means you're making money, so a short is green when the price falls.</p>
+<div class="grid">
+
+<div class="frame"><div class="cap">Value strip</div><div class="body">
+  <div class="mute" style="font-size:12px">Swing account</div>
+  <div class="big num">C$52,575.18</div>
+  <div class="num up" style="margin:2px 0 14px">+C$312.40 today · +2.4% since start</div>
+  <div class="stats">
+    <div class="stat"><div class="l">Cash</div><div class="v num">C$18,420</div></div>
+    <div class="stat"><div class="l">Longs</div><div class="v num">C$29,310</div></div>
+    <div class="stat"><div class="l">Shorts</div><div class="v num">−C$8,755</div></div>
+    <div class="stat"><div class="l">Collateral held</div><div class="v num">C$13,600</div></div>
+  </div>
+  <div class="notice">Value = cash + longs + collateral − what the shorts cost to buy back. Collateral isn't spendable.</div>
+  <div class="callout"><b>Guess:</b> the Collateral stat only shows when the account has shorts.</div>
+</div></div>
+
+<div class="frame"><div class="cap">Open tab</div><div class="body" style="padding-top:4px">
+  <div class="hold"><div><div class="t">NVDA <span class="tag long">Long</span></div><div class="s num">25 sh · avg US$118.40 · stop 108.90 ↓</div></div><div class="r num">C$4,612.50<div class="s">value</div></div><div class="r num up">+C$402.10<div class="s up">+9.6%</div></div><div class="dots">⋯</div></div>
+  <div class="hold"><div><div class="t">SHOP.TO <span class="tag short">Short</span></div><div class="s num">40 sh · avg C$152.30 · stop 167.53 ↑</div></div><div class="r num">−C$5,644.00<div class="s">to buy back</div></div><div class="r num up">+C$448.00<div class="s up">+7.4%</div></div><div class="dots">⋯</div></div>
+  <div class="hold"><div><div class="t">PTON <span class="tag short">Short</span></div><div class="s num">300 sh · avg US$6.85 · stop 7.54 ↑</div></div><div class="r num">−C$3,111.00<div class="s">to buy back</div></div><div class="r num dn">−C$192.60<div class="s dn">−6.6%</div></div><div class="dots">⋯</div></div>
+  <div class="menu"><div><b>Cover</b></div><div>Edit stop</div><div>Plan…</div><div>View stock</div></div>
+  <div class="callout"><b>Guess:</b> the row action is Cover instead of Sell, and "Covers when" shows the strategy's rules the same way "Sells when" does now.</div>
+</div></div>
+
+</div>
+</section>
+
+<!-- ================= 3. STRATEGY ================= -->
+<section class="chap">
+<h2>3 · Strategies: a direction on each one</h2>
+<p class="why">A strategy is long or short and that can't change once it has traded (the rules already lock then). For short strategies the rule headings read "Short when all of" and "Cover when any of", and the stop sits above the entry.</p>
+<div class="grid">
+
+<div class="frame"><div class="cap">Strategy editor</div><div class="body">
+  <div class="field" style="margin-top:0"><label>Name</label><div class="input"><span>Breakdown below 20-day low</span><span></span></div></div>
+  <div class="field"><label>Direction</label><span class="seg"><span>Long</span><span class="on">Short</span></span></div>
+  <div class="sh">Short when all of</div>
+  <div class="rule"><span class="pill">Close</span> below <span class="pill">Lowest low · 20 days</span></div>
+  <div class="rule"><span class="pill">SMA 50</span> below <span class="pill">SMA 200</span></div>
+  <div class="rule"><span class="pill">Volume</span> above <span class="pill">1.5 × avg volume 20</span></div>
+  <div class="sh">Cover when any of</div>
+  <div class="rule"><span class="pill">Close</span> above <span class="pill">SMA 20</span></div>
+  <div class="rule"><span class="pill">RSI 14</span> below <span class="pill">25</span></div>
+  <div class="field"><label>Stop above entry</label><div class="input num" style="width:140px"><span>8</span><span class="faint">%</span></div></div>
+  <div class="callout"><b>Guess:</b> the strongest signal is ranked by the first rule, the same way buys are ranked now.</div>
+</div></div>
+
+<div class="frame"><div class="cap">Strategies list + new library entries</div><div class="body">
+  <div class="card"><div class="h"><span class="n">Golden cross 50/200</span><span class="tag long">Long</span></div><div class="s mute" style="font-size:12px">2 accounts · 14 trades · +6.1%</div></div>
+  <div class="card"><div class="h"><span class="n">Death cross 50/200</span><span class="tag short">Short</span></div><div class="s mute" style="font-size:12px">New in library · SMA 50 crosses below SMA 200</div></div>
+  <div class="card"><div class="h"><span class="n">Breakdown below 20-day low</span><span class="tag short">Short</span></div><div class="s mute" style="font-size:12px">New in library · the mirror of the 20-day breakout</div></div>
+  <div class="card"><div class="h"><span class="n">RSI 2 overbought fade</span><span class="tag short">Short</span></div><div class="s mute" style="font-size:12px">New in library · RSI 2 above 95 under a falling SMA 200</div></div>
+  <div class="callout"><b>Guess:</b> three short strategies in the investing library, plus short mirrors of the day library (opening-range breakdown, VWAP rejection).</div>
+</div></div>
+
+</div>
+</section>
+
+<!-- ================= 4. ACCOUNT SETTINGS ================= -->
+<section class="chap">
+<h2>4 · Account settings: a Shorting section</h2>
+<p class="why">Shorting is off by default for each account. Turning it on shows the margin and borrow-fee costs that apply to that account.</p>
+<div class="grid">
+<div class="frame"><div class="cap">Account panel · Shorting</div><div class="body">
+  <div style="display:flex;justify-content:space-between;align-items:center"><b>Allow short selling</b><span class="toggle"></span></div>
+  <div class="row2">
+    <div class="field"><label>Extra margin</label><div class="input num"><span>50</span><span class="faint">% of short value</span></div></div>
+    <div class="field"><label>Borrow fee</label><div class="input num"><span>3.0</span><span class="faint">% / year</span></div></div>
+  </div>
+  <div class="row2">
+    <div class="field"><label>Short stop</label><div class="input num"><span>10</span><span class="faint">% above entry</span></div></div>
+    <div class="field"><label>Max in shorts</label><div class="input num"><span>30</span><span class="faint">% of value</span></div></div>
+  </div>
+  <div class="notice">Margin call: if a short's loss uses up its extra margin, the daily run buys it back at the next open and notes it in the run.</div>
+  <div class="callout"><b>Guess:</b> a separate stop % for shorts and a cap on total shorts. Both are optional extras, so say if you'd rather drop them.</div>
+</div></div>
+
+<div class="frame"><div class="cap">Activity · new rows</div><div class="body">
+  <div class="hold" style="grid-template-columns:70px 1fr auto"><span class="mute num">Nov 20</span><div><b>Shorted</b> 40 SHOP.TO @ 152.30 <span class="mute">· Breakdown below 20-day low</span></div><span class="num">C$6,092.00</span></div>
+  <div class="hold" style="grid-template-columns:70px 1fr auto"><span class="mute num">Nov 21</span><div><b>Borrow fee</b> SHOP.TO <span class="mute">· 1 day</span></div><span class="num dn">−C$0.50</span></div>
+  <div class="hold" style="grid-template-columns:70px 1fr auto"><span class="mute num">Nov 27</span><div><b>Covered</b> 120 RIVN @ 13.40 <span class="tag short">Stop</span></div><span class="num dn">−C$289.40</span></div>
+  <div class="hold" style="grid-template-columns:70px 1fr auto"><span class="mute num">Nov 27</span><div><b>Margin call</b> ABNB covered at open <span class="mute">· loss used up the extra margin</span></div><span class="num dn">−C$1,512.00</span></div>
+  <div class="callout"><b>Guess:</b> borrow fees are charged one entry per day per short, and Activity groups them weekly so they don't flood the list.</div>
+</div></div>
+</div>
+</section>
+
+<!-- ================= 5. DAY ================= -->
+<section class="chap">
+<h2>5 · Day accounts: short brackets</h2>
+<p class="why">A short bracket mirrors a long one: the stop goes above (opening-range high, VWAP, day high) and the target below. Every short is still covered by the close when "sell at close" is on (renamed to "Flatten at close").</p>
+<div class="grid">
+<div class="frame"><div class="cap">Bracket ticket · Short</div><div class="body">
+  <div style="display:flex;justify-content:space-between"><b>AMD</b><span class="num">US$142.18</span></div>
+  <div style="margin-top:12px"><span class="seg"><span>Buy</span><span class="on">Short</span></span></div>
+  <div class="row2">
+    <div class="field"><label>Stop (above)</label><div class="input"><span>Opening-range high</span><span class="faint">▾</span></div></div>
+    <div class="field"><label>Target (below)</label><div class="input"><span>2 R</span><span class="faint">▾</span></div></div>
+  </div>
+  <div style="margin-top:12px">
+    <div class="kv"><span class="mute">Stop</span><span class="num">US$143.60 · +1.0%</span></div>
+    <div class="kv"><span class="mute">Target</span><span class="num">US$139.34 · −2.0%</span></div>
+    <div class="kv"><span class="mute">Shares (size limit 10%)</span><span class="num">35</span></div>
+  </div>
+  <span class="btn primary block">Place short</span>
+</div></div>
+
+<div class="frame"><div class="cap">Open positions · the stop→target bar flips</div><div class="body">
+  <div style="display:flex;justify-content:space-between"><div><b>AMD</b> <span class="tag short">Short</span> <span class="mute num">35 sh @ 142.18</span></div><span class="num up">+US$29.40</span></div>
+  <div class="bar">
+    <div class="seg-up" style="left:0;width:62%"></div><div class="seg-dn" style="left:62%;width:38%"></div>
+    <div class="mk" style="left:47%"></div>
+    <span class="lb a num" style="left:4%">target 139.34</span><span class="lb a num" style="left:47%">now 141.34</span><span class="lb a num" style="left:94%">stop 143.60</span>
+    <span class="lb b faint num" style="left:62%">entry 142.18</span>
+  </div>
+  <div style="display:flex;justify-content:space-between"><div><b>TSLA</b> <span class="tag long">Long</span> <span class="mute num">12 sh @ 251.02</span></div><span class="num dn">−US$18.60</span></div>
+  <div class="bar">
+    <div class="seg-dn" style="left:0;width:33%"></div><div class="seg-up" style="left:33%;width:67%"></div>
+    <div class="mk" style="left:24%"></div>
+    <span class="lb a num" style="left:6%">stop 248.50</span><span class="lb a num" style="left:26%">now 249.47</span><span class="lb a num" style="left:93%">target 256.06</span>
+    <span class="lb b faint num" style="left:33%">entry 251.02</span>
+  </div>
+  <div class="callout"><b>Guess:</b> the bar always runs from cheaper to dearer, so on a short the target sits on the left and the stop on the right.</div>
+</div></div>
+</div>
+</section>
+
+</div></body></html>
