@@ -166,3 +166,12 @@ def test_price_stop_and_target_validate_and_read_in_words():
          "target": {"kind": "PRICE", "price": 103}}
     text = describe_day_strategy(d)
     assert "Stop at 98.5" in text and "Target at 103" in text
+
+
+def test_short_day_strategy_reads_short_and_cover():
+    d = {**DAY_LIBRARY[0][1], "direction": "SHORT", "stop": {"kind": "PCT", "pct": 1},
+         "target": {"kind": "PCT", "pct": 2},
+         "sell_any": DAY_LIBRARY[0][1]["buy_all"]}
+    text = describe_day_strategy(d)
+    assert "Short when " in text and "Cover when " in text and "Buy when" not in text
+    assert "Stop 1% above entry" in text and "Target 2% below entry" in text

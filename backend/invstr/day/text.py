@@ -46,22 +46,26 @@ def _condition(c) -> str:
 
 def describe_day_strategy(defn: DayStrategyDef | dict) -> str:
     d = defn if isinstance(defn, DayStrategyDef) else DayStrategyDef.model_validate(defn)
+    short = d.direction == "SHORT"
+    enter, leave = ("Short", "Cover") if short else ("Buy", "Sell")
+    stop_side, target_side = ("above", "below") if short else ("below", "above")
     parts = [f"{d.bar_minutes}-min bars, entries {d.entry_from}-{d.entry_until}",
-             "Buy when " + " and ".join(_condition(c) for c in d.buy_all)]
+             f"{enter} when " + " and ".join(_condition(c) for c in d.buy_all)]
     if d.sell_any:
-        parts.append("Sell when " + " or ".join(_condition(c) for c in d.sell_any))
+        parts.append(f"{leave} when " + " or ".join(_condition(c) for c in d.sell_any))
     if d.stop.kind == "PCT":
-        parts.append(f"Stop {_n(d.stop.pct)}% below entry")
+        parts.append(f"Stop {_n(d.stop.pct)}% {stop_side} entry")
     elif d.stop.kind == "PRICE":
         parts.append(f"Stop at {_n(d.stop.price)}")
     else:
-        buf = f" minus {_n(d.stop.buffer_pct)}%" if d.stop.buffer_pct else ""
+        buf = (f" {'plus' if short else 'minus'} {_n(d.stop.buffer_pct)}%"
+               if d.stop.buffer_pct else "")
         parts.append(f"Stop at {LEVELS[d.stop.level]}{buf}")
     t = d.target
     if t.kind == "NONE":
         parts.append("No target")
     elif t.kind == "PCT":
-        parts.append(f"Target {_n(t.pct)}% above entry")
+        parts.append(f"Target {_n(t.pct)}% {target_side} entry")
     elif t.kind == "R":
         parts.append(f"Target {_n(t.r)}x the risk")
     elif t.kind == "PRICE":

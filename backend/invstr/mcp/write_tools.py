@@ -332,13 +332,17 @@ def register_write_tools(server: MCPServer, state) -> None:
     def tool(description: str, name: str | None = None):
         return server.tool(name=name, description=description + TWO_STEP, annotations=WRITES)
 
-    @tool("Place a PAPER order (never a real one) in an account: BUY or SELL `shares` (up to 4 "
-          "decimal places) of a stored stock, MARKET (fills at the next open) or LIMIT with "
-          "`limit_price`, DAY or GTC. A BUY gets a stop `stop_pct` % below the fill (default: "
-          "the account's stop %) and opens its own holding. A SELL needs the `position_id` of "
-          "the holding (see get_account). The preview shows the estimated cost in CAD "
-          "(commission and FX included) and the app's warnings (risk limit, concentration, plan "
-          "cap, cash).")
+    @tool("Place a PAPER order (never a real one) in an account: BUY, SELL, SHORT or COVER "
+          "`shares` (up to 4 decimal places) of a stored stock, MARKET (fills at the next open) "
+          "or LIMIT with `limit_price`, DAY or GTC. A BUY gets a stop `stop_pct` % below the "
+          "fill (default: the account's stop %) and opens its own holding. A SHORT (the "
+          "account must have shorting on) sells borrowed shares: the sale value is held as "
+          "collateral with extra margin from cash, borrow fees are charged daily, and its stop "
+          "is `stop_pct` % above the fill (default: the account's short stop %). A SELL (of a "
+          "long) or a COVER (buys a short back) needs the `position_id` of the holding (see "
+          "get_account). A stock is held one way only: no short beside a long, no buy beside "
+          "a short. The preview shows the estimated cost in CAD (commission and FX included) "
+          "and the app's warnings (risk limit, concentration, short cap, plan cap, cash).")
     def place_paper_order(account_id: int, ticker_or_symbol_id: int | str, side: str,
                           shares: Decimal, reason: str, order_type: str = "MARKET",
                           limit_price: Decimal | None = None, tif: str = "DAY",
@@ -353,17 +357,18 @@ def register_write_tools(server: MCPServer, state) -> None:
             if acc.kind != "INVESTING":
                 raise ValueError("day-trading accounts use bracket orders")
             sym = find_symbol(s, ticker_or_symbol_id)
-            buy = side.upper() == "BUY"
-            if stop_pct is not None and not buy:
-                raise ValueError("stop_pct is only for BUY orders")
-            req = OrderRequest(side=side.upper(), symbol_id=sym.id, shares=shares,
+            side_ = side.upper()
+            opening = side_ in ("BUY", "SHORT")
+            if stop_pct is not None and not opening:
+                raise ValueError("stop_pct is only for BUY and SHORT orders")
+            req = OrderRequest(side=side_, symbol_id=sym.id, shares=shares,
                                order_type=order_type.upper(), limit_price=limit_price,
                                tif=tif.upper(), stop_mode="PCT", stop_value=stop_pct,
                                position_id=position_id, created_by=CLAUDE, reason=args["reason"])
             pv = preview_order(s, account_id, req, today=today(state))
             cur = sym.currency
             held = ""
-            if not buy and (pos := s.get(Position, position_id or 0)) is not None \
+            if not opening and (pos := s.get(Position, position_id or 0)) is not None \
                     and pos.account_id == account_id and pos.status == "OPEN":
                 held = f" (of {qty_str(pos.shares)} held)"
             order = place_order(s, req, account_id=account_id, now=state.clock())
@@ -375,14 +380,23 @@ def register_write_tools(server: MCPServer, state) -> None:
                         f"from {order.fill_on}")
             text = (f"{req.side.title()} {qty_str(req.shares)} {sym.ticker}{held} in {acc.name} "
                     f"{when}; ")
-            if buy:
+            if side_ == "SHORT":
+                text += (f"proceeds {_money(pv['short']['proceeds'], cur)} held as collateral, "
+                         f"margin {_money(pv['short']['margin'], cur)}, est. "
+                         f"{_money(pv['total_cad'])} from cash")
+            elif side_ == "BUY":
                 text += f"est. {_money(pv['total_cad'])}"
+            elif side_ == "SELL":
+                text += f"est. proceeds {_money(-D(pv['total_cad']))}"
+            else:
+                text += f"est. cost {_money(pv['total_cad'])}"
+                if pv["cover"] is not None:
+                    text += f"; profit if filled {_money(pv['cover']['profit'], cur)}"
+            if opening:
                 pct = qty_str(stop_pct if stop_pct is not None else pv["default_stop_pct"])
                 text += f"; stop {pct}%"
                 if pv["stop_price"] is not None:
                     text += f" ({_money(pv['stop_price'], cur)})"
-            else:
-                text += f"est. proceeds {_money(-D(pv['total_cad']))}"
             return Outcome(Preview(text, pv, pv["warnings"] + _linked(acc)),
                            {"order_id": order.id, "fill_on": order.fill_on})
 

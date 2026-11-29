@@ -40,7 +40,7 @@ from invstr.money import D, cash, px
 from invstr.paper.cash import reserved, spendable
 from invstr.paper.orders import NO_CASH, max_affordable_shares, max_short_shares
 from invstr.paper.positions import exposure_for_symbol
-from invstr.paper.valuation import account_value, fx_on_or_before
+from invstr.paper.valuation import account_value, fx_on_or_before, short_room_cad
 from invstr.sizing import Sizing, SizingInput, size_position
 from invstr.strategy.rules import (
     StrategyDef,
@@ -439,8 +439,7 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
     value = account_value(s, today, account_id=account_id)
     portfolio = value.total_cad
     # Room under the short cap (CAD), less the shorts funded in this pass; None: no cap.
-    short_room = (None if settings.max_short_pct is None
-                  else settings.max_short_pct * portfolio / 100 - abs(value.short_cad))
+    short_room = short_room_cad(value, settings.max_short_pct)
     commission = cash(settings.commission_per_trade)
     views: dict[int, SignalView] = {}
     # Planned loss and exposure (CAD) of the entries funded in this pass, per symbol.
@@ -520,7 +519,8 @@ def suggest(s: Session, *, account_id: int, symbol_id: int, price: Decimal,
             stop_price: Decimal | None, today: date,
             stop_pct: Decimal | None = None, direction: str = "LONG") -> Sizing:
     """Ticket suggestion and max for the account, from the stop typed (else `stop_pct`,
-    else the account's `stop_pct`, or `short_stop_pct` for a short)."""
+    else the account's `stop_pct`, or `short_stop_pct` for a short). A short is also held
+    under the account's short cap."""
     settings = account_settings(s, account_id)
     if stop_pct is None:
         stop_pct = settings.short_stop_pct if direction == "SHORT" else settings.stop_pct
@@ -534,9 +534,12 @@ def suggest(s: Session, *, account_id: int, symbol_id: int, price: Decimal,
         fx_to_cad = Decimal(1)
     planned, exposure = exposure_for_symbol(s, symbol_id, price, fx_to_cad,
                                             account_id=account_id, stop_pct=stop_pct)
+    value = account_value(s, today, account_id=account_id)
+    room = short_room_cad(value, settings.max_short_pct) if direction == "SHORT" else None
     return size_position(SizingInput(
-        portfolio_value_cad=account_value(s, today, account_id=account_id).total_cad,
+        portfolio_value_cad=value.total_cad,
         risk_pct=settings.risk_pct, concentration_pct=settings.concentration_pct,
         stop_pct=stop_pct, price=price, fx_to_cad=fx_to_cad,
         existing_planned_loss_cad=planned, existing_exposure_cad=exposure,
-        stop_price=stop_price, direction=direction))
+        stop_price=stop_price, direction=direction,
+        short_room_cad=None if room is None else max(room, Decimal(0))))

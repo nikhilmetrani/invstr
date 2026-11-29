@@ -33,10 +33,13 @@ def _condition(c: dict) -> str:
 
 
 def describe_strategy(definition: dict) -> str:
-    """"Buy when RSI 14 < 30 · Sell when RSI 14 > 70 · Stop 10%" """
+    """"Buy when RSI 14 < 30 · Sell when RSI 14 > 70 · Stop 10%" ("Short when … · Cover
+    when …" for a short strategy)."""
+    enter, leave = (("Short", "Cover") if definition.get("direction") == "SHORT"
+                    else ("Buy", "Sell"))
     return " · ".join([
-        "Buy when " + " and ".join(_condition(c) for c in definition["buy_all"]),
-        "Sell when " + " or ".join(_condition(c) for c in definition["sell_any"]),
+        f"{enter} when " + " and ".join(_condition(c) for c in definition["buy_all"]),
+        f"{leave} when " + " or ".join(_condition(c) for c in definition["sell_any"]),
         f"Stop {_number(definition['stop_pct'])}%",
     ])
 

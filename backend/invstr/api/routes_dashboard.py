@@ -27,7 +27,14 @@ from invstr.models import (
     Symbol,
 )
 from invstr.money import cash, px
-from invstr.paper.cash import CURRENCIES, balances, fx_charges_total, net_deposits_cad, reserved
+from invstr.paper.cash import (
+    CURRENCIES,
+    balances,
+    fx_charges_total,
+    locked_collateral,
+    net_deposits_cad,
+    reserved,
+)
 from invstr.paper.plans import attention
 from invstr.paper.valuation import account_value, since_start_pct, today_change_cad
 from invstr.services.status import latest_runs, status_view
@@ -108,7 +115,9 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
     # The same since-start return as the Accounts list (live point for today included).
     change = since_start_pct(s, today, account_id=account_id, live=(val.total_cad, net))
     held_back = reserved(s, account_id=account_id)
-    bal = balances(s, as_of=today, account_id=account_id)
+    # Cash is the balance less the collateral open shorts lock (0 without shorts).
+    locked = locked_collateral(s, account_id=account_id)
+    bal = {c: v - locked[c] for c, v in balances(s, as_of=today, account_id=account_id).items()}
 
     monitor = request.app.state.monitor
     # None until the scheduler's first check (or always, in Yahoo-only mode); never pings here
@@ -125,7 +134,9 @@ def dashboard(account_id: AccountDep, request: Request, s: SessionDep):
 
     return jsonable({
         "account": {
-            "total_cad": val.total_cad, "cad_cash": val.cad_cash, "usd_cash": val.usd_cash,
+            "total_cad": val.total_cad, "cad_cash": bal["CAD"], "usd_cash": bal["USD"],
+            "long_cad": cash(val.holdings_cad - val.short_cad), "short_cad": val.short_cad,
+            "collateral_cad": val.collateral_cad,
             "buying_power": {c: bal[c] - held_back[c] for c in CURRENCIES},
             "fx_fees_cad": fx_charges_total(s, account_id=account_id),
             "change_pct": cash(change or 0),

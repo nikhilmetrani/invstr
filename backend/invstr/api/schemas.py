@@ -75,7 +75,7 @@ class OrderBody(BaseModel):
     """An order ticket; the checks that need no database run in OrderRequest."""
 
     model_config = ConfigDict(extra="forbid")
-    side: str
+    side: Literal["BUY", "SELL", "SHORT", "COVER"]
     symbol_id: int
     shares: Shares
     order_type: str = "MARKET"

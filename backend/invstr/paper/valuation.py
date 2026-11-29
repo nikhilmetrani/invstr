@@ -38,6 +38,14 @@ class Valuation:
     collateral_cad: Decimal = Decimal("0.00")  # collateral locked by shorts held at end of d
 
 
+def short_room_cad(v: Valuation, max_short_pct: Decimal | None) -> Decimal | None:
+    """Room under the short cap in CAD: max_short_pct of the total less the shorts held
+    (negative when over it); None without a cap."""
+    if max_short_pct is None:
+        return None
+    return max_short_pct * v.total_cad / 100 - abs(v.short_cad)
+
+
 def fx_on_or_before(s: Session, d: date) -> FxResult | None:
     row = s.execute(
         select(FxRate).where(FxRate.date <= d).order_by(FxRate.date.desc()).limit(1)

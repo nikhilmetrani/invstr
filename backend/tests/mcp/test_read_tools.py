@@ -27,6 +27,8 @@ def test_describe_strategy_matches_the_frontend_wording():
          "stop_pct": 10.0}
     assert describe_strategy(d) == (
         "Buy when RSI 14 < 30 · Sell when RSI 14 > 70 or Close crosses below SMA 50 · Stop 10%")
+    assert describe_strategy({**d, "direction": "SHORT"}) == (
+        "Short when RSI 14 < 30 · Cover when RSI 14 > 70 or Close crosses below SMA 50 · Stop 10%")
 
 
 def test_list_watchlists(app, server):

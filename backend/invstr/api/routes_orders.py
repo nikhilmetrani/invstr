@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from invstr.api.deps import AccountDep, SessionDep, now_of, today_of
 from invstr.api.schemas import OrderBody, StopBody, jsonable, order_view, position_view
 from invstr.data.store import last_close_on_or_before
+from invstr.direction import SHORT
 from invstr.engine.signals import skip_signal
 from invstr.models import Order, Position, Signal, SignalAction, Symbol
 from invstr.money import px
@@ -91,15 +92,20 @@ def skip(account_id: AccountDep, signal_id: int, s: SessionDep):
 @router.put("/positions/{position_id}/stop")
 def set_stop(account_id: AccountDep, position_id: int, body: StopBody, request: Request,
              s: SessionDep):
-    """Set or clear (null) a holding's stop. A stop at or above the last close is refused."""
+    """Set or clear (null) a holding's stop. A stop at or above the last close is refused
+    (at or below it for a short)."""
     pos = s.get(Position, position_id)
     if pos is None or pos.account_id != account_id or pos.status != "OPEN":
         raise HTTPException(404, "position not found")
     if body.stop_price is not None:
         stop = px(body.stop_price)
         bar = last_close_on_or_before(s, pos.symbol_id, today_of(request))
-        if bar is not None and stop >= px(bar.close):
-            raise HTTPException(422, "stop must be below the last close")
+        if bar is not None:
+            close = px(bar.close)
+            if pos.direction == SHORT and stop <= close:
+                raise HTTPException(422, "a short's stop must be above the last close")
+            if pos.direction != SHORT and stop >= close:
+                raise HTTPException(422, "stop must be below the last close")
         pos.stop_price = stop
     else:
         pos.stop_price = None

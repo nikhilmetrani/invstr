@@ -53,8 +53,8 @@ def preview_bracket(s: Session, account_id: int, req: BracketRequest, *, at: dat
     """What a bracket buy placed at `at` would be: shares, estimated cost, stop, target and the
     money at risk, or why it is refused. Runs the placing code and rolls it back: never writes.
     LookupError for an unknown stock."""
-    out = {"refused": None, "shares": None, "est_cost_cad": None, "stop": None, "target": None,
-           "risk_cad": None, "warnings": []}
+    out = {"refused": None, "shares": None, "est_cost_cad": None, "est_margin_cad": None,
+           "stop": None, "target": None, "risk_cad": None, "warnings": []}
     try:
         order = place_bracket(s, account_id, req, at=at)
         est = estimate_bracket(s, order, at=at)
@@ -63,7 +63,7 @@ def preview_bracket(s: Session, account_id: int, req: BracketRequest, *, at: dat
     finally:
         s.rollback()
     return {**out, "shares": qty_str(est.shares), "est_cost_cad": est.est_cost_cad,
-            "stop": est.stop, "target": est.target, "risk_cad": est.risk_cad,
+            "est_margin_cad": est.est_margin_cad, "stop": est.stop, "target": est.target, "risk_cad": est.risk_cad,
             "warnings": est.warnings}
 
 

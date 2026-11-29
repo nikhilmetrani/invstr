@@ -26,7 +26,7 @@ from invstr.day.rules import StopSpec, TargetSpec, level_value
 from invstr.models import DayOrder, Position, Strategy, Symbol
 from invstr.money import D, cash, is_qty, px, qty_str
 from invstr.paper.orders import COVER_FIRST, SELL_FIRST, SHORTING_OFF
-from invstr.paper.valuation import account_value, fx_on_or_before
+from invstr.paper.valuation import account_value, fx_on_or_before, short_room_cad
 from invstr.sizing import SizingInput, size_position, stop_for
 
 FALLBACK_STOP_PCT = Decimal(1)
@@ -171,8 +171,8 @@ def _risk_shares(s: Session, account_id: int, req: BracketRequest, sym: Symbol,
     acc = account_settings(s, account_id)
     dirn = direction.DIRECTION_OF[req.side]
     short_room = None
-    if dirn == direction.SHORT and acc.max_short_pct is not None:
-        short_room = max(acc.max_short_pct * total / 100 - abs(value.short_cad), Decimal(0))
+    if dirn == direction.SHORT and (room := short_room_cad(value, acc.max_short_pct)) is not None:
+        short_room = max(room, Decimal(0))
     sizing = size_position(SizingInput(
         portfolio_value_cad=total, risk_pct=acc.risk_pct,
         concentration_pct=settings.max_position_pct, stop_pct=FALLBACK_STOP_PCT, price=price,
@@ -240,18 +240,20 @@ def target_from_spec(spec: dict, price: Decimal, stop: Decimal,
 @dataclass(frozen=True)
 class BracketEstimate:
     shares: Decimal
-    est_cost_cad: Decimal
+    est_cost_cad: Decimal  # the position's size for a short
     fill_price: Decimal
     stop: Decimal
     target: Decimal | None
     risk_cad: Decimal
     warnings: list[str]
+    est_margin_cad: Decimal | None = None  # a short's margin plus commission; None for a buy
 
 
 def estimate_bracket(s: Session, order: DayOrder, *, at: datetime) -> BracketEstimate:
     """What a placed bracket order is expected to fill at, with its stop, target and the money
     at risk (CAD). A LEVEL stop or target is estimated from the bars so far (stop) or left
-    unset (target) with a warning. For a short the cost is the position's size."""
+    unset (target) with a warning. For a short the cost is the position's size and
+    `est_margin_cad` the cash it locks."""
     sym = s.get(Symbol, order.symbol_id)
     settings = day_settings(s, order.account_id)
     dirn = direction.DIRECTION_OF[order.side]
@@ -279,7 +281,9 @@ def estimate_bracket(s: Session, order: DayOrder, *, at: datetime) -> BracketEst
     return BracketEstimate(
         shares=order.shares, est_cost_cad=cash((fill * order.shares + commission) * rate),
         fill_price=fill, stop=stop, target=target_from_spec(order.target, fill, stop, dirn),
-        risk_cad=cash(abs(fill - stop) * order.shares * rate), warnings=warnings)
+        risk_cad=cash(abs(fill - stop) * order.shares * rate), warnings=warnings,
+        est_margin_cad=(_est_margin_cad(s, order.account_id, sym, order.shares, price, at,
+                                        settings) if short else None))
 
 
 def _check_direction(s: Session, account_id: int, symbol_id: int, side: str) -> None:

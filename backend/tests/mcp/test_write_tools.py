@@ -199,6 +199,42 @@ def test_sell_and_limit_summary(app, wserver):
                             "till cancelled, from 2026-11-24; est. proceeds C$220.00.")
 
 
+def test_mcp_place_short_two_step(app, wserver):
+    from invstr.models import Account
+    from tests.paper.helpers import bar as day_bar
+    from tests.paper.helpers import load_bars, short, symbol
+    with app.state.session_factory() as s:
+        sym = symbol(s, "SHOP.TO")
+        load_bars(s, sym, [day_bar(FRI, 152.30)])
+        s.get(Account, 1).short_enabled = True
+        s.commit()
+    args = {"account_id": 1, "ticker_or_symbol_id": "SHOP.TO", "side": "SHORT", "shares": "40",
+            "stop_pct": "10", "reason": "breaking down"}
+    p = preview(wserver, "place_paper_order", **args)
+    assert p["summary"].startswith("Short 40 SHOP.TO in Paper account at market, next open")
+    assert "proceeds C$6,092.00" in p["summary"] and "stop 10% (C$167.53)" in p["summary"]
+    assert p["details"]["short"]["margin"] == "3046.00"
+    err, out = confirm_call(wserver, "place_paper_order", p, **args)
+    assert not err, out
+    with app.state.session_factory() as s:
+        o = s.get(Order, out["order_id"])
+        assert (o.side, o.created_by, o.status) == ("SHORT", "claude", "PENDING")
+        pos = short(s, s.get(Symbol, sym.id), "40", "152.30", "9138.00", stop="167.53")
+        s.commit()
+        pos_id = pos.id
+    err, msg = call(wserver, "place_paper_order", **{**args, "side": "COVER", "stop_pct": None})
+    assert err and "position_id" in msg
+    err, msg = call(wserver, "place_paper_order",
+                    **{**args, "side": "COVER", "position_id": pos_id})
+    assert err and "stop_pct" in msg
+    cover = {**args, "side": "COVER", "stop_pct": None, "position_id": pos_id}
+    p = preview(wserver, "place_paper_order", **cover)
+    assert p["summary"].startswith("Cover 40 SHOP.TO (of 40 held) in Paper account at market")
+    assert "profit if filled" in p["summary"]
+    err, out = confirm_call(wserver, "place_paper_order", p, **cover)
+    assert not err, out
+
+
 def test_confirm_token_expires(monkeypatch):
     t = confirm.issue("tool", {"a": 1}, "S")
     assert confirm.take(t, "tool", {"a": 1}) == "S"

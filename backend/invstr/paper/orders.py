@@ -492,9 +492,8 @@ def short_cap_room_shares(s: Session, account_id: int, price: Decimal, d: date,
     investing and day fills."""
     if max_short_pct is None:
         return Decimal("Infinity")
-    from invstr.paper.valuation import account_value  # valuation imports positions
-    v = account_value(s, d, fx, account_id=account_id)
-    room_cad = max_short_pct * v.total_cad / 100 - abs(v.short_cad)
+    from invstr.paper.valuation import account_value, short_room_cad  # valuation imports positions
+    room_cad = short_room_cad(account_value(s, d, fx, account_id=account_id), max_short_pct)
     if room_cad <= 0:
         return Decimal(0)
     n = qty(room_cad / (price * rate))

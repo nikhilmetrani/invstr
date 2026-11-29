@@ -103,7 +103,7 @@ def sell_shares(
     ccy = s.get(Symbol, pos.symbol_id).currency
     price = px(price)
     short = pos.direction == SHORT
-    open_side, close_side = OPEN_SIDE[pos.direction], CLOSE_SIDE[pos.direction]
+    close_side = CLOSE_SIDE[pos.direction]
     proceeds = cash(price * shares)
     released = Decimal("0.00")
     if short:
@@ -114,11 +114,7 @@ def sell_shares(
     available = spendable(s, on, account_id=pos.account_id)[ccy] + (
         released - proceeds if short else proceeds)
     commission = max(Decimal("0.00"), min(cash(commission), available))
-    unallocated = _trade_sum(s, Trade.commission, pos.id, open_side) - _trade_sum(
-        s, Trade.buy_commission_alloc, pos.id, close_side)
-    alloc = unallocated if full else cash(unallocated * shares / pos.shares)
-    before = _cumulative_gain(s, pos.id, pos.direction)
-    gain = cash(before + direction_gain(pos.direction, shares, pos.avg_cost, price)) - cash(before)
+    gain, alloc = _close_parts(s, pos, shares, price)
     trade = Trade(
         position_id=pos.id, side=close_side, shares=shares, price=price, currency=ccy,
         fill_date=on, reason=reason, commission=commission, buy_commission_alloc=alloc,
@@ -151,6 +147,26 @@ def sell_shares(
         pos.collateral = cash((pos.collateral or Decimal("0.00")) - released)
     s.flush()
     return trade
+
+
+def _close_parts(s: Session, pos: Position, shares: Decimal,
+                 price: Decimal) -> tuple[Decimal, Decimal]:
+    """(price gain, opening commissions allocated) of closing `shares` of the position at
+    `price`, as sell_shares books them."""
+    open_side, close_side = OPEN_SIDE[pos.direction], CLOSE_SIDE[pos.direction]
+    unallocated = _trade_sum(s, Trade.commission, pos.id, open_side) - _trade_sum(
+        s, Trade.buy_commission_alloc, pos.id, close_side)
+    alloc = unallocated if shares == pos.shares else cash(unallocated * shares / pos.shares)
+    before = _cumulative_gain(s, pos.id, pos.direction)
+    gain = cash(before + direction_gain(pos.direction, shares, pos.avg_cost, price)) - cash(before)
+    return gain, alloc
+
+
+def realized_if_closed(s: Session, pos: Position, shares: Decimal, price: Decimal,
+                       commission: Decimal) -> Decimal:
+    """The realized P&L (net of commissions) a sell or cover of `shares` at `price` would book."""
+    gain, alloc = _close_parts(s, pos, shares, px(price))
+    return gain - cash(commission) - alloc
 
 
 def _cumulative_gain(s: Session, position_id: int, direction: str = "LONG") -> Decimal:

@@ -169,6 +169,11 @@ def test_short_bracket_side(client):
     assert client.patch(f"/api/accounts/{aid}", json={"short_enabled": True}).status_code == 200
     r = client.post(url, json={**TICKET, "symbol_id": sym, "side": "SHORT"})
     assert r.status_code == 201 and r.json()["side"] == "SHORT"
+    # the preview gives a short's margin beside its size: 10 at 99.95 (0.05% slippage), 50%
+    p = client.post(f"{url}/preview", json={**TICKET, "symbol_id": sym, "side": "SHORT"}).json()
+    assert p["est_margin_cad"] == "499.75" and p["est_cost_cad"] == "999.50"
+    assert client.post(f"{url}/preview", json={**TICKET, "symbol_id": sym}
+                       ).json()["est_margin_cad"] is None
     assert client.post(url, json={**TICKET, "symbol_id": sym, "side": "SELL"}).status_code == 422
 
 

@@ -530,6 +530,108 @@ def test_set_and_clear_holding_stop(client):
     assert client.put(f"{A}/positions/999/stop", json={"stop_price": None}).status_code == 404
 
 
+# --- shorts: ticket preview, stops, value fields --------------------------------------------
+
+
+def shop(client, close=152.30) -> int:
+    with db(client) as s:
+        sym = Symbol(ticker="SHOP.TO", currency="CAD", exchange="TSX", name="Shopify")
+        s.add(sym)
+        s.flush()
+        load_bars(s, sym, [bar(FRI, close)])
+        s.commit()
+        return sym.id
+
+
+def held_short(client, acc: int, sym_id: int, fees=("0.50", "3.98")) -> int:
+    """40 SHOP.TO shorted at 152.30 (50% margin: 9,138 collateral), with borrow fees paid."""
+    from tests.paper.helpers import short
+    with db(client) as s:
+        pos = short(s, s.get(Symbol, sym_id), "40", "152.30", "9138.00", stop="167.53",
+                    account_id=acc)
+        for f in fees:
+            s.add(CashEntry(account_id=acc, date=FRI, currency="CAD", amount=-Decimal(f),
+                            kind="BORROW_FEE", position_id=pos.id))
+        s.commit()
+        return pos.id
+
+
+def test_preview_short_numbers(client):
+    sym_id = shop(client)
+    acc = new_account(client, cash="25000")
+    url = f"/api/accounts/{acc}"
+    client.put(f"{url}/settings", json={"short_enabled": True})
+    p = client.post(f"{url}/orders/preview", json={
+        "side": "SHORT", "symbol_id": sym_id, "shares": 40}).json()
+    sh = p["short"]
+    assert sh["proceeds"] == "6092.00" and sh["margin"] == "3046.00"
+    assert sh["borrow_fee_day"] == "0.50"
+    assert sh["loss_if_stopped_cad"] == "609.20"
+    assert sh["stop_price"] == "167.5300" and p["stop_price"] == "167.5300"
+    assert sh["buying_power_after_cad"] == "21954.00"  # 25,000 less the margin
+    assert p["total_cad"] == "3046.00" and p["buying_power_after_cad"] == "21954.00"
+    assert sh["max_shares"] == p["max_shares"]
+    assert "shorting is off for this account" not in p["warnings"]
+    assert "over the short cap" not in p["warnings"]
+    # 30% of 25,000 leaves room for 49 shares
+    big = client.post(f"{url}/orders/preview", json={
+        "side": "SHORT", "symbol_id": sym_id, "shares": 60}).json()
+    assert "over the short cap" in big["warnings"]
+    client.put(f"{url}/settings", json={"risk_pct": "100", "concentration_pct": "100"})
+    assert client.post(f"{url}/orders/preview", json={
+        "side": "SHORT", "symbol_id": sym_id, "shares": 1}).json()["short"]["max_shares"] == "49"
+    client.put(f"{url}/settings", json={"short_enabled": False})
+    off = client.post(f"{url}/orders/preview", json={
+        "side": "SHORT", "symbol_id": sym_id, "shares": 40}).json()
+    assert "shorting is off for this account" in off["warnings"]
+    assert "short" not in client.post(f"{url}/orders/preview", json={
+        "side": "BUY", "symbol_id": sym_id, "shares": 1}).json()
+
+
+def test_preview_cover_profit(client):
+    sym_id = shop(client, close=141.10)
+    acc = new_account(client, cash="25000")
+    url = f"/api/accounts/{acc}"
+    client.put(f"{url}/settings", json={"commission_per_trade": "1"})
+    pos_id = held_short(client, acc, sym_id)
+    body = {"side": "COVER", "symbol_id": sym_id, "shares": 40, "position_id": pos_id,
+            "order_type": "LIMIT", "limit_price": "138", "tif": "GTC"}
+    p = client.post(f"{url}/orders/preview", json=body).json()
+    assert p["cover"] == {"cost": "5520.00", "borrow_fees_paid": "4.48", "commission": "1.00",
+                          "profit": "566.52"}
+    assert p["max_shares"] == "40" and p["warnings"] == []
+    assert p["total_cad"] == "5521.00"
+    high = client.post(f"{url}/orders/preview", json={**body, "limit_price": "145"}).json()
+    assert high["warnings"] == ["limit is above the last close"]
+
+
+def test_set_stop_short_below_close_422(client):
+    sym_id = shop(client, close=141.10)
+    acc = new_account(client, cash="25000")
+    pos_id = held_short(client, acc, sym_id)
+    url = f"/api/accounts/{acc}/positions/{pos_id}/stop"
+    for bad in ("140", "141.10"):
+        r = client.put(url, json={"stop_price": bad})
+        assert r.status_code == 422 and r.json()["detail"] == "a short's stop must be above the last close"
+    r = client.put(url, json={"stop_price": "150"})
+    assert r.status_code == 200, r.text
+    assert r.json()["stop_price"] == "150.0000"
+
+
+def test_dashboard_short_fields(client):
+    sym_id = shop(client, close=141.10)
+    acc = new_account(client, cash="25000")
+    held_short(client, acc, sym_id, fees=())
+    a = client.get(f"/api/accounts/{acc}/dashboard").json()["account"]
+    assert a["short_cad"] == "-5644.00" and a["long_cad"] == "0.00"
+    assert a["collateral_cad"] == "9138.00"
+    # 25,000 + 6,092 proceeds, less the 9,138 locked
+    assert a["cad_cash"] == "21954.00" and a["buying_power"]["CAD"] == "21954.00"
+    assert a["total_cad"] == "25448.00"
+    plain = client.get(f"{A}/dashboard").json()["account"]
+    assert plain["short_cad"] == plain["collateral_cad"] == plain["long_cad"] == "0.00"
+
+
 def test_dashboard_position_fields(client):
     new_signal(client, side="SELL")
     with db(client) as s:
