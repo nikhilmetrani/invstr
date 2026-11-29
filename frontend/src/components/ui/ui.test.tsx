@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import css from "../../ledger.css?raw";
 import { describe, expect, it, vi } from "vitest";
@@ -153,6 +153,51 @@ describe("OverflowMenu focus", () => {
     expect(screen.getByRole("menuitem", { name: "Three" })).toHaveFocus();
     await userEvent.keyboard("{Home}");
     expect(screen.getByRole("menuitem", { name: "One" })).toHaveFocus();
+  });
+  it("skips items that are not rendered (a phone-only item on desktop)", async () => {
+    // jsdom lays nothing out: give every element a box except the phone-only item.
+    const spy = vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+      const hidden = this.classList.contains("phone-only");
+      return { length: hidden ? 0 : 1, item: () => null, [Symbol.iterator]: [][Symbol.iterator] } as unknown as DOMRectList;
+    });
+    try {
+      render(<OverflowMenu label="Acts" items={[{ label: "Settings", className: "phone-only", onSelect: () => {} },
+        { label: "Import", onSelect: () => {} }, { label: "Delete", onSelect: () => {} }]} />);
+      await userEvent.click(screen.getByRole("button", { name: "Acts" }));
+      expect(screen.getByRole("menuitem", { name: "Import" })).toHaveFocus();
+      await userEvent.keyboard("{ArrowDown}");
+      expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+      await userEvent.keyboard("{ArrowDown}");
+      expect(screen.getByRole("menuitem", { name: "Import" })).toHaveFocus();
+      await userEvent.keyboard("{ArrowUp}");
+      expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+      await userEvent.keyboard("{Home}");
+      expect(screen.getByRole("menuitem", { name: "Import" })).toHaveFocus();
+      await userEvent.keyboard("{End}");
+      expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+    } finally { spy.mockRestore(); }
+  });
+  it("focuses the first item without scrolling", async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      render(<OverflowMenu label="Acts" items={[{ label: "One", onSelect: () => {} }]} />);
+      await userEvent.click(screen.getByRole("button", { name: "Acts" }));
+      const one = screen.getByRole("menuitem", { name: "One" });
+      expect(one).toHaveFocus();
+      const call = focus.mock.contexts.findIndex((c) => c === one);
+      expect(focus.mock.calls[call]?.[0]).toEqual({ preventScroll: true });
+    } finally { focus.mockRestore(); }
+  });
+  it("a scroll that leaves the trigger in place keeps the menu open; one that moves it closes it", async () => {
+    render(<OverflowMenu label="Acts" items={[{ label: "One", onSelect: () => {} }]} />);
+    const btn = screen.getByRole("button", { name: "Acts" });
+    await userEvent.click(btn);
+    await act(async () => { window.dispatchEvent(new Event("scroll")); });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    vi.spyOn(btn, "getBoundingClientRect").mockReturnValue(
+      { top: 40, bottom: 60, left: 0, right: 20, width: 20, height: 20, x: 0, y: 40, toJSON: () => ({}) } as DOMRect);
+    await act(async () => { window.dispatchEvent(new Event("scroll")); });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });
 

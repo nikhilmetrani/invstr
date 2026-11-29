@@ -10,7 +10,7 @@ The Accounts page repeats All accounts (accounts grouped by kind with values). I
 
 ### All accounts takes over
 - Header: "Import from Wealthsimple" (secondary, `/import/wealthsimple`) and "New account" (primary, `/accounts/new`) next to the existing Show accounts filter.
-- Each account row keeps its link to Home, status, values and spark, and gains: the setup line under the name (from `GET /api/summary` rows' `setup` and the watchlist names, via `setupLine` in `accountSetup.ts`, as the Accounts page showed, with "auto trading on" in `up`), the platform tag, the `ByClaude` tag for Claude-created accounts, and row actions: a "Settings" button (`/a/<id>/settings`) and a ⋯ `OverflowMenu` with "Import holdings" (INVESTING only, `/accounts/<id>/import`) and "Delete…" (danger, `/a/<id>/settings#delete`). Under 700px the Settings button hides and Settings is the first ⋯ item.
+- Each account row keeps its link to Home, status, values and spark, and gains: the setup line under the name (from `GET /api/summary` rows' `setup` and the watchlist names, via `setupLine` in `accountSetup.ts`, as the Accounts page showed, with "auto trading on" in `up`), the platform tag, the `ByClaude` tag for Claude-created accounts, and row actions: a "Settings" button (`/a/<id>/settings`) and a ⋯ `OverflowMenu` with "Import holdings" (INVESTING only, `/accounts/<id>/import`) and "Delete…" (danger, `/a/<id>/settings#delete`). Under 640px the Settings button hides and Settings is the first ⋯ item.
 
 ### Accounts page removed
 - `/accounts` redirects to `/all`. The sidebar's "Accounts" item, the phone More sheet's "Accounts" and the switcher's "Manage accounts" are removed; the switcher's "+ New account" goes to `/accounts/new`.

@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -157,6 +158,24 @@ describe("NewAccount page", () => {
       day_settings: expect.objectContaining({ max_trades_per_day: 6, max_daily_loss_value: "500", max_daily_loss_kind: "CAD" }),
     }));
     expect(m.patchAccount).toHaveBeenCalledWith(99, expect.objectContaining({ strategy_ids: [9], risk_pct: "0.5", scan_on: true }));
+  });
+
+  it("an edit to another group leaves the day limits as the source has them, even after a refetch", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderRoutes(routes, "/accounts/new", qc);
+    await screen.findByRole("heading", { level: 2, name: "New account" });
+    await userEvent.click(screen.getByRole("radio", { name: /Day trading/ }));
+    await waitFor(() => expect(line("Day limits")).toHaveTextContent("−C$500 · 10"));
+    await userEvent.click(screen.getByRole("button", { name: "Change Fees" }));
+    const com = screen.getByLabelText("Commission per trade (CAD)");
+    await userEvent.clear(com);
+    await userEvent.type(com, "1");
+    expect(foot()).toHaveTextContent("Changed from Day desk: Fees");
+    m.getDaySettings.mockResolvedValue({ ...day, max_trades_per_day: 7 });
+    await act(() => qc.invalidateQueries({ queryKey: ["day-settings"] }));
+    await waitFor(() => expect(line("Day limits")).toHaveTextContent("−C$500 · 7"));
+    expect(foot()).toHaveTextContent("Changed from Day desk: Fees");
+    expect(foot()).not.toHaveTextContent("Day limits");
   });
 
   it("switching kind resets the source and closes open groups", async () => {

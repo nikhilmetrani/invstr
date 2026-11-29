@@ -57,8 +57,8 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
   const [dayCad, setDayCad] = useState("25000");
   const [dayUsd, setDayUsd] = useState("25000");
   const [sourceId, setSourceId] = useState<number | null>(() => defaultSource("INVESTING"));
-  // Edits to the copied settings; null means "as the source has them".
-  const [edit, setEdit] = useState<{ f: Form; limits: DayLimits | null } | null>(null);
+  // Edits to the copied settings; null (the whole edit or either part) means "as the source has them".
+  const [edit, setEdit] = useState<{ f: Form | null; limits: DayLimits | null } | null>(null);
   const [open, setOpen] = useState<Set<SectionId>>(new Set());
   const [checked, setChecked] = useState(false);
 
@@ -75,9 +75,9 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
   const baseLimits: DayLimits | null = isDay && daySettings.data ? limitsFrom(daySettings.data) : null;
   const ready = base !== null && (!isDay || baseLimits !== null);
   const f = edit?.f ?? base;
-  const limits = edit ? edit.limits : baseLimits;
-  const setF = (nf: Form) => setEdit({ f: nf, limits });
-  const setLimits = (nl: DayLimits) => setEdit({ f: f!, limits: nl });
+  const limits = edit?.limits ?? baseLimits;
+  const setF = (nf: Form) => setEdit((e) => ({ f: nf, limits: e?.limits ?? null }));
+  const setLimits = (nl: DayLimits) => setEdit((e) => ({ f: e?.f ?? null, limits: nl }));
 
   // A chosen source must load before Create, or the account would silently start from the defaults.
   const waiting = sourceId !== null && !ready;

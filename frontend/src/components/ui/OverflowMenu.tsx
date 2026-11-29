@@ -14,10 +14,13 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
   const menu = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<CSSProperties>();
 
+  const anchor = useRef<DOMRect | null>(null);
+
   // The menu is fixed to the viewport so a scrolling table wrapper never clips it; it opens upward near the bottom.
   useLayoutEffect(() => {
-    if (!open || !trigger.current || !menu.current) { setPos(undefined); return; }
+    if (!open || !trigger.current || !menu.current) { anchor.current = null; setPos(undefined); return; }
     const t = trigger.current.getBoundingClientRect();
+    anchor.current = t;
     const h = menu.current.offsetHeight;
     const up = t.bottom + 4 + h > window.innerHeight && t.top - 4 - h > 0;
     setPos({ position: "fixed", right: Math.max(8, window.innerWidth - t.right), left: "auto",
@@ -25,15 +28,29 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    const away = () => setOpen(false);
-    window.addEventListener("scroll", away, true);
-    window.addEventListener("resize", away);
-    return () => { window.removeEventListener("scroll", away, true); window.removeEventListener("resize", away); };
+    // Only a scroll that moves the trigger closes the menu (it would float away from it); opening never does.
+    const scrolled = () => {
+      const a = anchor.current, t = trigger.current?.getBoundingClientRect();
+      if (!a || !t || Math.abs(t.top - a.top) > 1 || Math.abs(t.left - a.left) > 1) setOpen(false);
+    };
+    const resized = () => setOpen(false);
+    window.addEventListener("scroll", scrolled, true);
+    window.addEventListener("resize", resized);
+    return () => { window.removeEventListener("scroll", scrolled, true); window.removeEventListener("resize", resized); };
   }, [open]);
 
+  // Focus the first shown item once the menu sits at its fixed place, without scrolling anything.
   useEffect(() => {
-    if (open) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus();
-  }, [open]);
+    if (open && pos) shownItems()[0]?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, pos]);
+
+  /** Enabled items that are rendered: a phone-only item is display:none on desktop. jsdom lays nothing out, so then all. */
+  function shownItems() {
+    const els = Array.from(wrap.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);
+    const shown = els.filter((el) => el.getClientRects().length > 0);
+    return shown.length ? shown : els;
+  }
 
   const close = (refocus: boolean) => {
     setOpen(false);
@@ -44,13 +61,13 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!open) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
-      const els = Array.from(wrap.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []);
+      const els = shownItems();
       if (!els.length) return;
       e.preventDefault();
-      const at = els.indexOf(document.activeElement as HTMLButtonElement);
+      const at = els.indexOf(document.activeElement as HTMLElement);
       const next = e.key === "Home" ? 0 : e.key === "End" ? els.length - 1
         : e.key === "ArrowDown" ? (at + 1) % els.length : (at <= 0 ? els.length - 1 : at - 1);
-      els[next].focus();
+      els[next].focus({ preventScroll: true });
     }
   };
 

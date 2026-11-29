@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import TickerLink from "../components/TickerLink";
 import { Link } from "react-router-dom";
@@ -35,11 +35,11 @@ export default function AllAccounts() {
   const { status } = useStatus();
   const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
   const lists = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
-  const setups = Array.isArray(summary.data) ? new Map<number, AccountExtra>(summary.data.filter((r) => r.account_id !== null && r.setup).map((r) => {
+  const setups = useMemo(() => summary.data ? new Map<number, AccountExtra>(summary.data.filter((r) => r.account_id !== null && r.setup).map((r) => {
     const names = (lists.data ?? []).filter((l) => r.setup!.watchlist_ids.includes(l.id)).map((l) => l.name);
     const line = setupLine(r.setup!, names).map((m) => (m === "auto trading on" ? <span key={m} className="up">{m}</span> : m));
     return [r.account_id!, { line, platform: r.platform, created_by: r.created_by, reason: r.reason }];
-  })) : undefined;
+  })) : undefined, [summary.data, lists.data]);
 
   const o = ov.data;
   const kinds: AccountKind[] = kind ? [kind] : ["INVESTING", "DAY"];

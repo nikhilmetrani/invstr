@@ -536,7 +536,10 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 }
 
 /* All accounts: row actions and setup line */
-.accounts-tbl .acct-setup { font-weight: 400; font-size: var(--t-meta); }
+/* The name cell and status wrap so the table fits its wrapper on desktop and the actions stay in view. */
+.accounts-tbl tbody th[scope="row"] { white-space: normal; min-width: 12em; }
+.accounts-tbl .acct-setup { font-weight: 400; font-size: var(--t-meta); white-space: normal; }
+.accounts-tbl tbody td.mute { white-space: normal; min-width: 8em; }
 .accounts-tbl .acts-col { position: relative; width: 1%; white-space: nowrap; text-align: right; }
 .accounts-tbl .row-acts { display: inline-flex; align-items: center; gap: var(--s2); }
 .menu .phone-only { display: none; }

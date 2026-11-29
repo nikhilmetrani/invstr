@@ -133,6 +133,7 @@ it("links a holding to its first investing account, or to a day account without 
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (url === "/api/overview") return ok(mixed);
+    if (url === "/api/accounts/summary" || url === "/api/watchlists") return ok([]);
     if (url.startsWith("/api/overview/history")) return ok([]);
     return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
   }));
@@ -237,6 +238,7 @@ it("lists a stock held long and short as two rows, the short tagged with its Tod
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (url === "/api/overview") return ok(both);
+    if (url === "/api/accounts/summary" || url === "/api/watchlists") return ok([]);
     if (url.startsWith("/api/overview/history")) return ok([]);
     return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
   }));
