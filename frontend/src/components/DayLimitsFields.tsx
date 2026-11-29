@@ -37,11 +37,14 @@ export function validateLimits(l: DayLimits): string | null {
   return null;
 }
 
-export default function DayLimitsFields({ value: l, onChange }: { value: DayLimits; onChange: (l: DayLimits) => void }) {
+export default function DayLimitsFields({ value: l, onChange, hideHeading = false }: {
+  value: DayLimits; onChange: (l: DayLimits) => void; /** The Day limits card has its own title. */ hideHeading?: boolean;
+}) {
   const set = (patch: Partial<DayLimits>) => onChange({ ...l, ...patch });
   return (
     <div role="group" aria-label="Day trading limits">
-      <h4>Day trading limits</h4>
+      {!hideHeading && <h4>Day trading limits</h4>}
+      <h5 className="fld-sub">Loss</h5>
       <div className="fld" role="group" aria-label="Max daily loss">
         <span>Max daily loss</span>
         <span className="row" style={{ margin: 0, flexWrap: "nowrap" }}>
@@ -54,12 +57,14 @@ export default function DayLimitsFields({ value: l, onChange }: { value: DayLimi
         <span>When the limit is hit</span>
         <label><input type="checkbox" checked={l.alsoSell} onChange={(e) => set({ alsoSell: e.target.checked })} /> Also close everything</label>
       </div>
-      <label className="fld">Max trades per day
-        <input type="number" min="1" step="1" value={l.trades} onChange={(e) => set({ trades: e.target.value })} /></label>
-      <label className="fld">Max open positions
-        <input type="number" min="1" step="1" value={l.open} onChange={(e) => set({ open: e.target.value })} /></label>
+      <h5 className="fld-sub">Size</h5>
       <label className="fld">Max size per position, %
         <input type="number" min="0" step="any" value={l.sizePct} onChange={(e) => set({ sizePct: e.target.value })} /></label>
+      <label className="fld">Max open positions
+        <input type="number" min="1" step="1" value={l.open} onChange={(e) => set({ open: e.target.value })} /></label>
+      <h5 className="fld-sub">Timing and fills</h5>
+      <label className="fld">Max trades per day
+        <input type="number" min="1" step="1" value={l.trades} onChange={(e) => set({ trades: e.target.value })} /></label>
       <label className="fld">No new entries after
         <input type="text" placeholder="15:30" value={l.noBuys} onChange={(e) => set({ noBuys: e.target.value })} /></label>
       <label className="fld">Slippage, %

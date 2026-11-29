@@ -33,9 +33,9 @@ function Box({ on }: { on: boolean }) {
 /** "Stocks it can buy" (an account) or "Stocks to replay" (a replay): a Watchlists card, a Morning scan
  * card and, for a replay, a Broader list card, with a summary line of counts. `traded` (a day replay):
  * the markets its strategy trades; scan picks in other markets aren't counted. */
-export default function StocksSetting({ value, onChange, lists, todayPicks, showBroader = false, kind, traded }: {
+export default function StocksSetting({ value, onChange, lists, todayPicks, showBroader = false, kind, traded, hideHeading = false }: {
   value: StocksValue; onChange: (v: StocksValue) => void; lists: Watchlist[]; todayPicks?: string[];
-  showBroader?: boolean; kind: "account" | "replay"; traded?: Market[];
+  showBroader?: boolean; kind: "account" | "replay"; traded?: Market[]; /** The page's section card has its own title. */ hideHeading?: boolean;
 }) {
   const [picksText, setPicksText] = useState<string | null>(null); // what is typed while it is not a valid count
   const known = new Set(lists.map((w) => w.id));
@@ -53,10 +53,10 @@ export default function StocksSetting({ value, onChange, lists, todayPicks, show
   const empty = !listsOn && !scanOn && !value.broader;
   return (
     <section className="stocks" aria-label={kind === "account" ? "Stocks it can buy" : "Stocks to replay"}>
-      <h4>{kind === "account" ? "Stocks it can buy" : "Stocks to replay"}</h4>
-      <p className="muted small">{kind === "account"
+      {!hideHeading && <h4>{kind === "account" ? "Stocks it can buy" : "Stocks to replay"}</h4>}
+      {!hideHeading && <p className="muted small">{kind === "account"
         ? "Its strategies look for buys only in these stocks. Holdings are always sold by the rules, whatever is ticked here."
-        : "Starts from the account in “Settings from”, or from all watchlists."}</p>
+        : "Starts from the account in “Settings from”, or from all watchlists."}</p>}
       <div className="stocks-cards">
         <div className={`scard${listsOn ? " on" : ""}`}>
           <div className="t">
