@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr.account_stocks import scanned_markets
 from invstr.accounts import get_account
 from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
 from invstr.day.limits import day_bounds
@@ -303,8 +304,7 @@ def failed_markets_today(s: Session, now: datetime) -> list[dict]:
     markets = needed_markets(s, day)
     if not markets:
         return []
-    have = set(s.scalars(select(DayScan.market).where(
-        DayScan.date == day, DayScan.side == "UP").distinct()))
+    have = scanned_markets(s, day)
     events = _failed_events(s, day, markets)
     out = []
     for m in markets:

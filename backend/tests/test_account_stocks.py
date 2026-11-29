@@ -107,3 +107,13 @@ def test_update_account_dedupes_lists_and_turning_scan_on_needs_markets(s, world
     update_account(s, acc.id, scan_on=False, scan_markets=[])  # allowed while off
     with pytest.raises(ValueError):
         update_account(s, acc.id, scan_on=True)
+
+
+def test_scan_stored_ignores_losers_only(s, world):
+    day = date(2026, 11, 25)
+    s.add(DayScan(date=day, market="US", symbol_id=world["us"][0], rank=1, source="test",
+                  side="DOWN"))
+    s.flush()
+    assert not scan_stored(s, day, ["US"])
+    _scan(s, day, "US", world["us"][:1])
+    assert scan_stored(s, day, ["US"])

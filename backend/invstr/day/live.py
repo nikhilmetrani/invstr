@@ -63,6 +63,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from invstr import direction
+from invstr.account_stocks import scanned_markets
 from invstr.accounts import day_settings, get_account
 from invstr.calendar import TORONTO, exchange_open, session_close_ts, session_open_ts
 from invstr.data.store import last_close_on_or_before
@@ -104,7 +105,6 @@ from invstr.models import (
     Account,
     DayEvent,
     DayOrder,
-    DayScan,
     IntradayBar,
     Position,
     SettingKV,
@@ -413,7 +413,7 @@ class DayLive:
         the scan spent the tick's background budget."""
         first_open = min(session_open_ts(c, day) for c in open_ccys)
         due = first_open + 5 * MINUTE + _delay(p.latest, now_utc)
-        have = set(s.scalars(select(DayScan.market).where(DayScan.date == day).distinct()))
+        have = scanned_markets(s, day)
         markets = [m for m in needed_markets(s, day) if m not in p.scanned and m not in have
                    and _session_open_at(MARKET_CURRENCY[m], day, now_utc)]  # not once it's over
         if not markets or now_utc < due:

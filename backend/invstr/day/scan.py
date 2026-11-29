@@ -249,6 +249,8 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
     failed_down: dict[str, str] = {}
     for m in markets:
         for side in SIDES:
+            if side == "DOWN" and m in failed:
+                continue  # no source could scan the market's gainers: don't try again for losers
             got = _scan_market(sources, m, side)
             if not isinstance(got, str):
                 scanned[m, side] = got
@@ -280,8 +282,6 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
     for m, err in failed.items():
         log(s, at=at, kind="DATA", text=unavailable_text(m, err))
     for m, err in failed_down.items():
-        if m in failed:
-            continue  # the market's one DATA event already says no source could scan it
         log(s, at=at, kind="DATA", text=losers_unavailable_text(m, err))
     if scanned:
         accounts = scanning_accounts(s)

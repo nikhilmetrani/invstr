@@ -7,15 +7,14 @@ import threading
 from datetime import UTC, date
 
 from fastapi import APIRouter, HTTPException, Request
-from sqlalchemy import select
 
+from invstr.account_stocks import scanned_markets
 from invstr.accounts import get_account
 from invstr.api.deps import SessionDep, now_of, today_of
 from invstr.api.schemas import jsonable
 from invstr.calendar import session_close_ts, session_open_ts
 from invstr.day.live import DAY_LOCK, load_progress, save_progress
 from invstr.day.scan import MARKET_CURRENCY, needed_markets, run_scan
-from invstr.models import DayScan
 from invstr.services.scan_view import account_scan, scan_history
 
 logger = logging.getLogger(__name__)
@@ -55,7 +54,7 @@ def retry_scan(request: Request, s: SessionDep):
     now = now_of(request)
     today = today_of(request)
     at = now.astimezone(UTC).replace(tzinfo=None)
-    have = set(s.scalars(select(DayScan.market).where(DayScan.date == today).distinct()))
+    have = scanned_markets(s, today)
     missing = []
     for m in needed_markets(s, today):
         opens = session_open_ts(MARKET_CURRENCY[m], today)
@@ -74,8 +73,7 @@ def retry_scan(request: Request, s: SessionDep):
             with state.session_factory() as ses:
                 try:
                     # The lock is ours now: a live tick may have scanned some meanwhile.
-                    have_now = set(ses.scalars(select(DayScan.market).where(
-                        DayScan.date == today).distinct()))
+                    have_now = scanned_markets(ses, today)
                     todo = [m for m in missing if m not in have_now]
                     if todo:
                         run_scan(ses, state.intraday_sources, day=today, at=at, markets=todo)

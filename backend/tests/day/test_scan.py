@@ -303,3 +303,13 @@ def test_short_strategy_uses_losers(s):
     names = lambda ids: {s.get(Symbol, i).ticker for i in ids}
     assert names(stocks_for(s, acc, MON, "SHORT")) == {"ZZZ"}
     assert names(stocks_for(s, acc, MON, "LONG")) == {"AAA"}
+
+
+def test_losers_not_scanned_after_a_gainers_failure(s):
+    acc = day_account(s)
+    set_account_strategies(s, acc.id, [scan_strategy(s).id])
+    src = FakeIntraday(down_hits={"US": [hit("ZZZ")]})  # no gainers scanner
+    assert run_scan(s, [src], day=MON, at=AT) == []
+    assert src.scans == ["US"] and src.down_scans == []
+    [e] = s.scalars(select(DayEvent).where(DayEvent.kind == "DATA")).all()
+    assert "stocks unavailable" in e.text

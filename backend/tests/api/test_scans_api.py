@@ -604,3 +604,20 @@ def test_scan_view_falling_group(client):
         ("UP", "AAA"), ("UP", "BBB"), ("DOWN", "ZZZ")]
     assert out["groups"] == [{"side": "UP", "label": "Rising", "count": 2},
                              {"side": "DOWN", "label": "Falling", "count": 1}]
+
+
+def test_retry_works_with_losers_only_rows(client):
+    src = FakeIntraday(hits={"US": [hit("AAA")], "CA": [hit("DDD", "CAD", "TSX")]},
+                       down_hits={"US": [hit("ZZZ")], "CA": [hit("YYY", "CAD", "TSX")]})
+    client.app.state.intraday_sources = [src]
+    with db(client) as s:
+        down = scan_rows(s, MON, "US", ["ZZZ"])
+        s.execute(DayScan.__table__.update().where(DayScan.symbol_id == down[0].id)
+                  .values(side="DOWN"))
+        s.commit()
+    set_now(client, at(MON, 10, 0))
+    assert client.post("/api/scans/retry").status_code == 202
+    for t in threading.enumerate():
+        if t.name == "scan-retry":
+            t.join(10)
+    assert "US" in src.scans  # the failed gainers scan was retried

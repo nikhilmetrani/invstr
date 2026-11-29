@@ -44,10 +44,16 @@ def stocks_for(s: Session, acc: Account, day: date, direction: str = "LONG") -> 
         s, acc, day, side="UP" if direction == "LONG" else "DOWN")
 
 
+def scanned_markets(s: Session, day: date) -> set[str]:
+    """The markets with a morning scan stored for `day`: their gainers (UP) rows. Losers alone
+    don't count, so a failed gainers scan is never masked by a losers scan that worked."""
+    return set(s.scalars(select(DayScan.market).where(
+        DayScan.date == day, DayScan.side == "UP").distinct()))
+
+
 def scan_stored(s: Session, day: date, markets) -> bool:
     """Whether a morning scan of `day` is stored for any of `markets`."""
-    return s.scalar(select(DayScan.id).where(
-        DayScan.date == day, DayScan.market.in_(list(markets))).limit(1)) is not None
+    return bool(scanned_markets(s, day) & set(markets))
 
 
 def stock_setting(acc: Account) -> dict:
