@@ -35,7 +35,7 @@ function setup(accounts: WsFileAccount[] = [tfsa, nonreg]) {
   render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/import/wealthsimple"]}>
     <Routes>
       <Route path="/import/wealthsimple" element={<WealthsimpleImport />} />
-      <Route path="/accounts" element={<p>ACCOUNTS</p>} />
+      <Route path="/all" element={<p>ACCOUNTS</p>} />
     </Routes></MemoryRouter></QueryClientProvider>);
   return calls;
 }

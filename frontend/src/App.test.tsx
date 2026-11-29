@@ -62,9 +62,21 @@ describe("App routes", () => {
     expect(localStorage.getItem("invstr.account")).toBe("7");
   });
 
-  it("/day with no day account goes to Accounts", async () => {
+  it("/day with no day account goes to All accounts", async () => {
     mount("/day");
-    expect(await screen.findByRole("heading", { name: "Accounts" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "All accounts" })).toBeInTheDocument();
+  });
+
+  it("/accounts redirects to All accounts", async () => {
+    mount("/accounts");
+    expect(await screen.findByRole("heading", { name: "All accounts" })).toBeInTheDocument();
+  });
+
+  it("/ with no accounts goes to the new account page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(url === "/api/accounts" ? "[]" : "{}", { status: url === "/api/accounts" ? 200 : 404 })));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/"]}><App /></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByRole("heading", { name: "New account" })).toBeInTheDocument();
   });
 
   it("/day shows an error when accounts fail to load", async () => {

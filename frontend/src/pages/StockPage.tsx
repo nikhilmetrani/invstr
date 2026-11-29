@@ -173,7 +173,7 @@ export default function StockPage() {
       ? <UnknownSlug slug={slug} />
       : <Notice tone="bad" title="Could not load the stock">{resolved.error.message}</Notice>;
   } else if (accounts.isError) body = <Notice tone="bad" title="Could not load accounts">{accounts.error.message}</Notice>;
-  else if (accounts.data && accountId === undefined) body = <Notice tone="warn" title="No account yet" action={<Link className="btn btn-secondary btn-sm" to="/accounts">Accounts</Link>}>Create an account to see this stock.</Notice>;
+  else if (accounts.data && accountId === undefined) body = <Notice tone="warn" title="No account yet" action={<Link className="btn btn-secondary btn-sm" to="/accounts/new">New account</Link>}>Create an account to see this stock.</Notice>;
   else if (summary.isError) {
     body = summary.error instanceof ApiError && summary.error.status === 404
       ? <NotFound text="Unknown stock" />

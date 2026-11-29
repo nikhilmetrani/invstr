@@ -141,7 +141,7 @@ export default function WealthsimpleImport() {
   });
   const commit = useMutation({
     mutationFn: () => importWealthsimpleFile((accts ?? []).filter((a) => a.include).map(item)),
-    onSuccess: async () => { setConfirming(false); await qc.invalidateQueries(); nav("/accounts"); },
+    onSuccess: async () => { setConfirming(false); await qc.invalidateQueries(); nav("/all"); },
     onError: (e) => { setConfirming(false); setError(e.message); },
   });
 
@@ -164,7 +164,7 @@ export default function WealthsimpleImport() {
     <div>
       <PageHeader title="Import Wealthsimple accounts"
         sub="Every account in the export becomes a paper account. Accounts imported before are replaced. Nothing is ordered.">
-        <Link className="btn btn-secondary" to="/accounts"><Icon name="x" />Cancel</Link>
+        <Link className="btn btn-secondary" to="/all"><Icon name="x" />Cancel</Link>
         {accts && (
           <Button kind="primary" disabled={chosen.length === 0 || blocked || commit.isPending}
             onClick={start}>

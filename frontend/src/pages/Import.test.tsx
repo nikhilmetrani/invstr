@@ -39,6 +39,11 @@ function setup(o: { empty?: boolean; ibkr?: unknown; ibkrEnabled?: boolean; prev
   return calls;
 }
 
+it("links back to the account's settings", async () => {
+  setup();
+  expect(await screen.findByRole("link", { name: /Back to settings/ })).toHaveAttribute("href", "/a/1/settings");
+});
+
 const upload = async (text = "ticker,exchange,currency,shares,avg_cost\n") => {
   await userEvent.click(await screen.findByRole("tab", { name: "CSV file" }));
   const file = new File([text], "h.csv", { type: "text/csv" });

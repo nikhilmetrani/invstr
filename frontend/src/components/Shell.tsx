@@ -109,8 +109,7 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
           {group("Investing", investing)}
           {group("Day trading", day)}
           <div className="sep" />
-          <Link to="/accounts" role="menuitem" onClick={() => close(true)}>+ New account</Link>
-          <Link to="/accounts" role="menuitem" onClick={() => close(true)}>Manage accounts</Link>
+          <Link to="/accounts/new" role="menuitem" onClick={() => close(true)}>+ New account</Link>
         </div>,
         document.body,
       )}
@@ -118,7 +117,7 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
   );
 }
 
-const MORE_PATHS = ["/watchlists", "/accounts", "/settings"];
+const MORE_PATHS = ["/watchlists", "/settings"];
 
 /** Left sidebar (top bar and tab bar on phones), main column, optional right-hand `aside` (the ticket column).
  *  Status (gateway, last price update, Run now) is pinned in the sidebar on every page. */
@@ -211,7 +210,6 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
           {side("/strategies", "Strategies", "strategy")}
           {side("/watchlists", "Watchlists", "star")}
           {side("/replays", "Replays", "replay")}
-          {side("/accounts", "Accounts", "account")}
           {side("/settings", "Settings", "settings")}
         </nav>
         <div className="side-sp" />

@@ -5,7 +5,6 @@ import { getAccounts } from "./api";
 import { getLastAccount } from "./account";
 import Shell from "./components/Shell";
 import AccountSettings from "./pages/AccountSettings";
-import Accounts from "./pages/Accounts";
 import AllAccounts from "./pages/AllAccounts";
 import Activity from "./pages/Activity";
 import Home from "./pages/Home";
@@ -23,7 +22,7 @@ export function RootRedirect() {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   if (accounts.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
   if (accounts.isError) return <Shell><p className="error" role="alert">Could not load accounts: {accounts.error.message}</p></Shell>;
-  if (accounts.data.length === 0) return <Navigate to="/accounts" replace />;
+  if (accounts.data.length === 0) return <Navigate to="/accounts/new" replace />;
   const last = getLastAccount();
   const target = accounts.data.find((a) => a.id === last) ?? accounts.data[0];
   return <Navigate to={`/a/${target.id}`} replace />;
@@ -43,7 +42,8 @@ function DayRedirect() {
   if (accounts.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
   if (accounts.isError) return <Shell><p className="error" role="alert">Could not load accounts: {accounts.error.message}</p></Shell>;
   const first = accounts.data.find((a) => a.kind === "DAY");
-  return <Navigate to={first ? `/a/${first.id}` : "/accounts"} replace />;
+  if (accounts.data.length === 0) return <Navigate to="/accounts/new" replace />;
+  return <Navigate to={first ? `/a/${first.id}` : "/all"} replace />;
 }
 
 const page = (el: ReactNode) => <Shell>{el}</Shell>;
@@ -58,7 +58,7 @@ export default function App() {
       <Route path="/day" element={<DayRedirect />} />
       <Route path="/day/:accountId" element={<DayRedirect />} />
       <Route path="/all" element={page(<AllAccounts />)} />
-      <Route path="/accounts" element={page(<Accounts />)} />
+      <Route path="/accounts" element={<Navigate to="/all" replace />} />
       <Route path="/accounts/new" element={page(<NewAccount />)} />
       <Route path="/accounts/:accountId/import" element={page(<Import />)} />
       <Route path="/import/wealthsimple" element={page(<WealthsimpleImport />)} />

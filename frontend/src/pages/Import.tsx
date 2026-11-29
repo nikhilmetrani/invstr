@@ -155,7 +155,7 @@ export default function Import() {
     <div>
       <PageHeader title={`Import holdings into ${name}`}
         sub="Copies your real holdings and cash into this paper account to try strategies. Nothing is ordered.">
-        <Link className="btn btn-secondary" to="/accounts"><Icon name="back" />Back to accounts</Link>
+        <Link className="btn btn-secondary" to={`/a/${accountId}/settings`}><Icon name="back" />Back to settings</Link>
       </PageHeader>
       <Tabs label="Import source" value={tab} onChange={setTab}
         tabs={[{ value: "ibkr", label: "From IBKR" }, { value: "csv", label: "CSV file" }, { value: "manual", label: "Type in" }]} />

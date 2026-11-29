@@ -113,7 +113,7 @@ describe("Shell", () => {
     const side = screen.getByRole("navigation", { name: "Main" });
     const tabs = screen.getByRole("navigation", { name: "Tabs" });
     expect(within(side).getAllByRole("link").map((a) => a.textContent))
-      .toEqual(["Home", "Activity", "Account settings", "Strategies", "Watchlists", "Replays", "Accounts", "Settings"]);
+      .toEqual(["Home", "Activity", "Account settings", "Strategies", "Watchlists", "Replays", "Settings"]);
     expect(side).toHaveTextContent("This account");
     expect(side).toHaveTextContent("Workspace");
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent))
@@ -121,15 +121,15 @@ describe("Shell", () => {
     expect(within(tabs).getAllByRole("link").length + within(tabs).getAllByRole("button").length).toBe(5);
   });
 
-  it("More opens a sheet with Watchlists, Accounts and Settings", async () => {
+  it("More opens a sheet with Watchlists and Settings", async () => {
     setup();
     await userEvent.click(await screen.findByRole("button", { name: "More" }));
     const sheet = screen.getByRole("dialog", { name: "More" });
     expect(within(sheet).getByRole("link", { name: "Watchlists" })).toHaveFocus();
     expect(within(sheet).getByRole("link", { name: "Watchlists" })).toHaveAttribute("href", "/watchlists");
-    expect(within(sheet).getByRole("link", { name: "Accounts" })).toHaveAttribute("href", "/accounts");
+    expect(within(sheet).queryByRole("link", { name: "Accounts" })).not.toBeInTheDocument();
     expect(within(sheet).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
-    await userEvent.click(within(sheet).getByRole("link", { name: "Accounts" }));
+    await userEvent.click(within(sheet).getByRole("link", { name: "Settings" }));
     expect(screen.queryByRole("dialog", { name: "More" })).not.toBeInTheDocument();
   });
 
@@ -184,8 +184,8 @@ describe("Shell", () => {
     expect(within(day).getByText("ORB test")).toBeInTheDocument();
     expect(within(day).getByText("-$4.50")).toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: /All accounts/ })).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "+ New account" })).toHaveAttribute("href", "/accounts");
-    expect(within(menu).getByRole("menuitem", { name: "Manage accounts" })).toHaveAttribute("href", "/accounts");
+    expect(within(menu).getByRole("menuitem", { name: "+ New account" })).toHaveAttribute("href", "/accounts/new");
+    expect(within(menu).queryByRole("menuitem", { name: "Manage accounts" })).not.toBeInTheDocument();
     await userEvent.click(within(day).getByRole("menuitem", { name: /ORB test/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/a/3");
     expect(localStorage.getItem("invstr.account")).toBe("3");

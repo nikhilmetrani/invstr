@@ -9,7 +9,6 @@ export default function MoreSheet({ onClose }: { onClose: () => void }) {
     <Drawer title="More" onClose={onClose}>
       <nav className="more-nav" aria-label="More pages">
         <NavLink to="/watchlists" className="nv" onClick={onClose}><Icon name="star" />Watchlists</NavLink>
-        <NavLink to="/accounts" className="nv" onClick={onClose}><Icon name="account" />Accounts</NavLink>
         <NavLink to="/settings" className="nv" onClick={onClose}><Icon name="settings" />Settings</NavLink>
       </nav>
       <StatusBlock checkable={false} />
