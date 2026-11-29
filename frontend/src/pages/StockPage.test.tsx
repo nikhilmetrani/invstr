@@ -68,6 +68,16 @@ const heldPos = (id: number) => ({ id, source: "APP", strategy_id: null, strateg
 describe("StockPage", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("with no account, offers Create an account at /accounts/new", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/accounts") return new Response("[]");
+      if (url === "/api/stocks/resolve/NVDA") return new Response(JSON.stringify({ id: 7, ticker: "NVDA", currency: "USD", exchange: "NASDAQ", slug: "NVDA" }));
+      return new Response("{}", { status: 404 });
+    }));
+    renderPage("NVDA");
+    expect(await screen.findByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/accounts/new");
+  });
+
   it("resolves the slug to the stock", async () => {
     const fn = mockFetch();
     renderPage("NVDA");

@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import AllAccounts from "./AllAccounts";
 import Spark from "../components/Spark";
 import { pick, picked } from "../testing/pick";
@@ -256,6 +256,8 @@ it("lists a stock held long and short as two rows, the short tagged with its Tod
   errors.mockRestore();
 });
 
+function Loc() { const l = useLocation(); return <p data-testid="loc">{l.pathname + l.hash}</p>; }
+
 describe("account actions", () => {
   const setupOf = (o: object = {}) => ({ strategy_count: 3, watchlists_all: true, watchlist_count: 0, watchlist_ids: [], scan_on: false,
     scan_markets: [], scan_top_n: 20, auto_trade: true, day: null, ...o });
@@ -277,7 +279,7 @@ describe("account actions", () => {
     }));
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter><AllAccounts /></MemoryRouter>
+        <MemoryRouter><AllAccounts /><Loc /></MemoryRouter>
       </QueryClientProvider>,
     );
   }
@@ -298,7 +300,7 @@ describe("account actions", () => {
     await vi.waitFor(() => expect(row).toHaveTextContent("3 strategies"));
     expect(row).toHaveTextContent("auto trading on");
     expect(row).toHaveTextContent("Wealthsimple");
-    expect(row).toHaveTextContent(/Claude/);
+    expect(within(row).getByText("by Claude")).toHaveAttribute("title", "Test account");
     const rrsp = screen.getByRole("link", { name: "RRSP" }).closest("tr") as HTMLElement;
     expect(rrsp).toHaveTextContent("auto trading off");
     expect(rrsp).not.toHaveTextContent(/Claude/);
@@ -313,6 +315,15 @@ describe("account actions", () => {
     expect(screen.getByRole("menuitem", { name: "Import holdings" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveClass("phone-only");
+  });
+
+  it("Delete… opens the account's settings at the delete section", async () => {
+    const user = userEvent.setup();
+    go();
+    const row = within((await screen.findByRole("link", { name: "TFSA" })).closest("tr") as HTMLElement);
+    await user.click(row.getByRole("button", { name: "More for TFSA" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(screen.getByTestId("loc")).toHaveTextContent("/a/1/settings#delete");
   });
 
   it("has no Import holdings for a day account and no actions on group rows", async () => {
