@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { renderRoutes } from "../testing/router";
+import { RootRedirect } from "../App";
 import AccountSettings from "./AccountSettings";
 
 vi.mock("../api", async (orig) => ({
@@ -192,6 +193,25 @@ describe("AccountSettings page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete account" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete TFSA growth" }));
     expect(await screen.findByText("root page")).toBeInTheDocument();
+  });
+
+  it("after deleting, the real / redirect lands on another account, never the deleted one", async () => {
+    localStorage.setItem("invstr.account", "1"); // the Shell's route effect stored the settings page's account
+    const rs = [
+      { path: "/a/:accountId/settings", element: <AccountSettings /> },
+      { path: "/a/:accountId", element: <Away /> },
+      { path: "/accounts", element: <p>accounts page</p> },
+      { path: "/", element: <RootRedirect /> },
+    ];
+    const r = renderRoutes(rs, "/a/1/settings");
+    await screen.findByRole("region", { name: "General" });
+    // The refetch after the delete never answers, so only the cache decides where "/" goes.
+    m.getAccounts.mockReturnValue(new Promise(() => {}));
+    await userEvent.click(screen.getByRole("button", { name: "Delete account" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete TFSA growth" }));
+    await screen.findByText("account home");
+    expect(r.router.state.location.pathname).toBe("/a/2");
+    expect(localStorage.getItem("invstr.account")).not.toBe("1");
   });
 
   it("loads the other account's values when the id changes", async () => {

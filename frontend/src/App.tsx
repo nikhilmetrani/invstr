@@ -18,7 +18,7 @@ import Watchlists from "./pages/Watchlists";
 import WealthsimpleImport from "./pages/WealthsimpleImport";
 
 /** `/` goes to the last used account of either kind, else the first one. */
-function RootRedirect() {
+export function RootRedirect() {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   if (accounts.isPending) return <Shell><p className="muted">Loading…</p></Shell>;
   if (accounts.isError) return <Shell><p className="error" role="alert">Could not load accounts: {accounts.error.message}</p></Shell>;

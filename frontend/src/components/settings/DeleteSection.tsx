@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { deleteAccount } from "../../api";
+import { deleteAccount, type AccountSummary } from "../../api";
+import { forgetLastAccount } from "../../account";
 import { Button } from "../ui";
 import Icon from "../Icon";
 import { SECTION_TITLES } from "./settingsForm";
@@ -12,7 +13,14 @@ export default function DeleteSection({ id, name, onDeleted }: { id: number; nam
   const [asking, setAsking] = useState(false);
   const del = useMutation({
     mutationFn: () => deleteAccount(id),
-    onSuccess: async () => { onDeleted(); await qc.invalidateQueries(); },
+    onSuccess: async () => {
+      // Drop the account from the caches first, so the "/" redirect never reads it as the last used one.
+      forgetLastAccount(id);
+      qc.setQueryData<AccountSummary[]>(["accounts"], (old) => old?.filter((a) => a.id !== id));
+      qc.removeQueries({ queryKey: ["account-settings", id] });
+      onDeleted();
+      await qc.invalidateQueries();
+    },
   });
   return (
     <SettingsSection id="delete" title={SECTION_TITLES.delete}

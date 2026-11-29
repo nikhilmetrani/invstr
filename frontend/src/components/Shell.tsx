@@ -72,7 +72,6 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
     return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [open, place]);
   const choose = (id: number) => {
-    setLastAccount(id);
     close(true);
     navigate(`/a/${id}`);
   };

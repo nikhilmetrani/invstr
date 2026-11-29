@@ -343,7 +343,7 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 
 /* ---- stocks setting (accounts, replays) ---- */
 .stocks { margin: var(--s4) 0; }
-/* auto-fit, not a viewport query: the cards also stack in narrow containers (the settings drawer) */
+/* auto-fit, not a viewport query: the cards also stack in narrow containers (the account settings page) */
 .stocks-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s3); margin-top: var(--s2); }
 .scard { border: 1px solid var(--rule); border-radius: 12px; padding: var(--s3) var(--s4); background: var(--surface); }
 .scard.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }

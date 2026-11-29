@@ -19,7 +19,7 @@ function Harness({ start }: { start: StocksValue }) {
 }
 
 describe("StocksSetting", () => {
-  it("the cards fit their container (auto-fit), not the viewport, so they stack in the settings drawer", () => {
+  it("the cards fit their container (auto-fit), not the viewport, so they stack on the account settings page", () => {
     const rule = css.match(/\.stocks-cards \{[^}]*\}/)?.[0] ?? "";
     expect(rule).toContain("repeat(auto-fit, minmax(220px, 1fr))");
     expect(css).not.toMatch(/@media[^{]*\{[^}]*\.stocks-cards/);

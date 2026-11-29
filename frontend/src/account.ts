@@ -7,6 +7,11 @@ export function getLastAccount(): number | null {
   } catch { return null; }
 }
 
+/** Forgets the last used account if it is `id` (a deleted account). */
+export function forgetLastAccount(id: number): void {
+  try { if (getLastAccount() === id) localStorage.removeItem(KEY); } catch { /* storage unavailable */ }
+}
+
 export function setLastAccount(id: number): void {
   try { localStorage.setItem(KEY, String(id)); } catch { /* storage unavailable */ }
 }

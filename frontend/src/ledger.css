@@ -453,7 +453,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 /* ---- account settings sections ---- */
 .set-sec { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); padding: var(--s4) var(--s5); margin-bottom: var(--s4); scroll-margin-top: var(--s5); }
 .set-sec.danger { border-color: color-mix(in srgb, var(--down) 35%, var(--rule)); }
-.set-sec h3 { margin: 0; font-family: var(--serif); font-weight: 500; font-size: var(--t-h3, 17px); }
+.set-sec h3 { margin: 0; font-family: var(--serif); font-weight: 500; font-size: var(--t-title); }
 .set-sec .set-desc { color: var(--ink-2); font-size: var(--t-small); margin: 2px 0 var(--s3); max-width: 620px; }
 .set-sec .fld:first-of-type { border-top: 0; }
 .set-sec .fld > div > label { font-weight: 500; }
@@ -518,7 +518,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .set-sec .confirm p { margin: 0; flex-basis: 100%; }
 .leave-dlg { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -30%); width: min(380px, calc(100% - 2 * var(--s4)));
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-box); box-shadow: var(--shadow-sheet); padding: var(--s5); }
-.leave-dlg h4 { margin: 0 0 var(--s2); font-family: var(--serif); font-weight: 500; font-size: 17px; }
+.leave-dlg h4 { margin: 0 0 var(--s2); font-family: var(--serif); font-weight: 500; font-size: var(--t-title); }
 .leave-dlg p { margin: 0 0 var(--s4); font-size: var(--t-small); }
 .leave-dlg-a { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: flex-end; }
 @media (max-width: 699px) { .set-sec .fld input.txt { width: 190px; } }
