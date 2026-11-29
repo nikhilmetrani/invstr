@@ -256,4 +256,44 @@ describe("AccountSettings page", () => {
     expect(screen.getByRole("region", { name: "Delete account" })).toHaveClass("flash");
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
+
+  it("keeps an assigned archived strategy on save and does not list it", async () => {
+    m.getAccountSettings.mockImplementation(async () => settings({ strategy_ids: [1, 9] }));
+    m.getStrategiesFull.mockResolvedValue([
+      { id: 1, name: "RSI", definition: null }, { id: 2, name: "SMA", definition: null },
+    ] as unknown as api.StrategyRow[]);
+    await open("/a/1/settings");
+    const sec = within(screen.getByRole("region", { name: "Strategies" }));
+    expect(await sec.findByText("RSI")).toBeInTheDocument();
+    await userEvent.click(sec.getByRole("button", { name: /Add strategies/ }));
+    const picker = within(screen.getByRole("listbox"));
+    expect(picker.queryByText("Old")).toBeNull();
+    await userEvent.click(picker.getByText("SMA"));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(m.patchAccount).toHaveBeenCalled());
+    const ids = m.patchAccount.mock.calls[0][1].strategy_ids as number[];
+    expect([...ids].sort()).toEqual([1, 2, 9]);
+  });
+
+  it("lists day strategies on a day account and investing ones on an investing account", async () => {
+    m.getStrategiesFull.mockResolvedValue([{ id: 1, name: "RSI", definition: null }] as unknown as api.StrategyRow[]);
+    m.getDayStrategies.mockResolvedValue([
+      { id: 7, name: "ORB + VWAP", rules_text: "1-min bars", definition: {} },
+    ] as unknown as api.DayStrategyRow[]);
+    const r = await open("/a/3/settings");
+    await userEvent.click(within(screen.getByRole("region", { name: "Strategies" })).getByRole("button", { name: /Add strategies/ }));
+    expect(within(screen.getByRole("listbox")).getByText("ORB + VWAP")).toBeInTheDocument();
+    expect(m.getDayStrategies).toHaveBeenCalled();
+    expect(m.getStrategiesFull).not.toHaveBeenCalled();
+    r.unmount();
+    vi.clearAllMocks();
+    m.getDaySettings.mockResolvedValue(day);
+    await open("/a/1/settings");
+    await userEvent.click(within(screen.getByRole("region", { name: "Strategies" })).getByRole("button", { name: /Add strategies/ }));
+    expect(within(screen.getByRole("listbox")).getByText("RSI")).toBeInTheDocument();
+    expect(m.getStrategiesFull).toHaveBeenCalled();
+    expect(m.getDayStrategies).not.toHaveBeenCalled();
+    expect(m.getDaySettings).not.toHaveBeenCalled();
+  });
 });
