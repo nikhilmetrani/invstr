@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from invstr.data.store import FxResult, last_close_on_or_before
+from invstr.direction import CLOSING_SIDES, OPENING_SIDES, SHORT, market_value
 from invstr.models import (
     Account,
     AccountFlow,
@@ -33,6 +34,8 @@ class Valuation:
     total_cad: Decimal
     usd_cad: Decimal
     stale_fx: bool
+    short_cad: Decimal = Decimal("0.00")  # <= 0: the shorts' buy-back value
+    collateral_cad: Decimal = Decimal("0.00")  # collateral locked by shorts held at end of d
 
 
 def fx_on_or_before(s: Session, d: date) -> FxResult | None:
@@ -44,11 +47,11 @@ def fx_on_or_before(s: Session, d: date) -> FxResult | None:
     return FxResult(row.usd_cad, row.date, row.date < d, row.source)
 
 
-def _later_shares(s: Session, d: date, side: str) -> dict[int, Decimal]:
-    """Shares traded on `side` after `d`, per position (summed exactly, not in SQL)."""
+def _later_shares(s: Session, d: date, sides: tuple[str, ...]) -> dict[int, Decimal]:
+    """Shares traded on `sides` after `d`, per position (summed exactly, not in SQL)."""
     out: dict[int, Decimal] = {}
     for pid, n in s.execute(select(Trade.position_id, Trade.shares)
-                            .where(Trade.side == side, Trade.fill_date > d)):
+                            .where(Trade.side.in_(sides), Trade.fill_date > d)):
         out[pid] = out.get(pid, Decimal(0)) + n
     return out
 
@@ -59,14 +62,14 @@ def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, Decim
     A position holds its shares less later buys plus later partial sells. A closing sell
     leaves the position's shares as they were, so it is not added back.
     """
-    later_buys = _later_shares(s, d, "BUY")
-    later_sells = _later_shares(s, d, "SELL")
+    later_buys = _later_shares(s, d, OPENING_SIDES)
+    later_sells = _later_shares(s, d, CLOSING_SIDES)
     closing = dict(s.execute(
         select(Trade.position_id, Trade.shares)
         .join(Position, Position.id == Trade.position_id)
         .where(Position.account_id == account_id, Position.status == "CLOSED",
-               Trade.side == "SELL", Trade.fill_date > d,
-               Trade.id.in_(select(func.max(Trade.id)).where(Trade.side == "SELL")
+               Trade.side.in_(CLOSING_SIDES), Trade.fill_date > d,
+               Trade.id.in_(select(func.max(Trade.id)).where(Trade.side.in_(CLOSING_SIDES))
                             .group_by(Trade.position_id)))
     ).all())
     rows = s.execute(
@@ -91,7 +94,8 @@ def _held_on(s: Session, d: date, account_id: int) -> list[tuple[Position, Decim
 
 def holdings_value_cad(s: Session, held: list[tuple[Position, Decimal, str]], d: date,
                        rate: Decimal | None) -> Decimal | None:
-    """CAD value of (position, shares, currency) rows at the last close <= d (avg_cost if no bar).
+    """Signed CAD value of (position, shares, currency) rows at the last close <= d
+    (avg_cost if no bar): negative for shorts.
 
     None when there are USD holdings and no rate."""
     total = Decimal(0)
@@ -100,7 +104,7 @@ def holdings_value_cad(s: Session, held: list[tuple[Position, Decimal, str]], d:
             return None
         b = last_close_on_or_before(s, pos.symbol_id, d)
         price = px(b.close) if b is not None else pos.avg_cost
-        total += shares * price * (rate if ccy == "USD" else 1)
+        total += market_value(pos.direction, shares, price) * (rate if ccy == "USD" else 1)
     return cash(total)
 
 
@@ -128,7 +132,15 @@ def account_value(s: Session, d: date, fx: FxResult | None = None, *, account_id
             stale = fx.rate_date < fx_fresh_on
     holdings_cad = holdings_value_cad(s, held, d, rate)
     total = cash(bal["CAD"] + bal["USD"] * rate + holdings_cad)
-    return Valuation(bal["CAD"], bal["USD"], holdings_cad, total, rate, stale)
+    shorts = [row for row in held if row[0].direction == SHORT]
+    short_cad = holdings_value_cad(s, shorts, d, rate)
+    # Collateral of the shorts held at the end of d (a partly covered short's stored
+    # collateral is its current amount).
+    collateral_cad = cash(sum(
+        ((pos.collateral or Decimal(0)) * (rate if ccy == "USD" else 1) for pos, _, ccy in shorts),
+        Decimal(0)))
+    return Valuation(bal["CAD"], bal["USD"], holdings_cad, total, rate, stale,
+                     short_cad, collateral_cad)
 
 
 def snapshot(s: Session, d: date, fx: FxResult, *, account_id: int) -> AccountSnapshot:

@@ -210,3 +210,22 @@ def test_past_value_counts_shares_sold_later(s):
     assert account_value(s, FRI, fx_for(FRI), account_id=1).holdings_cad == D("5000.00")
     assert account_value(s, MON, fx_for(MON), account_id=1).holdings_cad == D("3000.00")
     assert account_value(s, TUE, fx_for(TUE), account_id=1).holdings_cad == D("0.00")
+
+
+def test_value_counts_short_as_owed(s):
+    from invstr.models import CashEntry, Position, Trade
+    deposit(s, D("10000"), FRI, account_id=1)
+    sym = symbol(s, "MON", "CAD")
+    load_bars(s, sym, [bar(FRI, 152.30), bar(MON, 141.10)])
+    s.add(CashEntry(account_id=1, date=MON, currency="CAD", amount=D("6092.00"), kind="SHORT"))
+    pos = Position(account_id=1, symbol_id=sym.id, direction="SHORT", shares=40, avg_cost=D("152.30"),
+                   collateral=D("9138.00"), opened_on=MON, status="OPEN")
+    s.add(pos)
+    s.flush()
+    s.add(Trade(position_id=pos.id, side="SHORT", shares=40, price=D("152.30"),
+                currency="CAD", fill_date=MON, reason="MANUAL"))
+    s.flush()
+    v = account_value(s, MON, fx_for(MON), account_id=1)
+    assert (v.total_cad, v.short_cad, v.collateral_cad) == (D("10448.00"), D("-5644.00"), D("9138.00"))
+    assert v.holdings_cad == D("-5644.00")
+    assert account_value(s, FRI, fx_for(FRI), account_id=1).total_cad == D("10000.00")
