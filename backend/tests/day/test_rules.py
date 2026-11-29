@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from invstr.day.library import DAY_LIBRARY
+from invstr.day.library import DAY_LIBRARY, DAY_SHORT_LIBRARY
 from invstr.day.rules import (
     DayCondition,
     DayOperand,
@@ -112,12 +112,13 @@ def test_operand_defaults():
 def test_seed_day_library_once_inactive_and_deleted_stays_deleted(s):
     seed(s, date(2026, 11, 23))
     rows = s.scalars(select(Strategy).where(Strategy.kind == "DAY")).all()
-    assert sorted(r.name for r in rows) == sorted(n for n, _ in DAY_LIBRARY)
+    library = [*DAY_LIBRARY, *DAY_SHORT_LIBRARY]
+    assert sorted(r.name for r in rows) == sorted(n for n, _ in library)
     assert all(not r.active for r in rows)
     s.delete(rows[0])
     s.commit()
     seed(s, date(2026, 11, 24))
-    assert len(s.scalars(select(Strategy).where(Strategy.kind == "DAY")).all()) == len(DAY_LIBRARY) - 1
+    assert len(s.scalars(select(Strategy).where(Strategy.kind == "DAY")).all()) == len(library) - 1
 
 
 def test_day_library_skips_taken_names(s):

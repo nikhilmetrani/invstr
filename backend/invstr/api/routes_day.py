@@ -98,14 +98,14 @@ def cancel(account_id: int, order_id: int, request: Request, s: SessionDep):
 
 @router.post("/accounts/{account_id}/positions/{position_id}/sell", status_code=201)
 def sell(account_id: int, position_id: int, request: Request, s: SessionDep):
-    """Sell the whole position on the next bar."""
+    """Sell (a long) or cover (a short) the whole position on the next bar."""
     _day(s, account_id)
     try:
         order = sell_now(s, account_id, position_id, at=_utc_naive(now_of(request)))
     except LookupError as e:
         s.rollback()
         raise HTTPException(404, str(e)) from e
-    except ValueError as e:  # closed, or a sell is already waiting
+    except ValueError as e:  # closed, or a sell or cover is already waiting
         s.rollback()
         raise HTTPException(409, str(e)) from e
     s.commit()

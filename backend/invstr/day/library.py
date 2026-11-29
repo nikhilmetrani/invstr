@@ -82,3 +82,37 @@ DAY_LIBRARY: list[tuple[str, dict]] = [
         "target": {"kind": "LEVEL", "level": "vwap"},
     }),
 ]
+
+
+# Short mirrors of "ORB + VWAP" and "VWAP pullback", added once per install
+# (seed.add_day_short_strategy_library).
+DAY_SHORT_LIBRARY: list[tuple[str, dict]] = [
+    # Break of the 5-minute opening range low while below VWAP; stop at the range high; target
+    # 2x the risk.
+    ("Opening range breakdown", {
+        "direction": "SHORT",
+        "markets": ["US", "CA"], "bar_minutes": 1,
+        "entry_from": "09:35", "entry_until": "11:30",
+        "buy_all": [_rule(_ind("close"), "crosses_below", _ind("or_low", 5)),
+                    _rule(_ind("close"), "below", _ind("vwap"))],
+        "sell_any": [],
+        "stop": {"kind": "LEVEL", "level": "or_high"},
+        "target": {"kind": "R", "r": 2},
+    }),
+    # Downtrend (below VWAP, 20-bar EMA falling) bounces to within 0.2% of VWAP without breaking
+    # the last 10 bars' high, and closes back below on above-average volume. Stop 0.3% over
+    # VWAP; target the day's low so far.
+    ("VWAP rejection", {
+        "direction": "SHORT",
+        "markets": ["US", "CA"], "bar_minutes": 5,
+        "entry_from": "10:00", "entry_until": "15:00",
+        "buy_all": [_rule(_ind("close"), "below", _ind("vwap")),
+                    _rule(_ind("ema", 20), "falling", None, 3),
+                    _rule(_ind("high"), "above", _ind("vwap", scale=0.998)),
+                    _rule(_ind("high"), "below", _ind("highest_high", 10)),
+                    _rule(_ind("volume"), "above", _ind("avg_volume", 10))],
+        "sell_any": [],
+        "stop": {"kind": "LEVEL", "level": "vwap", "buffer_pct": 0.3},
+        "target": {"kind": "LEVEL", "level": "day_low"},
+    }),
+]

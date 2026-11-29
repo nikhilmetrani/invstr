@@ -122,20 +122,20 @@ def _pct(x: Decimal) -> str:
 
 
 def buys_on(s: Session, account_id: int, day: date) -> int:
-    """FILLED and PENDING buys whose fill_after falls on `day`."""
+    """FILLED and PENDING buys and shorts whose fill_after falls on `day`."""
     start, end = day_bounds(day)
     return s.scalar(select(func.count()).select_from(DayOrder).where(
-        DayOrder.account_id == account_id, DayOrder.side == "BUY",
+        DayOrder.account_id == account_id, DayOrder.side.in_(direction.OPENING_SIDES),
         DayOrder.status.in_(("FILLED", "PENDING")),
         DayOrder.fill_after >= start, DayOrder.fill_after < end))
 
 
 def open_count(s: Session, account_id: int) -> int:
-    """OPEN positions plus PENDING buys."""
+    """OPEN positions plus PENDING buys and shorts."""
     positions = s.scalar(select(func.count()).select_from(Position).where(
         Position.account_id == account_id, Position.status == "OPEN"))
     pending = s.scalar(select(func.count()).select_from(DayOrder).where(
-        DayOrder.account_id == account_id, DayOrder.side == "BUY",
+        DayOrder.account_id == account_id, DayOrder.side.in_(direction.OPENING_SIDES),
         DayOrder.status == "PENDING"))
     return positions + pending
 
@@ -171,9 +171,11 @@ def _cash_short(s: Session, account_id: int, sym: Symbol, day: date, est_cost_ca
 
 
 def check_limits(s: Session, account_id: int, *, at: datetime, day: date, sym: Symbol,
-                 est_cost_cad: Decimal, settings: DaySettings) -> str | None:
-    """The first limit a buy of `sym` placed at `at`, counting toward session `day`, would
-    break, or None. `est_cost_cad` includes slippage and commission."""
+                 est_cost_cad: Decimal, settings: DaySettings,
+                 cash_need_cad: Decimal | None = None) -> str | None:
+    """The first limit a buy or short of `sym` placed at `at`, counting toward session `day`,
+    would break, or None. `est_cost_cad` (with slippage and commission) is the position's size;
+    the cash check uses `cash_need_cad` when given (a short's margin), else the same."""
     if local_date(at) == day:
         hh, mm = map(int, settings.no_buys_after.split(":"))
         if at.replace(tzinfo=UTC).astimezone(TORONTO).time() > time(hh, mm):
@@ -198,7 +200,8 @@ def check_limits(s: Session, account_id: int, *, at: datetime, day: date, sym: S
         shown = f"{pct:.0f}" if pct.quantize(Decimal(1)) != cap else f"{pct:.1f}"
         return f"position would be {shown}% of the account (max {_pct(cap)}%)"
     rate = Decimal(1) if sym.currency == "CAD" else fx.rate
-    return _cash_short(s, account_id, sym, day, est_cost_cad, rate)
+    need = est_cost_cad if cash_need_cad is None else cash_need_cad
+    return _cash_short(s, account_id, sym, day, need, rate)
 
 
 def est_cost_cad(price: Decimal, shares: Decimal, *, rate: Decimal, slippage_pct: Decimal,

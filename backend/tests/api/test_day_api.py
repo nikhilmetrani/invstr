@@ -161,6 +161,17 @@ def test_bracket_refusals(client):
     assert client.get("/api/day/accounts/1/live").status_code == 422
 
 
+def test_short_bracket_side(client):
+    aid, sym = day_acct(client), stock(client)
+    url = f"/api/day/accounts/{aid}/orders"
+    r = client.post(url, json={**TICKET, "symbol_id": sym, "side": "SHORT"})
+    assert r.status_code == 422 and r.json() == {"detail": "shorting is off for this account"}
+    assert client.patch(f"/api/accounts/{aid}", json={"short_enabled": True}).status_code == 200
+    r = client.post(url, json={**TICKET, "symbol_id": sym, "side": "SHORT"})
+    assert r.status_code == 201 and r.json()["side"] == "SHORT"
+    assert client.post(url, json={**TICKET, "symbol_id": sym, "side": "SELL"}).status_code == 422
+
+
 def test_risk_sized_bracket(client):
     aid, sym = day_acct(client), stock(client)
     body = {k: v for k, v in TICKET.items() if k != "shares"}

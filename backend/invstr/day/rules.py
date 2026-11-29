@@ -70,7 +70,7 @@ class DayCondition(BaseModel):
 class StopSpec(BaseModel):
     kind: Literal["PCT", "LEVEL", "PRICE"]
     pct: float | None = Field(None, gt=0, le=50)
-    level: Literal["or_low", "vwap", "day_low"] | None = None
+    level: Literal["or_low", "or_high", "vwap", "day_low", "day_high"] | None = None
     price: float | None = Field(None, gt=0)
     buffer_pct: float = Field(0.0, ge=0, le=5)
 
@@ -89,7 +89,7 @@ class TargetSpec(BaseModel):
     kind: Literal["PCT", "R", "LEVEL", "PRICE", "NONE"] = "NONE"
     pct: float | None = Field(None, gt=0, le=100)
     r: float | None = Field(None, ge=0.5, le=10)
-    level: Literal["vwap", "day_high", "or_high"] | None = None
+    level: Literal["vwap", "day_high", "or_high", "day_low", "or_low"] | None = None
     price: float | None = Field(None, gt=0)
 
     @model_validator(mode="after")
@@ -98,6 +98,16 @@ class TargetSpec(BaseModel):
         if need and getattr(self, need) is None:
             raise ValueError(f"a {self.kind} target requires '{need}'")
         return self
+
+
+# The levels a stop and a target may use, by direction: a long's stop sits below the entry and
+# its target above; a short's the other way round.
+STOP_LEVELS = {"LONG": ("or_low", "vwap", "day_low"), "SHORT": ("or_high", "vwap", "day_high")}
+TARGET_LEVELS = {"LONG": ("vwap", "day_high", "or_high"), "SHORT": ("vwap", "day_low", "or_low")}
+
+
+def _names(levels: tuple[str, ...]) -> str:
+    return f"{', '.join(levels[:-1])} or {levels[-1]}"
 
 
 class DayStrategyDef(BaseModel):
@@ -126,6 +136,15 @@ class DayStrategyDef(BaseModel):
             raise ValueError("entry_until must be 15:59 or earlier")
         if self.entry_until <= self.entry_from:
             raise ValueError("entry_until must be after entry_from")
+        short = self.direction == "SHORT"
+        if self.stop.kind == "LEVEL" and self.stop.level not in STOP_LEVELS[self.direction]:
+            where = "above" if short else "below"
+            raise ValueError(f"a {'short' if short else 'long'}'s stop must be {where} the entry "
+                             f"({_names(STOP_LEVELS[self.direction])})")
+        if self.target.kind == "LEVEL" and self.target.level not in TARGET_LEVELS[self.direction]:
+            where = "below" if short else "above"
+            raise ValueError(f"a {'short' if short else 'long'}'s target must be {where} the "
+                             f"entry ({_names(TARGET_LEVELS[self.direction])})")
         return self
 
 

@@ -1,4 +1,5 @@
-"""Day-trading orders: bracket buys (stop and target attached), sell now, cancel.
+"""Day-trading orders: bracket buys and shorts (stop and target attached), sell or cover now,
+cancel.
 
 Orders are paper only and fill in `day/engine.py` on a later 1-minute bar. Times are naive UTC.
 """
@@ -15,6 +16,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr import direction
 from invstr.accounts import DaySettings, account_settings, day_settings, get_account
 from invstr.calendar import next_session_day, session_close_ts, session_open_ts
 from invstr.day.data import load_minutes, local_date
@@ -23,17 +25,19 @@ from invstr.day.limits import NO_RATE, check_limits, est_cost_cad, latest_price,
 from invstr.day.rules import StopSpec, TargetSpec, level_value
 from invstr.models import DayOrder, Position, Strategy, Symbol
 from invstr.money import D, cash, is_qty, px, qty_str
+from invstr.paper.orders import COVER_FIRST, SELL_FIRST, SHORTING_OFF
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import SizingInput, size_position, stop_for
 
 FALLBACK_STOP_PCT = Decimal(1)
-SELL_REASONS = ("MANUAL", "RULE", "LIMIT")
+EXIT_REASONS = ("MANUAL", "RULE", "LIMIT", "MARGIN_CALL")
 DEFAULT_OR_MINUTES = 5
 
 
 @dataclass(frozen=True)
 class BracketRequest:
-    """A bracket buy ticket. shares None means: size from the account's risk per trade."""
+    """A bracket buy or short ticket. shares None means: size from the account's risk per
+    trade."""
 
     symbol_id: int
     shares: Decimal | None
@@ -44,8 +48,11 @@ class BracketRequest:
     target: TargetSpec
     strategy_id: int | None = None
     note: str = ""
+    side: Literal["BUY", "SHORT"] = "BUY"
 
     def __post_init__(self):
+        if self.side not in direction.OPENING_SIDES:
+            raise ValueError("side must be BUY or SHORT")
         if self.order_type not in ("MARKET", "LIMIT"):
             raise ValueError("order_type must be MARKET or LIMIT")
         if self.order_type == "LIMIT":
@@ -61,16 +68,18 @@ class BracketRequest:
 
 
 def check_buy(s: Session, account_id: int, *, at: datetime, symbol_id: int,
-              est_cost_cad: Decimal, settings: DaySettings) -> str | None:
-    """The first account limit a buy placed at `at` would break, in plain words, or None.
-    Checks in order: no buys after, daily loss, trades per day, open positions, size per
-    position, cash. Per-day limits count the order on its fill_after session date."""
+              est_cost_cad: Decimal, settings: DaySettings,
+              cash_need_cad: Decimal | None = None) -> str | None:
+    """The first account limit a buy or short placed at `at` would break, in plain words, or
+    None. Checks in order: no buys after, daily loss, trades per day, open positions, size per
+    position, cash (`cash_need_cad`, a short's margin, else `est_cost_cad`). Per-day limits
+    count the order on its fill_after session date."""
     sym = s.get(Symbol, symbol_id)
     if sym is None:
         raise LookupError(f"symbol {symbol_id} not found")
     day = local_date(fill_after_for(sym.currency, at))
     return check_limits(s, account_id, at=at, day=day, sym=sym, est_cost_cad=est_cost_cad,
-                        settings=settings)
+                        settings=settings, cash_need_cad=cash_need_cad)
 
 
 def fill_after_for(currency: str, at: datetime) -> datetime:
@@ -111,31 +120,40 @@ def _spec_json(spec, or_minutes: int) -> dict:
     return out
 
 
-def stop_from_spec(spec: dict, price: Decimal, df: pd.DataFrame | None) -> Decimal | None:
-    """The stop for a buy at `price` from a stored stop spec; a LEVEL is read from `df` (the
-    session's bars before the fill). None when the level is not usable (no bars, NaN, or not
-    below the price): the caller falls back to a 1% stop."""
+def _beyond_stop(stop: Decimal, price: Decimal, dirn: str) -> Decimal | None:
+    """`stop` when it is on the losing side of `price` (below for a long, above for a short)."""
+    if dirn == direction.SHORT:
+        return stop if stop > price else None
+    return stop if 0 < stop < price else None
+
+
+def stop_from_spec(spec: dict, price: Decimal, df: pd.DataFrame | None,
+                   dirn: str = direction.LONG) -> Decimal | None:
+    """The stop for a fill at `price` from a stored stop spec; a LEVEL is read from `df` (the
+    session's bars before the fill), its buffer moving it away from the price. None when the
+    level is not usable (no bars, NaN, or not below the price for a long, above for a short):
+    the caller falls back to a 1% stop."""
     if spec["kind"] == "PCT":
-        return stop_for(price, D(spec["pct"]))
+        return direction.stop_from_pct(price, D(spec["pct"]), dirn)
     if spec["kind"] == "PRICE":
-        stop = px(D(spec["price"]))
-        return stop if 0 < stop < price else None
+        return _beyond_stop(px(D(spec["price"])), price, dirn)
     if df is None:
         return None
     level = level_value(spec["level"], df, spec.get("or_minutes", DEFAULT_OR_MINUTES))
     if math.isnan(level):
         return None
-    stop = px(D(level) * (1 - D(spec.get("buffer_pct", 0)) / 100))
-    return stop if 0 < stop < price else None
+    buffer = D(spec.get("buffer_pct", 0)) / 100
+    return _beyond_stop(px(D(level) * (1 - direction.sign(dirn) * buffer)), price, dirn)
 
 
 def _estimated_stop(s: Session, spec: StopSpec | DayOrder, sym: Symbol, price: Decimal,
-                    at: datetime, fill_after: datetime, or_minutes: int) -> Decimal:
+                    at: datetime, fill_after: datetime, or_minutes: int,
+                    dirn: str = direction.LONG) -> Decimal:
     open_ = session_open_ts(sym.currency, local_date(fill_after))
     df = load_minutes(s, sym.id, open_, at + timedelta(seconds=1))
     json = spec.stop if isinstance(spec, DayOrder) else _spec_json(spec, or_minutes)
-    stop = stop_from_spec(json, price, df)
-    return stop_for(price, FALLBACK_STOP_PCT) if stop is None else stop
+    stop = stop_from_spec(json, price, df, dirn)
+    return stop_for(price, FALLBACK_STOP_PCT, dirn) if stop is None else stop
 
 
 def _risk_shares(s: Session, account_id: int, req: BracketRequest, sym: Symbol,
@@ -148,46 +166,74 @@ def _risk_shares(s: Session, account_id: int, req: BracketRequest, sym: Symbol,
     if sym.currency == "USD" and fx is None:
         raise ValueError(f"{NO_RATE}; type the shares")
     rate = fx.rate if sym.currency == "USD" else Decimal(1)
-    total = account_value(s, day, fx, account_id=account_id).total_cad
+    value = account_value(s, day, fx, account_id=account_id)
+    total = value.total_cad
     acc = account_settings(s, account_id)
+    dirn = direction.DIRECTION_OF[req.side]
+    short_room = None
+    if dirn == direction.SHORT and acc.max_short_pct is not None:
+        short_room = max(acc.max_short_pct * total / 100 - abs(value.short_cad), Decimal(0))
     sizing = size_position(SizingInput(
         portfolio_value_cad=total, risk_pct=acc.risk_pct,
         concentration_pct=settings.max_position_pct, stop_pct=FALLBACK_STOP_PCT, price=price,
         fx_to_cad=rate,
-        stop_price=_estimated_stop(s, req.stop, sym, price, at, fill_after, or_minutes)))
+        stop_price=_estimated_stop(s, req.stop, sym, price, at, fill_after, or_minutes, dirn),
+        direction=dirn, short_room_cad=short_room))
     shares = min(sizing.shares, max_size_shares(
         price, total_cad=total, max_pct=settings.max_position_pct, rate=rate,
         slippage_pct=settings.slippage_pct, commission=cash(acc.commission_per_trade)))
     if shares <= 0:
-        raise ValueError("the risk per trade buys less than 1 share")
+        verb = "shorts" if dirn == direction.SHORT else "buys"
+        raise ValueError(f"the risk per trade {verb} less than 1 share")
     return shares
+
+
+def _rate(s: Session, sym: Symbol, at: datetime) -> Decimal:
+    """USD/CAD for `sym` at `at` (1 for CAD; 0 for a USD stock with no rate: check_buy refuses
+    it first)."""
+    fx = fx_on_or_before(s, local_date(at))
+    return Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else Decimal(0))
 
 
 def _est_cost_cad(s: Session, account_id: int, sym: Symbol, shares: Decimal, price: Decimal,
                   at: datetime, settings: DaySettings) -> Decimal:
-    """The buy's estimated cost in CAD (0 for a USD stock with no rate: check_buy refuses it
-    first)."""
-    fx = fx_on_or_before(s, local_date(at))
-    rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else Decimal(0))
-    return est_cost_cad(price, shares, rate=rate, slippage_pct=settings.slippage_pct,
+    """The buy's estimated cost in CAD (the position's size for a short)."""
+    return est_cost_cad(price, shares, rate=_rate(s, sym, at), slippage_pct=settings.slippage_pct,
                         commission=cash(account_settings(s, account_id).commission_per_trade))
 
 
+def _est_margin_cad(s: Session, account_id: int, sym: Symbol, shares: Decimal, price: Decimal,
+                    at: datetime, settings: DaySettings) -> Decimal:
+    """The cash a short locks in CAD: the margin on its estimated proceeds plus commission."""
+    acc = account_settings(s, account_id)
+    fill = short_fill_price(price, settings.slippage_pct)
+    margin = direction.short_margin(fill, shares, acc.short_margin_pct)
+    return cash((margin + cash(acc.commission_per_trade)) * _rate(s, sym, at))
+
+
 def buy_fill_price(base: Decimal, slippage_pct: Decimal) -> Decimal:
-    """The price a buy fills at: `base` plus slippage."""
+    """The price a buy (or a cover) fills at: `base` plus slippage."""
     return px(base * (1 + slippage_pct / 100))
 
 
-def target_from_spec(spec: dict, price: Decimal, stop: Decimal) -> Decimal | None:
-    """The target for a fill at `price` with `stop`, from a PCT, R or PRICE spec (a PRICE at or
-    below the fill gives None); None for NONE and for a LEVEL (read from the session's bars at the fill)."""
+def short_fill_price(base: Decimal, slippage_pct: Decimal) -> Decimal:
+    """The price a short fills at: `base` minus slippage."""
+    return px(base * (1 - slippage_pct / 100))
+
+
+def target_from_spec(spec: dict, price: Decimal, stop: Decimal,
+                     dirn: str = direction.LONG) -> Decimal | None:
+    """The target for a fill at `price` with `stop`, from a PCT, R or PRICE spec (a PRICE not
+    beyond the fill, above for a long and below for a short, gives None); None for NONE and for
+    a LEVEL (read from the session's bars at the fill)."""
+    short = dirn == direction.SHORT
     if spec["kind"] == "PCT":
-        return px(price * (1 + D(spec["pct"]) / 100))
+        return px(price * (1 + direction.sign(dirn) * D(spec["pct"]) / 100))
     if spec["kind"] == "R":
         return px(price + D(spec["r"]) * (price - stop))
     if spec["kind"] == "PRICE":
         target = px(D(spec["price"]))
-        return target if target > price else None
+        return target if (target < price if short else target > price) else None
     return None
 
 
@@ -205,13 +251,15 @@ class BracketEstimate:
 def estimate_bracket(s: Session, order: DayOrder, *, at: datetime) -> BracketEstimate:
     """What a placed bracket order is expected to fill at, with its stop, target and the money
     at risk (CAD). A LEVEL stop or target is estimated from the bars so far (stop) or left
-    unset (target) with a warning."""
+    unset (target) with a warning. For a short the cost is the position's size."""
     sym = s.get(Symbol, order.symbol_id)
     settings = day_settings(s, order.account_id)
+    dirn = direction.DIRECTION_OF[order.side]
+    short = dirn == direction.SHORT
     price = order.limit_price if order.order_type == "LIMIT" else latest_price(s, sym.id, at)
-    fill = buy_fill_price(price, settings.slippage_pct)
+    fill = (short_fill_price if short else buy_fill_price)(price, settings.slippage_pct)
     stop = _estimated_stop(s, order, sym, fill, at, fill_after_for(sym.currency, at),
-                           _or_minutes(s, order.strategy_id))
+                           _or_minutes(s, order.strategy_id), dirn)
     fx = fx_on_or_before(s, local_date(at))
     rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else None)
     if rate is None:  # place_bracket refuses a USD stock with no rate first
@@ -221,19 +269,37 @@ def estimate_bracket(s: Session, order: DayOrder, *, at: datetime) -> BracketEst
         warnings.append("the target is a price level; it is set when the order fills")
     if order.stop["kind"] == "LEVEL":
         warnings.append("the stop is a price level; it is set when the order fills")
-    if order.stop["kind"] == "PRICE" and D(order.stop["price"]) >= fill:
-        warnings.append("the stop price is not below the expected fill; a 1% stop is used")
-    if order.target["kind"] == "PRICE" and D(order.target["price"]) <= fill:
-        warnings.append("the target price is not above the expected fill; there is no target")
+    below, above = ("above", "below") if short else ("below", "above")
+    if (order.stop["kind"] == "PRICE"
+            and _beyond_stop(px(D(order.stop["price"])), fill, dirn) is None):
+        warnings.append(f"the stop price is not {below} the expected fill; a 1% stop is used")
+    if order.target["kind"] == "PRICE" and target_from_spec(order.target, fill, stop, dirn) is None:
+        warnings.append(f"the target price is not {above} the expected fill; there is no target")
     commission = cash(account_settings(s, order.account_id).commission_per_trade)
     return BracketEstimate(
         shares=order.shares, est_cost_cad=cash((fill * order.shares + commission) * rate),
-        fill_price=fill, stop=stop, target=target_from_spec(order.target, fill, stop),
-        risk_cad=cash((fill - stop) * order.shares * rate), warnings=warnings)
+        fill_price=fill, stop=stop, target=target_from_spec(order.target, fill, stop, dirn),
+        risk_cad=cash(abs(fill - stop) * order.shares * rate), warnings=warnings)
+
+
+def _check_direction(s: Session, account_id: int, symbol_id: int, side: str) -> None:
+    """One direction per stock: no short beside a long (open or a pending buy), no buy beside
+    a short; and no short while shorting is off."""
+    if side == "SHORT" and not account_settings(s, account_id).short_enabled:
+        raise ValueError(SHORTING_OFF)
+    other = direction.LONG if side == "SHORT" else direction.SHORT
+    held = s.scalar(select(Position.id).where(
+        Position.account_id == account_id, Position.symbol_id == symbol_id,
+        Position.status == "OPEN", Position.direction == other).limit(1))
+    pending = s.scalar(select(DayOrder.id).where(
+        DayOrder.account_id == account_id, DayOrder.symbol_id == symbol_id,
+        DayOrder.status == "PENDING", DayOrder.side == direction.OPEN_SIDE[other]).limit(1))
+    if held is not None or pending is not None:
+        raise ValueError(SELL_FIRST if side == "SHORT" else COVER_FIRST)
 
 
 def place_bracket(s: Session, account_id: int, req: BracketRequest, *, at: datetime) -> DayOrder:
-    """A PENDING bracket buy filling on the next bar after `at`. Flushes."""
+    """A PENDING bracket buy or short filling on the next bar after `at`. Flushes."""
     acc = get_account(s, account_id)
     if acc.kind not in ("DAY", "REPLAY"):
         raise ValueError("bracket orders are for day-trading accounts only")
@@ -241,6 +307,7 @@ def place_bracket(s: Session, account_id: int, req: BracketRequest, *, at: datet
     sym = s.get(Symbol, req.symbol_id)
     if sym is None:
         raise LookupError(f"symbol {req.symbol_id} not found")
+    _check_direction(s, account_id, sym.id, req.side)
     fill_after = fill_after_for(sym.currency, at)
     or_minutes = _or_minutes(s, req.strategy_id)
     price = px(req.limit_price) if req.order_type == "LIMIT" else latest_price(s, sym.id, at)
@@ -255,14 +322,16 @@ def place_bracket(s: Session, account_id: int, req: BracketRequest, *, at: datet
                               or_minutes)
     else:
         shares = req.shares
+    margin = (_est_margin_cad(s, account_id, sym, shares, price, at, settings)
+              if req.side == "SHORT" else None)
     reason = check_buy(s, account_id, at=at, symbol_id=sym.id,
                        est_cost_cad=_est_cost_cad(s, account_id, sym, shares, price, at,
                                                   settings),
-                       settings=settings)
+                       settings=settings, cash_need_cad=margin)
     if reason:
         raise ValueError(reason)
     order = DayOrder(
-        account_id=account_id, strategy_id=req.strategy_id, symbol_id=sym.id, side="BUY",
+        account_id=account_id, strategy_id=req.strategy_id, symbol_id=sym.id, side=req.side,
         shares=shares, order_type=req.order_type,
         limit_price=None if req.limit_price is None else px(req.limit_price),
         stop=_spec_json(req.stop, or_minutes), target=_spec_json(req.target, or_minutes),
@@ -292,24 +361,27 @@ def cancel_day_order(s: Session, account_id: int, order_id: int,
 
 def sell_now(s: Session, account_id: int, position_id: int, *, at: datetime,
              reason: str = "MANUAL") -> DayOrder:
-    """A PENDING SELL MARKET order for the whole position, filling on the next bar with trade
-    reason `reason`: MANUAL (the owner), RULE (a strategy's sell rule) or LIMIT (the daily
-    loss limit's "also sell everything"). Flushes."""
-    if reason not in SELL_REASONS:
-        raise ValueError(f"unknown sell reason {reason!r}")
+    """A PENDING MARKET order closing the whole position (SELL for a long, COVER for a short),
+    filling on the next bar with trade reason `reason`: MANUAL (the owner), RULE (a strategy's
+    exit rule), LIMIT (the daily loss limit's "also sell everything") or MARGIN_CALL.
+    Flushes."""
+    if reason not in EXIT_REASONS:
+        raise ValueError(f"unknown exit reason {reason!r}")
     pos = s.get(Position, position_id)
     if pos is None or pos.account_id != account_id:
         raise LookupError(f"position {position_id} not found")
     if pos.status != "OPEN":
         raise ValueError(f"position {position_id} is not open")
     if s.scalar(select(DayOrder.id).where(
-            DayOrder.position_id == pos.id, DayOrder.side == "SELL",
+            DayOrder.position_id == pos.id, DayOrder.side.in_(direction.CLOSING_SIDES),
             DayOrder.status == "PENDING").limit(1)) is not None:
-        raise ValueError(f"position {position_id} already has a pending sell")
+        what = "cover" if pos.direction == direction.SHORT else "sell"
+        raise ValueError(f"position {position_id} already has a pending {what}")
     sym = s.get(Symbol, pos.symbol_id)
     order = DayOrder(
         account_id=account_id, strategy_id=pos.strategy_id, symbol_id=pos.symbol_id,
-        side="SELL", shares=pos.shares, order_type="MARKET", position_id=pos.id,
+        side=direction.CLOSE_SIDE[pos.direction], shares=pos.shares, order_type="MARKET",
+        position_id=pos.id,
         status="PENDING", placed_at=at, fill_after=fill_after_for(sym.currency, at),
         reason=reason)
     s.add(order)

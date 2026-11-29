@@ -116,3 +116,24 @@ def test_short_library_added_once(s):
     s.commit()
     seed(s, date(2026, 11, 25))
     assert s.scalar(select(Strategy.id).where(Strategy.name == names[0])) is None
+
+
+def test_day_short_library_added_once(s):
+    from invstr.models import SettingKV
+    from invstr.seed import DAY_SHORTS_KEY, add_day_short_strategy_library
+    names = ["Opening range breakdown", "VWAP rejection"]
+    seed(s, date(2026, 11, 23))
+    seed(s, date(2026, 11, 24))
+    for n in names:
+        st = s.scalars(select(Strategy).where(Strategy.name == n)).one()
+        assert (st.kind, st.active, st.definition["direction"]) == ("DAY", False, "SHORT")
+    s.delete(s.scalars(select(Strategy).where(Strategy.name == names[0])).one())
+    s.commit()
+    seed(s, date(2026, 11, 25))
+    assert s.scalar(select(Strategy.id).where(Strategy.name == names[0])) is None
+    # an install that ran the day library before the shorts existed still gets them once
+    s.delete(s.get(SettingKV, DAY_SHORTS_KEY))
+    s.delete(s.scalars(select(Strategy).where(Strategy.name == names[1])).one())
+    s.flush()
+    add_day_short_strategy_library(s)
+    assert {st.name for st in s.scalars(select(Strategy).where(Strategy.name.in_(names)))} == set(names)

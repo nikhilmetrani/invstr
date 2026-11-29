@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from invstr.accounts import RSI_STRATEGY_NAME, create_account
 from invstr.app_settings import get_app_settings
 from invstr.calendar import TORONTO, latest_completed_session
-from invstr.day.library import DAY_LIBRARY
+from invstr.day.library import DAY_LIBRARY, DAY_SHORT_LIBRARY
 from invstr.day.rules import DayStrategyDef
 from invstr.models import Account, SettingKV, Strategy, Watchlist
 from invstr.strategy.library import LIBRARY, SHORT_LIBRARY
@@ -30,6 +30,7 @@ def seed(s: Session, today: date) -> None:
     add_strategy_library(s)
     add_short_strategy_library(s)
     add_day_strategy_library(s)
+    add_day_short_strategy_library(s)
     if s.scalar(select(Watchlist).where(Watchlist.name == "Main")) is None:
         s.add(Watchlist(name="Main"))
     s.flush()
@@ -89,4 +90,20 @@ def add_day_strategy_library(s: Session) -> None:
             s.add(Strategy(name=name, kind="DAY", active=False,
                            definition=DayStrategyDef.model_validate(definition).model_dump(mode="json")))
     s.add(SettingKV(key=DAY_LIBRARY_KEY, value="1"))
+    s.flush()
+
+
+DAY_SHORTS_KEY = "day_strategy_library_shorts"
+
+
+def add_day_short_strategy_library(s: Session) -> None:
+    """Add the day short strategies once per install, like add_day_strategy_library (separate
+    setting, so installs that already have the day library still get them once). Flushes."""
+    if s.get(SettingKV, DAY_SHORTS_KEY) is not None:
+        return
+    for name, definition in DAY_SHORT_LIBRARY:
+        if s.scalar(select(Strategy.id).where(Strategy.name == name)) is None:
+            s.add(Strategy(name=name, kind="DAY", active=False,
+                           definition=DayStrategyDef.model_validate(definition).model_dump(mode="json")))
+    s.add(SettingKV(key=DAY_SHORTS_KEY, value="1"))
     s.flush()

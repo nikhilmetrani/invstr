@@ -441,12 +441,13 @@ class BracketBody(BaseModel):
     target: TargetSpec = TargetSpec()
     strategy_id: int | None = None
     note: Annotated[str, Field(max_length=200)] = ""
+    side: Literal["BUY", "SHORT"] = "BUY"
 
     def to_request(self) -> BracketRequest:
         return BracketRequest(
             symbol_id=self.symbol_id, shares=self.shares, risk_sized=self.shares is None,
             order_type=self.order_type, limit_price=self.limit_price, stop=self.stop,
-            target=self.target, strategy_id=self.strategy_id, note=self.note)
+            target=self.target, strategy_id=self.strategy_id, note=self.note, side=self.side)
 
 
 class ReplayBody(BaseModel):
