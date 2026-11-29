@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from invstr.accounts import account_settings
 from invstr.fees import FxFee, cad_needed_for_usd, fee_cad
-from invstr.models import AccountFlow, CashEntry, Order, Symbol
+from invstr.models import AccountFlow, CashEntry, Order, Position, Symbol
 from invstr.money import cash
 
 CURRENCIES = ("CAD", "USD")
@@ -37,7 +37,8 @@ def withdraw(s: Session, currency: str, amount: Decimal, on: date, note: str = "
     if amount <= 0:
         raise ValueError("withdrawal must be positive")
     amount = cash(amount)
-    have = balances(s, account_id=account_id)[currency]
+    have = balances(s, account_id=account_id)[currency] - locked_collateral(
+        s, account_id=account_id).get(currency, Decimal("0.00"))
     if have - amount < 0:
         raise InsufficientCash(f"insufficient {currency}: have {have}, need {amount}")
     e = CashEntry(account_id=account_id, date=on, currency=currency, amount=-amount,
@@ -57,30 +58,52 @@ def balances(s: Session, as_of: date | None = None, *, account_id: int) -> dict[
     return {c: cash(v) for c, v in out.items()}
 
 
+def locked_collateral(s: Session, *, account_id: int) -> dict[str, Decimal]:
+    """Collateral held by the account's OPEN short positions, per currency of the stock."""
+    out = {c: Decimal("0.00") for c in CURRENCIES}
+    rows = s.execute(
+        select(Position.collateral, Symbol.currency)
+        .join(Symbol, Symbol.id == Position.symbol_id)
+        .where(Position.account_id == account_id, Position.status == "OPEN",
+               Position.direction == "SHORT")
+    )
+    for collateral, ccy in rows:
+        out[ccy] += collateral or Decimal("0.00")
+    return {c: cash(v) for c, v in out.items()}
+
+
 def spendable(s: Session, on: date, *, account_id: int) -> dict[str, Decimal]:
     """Cash a fill or commission dated `on` may use, per currency.
 
     The lower of the balance as of `on` and the all-time balance: a replayed day must
     neither use cash that only arrives later nor spend cash a later-dated entry (say a
     manual convert made during an outage) already relies on.
+
+    Collateral locked by open shorts (current state, not as of `on`) is subtracted.
     """
     as_of = balances(s, as_of=on, account_id=account_id)
     total = balances(s, account_id=account_id)
-    return {c: min(as_of[c], total[c]) for c in CURRENCIES}
+    locked = locked_collateral(s, account_id=account_id)
+    return {c: min(as_of[c], total[c]) - locked[c] for c in CURRENCIES}
 
 
 def reserved(s: Session, *, account_id: int) -> dict[str, Decimal]:
-    """Cash tied up by PENDING LIMIT BUY orders (limit cost plus commission), per currency."""
-    commission = cash(account_settings(s, account_id).commission_per_trade)
+    """Cash tied up by PENDING LIMIT BUY orders (limit cost plus commission) and PENDING
+    LIMIT SHORT orders (margin on the limit plus commission), per currency."""
+    settings = account_settings(s, account_id)
+    commission = cash(settings.commission_per_trade)
     out = {c: Decimal("0.00") for c in CURRENCIES}
     rows = s.execute(
-        select(Order.shares, Order.limit_price, Symbol.currency)
+        select(Order.side, Order.shares, Order.limit_price, Symbol.currency)
         .join(Symbol, Symbol.id == Order.symbol_id)
         .where(Order.account_id == account_id, Order.status == "PENDING",
-               Order.side == "BUY", Order.order_type == "LIMIT")
+               Order.side.in_(("BUY", "SHORT")), Order.order_type == "LIMIT")
     )
-    for shares, limit_price, ccy in rows:
-        out[ccy] += cash(shares * limit_price) + commission
+    for side, shares, limit_price, ccy in rows:
+        if side == "SHORT":
+            out[ccy] += cash(shares * limit_price * settings.short_margin_pct / 100) + commission
+        else:
+            out[ccy] += cash(shares * limit_price) + commission
     return out
 
 
@@ -125,9 +148,11 @@ def convert(
     delta[to_ccy] += to_amt
     delta["CAD"] -= charge
     bal = balances(s, account_id=account_id)
+    locked = locked_collateral(s, account_id=account_id)
     for ccy in CURRENCIES:
-        if bal[ccy] + delta[ccy] < 0:
-            raise InsufficientCash(f"insufficient {ccy}: have {bal[ccy]}, need {-delta[ccy]}")
+        free = bal[ccy] - locked[ccy]
+        if free + delta[ccy] < 0:
+            raise InsufficientCash(f"insufficient {ccy}: have {free}, need {-delta[ccy]}")
 
     entries = [
         CashEntry(account_id=account_id, date=on, currency=from_ccy, amount=-from_amt, kind="FX_CONVERT", note=note),
@@ -162,6 +187,31 @@ def book_buy_cash(s: Session, *, account_id: int, trade_id: int, currency: str, 
     if commission > 0:
         s.add(CashEntry(account_id=account_id, date=on, currency=currency,
                         amount=-commission, kind="COMMISSION", trade_id=trade_id))
+    s.flush()
+
+
+def book_short_cash(s: Session, *, account_id: int, trade_id: int, position_id: int,
+                    currency: str, proceeds: Decimal, margin: Decimal, commission: Decimal,
+                    bal: dict[str, Decimal], rate: Decimal, fee: FxFee, on: date) -> None:
+    """Book a short's cash: the proceeds in, the commission out. For a USD short, first
+    convert the USD shortfall of margin plus commission from CAD (with the FX fee), as a
+    buy does; `bal` is the spendable cash the fill was sized against. Flushes."""
+    if currency == "USD":
+        shortfall = margin + commission - bal["USD"]
+        if shortfall > 0:
+            if bal["CAD"] - cad_needed_for_usd(shortfall, rate, fee) < 0:
+                raise InsufficientCash(f"shortfall conversion for trade {trade_id} unaffordable")
+            for e in convert(s, account_id=account_id, from_ccy="CAD", to_ccy="USD",
+                             amount=cash(shortfall), amount_is="to", rate=rate, fee=fee,
+                             on=on, note=f"auto-convert for trade {trade_id}"):
+                e.trade_id = trade_id
+                e.position_id = position_id
+    s.add(CashEntry(account_id=account_id, date=on, currency=currency, amount=proceeds,
+                    kind="SHORT", trade_id=trade_id, position_id=position_id))
+    if commission > 0:
+        s.add(CashEntry(account_id=account_id, date=on, currency=currency,
+                        amount=-commission, kind="COMMISSION", trade_id=trade_id,
+                        position_id=position_id))
     s.flush()
 
 
