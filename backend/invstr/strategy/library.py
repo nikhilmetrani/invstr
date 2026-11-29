@@ -60,3 +60,28 @@ LIBRARY: list[tuple[str, dict]] = [
         "stop_pct": 12,
     }),
 ]
+
+
+# Bearish mirrors of the above, added once per install (seed.add_short_strategy_library).
+SHORT_LIBRARY: list[tuple[str, dict]] = [
+    ("Death cross 50/200", {
+        "direction": "SHORT",
+        "buy_all": [_rule(_ind("sma", 50), "crosses_below", _ind("sma", 200))],
+        "sell_any": [_rule(_ind("sma", 50), "crosses_above", _ind("sma", 200))],
+        "stop_pct": 8,
+    }),
+    ("Breakdown below 20-day low", {
+        "direction": "SHORT",
+        "buy_all": [_rule(_ind("close"), "below", _ind("lowest_low", 20)),
+                    _rule(_ind("sma", 50), "below", _ind("sma", 200))],
+        "sell_any": [_rule(_ind("close"), "above", _ind("sma", 20))],
+        "stop_pct": 8,
+    }),
+    ("RSI 2 overbought fade", {
+        "direction": "SHORT",
+        "buy_all": [_rule(_ind("rsi", 2), "above", _num(95)),
+                    _rule(_ind("close"), "below", _ind("sma", 200))],
+        "sell_any": [_rule(_ind("rsi", 2), "below", _num(30))],
+        "stop_pct": 8,
+    }),
+]

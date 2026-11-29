@@ -81,12 +81,12 @@ def test_starting_deposit_date_is_latest_completed_session():  # M8
 
 
 def test_seed_adds_strategy_library_once(s):
-    from invstr.strategy.library import LIBRARY
+    from invstr.strategy.library import LIBRARY, SHORT_LIBRARY
     from invstr.strategy.rules import StrategyDef
     seed(s, date(2026, 11, 23))
     names = [st.name for st in s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")
                                          .order_by(Strategy.id))]
-    assert names == ["RSI 30/70", *[n for n, _ in LIBRARY]]
+    assert names == ["RSI 30/70", *[n for n, _ in LIBRARY], *[n for n, _ in SHORT_LIBRARY]]
     for st in s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")):
         StrategyDef.model_validate(st.definition)
     # a deleted library strategy doesn't come back, and a reseed adds nothing
@@ -94,7 +94,7 @@ def test_seed_adds_strategy_library_once(s):
     s.commit()
     seed(s, date(2026, 11, 24))
     assert s.scalar(select(Strategy).where(Strategy.name == "Golden cross 50/200")) is None
-    assert len(s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")).all()) == len(LIBRARY)
+    assert len(s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")).all()) == len(LIBRARY) + len(SHORT_LIBRARY)
 
 
 def test_strategy_library_skips_taken_names(s):
@@ -103,3 +103,16 @@ def test_strategy_library_skips_taken_names(s):
     seed(s, date(2026, 11, 23))
     mine = s.scalars(select(Strategy).where(Strategy.name == "20-day breakout")).one()
     assert mine.definition == {"mine": True}
+
+
+def test_short_library_added_once(s):
+    names = ["Death cross 50/200", "Breakdown below 20-day low", "RSI 2 overbought fade"]
+    seed(s, date(2026, 11, 23))
+    seed(s, date(2026, 11, 24))
+    for n in names:
+        st = s.scalars(select(Strategy).where(Strategy.name == n)).one()
+        assert st.definition["direction"] == "SHORT"
+    s.delete(s.scalars(select(Strategy).where(Strategy.name == names[0])).one())
+    s.commit()
+    seed(s, date(2026, 11, 25))
+    assert s.scalar(select(Strategy.id).where(Strategy.name == names[0])) is None

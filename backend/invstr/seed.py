@@ -10,7 +10,7 @@ from invstr.calendar import TORONTO, latest_completed_session
 from invstr.day.library import DAY_LIBRARY
 from invstr.day.rules import DayStrategyDef
 from invstr.models import Account, SettingKV, Strategy, Watchlist
-from invstr.strategy.library import LIBRARY
+from invstr.strategy.library import LIBRARY, SHORT_LIBRARY
 from invstr.strategy.rules import SEED_RSI_DEF, StrategyDef
 
 
@@ -28,6 +28,7 @@ def seed(s: Session, today: date) -> None:
     if s.scalar(select(Strategy).where(Strategy.name == RSI_STRATEGY_NAME)) is None:
         s.add(Strategy(name=RSI_STRATEGY_NAME, definition=SEED_RSI_DEF, active=True))
     add_strategy_library(s)
+    add_short_strategy_library(s)
     add_day_strategy_library(s)
     if s.scalar(select(Watchlist).where(Watchlist.name == "Main")) is None:
         s.add(Watchlist(name="Main"))
@@ -56,6 +57,22 @@ def add_strategy_library(s: Session) -> None:
         s.add(SettingKV(key=LIBRARY_KEY, value=LIBRARY_VERSION))
     else:
         done.value = LIBRARY_VERSION
+    s.flush()
+
+
+SHORTS_KEY = "strategy_library_shorts"
+
+
+def add_short_strategy_library(s: Session) -> None:
+    """Add the short strategies once per install, like add_strategy_library (separate setting, so
+    installs that already have the long library still get them once). Flushes."""
+    if s.get(SettingKV, SHORTS_KEY) is not None:
+        return
+    for name, definition in SHORT_LIBRARY:
+        if s.scalar(select(Strategy.id).where(Strategy.name == name)) is None:
+            s.add(Strategy(name=name, active=True,
+                           definition=StrategyDef.model_validate(definition).model_dump(mode="json")))
+    s.add(SettingKV(key=SHORTS_KEY, value="1"))
     s.flush()
 
 
