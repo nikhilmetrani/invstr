@@ -1,9 +1,11 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import type { AccountKind, OverviewAccount, OverviewTotals } from "../../api";
 import { plural, price, signedPrice } from "../../format";
 import { marketOpen } from "../../market";
+import ByClaude from "../ByClaude";
 import Spark from "../Spark";
+import { OverflowMenu, Tag } from "../ui";
 
 type SortKey = "total" | "today" | "since";
 const FIELD: Record<SortKey, "total_cad" | "today_change_cad" | "since_start_cad"> =
@@ -31,9 +33,14 @@ export function statusText(a: OverviewAccount): string {
   return parts.join(" · ");
 }
 
-export default function AccountsTable({ accounts, groups, kinds }: {
+/** Per-account extras the overview lacks, joined from the accounts summary. */
+export type AccountExtra = { line: ReactNode[]; platform: string; created_by?: string | null; reason?: string | null };
+
+export default function AccountsTable({ accounts, groups, kinds, setups }: {
   accounts: OverviewAccount[]; groups: Record<AccountKind, OverviewTotals & { count: number }>; kinds: AccountKind[];
+  setups?: Map<number, AccountExtra>;
 }) {
+  const nav = useNavigate();
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "total", dir: "desc" });
   const [collapsed, setCollapsed] = useState<Set<AccountKind>>(new Set());
   const live = marketOpen(new Date());
@@ -59,6 +66,7 @@ export default function AccountsTable({ accounts, groups, kinds }: {
             </th>
           ))}
           <th scope="col" role="columnheader" className="hide-phone">30 days</th>
+          <th scope="col" role="columnheader" className="acts-col"><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
       {GROUPS.filter((g) => kinds.includes(g.kind)).map((g) => {
@@ -80,21 +88,39 @@ export default function AccountsTable({ accounts, groups, kinds }: {
               <td role="cell" className={`n col-today ${tone(sub.today_change_cad)}`}>{signedPrice(sub.today_change_cad)}</td>
               <td role="cell" className={`n hide-phone ${tone(sub.since_start_cad)}`}>{signedPrice(sub.since_start_cad)}</td>
               <td role="cell" className="hide-phone" />
+              <td role="cell" className="acts-col" />
             </tr>
-            {open && order(rows).map((a) => (
+            {open && order(rows).map((a) => {
+              const x = setups?.get(a.id);
+              return (
               <tr key={a.id} role="row">
                 <th scope="row" role="rowheader">
                   <Link to={`/a/${a.id}`}>{a.name}</Link>
+                  {x?.platform && <> <Tag>{x.platform}</Tag></>}
+                  {x?.created_by === "claude" && <ByClaude nested reason={x.reason} />}
                   {g.kind === "DAY" && live && <><span className="dot" aria-hidden="true" /><span className="sr-only"> live</span></>}
                   {(a.plan_items > 0 || a.day?.loss_hit) && <><span className="dot warn" aria-hidden="true" /><span className="sr-only"> needs attention</span></>}
+                  {x && <div className="acct-setup mute">{x.line.map((m, i) => <span key={i}>{i > 0 && " · "}{m}</span>)}</div>}
                 </th>
                 <td role="cell" className="hide-phone mute">{statusText(a)}</td>
                 <td role="cell" className="n col-total">{price(a.total_cad)}</td>
                 <td role="cell" className={`n col-today ${tone(a.today_change_cad)}`}>{signedPrice(a.today_change_cad)}</td>
                 <td role="cell" className={`n hide-phone ${tone(a.since_start_cad)}`}>{signedPrice(a.since_start_cad)}</td>
                 <td role="cell" className="hide-phone"><Spark values={a.spark} /></td>
+                <td role="cell" className="acts-col">
+                  <span className="row-acts">
+                    <Link className="btn btn-secondary btn-sm hide-sm" to={`/a/${a.id}/settings`} aria-label={`Settings ${a.name}`}>Settings</Link>
+                    <OverflowMenu label={`More for ${a.name}`} items={[
+                      { label: "Settings", icon: "settings", className: "phone-only", onSelect: () => nav(`/a/${a.id}/settings`) },
+                      ...(g.kind === "DAY" ? [] : [{ label: "Import holdings", icon: "upload" as const, onSelect: () => nav(`/accounts/${a.id}/import`) }]),
+                      "sep" as const,
+                      { label: "Delete…", icon: "trash" as const, danger: true, onSelect: () => nav(`/a/${a.id}/settings#delete`) },
+                    ]} />
+                  </span>
+                </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         );
       })}

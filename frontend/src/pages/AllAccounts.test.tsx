@@ -255,3 +255,75 @@ it("lists a stock held long and short as two rows, the short tagged with its Tod
   expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
   errors.mockRestore();
 });
+
+describe("account actions", () => {
+  const setupOf = (o: object = {}) => ({ strategy_count: 3, watchlists_all: true, watchlist_count: 0, watchlist_ids: [], scan_on: false,
+    scan_markets: [], scan_top_n: 20, auto_trade: true, day: null, ...o });
+  const summary = [
+    { account_id: 1, kind: "INVESTING", name: "TFSA", platform: "Wealthsimple", total_cad: "30000.00", change_pct: null, setup: setupOf(),
+      created_by: "claude", reason: "Test account" },
+    { account_id: 2, kind: "INVESTING", name: "RRSP", platform: "", total_cad: "20000.00", change_pct: null, setup: setupOf({ auto_trade: false, strategy_count: 1 }) },
+    { account_id: 7, kind: "DAY", name: "Day A", platform: "", total_cad: "25000.00", change_pct: null,
+      setup: setupOf({ day: { max_open_positions: 5, max_trades_per_day: 10 }, scan_on: true, scan_markets: ["US"], watchlists_all: false }) },
+  ];
+  function go() {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+      if (url === "/api/overview") return ok(overview);
+      if (url.startsWith("/api/overview/history")) return ok([]);
+      if (url === "/api/accounts/summary") return ok(summary);
+      if (url === "/api/watchlists") return ok([]);
+      return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><AllAccounts /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("has Import from Wealthsimple and a primary New account link in the header", async () => {
+    go();
+    await screen.findByRole("link", { name: "TFSA" });
+    const head = within(document.querySelector(".phdr") as HTMLElement);
+    expect(head.getByRole("link", { name: "Import from Wealthsimple" })).toHaveAttribute("href", "/import/wealthsimple");
+    const add = head.getByRole("link", { name: "New account" });
+    expect(add).toHaveAttribute("href", "/accounts/new");
+    expect(add).toHaveClass("btn-primary");
+  });
+
+  it("shows the setup line, platform tag and ByClaude on a row", async () => {
+    go();
+    const row = (await screen.findByRole("link", { name: "TFSA" })).closest("tr") as HTMLElement;
+    await vi.waitFor(() => expect(row).toHaveTextContent("3 strategies"));
+    expect(row).toHaveTextContent("auto trading on");
+    expect(row).toHaveTextContent("Wealthsimple");
+    expect(row).toHaveTextContent(/Claude/);
+    const rrsp = screen.getByRole("link", { name: "RRSP" }).closest("tr") as HTMLElement;
+    expect(rrsp).toHaveTextContent("auto trading off");
+    expect(rrsp).not.toHaveTextContent(/Claude/);
+  });
+
+  it("links Settings and offers Import holdings and Delete in the menu", async () => {
+    const user = userEvent.setup();
+    go();
+    const row = within((await screen.findByRole("link", { name: "TFSA" })).closest("tr") as HTMLElement);
+    expect(row.getByRole("link", { name: "Settings TFSA" })).toHaveAttribute("href", "/a/1/settings");
+    await user.click(row.getByRole("button", { name: "More for TFSA" }));
+    expect(screen.getByRole("menuitem", { name: "Import holdings" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveClass("phone-only");
+  });
+
+  it("has no Import holdings for a day account and no actions on group rows", async () => {
+    const user = userEvent.setup();
+    go();
+    const row = within((await screen.findByRole("link", { name: "Day A" })).closest("tr") as HTMLElement);
+    await user.click(row.getByRole("button", { name: "More for Day A" }));
+    expect(screen.queryByRole("menuitem", { name: "Import holdings" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
+    const grp = document.querySelector("tr.grp") as HTMLElement;
+    expect(within(grp).queryByRole("link")).toBeNull();
+    expect(within(grp).queryByRole("button", { name: /More for/ })).toBeNull();
+  });
+});

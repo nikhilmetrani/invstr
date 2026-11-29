@@ -2,8 +2,10 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import TickerLink from "../components/TickerLink";
 import { Link } from "react-router-dom";
-import { getOverview, getOverviewHistory, type AccountKind, type HistoryRange } from "../api";
-import AccountsTable from "../components/overview/AccountsTable";
+import { getOverview, getSummary, getWatchlists, getOverviewHistory, type AccountKind, type HistoryRange } from "../api";
+import { setupLine } from "../accountSetup";
+import Icon from "../components/Icon";
+import AccountsTable, { type AccountExtra } from "../components/overview/AccountsTable";
 import PageHeader from "../components/PageHeader";
 import { useStatus } from "../components/useStatus";
 import ValueChart from "../components/ValueChart";
@@ -31,6 +33,13 @@ export default function AllAccounts() {
   const ov = useQuery({ queryKey: ["overview"], queryFn: getOverview });
   const history = useQuery({ queryKey: ["overview-history", range, kind ?? "ALL"], queryFn: () => getOverviewHistory(range, kind) });
   const { status } = useStatus();
+  const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
+  const lists = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
+  const setups = Array.isArray(summary.data) ? new Map<number, AccountExtra>(summary.data.filter((r) => r.account_id !== null && r.setup).map((r) => {
+    const names = (lists.data ?? []).filter((l) => r.setup!.watchlist_ids.includes(l.id)).map((l) => l.name);
+    const line = setupLine(r.setup!, names).map((m) => (m === "auto trading on" ? <span key={m} className="up">{m}</span> : m));
+    return [r.account_id!, { line, platform: r.platform, created_by: r.created_by, reason: r.reason }];
+  })) : undefined;
 
   const o = ov.data;
   const kinds: AccountKind[] = kind ? [kind] : ["INVESTING", "DAY"];
@@ -67,6 +76,8 @@ export default function AllAccounts() {
   return (
     <>
       <PageHeader title="All accounts" sub={o ? `${plural(o.accounts.length, "account")} · CAD` : ""}>
+        <Link className="btn btn-secondary" to="/import/wealthsimple"><Icon name="upload" />Import from Wealthsimple</Link>
+        <Link className="btn btn-primary" to="/accounts/new"><Icon name="plus" />New account</Link>
         <FilterBar><SinglePick size="filter" label="Show accounts" value={filter} reset="ALL" options={FILTERS} onChange={choose} /></FilterBar>
       </PageHeader>
       {ov.isError && <p className="error" role="alert">Could not load the accounts: {ov.error.message}</p>}
@@ -112,7 +123,7 @@ export default function AllAccounts() {
 
           <div className="sec all-sec">
             <SectionHead title="Accounts" />
-            <AccountsTable accounts={shown} groups={o.groups} kinds={kinds} />
+            <AccountsTable accounts={shown} groups={o.groups} kinds={kinds} setups={setups} />
           </div>
 
           <div className="sec all-sec">

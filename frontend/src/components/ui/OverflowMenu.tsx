@@ -4,7 +4,7 @@ import { IconButton } from "./Button";
 import { usePopover } from "./usePopover";
 
 /** `href` makes the item an external link (new tab); `onSelect` is then unused. */
-export type MenuItem = { label: string; icon?: IconName; onSelect?: () => void; href?: string; danger?: boolean; disabled?: boolean };
+export type MenuItem = { label: string; icon?: IconName; onSelect?: () => void; href?: string; danger?: boolean; disabled?: boolean; className?: string };
 
 export function OverflowMenu({ label, items }: { label: string; items: (MenuItem | "sep")[] }) {
   const [open, setOpen] = useState(false);
@@ -49,7 +49,7 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
               </a>
             ) : (
               <button key={i} type="button" role="menuitem" disabled={it.disabled}
-                className={it.danger ? "danger" : undefined}
+                className={[it.danger ? "danger" : "", it.className ?? ""].filter(Boolean).join(" ") || undefined}
                 onClick={() => { setOpen(false); trigger.current?.focus(); it.onSelect?.(); }}>
                 {it.icon && <Icon name={it.icon} />}{it.label}
               </button>
