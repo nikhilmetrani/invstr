@@ -7,7 +7,7 @@ from invstr.calendar import TORONTO
 from invstr.models import CashEntry, Order, Position, Trade
 from invstr.money import D, px
 from invstr.paper.cash import balances, deposit, spendable
-from invstr.paper.orders import OrderRequest, fill_orders_for, place_order
+from invstr.paper.orders import NO_CASH, OrderRequest, fill_orders_for, place_order
 from invstr.paper.positions import sell_shares
 from tests.paper.helpers import FRI, MON, TUE, bar, fx_for, hold, load_bars, symbol
 
@@ -88,6 +88,7 @@ def test_short_market_fills_at_open_and_locks_collateral(s):
     pos = s.query(Position).one()
     assert pos.direction == "SHORT" and pos.shares == D("40")
     assert pos.avg_cost == D("152.30") and pos.collateral == D("9138.00")
+    assert pos.stop_price == D("167.53")  # default short_stop_pct 10
     assert spendable(s, MON, account_id=1)["CAD"] == D("6954.00")
     assert s.query(Trade).one().side == "SHORT"
 
@@ -160,8 +161,19 @@ def test_short_cap(s):
     load_bars(s, sym, [bar(FRI, 150.0), bar(MON, 152.30)])
     _order(s, "SHORT", sym, "40")
     [r] = _fill(s, MON)
-    assert r.status == "FILLED" and r.shares > 0
+    assert r.status == "FILLED" and r.shares == D("6")
+    assert r.note == "reduced from 40 shares: short cap reached"
     assert r.shares * r.price <= D("1000")
+
+
+def test_zero_margin_short_still_needs_the_commission(s):
+    _shorting(s, cash_cad="3", short_margin_pct=D("0"), commission_per_trade=D("5"))
+    sym = symbol(s, "SHOP.TO")
+    load_bars(s, sym, [bar(FRI, 150.0), bar(MON, 152.30)])
+    _order(s, "SHORT", sym, "40")
+    [r] = _fill(s, MON)
+    assert r.status == "REJECTED" and r.note == NO_CASH
+    assert s.query(Position).count() == 0
 
 
 def test_partial_cover_then_merge_adds_up(s):

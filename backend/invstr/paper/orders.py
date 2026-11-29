@@ -340,10 +340,11 @@ def max_short_shares(
 ) -> Decimal:
     """Most shares a short's extra margin (price x margin_pct / 100 a share, plus
     commission and any FX conversion fee) can be paid for; a margin of 0 means unlimited
-    by cash."""
+    by cash once the commission (and any FX conversion for it) fits."""
     margin = px(price * margin_pct / 100)
     if margin <= 0:
-        return Decimal("Infinity")
+        fits = _fits(Decimal(0), price, currency, bal, rate, fee, cash(commission))
+        return Decimal("Infinity") if fits else Decimal(0)
     return max_affordable_shares(margin, currency, bal, rate, fee, commission,
                                  whole_shares=whole_shares)
 
