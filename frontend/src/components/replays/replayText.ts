@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getWatchlists, type ReplayRow, type ReplayTrade } from "../../api";
-import { money, pctPoints, price, priceIn } from "../../format";
+import { money, pctPoints, price, priceIn, sideName } from "../../format";
 
 export const BUSY = new Set(["QUEUED", "RUNNING"]);
 export const STATUS_TEXT: Record<string, string> = { QUEUED: "Waiting", RUNNING: "Running", DONE: "Done", FAILED: "Failed", STOPPED: "Stopped" };
@@ -34,9 +34,13 @@ export const shortDate = (iso: string) => {
   return `${MONTHS[m - 1]} ${d}`;
 };
 
-/** "Buy NVDA 12 sh at US$118.40" or "Sell SHOP 30 sh at $96.10 · +6.2%": one fill, as the latest trades and the graph tooltips read. */
+/** "Buy NVDA 12 sh at US$118.40", "Sell SHOP 30 sh at $96.10 · +6.2%" or "Cover AMD 35 sh at US$139.34 · +2.0%": one fill,
+ *  as the latest trades and the graph tooltips read. A sell or cover carries its result. */
 export const tradeText = (t: ReplayTrade) =>
-  `${t.side === "BUY" ? "Buy" : "Sell"} ${t.ticker} ${t.shares} sh at ${priceIn(t.price, t.currency)}${t.side === "SELL" && t.result_pct != null ? ` · ${pctPoints(t.result_pct)}` : ""}`;
+  `${sideName(t.side)} ${t.ticker} ${t.shares} sh at ${priceIn(t.price, t.currency)}${(t.side === "SELL" || t.side === "COVER") && t.result_pct != null ? ` · ${pctPoints(t.result_pct)}` : ""}`;
+
+/** A graph mark's direction: a buy or cover is shares coming in (up), a sell or short shares going out (down). */
+export const markKind = (side: ReplayTrade["side"]): "up" | "down" => (side === "BUY" || side === "COVER" ? "up" : "down");
 
 /** "1 trade" / "3 trades". */
 export const tradesText = (n: number) => `${n} ${n === 1 ? "trade" : "trades"}`;

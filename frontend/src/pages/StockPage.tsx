@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ApiError, getAccounts, getStock, getStockQuote, resolveStock, searchSymbols, upsertSymbol, type StockQuote, type StockSummary } from "../api";
+import {
+  ApiError, getAccountSettings, getAccounts, getStock, getStockQuote, resolveStock, searchSymbols, upsertSymbol,
+  type OrderSide, type StockQuote, type StockSummary,
+} from "../api";
 import { stockPath } from "../stockPath";
 import { getLastAccount } from "../account";
 import BracketTicket from "../components/BracketTicket";
@@ -19,7 +22,7 @@ import { useOutside, type Analysts } from "../components/stock/useOutside";
 import StockTabs, { readStockTab, writeStockTab, type StockTab } from "../components/stock/StockTabs";
 import StockChart from "../components/stock/StockChart";
 import PriceBlock from "../components/stock/PriceBlock";
-import StockHeader from "../components/stock/StockHeader";
+import StockHeader, { TradeButtons, tradeActions } from "../components/stock/StockHeader";
 import { Button, Notice, Skeleton } from "../components/ui";
 
 const LIVE_STATES = ["REGULAR", "PRE", "POST"];
@@ -50,7 +53,7 @@ function NotFound({ text }: { text: string }) {
 function StockBody({ s, accountId, accountName, all, onAll }: {
   s: StockSummary; accountId: number; accountName: string | null; all: boolean; onAll: (v: boolean) => void;
 }) {
-  const [ticket, setTicket] = useState<"BUY" | "SELL" | null>(null);
+  const [ticket, setTicket] = useState<OrderSide | null>(null);
   const [sellId, setSellId] = useState<number | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [tab, setTab] = useState<StockTab>(readStockTab);
@@ -67,11 +70,14 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
   const analysts = useOutside<Analysts>(sym.id, "analysts");
   const day = s.account.kind === "DAY";
   const narrow = useNarrow();
-  const canSell = s.positions.length > 0 && !day;
-  const openSell = () => { setSellId(null); setTicket("SELL"); };
+  const settings = useQuery({ queryKey: ["account-settings", accountId], queryFn: () => getAccountSettings(accountId) });
+  const actions = tradeActions(s, settings.data?.short_enabled === true);
+  const trade = (side: OrderSide) => { setSellId(null); setTicket(side); };
+  const closing = ticket === "SELL" || ticket === "COVER";
+  const closable = s.positions.filter((p) => (p.direction === "SHORT") === (ticket === "COVER"));
   return (
     <div className={`stock-page${narrow ? " has-bar" : ""}`}>
-      <StockHeader s={s} accountId={accountId} hideTrade={narrow} onBuy={() => setTicket("BUY")} onSell={openSell} />
+      <StockHeader s={s} accountId={accountId} hideTrade={narrow} actions={actions} onTrade={trade} />
       <section className="stock-price" aria-label="Price"><PriceBlock quote={quote} currency={sym.currency} /></section>
       <section className="stock-chart" aria-label="Chart"><StockChart symbolId={sym.id} currency={sym.currency} closeDate={quote.close_at} /></section>
       <section className="stock-keys" aria-label="Key numbers"><KeyNumbers k={s.key_numbers} currency={sym.currency} /></section>
@@ -81,7 +87,7 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
           {tab === "for-you" && (
             <ForYouTab s={s} accountId={accountId} accountName={accountName} all={all} onAll={onAll}
               onBuy={() => setTicket("BUY")} onPlan={() => setPlanOpen(true)}
-              onSell={(p) => { setSellId(p.id); setTicket("SELL"); }} />
+              onSell={(p) => { setSellId(p.id); setTicket(p.direction === "SHORT" ? "COVER" : "SELL"); }} />
           )}
           {tab === "market" && <MarketTab symbolId={sym.id} price={quote.price ?? ""} currency={sym.currency} />}
           {tab === "research" && <ResearchTab symbolId={sym.id} accountId={accountId} />}
@@ -90,8 +96,7 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
       </section>
       {narrow && (
         <div className="stock-bar" role="group" aria-label="Trade">
-          <Button kind="primary" icon="buy" onClick={() => setTicket("BUY")}>Buy</Button>
-          {canSell && <Button onClick={openSell}>Sell</Button>}
+          <TradeButtons actions={actions} onTrade={trade} />
         </div>
       )}
       {planOpen && !day && (
@@ -101,12 +106,12 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
       {ticket && !day && (
         <OrderTicket key={`${ticket}-${sellId}`} accountId={accountId}
           symbol={{ id: sym.id, ticker: sym.ticker, currency: sym.currency, exchange: sym.exchange, last_close: lastClose }}
-          side={ticket} positionId={ticket === "SELL" ? (sellId ?? (s.positions.length === 1 ? s.positions[0].id : null)) : null}
+          side={ticket} positionId={closing ? (sellId ?? (closable.length === 1 ? closable[0].id : null)) : null}
           onDone={() => setTicket(null)} onClose={() => setTicket(null)} />
       )}
-      {ticket === "BUY" && day && (
-        <Drawer title="Buy with a stop and target" onClose={() => setTicket(null)}>
-          <BracketTicket accountId={accountId} onDone={() => setTicket(null)}
+      {(ticket === "BUY" || ticket === "SHORT") && day && (
+        <Drawer title={ticket === "SHORT" ? "Short with a stop and target" : "Buy with a stop and target"} onClose={() => setTicket(null)}>
+          <BracketTicket key={ticket} accountId={accountId} onDone={() => setTicket(null)} initialSide={ticket}
             initialSymbol={{ id: sym.id, ticker: sym.ticker, currency: sym.currency, exchange: sym.exchange, con_id: null, name: sym.name }} />
         </Drawer>
       )}

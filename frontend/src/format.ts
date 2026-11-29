@@ -150,3 +150,7 @@ export function noticeWhen(n: { at?: string | null; day?: string | null }, now: 
   if (n.day) return n.day === today ? "Today" : day(n.day, now);
   return null;
 }
+
+/** An order or trade side as a word: Buy, Sell, Short or Cover. */
+export const sideName = (side: string): string =>
+  ({ BUY: "Buy", SELL: "Sell", SHORT: "Short", COVER: "Cover" } as Record<string, string>)[side] ?? side;

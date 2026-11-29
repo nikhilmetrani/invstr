@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cancelDayOrder, type DayLive, type OrderView } from "../../api";
-import { price, priceIn, qty } from "../../format";
+import { price, priceIn, qty, sideName } from "../../format";
 import TickerLink from "../TickerLink";
 import { Button, Empty, Row, SectionHead } from "../ui";
 
@@ -47,7 +47,7 @@ export default function DayNextUp({ accountId, live, orders }: { accountId: numb
           {cancel.isError && <p className="error small" role="alert">{cancel.error.message}</p>}
           {orders.map((o) => (
             <Row key={o.id}
-              title={<>{o.ticker ? <TickerLink symbolId={o.symbol_id} ticker={o.ticker} currency={o.currency} /> : "?"} · {o.side === "BUY" ? "Buy" : "Sell"} {qty(o.shares)}</>}
+              title={<>{o.ticker ? <TickerLink symbolId={o.symbol_id} ticker={o.ticker} currency={o.currency} /> : "?"} · {sideName(o.side)} {qty(o.shares)}</>}
               meta={[o.order_type === "LIMIT" && o.limit_price ? `Limit ${priceIn(o.limit_price, o.currency ?? "USD")}` : "Market",
                 ...(o.note ? [o.note] : [])]}
               actions={<Button kind="quiet" size="sm" aria-label={`Cancel order ${o.ticker ?? ""}`} disabled={cancel.isPending}

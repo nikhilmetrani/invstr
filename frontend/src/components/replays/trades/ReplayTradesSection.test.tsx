@@ -207,4 +207,19 @@ describe("ReplayTradesSection", () => {
     expect(document.querySelectorAll(".tl-lane")).toHaveLength(1);
     expect(document.querySelectorAll("rect.tl-bar")).toHaveLength(2);
   });
+
+  it("trades table entry exit columns", async () => {
+    setup([pos({ ticker: "AMD", direction: "SHORT", buy_price: "142.1800", sell_price: "139.3400" }), pos({ symbol_id: 2, ticker: "BBB", direction: "LONG" })]);
+    await openTable();
+    const table = screen.getByRole("table", { name: "Trades" });
+    const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(heads).toEqual(expect.arrayContaining(["Entry", "Exit", "Entry price", "Exit price"]));
+    expect(heads).not.toContain("Bought");
+    expect(heads).not.toContain("Sold");
+    const short = within(table).getByRole("link", { name: "AMD" }).closest("tr") as HTMLElement;
+    expect(within(short).getByText("Short")).toBeInTheDocument();
+    const long = within(table).getByRole("link", { name: "BBB" }).closest("tr") as HTMLElement;
+    expect(within(long).queryByText("Short")).toBeNull();
+  });
 });
+

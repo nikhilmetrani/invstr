@@ -256,8 +256,12 @@ h4 { margin: 0 0 var(--s2); font-size: 14px; }
 
 /* ---- day trading ---- */
 td.wrap { white-space: normal; min-width: 180px; }
-.stbar { display: flex; flex-direction: column; gap: 3px; }
-.rng { position: relative; height: 6px; width: 110px; border-radius: 3px; background: linear-gradient(90deg, var(--down), var(--rule) 50%, var(--up)); opacity: .9; }
+.stbar { display: flex; flex-direction: column; gap: 3px; width: 170px; }
+.rng { position: relative; height: 6px; width: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--down), var(--rule) 50%, var(--up)); opacity: .9; }
+.rng.rng-short { background: linear-gradient(90deg, var(--up), var(--rule) 50%, var(--down)); }
+.stbar-ends { position: relative; height: 1.4em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stbar-ends span { position: absolute; top: 0; }
+.stbar-ends span.hi { transform: translateX(-100%); }
 .rng i { position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
 td.up { color: var(--up); } td.dn { color: var(--down); }
 .menu-label { padding: var(--s1) var(--s3) 2px; }
@@ -370,6 +374,7 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 .notice .chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s2); align-items: center; }
 .picks-meta { margin: 2px 0; }
 .picks-list { margin-top: var(--s2); }
+.picks-group { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); padding: var(--s2) var(--s2) 0; }
 .pick { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: var(--s1) var(--s3); align-items: center; padding: var(--s3) var(--s2); border-bottom: 1px solid var(--rule); }
 .pick:last-child { border-bottom: 0; }
 .pick.clickable { cursor: pointer; border-radius: 8px; }

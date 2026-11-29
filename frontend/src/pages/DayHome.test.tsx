@@ -136,6 +136,29 @@ describe("DayHome", () => {
     await waitFor(() => expect(calls).toContainEqual({ url: "/api/day/accounts/7/orders/3", method: "DELETE" }));
   });
 
+  it("labels pending short and cover orders by their side", async () => {
+    const order = (id: number, ticker: string, side: string) => ({ id, account_id: 7, strategy_id: 2, symbol_id: id, ticker, currency: "USD", side,
+      shares: "35", order_type: "MARKET", limit_price: null, tif: "DAY", stop_mode: "PCT", stop_value: null, position_id: null, signal_id: null,
+      fill_on: "", status: "PENDING", note: "", created_at: "" });
+    setup(live(), { ...dashboard, pending_orders: [order(3, "AMD", "SHORT"), order(4, "TSLA", "COVER")] } as never);
+    const orders = await screen.findByLabelText("Open orders");
+    expect(within(orders).getByText(/· Short 35/)).toBeInTheDocument();
+    expect(within(orders).getByText(/· Cover 35/)).toBeInTheDocument();
+    expect(within(orders).queryByText(/Sell/)).toBeNull();
+  });
+
+  it("tags short and cover lines in the log", async () => {
+    setup(live({ events: [
+      { id: 5, at: "", time: "10:02", kind: "COVER", text: "Covered AMD 35 @ 139.34", symbol_id: 1, strategy_id: null },
+      { id: 4, at: "", time: "09:41", kind: "SHORT", text: "Shorted AMD 35 @ 142.18, stop 143.60", symbol_id: 1, strategy_id: null },
+    ] }));
+    await userEvent.click(await screen.findByRole("tab", { name: /^Activity/ }));
+    const feed = await screen.findByRole("complementary", { name: "What happened" });
+    expect(within(feed).getByText(/Covered AMD 35/)).toBeInTheDocument();
+    expect(within(feed).getByText(/Shorted AMD 35/)).toBeInTheDocument();
+    expect(within(feed).getAllByText("Short")).toHaveLength(2);
+  });
+
   it("shows the price line as the subtitle", async () => {
     setup();
     expect(await screen.findByText("Prices as of 14:59 (15 min delayed) from Yahoo (stand-in)")).toBeInTheDocument();

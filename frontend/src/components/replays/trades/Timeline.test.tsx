@@ -72,4 +72,11 @@ describe("Timeline", () => {
     const { container } = render(<Timeline rows={[pos({})]} span={spanOf(replay)} />);
     expect(container.querySelector('[preserveAspectRatio="none"]')).toBeNull();
   });
+
+  it("a short reads Shorted … · covered", async () => {
+    const { container } = render(<Timeline rows={[pos({ direction: "SHORT", buy_price: "171.5000", sell_price: "142.1000" })]} span={spanOf(replay)} />);
+    await userEvent.tab();
+    expect(container.querySelector("[aria-live]")).toHaveTextContent("Shorted $171.50 · covered $142.10");
+  });
 });
+

@@ -1,7 +1,7 @@
 import type { ReplayRow } from "../../api";
 import { gain, money, pctPoints } from "../../format";
 import LineChart, { type ChartLine } from "../LineChart";
-import { shortDate, timing, tone, tradesText, tradeText } from "./replayText";
+import { markKind, shortDate, timing, tone, tradesText, tradeText } from "./replayText";
 
 const x = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
 
@@ -15,7 +15,7 @@ export default function LiveRun({ replay: r }: { replay: ReplayRow }) {
   const last = series.at(-1);
   const points = series.flatMap((p) => (p.return_pct == null ? [] : [{ x: x(p.date), y: Number(p.return_pct) }]));
   const lines: ChartLine[] = [{ id: "run", label: "Replay", color: "var(--series-1)", points }];
-  const marks = r.kind === "INVESTING" ? (r.trade_marks ?? []).map((m) => ({ x: x(m.date), kind: m.side === "BUY" ? "up" as const : "down" as const, label: tradeText(m) })) : undefined;
+  const marks = r.kind === "INVESTING" ? (r.trade_marks ?? []).map((m) => ({ x: x(m.date), kind: markKind(m.side), label: tradeText(m) })) : undefined;
   const bars = r.kind === "DAY" ? r.days.filter((d) => d.trades > 0).map((d) => ({ x: x(d.date), n: d.trades, label: tradesText(d.trades) })) : undefined;
   const recent = r.recent_trades ?? [];
 

@@ -128,6 +128,11 @@ describe("RAN", () => {
     expect(chips[2]).not.toHaveClass("tag-up");
     expect(screen.getByText("+3 more")).toBeInTheDocument();
   });
+  it("says how many picks are falling", async () => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({ state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"],
+      picks: [...picks, pick({ symbol_id: 30, ticker: "DROP", side: "DOWN" })], buy_signals: 1 }));
+    expect(await screen.findByText("12 picks (US 11, Canada 1; 1 falling) from IBKR · 1 gave buy signals today")).toBeInTheDocument();
+  });
   it("a scan after 10:30 reads as late", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, { ...ran, scanned_at: "2026-11-25T18:53:00Z" });
     expect(await screen.findByText("Today's morning scan (25 Nov) · ran late at 13:53")).toBeInTheDocument();
@@ -172,6 +177,23 @@ describe("ScanPicks", () => {
   ];
   const ran = (o: Partial<AccountScan> = {}) => scan({
     state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["yahoo"], prices_as_of: "2026-11-25T19:59:00Z", picks, ...o });
+  it("scan picks falling group", async () => {
+    const both = [...picks, pick({ symbol_id: 9, rank: 1, side: "DOWN", ticker: "RIVN", currency: "USD", price: "12", price_kind: "close" })];
+    wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran({ picks: both.map((p) => ({ side: "UP" as const, ...p })),
+      groups: [{ side: "UP", label: "Rising", count: 4 }, { side: "DOWN", label: "Falling", count: 1 }] }));
+    const dlg = await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
+    const rising = within(dlg).getByRole("group", { name: "Rising" });
+    const falling = within(dlg).getByRole("group", { name: "Falling" });
+    expect(within(falling).getByText("Falling")).toBeInTheDocument();
+    expect(within(falling).getByRole("link", { name: "RIVN" })).toBeInTheDocument();
+    expect(within(rising).queryByRole("link", { name: "RIVN" })).toBeNull();
+    expect(within(rising).getByRole("link", { name: "NVDA" })).toBeInTheDocument();
+  });
+  it("no group headings without falling picks", async () => {
+    wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());
+    await screen.findByRole("dialog", { name: "Today's picks · 25 Nov" });
+    expect(screen.queryByText("Rising")).toBeNull();
+  });
   it("links each pick's ticker to the stock page without nesting it in a button", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} onPick={() => {}} />, ran());
     expect(await screen.findByRole("link", { name: "NVDA" })).toHaveAttribute("href", "/stocks/NVDA");

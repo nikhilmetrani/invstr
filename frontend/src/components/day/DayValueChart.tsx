@@ -3,7 +3,7 @@ import { getDayChart } from "../../api";
 import { cadCompact, cadWhole, signedPrice } from "../../format";
 import { marketOpen } from "../../market";
 import LineChart from "../LineChart";
-import { tradeText } from "../replays/replayText";
+import { markKind, tradeText } from "../replays/replayText";
 
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit", hour12: false });
 const dayName = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
@@ -29,7 +29,7 @@ export default function DayValueChart({ accountId }: { accountId: number }) {
   const open = Date.parse(c.open);
   const ticks: number[] = [];
   for (let t = Math.ceil(open / 3_600_000) * 3_600_000; t <= end; t += 7_200_000) ticks.push(t);
-  const marks = c.marks.map((m) => ({ x: Date.parse(m.t), kind: m.side === "BUY" ? "up" as const : "down" as const, label: tradeText(m) }));
+  const marks = c.marks.map((m) => ({ x: Date.parse(m.t), kind: markKind(m.side), label: tradeText(m) }));
   return (
     <div className="day-chart">
       {!today && <p className="small muted">{dayName.format(new Date(`${c.day}T00:00:00Z`))}, the last session</p>}

@@ -28,9 +28,10 @@ function summary(over: Record<string, unknown> = {}) {
   };
 }
 
-function mockFetch(sum: unknown = summary(), status = 200) {
+function mockFetch(sum: unknown = summary(), status = 200, shortEnabled = false) {
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, st = 200) => new Response(JSON.stringify(b), { status: st });
+    if (url === "/api/accounts/1/settings") return ok({ short_enabled: shortEnabled });
     if (url === "/api/accounts") return ok([{ id: 1, name: "Main", platform: "x", total_cad: "1000", change_pct: null, kind: "INVESTING" }]);
     if (url === "/api/stocks/resolve/NVDA") return ok({ id: 7, ticker: "NVDA", currency: "USD", exchange: "NASDAQ", slug: "NVDA" });
     if (url.startsWith("/api/stocks/resolve/")) return ok({ detail: "unknown stock" }, 404);
@@ -170,6 +171,37 @@ describe("StockPage", () => {
     await screen.findByRole("heading", { name: "NVDA" });
     const bar = screen.getByRole("group", { name: "Trade" });
     expect(within(bar).queryByRole("button", { name: "Sell" })).not.toBeInTheDocument();
+  });
+
+  it("stock bar offers Short", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 699"), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    mockFetch(summary(), 200, true);
+    renderPage();
+    await screen.findByRole("heading", { name: "NVDA" });
+    const bar = screen.getByRole("group", { name: "Trade" });
+    expect(await within(bar).findByRole("button", { name: "Short" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Buy" })).toBeInTheDocument();
+    await userEvent.click(within(bar).getByRole("button", { name: "Short" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByRole("button", { name: "Short" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("no Short while shorting is off or shares are held; Cover when a short is held", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 699"), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    mockFetch(summary({ positions: [heldPos(3)] }), 200, true);
+    const { unmount } = renderPage();
+    await screen.findByRole("heading", { name: "NVDA" });
+    let bar = screen.getByRole("group", { name: "Trade" });
+    await within(bar).findByRole("button", { name: "Sell" });
+    expect(within(bar).queryByRole("button", { name: "Short" })).toBeNull();
+    unmount();
+    mockFetch(summary({ positions: [{ ...heldPos(4), direction: "SHORT" }] }), 200, false);
+    renderPage();
+    await screen.findByRole("heading", { name: "NVDA" });
+    bar = screen.getByRole("group", { name: "Trade" });
+    expect(within(bar).getByRole("button", { name: "Cover" })).toBeInTheDocument();
+    expect(within(bar).queryByRole("button", { name: "Sell" })).toBeNull();
+    expect(within(bar).queryByRole("button", { name: "Buy" })).toBeNull();
   });
 
   it("leaves out the name line when the stored name is the ticker", async () => {

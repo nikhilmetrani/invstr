@@ -5,8 +5,9 @@ import {
   getStockHistory, sellNow, setStop, type BuyCheck, type PositionView, type StockHistory, type StockStrategy, type StockSummary,
 } from "../../api";
 import { setLastAccount } from "../../account";
-import { gainIn, money, pctPoints, priceIn, qty } from "../../format";
+import { gainIn, money, pctPoints, priceIn, qty, sideName } from "../../format";
 import { sellCheckLines } from "../HoldingsList";
+import { closeNowLabel } from "../day/DayPositions";
 import { useDayLive } from "../day/useDayLive";
 import { Button, Empty, Notice, OverflowMenu, Row, SectionHead, Skeleton, Tag } from "../ui";
 
@@ -38,14 +39,16 @@ function PositionRows({ s, accountId, onSell, onPlan, planned }: {
         const pct = pnl != null && cost > 0 ? (Number(pnl) / cost) * 100 : null;
         return (
           <Fragment key={p.id}>
-            <Row title={<>{p.ticker}{p.source !== "APP" && <Tag>Imported</Tag>}{planned && <Tag>Plan</Tag>}</>}
+            <Row title={<>{p.ticker}{p.direction === "SHORT" && <Tag tone="down">Short</Tag>}{p.source !== "APP" && <Tag>Imported</Tag>}{planned && <Tag>Plan</Tag>}</>}
               meta={[`${qty(p.shares)} sh`, `avg ${priceIn(p.avg_cost, p.currency)}`,
                 p.stop_price ? `stop ${priceIn(p.stop_price, p.currency)}` : "no stop"]}
               lines={checks.map((l, k) => <span key={k} className="faint">{l}</span>)}
               num={p.market_value ? priceIn(p.market_value, p.currency) : "n/a"}
               sub={pnl != null ? <span className={tone(pnl)}>{gainIn(pnl, p.currency)}{pct != null && ` · ${pctPoints(String(pct))}`}</span> : undefined}
               actions={<OverflowMenu label={`Menu for ${p.ticker}`} items={[
-                { label: "Sell", icon: "sell", onSelect: () => onSell(p) },
+                p.direction === "SHORT"
+                  ? { label: "Cover", icon: "buy", onSelect: () => onSell(p) }
+                  : { label: "Sell", icon: "sell", onSelect: () => onSell(p) },
                 { label: "Edit stop", icon: "edit", onSelect: () => { setEditing(p.id); setStopText(p.stop_price ?? ""); setError(null); } },
                 { label: "Plan", icon: "list", onSelect: onPlan },
               ]} />} />
@@ -89,18 +92,21 @@ function DayRows({ s, accountId, onBuy }: { s: StockSummary; accountId: number; 
         </Empty>
       )}
       {positions.map((p) => (
-        <Row key={p.id} title={p.ticker}
+        <Row key={p.id} title={<>{p.ticker}{p.direction === "SHORT" && <Tag tone="down">Short</Tag>}</>}
           meta={[`${qty(p.shares)} sh`, `entry ${priceIn(p.entry, p.currency)}`, p.stop ? `stop ${priceIn(p.stop, p.currency)}` : "no stop",
             ...(p.target ? [`target ${priceIn(p.target, p.currency)}`] : [])]}
           num={p.last ? priceIn(p.last, p.currency) : "n/a"}
           sub={p.pnl != null ? <span className={tone(p.pnl)}>{gainIn(p.pnl, p.currency)}</span> : undefined}
-          actions={<Button kind="quiet" size="sm" icon="sell" aria-label={`Sell now ${p.ticker}`} disabled={sell.isPending}
-            onClick={() => sell.mutate(p.id)}>Sell now</Button>} />
+          actions={<Button kind="quiet" size="sm" icon={p.direction === "SHORT" ? "buy" : "sell"} aria-label={`${closeNowLabel(p)} ${p.ticker}`}
+            disabled={sell.isPending} onClick={() => sell.mutate(p.id)}>{closeNowLabel(p)}</Button>} />
       ))}
       {trades.length > 0 && <SectionHead title="Today's trades" count={trades.length} />}
       {trades.map((t) => (
-        <Row key={t.id} compact title={`${t.time ?? ""} ${t.ticker}`.trim()}
-          meta={[`${qty(t.shares)} sh`, `${t.buy ? priceIn(t.buy, t.currency) : "n/a"} → ${priceIn(t.sell, t.currency)}`, t.reason.toLowerCase()]}
+        <Row key={t.id} compact title={<>{`${t.time ?? ""} ${t.ticker}`.trim()}{t.side === "COVER" && <Tag tone="down">Short</Tag>}</>}
+          meta={[`${qty(t.shares)} sh`,
+            // A cover's `buy` is the short's entry and `sell` the cover price: entry → exit either way.
+            `${t.side === "COVER" ? "shorted" : "bought"} ${t.buy ? priceIn(t.buy, t.currency) : "n/a"} → ${t.side === "COVER" ? "covered" : "sold"} ${priceIn(t.sell, t.currency)}`,
+            t.reason.toLowerCase()]}
           num={t.pnl != null ? <span className={tone(t.pnl)}>{gainIn(t.pnl, t.currency)}</span> : "n/a"} />
       ))}
     </>
@@ -118,7 +124,7 @@ function StrategyRow({ st }: { st: StockStrategy }) {
   const allMetNoSignal = st.check.kind === "rule" && st.check.all_met && !sig;
   return (
     <Row title={<>{st.strategy}
-      {sig && <Tag tone={sig.side === "BUY" ? "up" : "down"}>{sig.side === "BUY" ? "Buy signal" : "Sell signal"}</Tag>}
+      {sig && <Tag tone={sig.side === "BUY" || sig.side === "COVER" ? "up" : "down"}>{sideName(sig.side)} signal</Tag>}
       {sig?.fundable === false && <Tag tone="warn" title={sig.unfundable_reason ?? undefined}>No room</Tag>}
       {!st.assigned && <Tag>Not assigned</Tag>}</>}
       meta={sig?.indicator_value != null ? [`value ${sig.indicator_value}`] : undefined}
@@ -127,7 +133,7 @@ function StrategyRow({ st }: { st: StockStrategy }) {
   );
 }
 
-const VERB = { BUY: "Bought", SELL: "Sold", IMPORT: "Imported" } as const;
+const VERB = { BUY: "Bought", SELL: "Sold", SHORT: "Shorted", COVER: "Covered", IMPORT: "Imported" } as const;
 
 function History({ symbolId }: { symbolId: number }) {
   const h = useQuery<StockHistory>({ queryKey: ["stock-history", symbolId], queryFn: () => getStockHistory(symbolId) });

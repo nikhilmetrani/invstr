@@ -5,6 +5,9 @@ export type Seg = "ALL" | "WIN" | "LOSS" | "OPEN";
 /** `symbolIds` empty = every stock. */
 export interface Filter { seg: Seg; symbolIds: number[] }
 
+/** A short: bought = the short sale, sold = the cover. Older rows carry no direction (long). */
+export const isShort = (p: ReplayPosition) => p.direction === "SHORT";
+
 const cents = (n: number) => Math.round(n * 100) / 100;
 const result = (p: ReplayPosition) => Number(p.result_cad ?? 0);
 const isClosed = (p: ReplayPosition) => !p.open && p.result_cad != null;

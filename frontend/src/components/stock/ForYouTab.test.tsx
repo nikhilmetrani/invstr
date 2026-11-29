@@ -24,9 +24,11 @@ const pos = { id: 3, source: "APP", strategy_id: null, strategy_name: null, symb
   exchange: "NASDAQ", shares: "10", avg_cost: "100", stop_price: null, opened_on: "2026-11-01", last_price: "149.30",
   market_value: "1493", unrealized_pnl: "493", sell_check: [] };
 
-function mock(sum: (url: string) => unknown, kind = "INVESTING") {
+function mock(sum: (url: string) => unknown, kind = "INVESTING", extra: Record<string, unknown> = {}) {
   const fn = vi.fn(async (url: string) => {
     const ok = (b: unknown, st = 200) => new Response(JSON.stringify(b), { status: st });
+    const hit = Object.keys(extra).find((k) => url.startsWith(k));
+    if (hit) return ok(extra[hit]);
     if (url === "/api/accounts") return ok([
       { id: 1, name: "Main", platform: "x", total_cad: "1000", change_pct: null, kind },
       { id: 2, name: "RRSP", platform: "x", total_cad: "1000", change_pct: null, kind: "INVESTING" }]);
@@ -117,6 +119,42 @@ describe("For you", () => {
     expect(screen.getByText("Today's trades")).toBeInTheDocument();
     expect(screen.getByText("Buys on an opening range break")).toBeInTheDocument();
     expect(screen.queryByText(/needs /)).not.toBeInTheDocument();
+  });
+});
+
+describe("For you with shorts", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a short holding reads Short and closes with Cover; short signals and history are named", async () => {
+    mock(() => summary({ positions: [{ ...pos, direction: "SHORT" }],
+      strategies: [strat({ signal: { side: "SHORT", indicator_value: null, fundable: null, unfundable_reason: null } })] }), "INVESTING", {
+      "/api/stocks/7/history": { rows: [
+        { at: "2026-10-02", account_id: 1, account_name: "Main", kind: "COVER", shares: "10", price: "90", amount: "900", currency: "USD" },
+        { at: "2026-10-01", account_id: 1, account_name: "Main", kind: "SHORT", shares: "10", price: "100", amount: "1000", currency: "USD" }],
+        replays: [] },
+    });
+    renderPage();
+    expect(await screen.findByText("Shorted 10 sh")).toBeInTheDocument();
+    expect(screen.getByText("Covered 10 sh")).toBeInTheDocument();
+    expect(screen.getByText("Short signal")).toHaveClass("tag-down");
+    await userEvent.click(screen.getByRole("button", { name: "Menu for NVDA" }));
+    expect(screen.getByRole("menuitem", { name: "Cover" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Sell" })).toBeNull();
+  });
+
+  it("a DAY short offers Cover now and its cover reads shorted → covered", async () => {
+    mock(() => summary({ account: { id: 1, kind: "DAY" } }), "DAY", {
+      "/api/day/accounts/1/live": { as_of: null, as_of_local: null, delayed: false, source: null, pnl_cad: null,
+        limits: {}, cash: {}, sell_at_close: false, scan: [], events: [],
+        positions: [{ id: 9, symbol_id: 7, ticker: "NVDA", currency: "USD", strategy_id: null, strategy: null, shares: "5", entry: "150",
+          last: "149", stop: "152", target: null, pnl: "5", opened_at: null, direction: "SHORT" }],
+        trades: [{ id: 1, time: "10:05", symbol_id: 7, ticker: "NVDA", currency: "USD", shares: "5", buy: "150", sell: "147", reason: "target",
+          pnl: "15", side: "COVER" }] },
+    });
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Cover now NVDA" })).toBeInTheDocument();
+    expect(screen.getByText(/shorted US\$150\.00 → covered US\$147\.00/)).toBeInTheDocument();
   });
 });
 

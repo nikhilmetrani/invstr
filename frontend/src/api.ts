@@ -592,7 +592,7 @@ export interface ReplayRow {
   trade_marks?: ReplayTrade[];
 }
 export interface ReplayTrade {
-  date: string; side: "BUY" | "SELL"; ticker: string; shares: string; price: string;
+  date: string; side: OrderSide; ticker: string; shares: string; price: string;
   currency: Currency; result_pct: string | null;
 }
 /** One currency side of a replay, in its own currency (CAD side in C$, USD side in US$). */
@@ -610,7 +610,7 @@ export interface ReplaySide {
 }
 export interface ReplaySides { CAD: ReplaySide; USD: ReplaySide }
 export interface ReplayTrade {
-  id: number; date: string; time: string | null; ticker: string; currency: Currency; side: "BUY" | "SELL";
+  id: number; date: string; time: string | null; ticker: string; currency: Currency; side: OrderSide;
   shares: string; price: string; reason: string; pnl: string | null;
 }
 /** One position of a replay: every buy of it with its sells (GET /api/replays/{id}/positions). */
@@ -625,6 +625,8 @@ export interface ReplayPosition {
   exit: string;
   /** An imported holding: "bought" is its import date at its average cost. */
   imported?: boolean;
+  /** LONG when absent. For a short, buy_* is the opening short sale and sell_* the cover. */
+  direction?: Direction;
 }
 export interface ReplayStart {
   strategy_id: number; days?: number; months?: number;
@@ -687,10 +689,14 @@ export interface DayPosition {
   id: number; symbol_id: number; ticker: string; currency: Currency;
   strategy_id: number | null; strategy: string | null; shares: string; entry: string;
   last: string | null; stop: string | null; target: string | null; pnl: string | null; opened_at: string | null;
+  /** LONG when absent. */
+  direction?: Direction;
 }
 export interface DayTrade {
   id: number; time: string | null; symbol_id: number; ticker: string; currency: Currency;
   shares: string; buy: string | null; sell: string; reason: string; pnl: string | null;
+  /** The closing side: SELL (a long) or COVER (a short; `buy` is then the short's entry, `sell` the cover price). */
+  side?: "SELL" | "COVER";
 }
 export interface DayEventRow {
   id: number; at: string; time: string; kind: string; text: string;
@@ -708,18 +714,22 @@ export interface DayLive {
   positions: DayPosition[]; trades: DayTrade[]; scan: ScanRow[]; events: DayEventRow[];
 }
 export type BracketStop =
-  | { kind: "PCT"; pct: number } | { kind: "LEVEL"; level: "or_low" | "vwap" | "day_low" }
+  | { kind: "PCT"; pct: number } | { kind: "LEVEL"; level: "or_low" | "or_high" | "vwap" | "day_low" | "day_high" }
   | { kind: "PRICE"; price: number };
 export type BracketTarget =
   | { kind: "NONE" } | { kind: "PCT"; pct: number } | { kind: "R"; r: number }
-  | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" } | { kind: "PRICE"; price: number };
+  | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" | "day_low" | "or_low" } | { kind: "PRICE"; price: number };
 /** No `shares` means: size from the account's risk per trade. */
 export interface BracketRequest {
   symbol_id: number; shares?: string; order_type: OrderType; limit_price?: string | null;
   stop: BracketStop; target: BracketTarget;
+  /** BUY when absent. */
+  side?: "BUY" | "SHORT";
 }
 export interface BracketPreview {
   refused: string | null; shares: string | null; est_cost_cad: string | null;
+  /** A short's margin held from cash; null for a buy. */
+  est_margin_cad: string | null;
   stop: string | null; target: string | null; risk_cad: string | null; warnings: string[];
 }
 const day = (a: number) => `/api/day/accounts/${a}`;
@@ -739,7 +749,10 @@ export const sellNow = (a: number, positionId: number) =>
 export type ScanState = "OFF" | "IDLE" | "CLOSED" | "WAITING" | "LATE" | "RAN" | "FAILED" | "NOT_RUN";
 export type ScanToday = "BUY" | "HOLDING" | "NONE" | "PENDING";
 export interface ScanPick {
-  market: "US" | "CA"; rank: number; symbol_id: number; ticker: string;
+  market: "US" | "CA";
+  /** UP: gainers (Rising); DOWN: losers (Falling), scanned for short strategies. UP when absent. */
+  side?: "UP" | "DOWN";
+  rank: number; symbol_id: number; ticker: string;
   gap_pct: number | null; rel_volume: number | null; today: ScanToday; strategies: string[]; held: boolean;
   name?: string; currency?: "CAD" | "USD"; exchange?: string;
   /** Latest 1-minute close today ("minute"), else the last daily close ("close"). */
@@ -750,6 +763,8 @@ export interface ScanPick {
 export interface AccountScan {
   date: string; state: ScanState; scanned_at: string | null; sources: string[]; markets: ("US" | "CA")[];
   top_n: number; retrying: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean; retryable?: boolean; hint?: string | null }[]; pending: ("US" | "CA")[]; late?: ("US" | "CA")[]; picks: ScanPick[]; buy_signals: number; prices_as_of?: string | null;
+  /** The sides the picks fall in, Rising first. */
+  groups?: { side: "UP" | "DOWN"; label: string; count: number }[];
 }
 export const getScan = (a: number, date?: string) =>
   request<AccountScan>(`${acct(a)}/scan${date ? `?date=${date}` : ""}`);
@@ -791,7 +806,7 @@ export type BuyCheck =
   | { strategy_id: number; strategy: string; kind: "rules_only"; text: string };
 export interface StockStrategy {
   strategy_id: number; strategy: string; assigned: boolean;
-  signal: { side: "BUY" | "SELL"; indicator_value: number | string | null; fundable: boolean | null; unfundable_reason: string | null } | null;
+  signal: { side: OrderSide; indicator_value: number | string | null; fundable: boolean | null; unfundable_reason: string | null } | null;
   check: BuyCheck;
 }
 export interface StockPlanSummary {
@@ -816,7 +831,7 @@ export interface StockBar { t: string; open: string; high: string; low: string; 
 export interface StockMark { t: string; kind: "up" | "down"; label: string }
 export interface StockBars { range: StockRange; bars: StockBar[]; marks: StockMark[]; available: StockRange[] }
 export interface StockHistory {
-  rows: { at: string; account_id: number; account_name: string; kind: "BUY" | "SELL" | "IMPORT"; shares: string; price: string; amount: string; currency: Currency }[];
+  rows: { at: string; account_id: number; account_name: string; kind: OrderSide | "IMPORT"; shares: string; price: string; amount: string; currency: Currency }[];
   replays: { replay_id: number; name: string; months: number; trades: number; return_pct: string | null }[];
 }
 export type OutsidePartName = "company" | "analysts" | "news" | "related";

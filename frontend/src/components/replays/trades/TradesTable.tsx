@@ -4,7 +4,7 @@ import TickerLink from "../../TickerLink";
 import type { ReplayPosition } from "../../../api";
 import type { Ccy } from "../../../format";
 import { day, gain, pctPoints, priceIn, qty } from "../../../format";
-import { applyFilter, counts, groups, when, type Filter, type Seg as SegKey } from "./tradeStats";
+import { applyFilter, counts, groups, isShort, when, type Filter, type Seg as SegKey } from "./tradeStats";
 import MultiPick from "../../MultiPick";
 import SinglePick from "../../SinglePick";
 
@@ -13,7 +13,8 @@ const groupLabel = (key: string) => (key.length === 7 ? `${MONTHS[Number(key.sli
 const sentence = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 type Col = "stock" | "bought" | "sold" | "held" | "shares" | "buy" | "sell" | "result";
-const COLS: [Col, string][] = [["stock", "Stock"], ["bought", "Bought"], ["sold", "Sold"], ["held", "Held"], ["shares", "Shares"], ["buy", "Buy"], ["sell", "Sell"], ["result", "Result"]];
+// Entry and exit, not bought and sold: a short opens with a sale and closes with a buy.
+const COLS: [Col, string][] = [["stock", "Stock"], ["bought", "Entry"], ["sold", "Exit"], ["held", "Held"], ["shares", "Shares"], ["buy", "Entry price"], ["sell", "Exit price"], ["result", "Result"]];
 const VALUE: Record<Col, (p: ReplayPosition) => string | number> = {
   stock: (p) => p.ticker, bought: (p) => p.bought_at, sold: (p) => p.sold_at ?? "￿",
   held: (p) => p.held_minutes ?? p.held_days, shares: (p) => Number(p.shares), buy: (p) => Number(p.buy_price),
@@ -24,7 +25,7 @@ function Row({ p, max }: { p: ReplayPosition; max: number }) {
   const r = p.result_cad == null ? null : Number(p.result_cad);
   return (
     <tr>
-      <td><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} />{p.currency === "USD" && <> <Tag>USD</Tag></>}</td>
+      <td><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} />{p.currency === "USD" && <> <Tag>USD</Tag></>}{isShort(p) && <> <Tag tone="down">Short</Tag></>}</td>
       <td>{when(p, "bought")}</td>
       <td>{p.sold_date ? when(p, "sold") : <span className="muted">still open</span>}</td>
       <td>{p.held_minutes != null ? `${p.held_minutes} min` : `${p.held_days} d`}</td>
@@ -83,7 +84,7 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
                 </th>
               ))}
               <th scope="col"><span className="sr-only">Result bar</span></th>
-              <th scope="col">Exit</th>
+              <th scope="col">Reason</th>
             </tr></thead>
             <tbody>
               {sorted

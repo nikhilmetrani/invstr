@@ -81,6 +81,12 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
   const withPicks = d ? d.markets.filter((m) => d.picks.some((p) => p.market === m)) : [];
   const market = chosen && withPicks.includes(chosen as "US" | "CA") ? chosen : withPicks[0];
   const rows = d ? d.picks.filter((p) => p.market === market) : [];
+  // Losers (DOWN, scanned for short strategies) get their own "Falling" group under the gainers.
+  const sides = (["UP", "DOWN"] as const).map((side) => ({
+    side, label: d?.groups?.find((g) => g.side === side)?.label ?? (side === "UP" ? "Rising" : "Falling"),
+    rows: rows.filter((p) => (p.side ?? "UP") === side),
+  })).filter((g) => g.rows.length > 0);
+  const grouped = sides.some((g) => g.side === "DOWN");
   const maxRel = Math.max(0, ...rows.map((p) => p.rel_volume ?? 0));
   const failed = d ? d.failed.filter((f) => !withPicks.includes(f.market)) : [];
   const late = d ? (d.late ?? []).filter((m) => !withPicks.includes(m)) : [];
@@ -117,9 +123,10 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
               options={d.markets.map((m) => ({ value: m, label: `${marketName(m)} · ${statusOf(m)}`, disabled: !withPicks.includes(m) }))} />
           )}
           {withPicks.length === 0 && <p className="muted">No picks.</p>}
-          {rows.length > 0 && (
-            <div className="picks-list">
-              {rows.map((p) => {
+          {sides.map((g) => (
+            <div key={g.side} className="picks-list" {...(grouped ? { role: "group", "aria-label": g.label } : {})}>
+              {grouped && <div className="picks-group">{g.label}</div>}
+              {g.rows.map((p) => {
                 const note = withResearch ? research.api.latest[p.symbol_id] : undefined;
                 const ccy = (p.currency ?? "USD") as Ccy;
                 // The row is a plain container (it holds a link and buttons); the numbers are the keyboard-reachable "Buy" control.
@@ -132,7 +139,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
                   onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p); } },
                 } : {};
                 return (
-                  <div key={p.symbol_id} className={`pick${onPick ? " clickable" : ""}`} {...click}>
+                  <div key={`${p.side ?? "UP"}-${p.symbol_id}`} className={`pick${onPick ? " clickable" : ""}`} {...click}>
                     <span className="pk-rk">{p.rank}</span>
                     <div className="pk-nm"><b><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} /></b>{p.name && <span className="pk-co">{p.name}</span>}</div>
                     <div className="pk-nums" {...hit}>
@@ -156,7 +163,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
                 );
               })}
             </div>
-          )}
+          ))}
           {failed.map((f) => (
             <p key={f.market} className="muted small picks-foot">{marketName(f.market)}: {f.reason}</p>
           ))}

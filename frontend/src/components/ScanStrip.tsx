@@ -115,10 +115,11 @@ function strip(s: AccountScan, a: { tryAgain: React.ReactNode; onSettings: () =>
       const counts = s.markets.filter((m) => s.picks.some((p) => p.market === m))
         .map((m) => `${marketName(m)} ${s.picks.filter((p) => p.market === m).length}`);
       const src = s.sources.map(sourceName).join(", ");
+      const falling = s.picks.filter((p) => p.side === "DOWN").length;
       return { tone: s.failed.length || (s.late ?? []).length ? "warn" : "ok", right: ghost("See all picks", a.onAll),
         title: `${title}${s.scanned_at ? (scanIsLate(s.scanned_at) ? ` · ran late at ${scanTime(s.scanned_at)}` : ` · ${scanTime(s.scanned_at)}`) : ""}`,
         main: <>
-        <span className="meta">{s.picks.length} picks ({counts.join(", ")}){src && ` from ${src}`} · {s.picks.some((p) => p.today === "PENDING")
+        <span className="meta">{s.picks.length} picks ({counts.join(", ")}{falling > 0 && `; ${falling} falling`}){src && ` from ${src}`} · {s.picks.some((p) => p.today === "PENDING")
           ? "buy signals are checked at the close" : `${s.buy_signals} gave buy signals today`}</span>
         {s.failed.map((f) => (
           <div key={f.market}>

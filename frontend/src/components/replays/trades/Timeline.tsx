@@ -3,7 +3,7 @@ import { Button } from "../../ui";
 import type { ReplayPosition, ReplayRow } from "../../../api";
 import { gain, pctPoints, priceIn } from "../../../format";
 import type { Ccy } from "../../../format";
-import { byStock } from "./tradeStats";
+import { byStock, isShort } from "./tradeStats";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_MS = 86_400_000;
@@ -87,7 +87,8 @@ export default function Timeline({ rows, span }: { rows: ReplayPosition[]; span:
     const span = `${dmt(isDay ? p.bought_at : p.bought_date, isDay)} → ${p.open ? "still open" : dmt((isDay ? p.sold_at : p.sold_date) ?? "", isDay)}`;
     const held = isDay && p.held_minutes != null ? `${p.held_minutes} min` : `${p.held_days} ${p.held_days === 1 ? "day" : "days"}`;
     const ccy = p.currency as Ccy;
-    const trade = `Bought ${priceIn(p.buy_price, ccy)}` + (p.sell_price ? ` · sold ${priceIn(p.sell_price, ccy)}` : "");
+    const [opened, closed] = isShort(p) ? ["Shorted", "covered"] : ["Bought", "sold"];
+    const trade = `${opened} ${priceIn(p.buy_price, ccy)}` + (p.sell_price ? ` · ${closed} ${priceIn(p.sell_price, ccy)}` : "");
     const res = p.result_cad == null ? "Open" : `${gain(p.result_cad)} · ${p.result_pct == null ? "—" : pctPoints(p.result_pct)} · ${sentence(p.exit)}`;
     return { head: `${p.ticker} · ${span} · ${held}`, trade, res };
   };
