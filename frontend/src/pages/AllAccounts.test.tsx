@@ -23,7 +23,7 @@ const accounts: OverviewAccount[] = [
   acct({ id: 8, name: "Day B", kind: "DAY", total_cad: "5000.00", today_change_cad: "-5.00", since_start_cad: "-10.00",
     day: { open: 2, open_limit: 5, trades: 4, trades_limit: 10, loss_used: "500.00", loss_limit: "500.00", loss_hit: true } }),
 ];
-const holding = (i: number) => ({ symbol_id: i, ticker: `T${i}`, currency: "CAD" as const, shares: "10", value_cad: String(1000 - i),
+const holding = (i: number) => ({ symbol_id: i, ticker: `T${i}`, currency: "CAD" as const, direction: "LONG" as const, shares: "10", value_cad: String(1000 - i),
   pct_of_total: "1.0", day_change_pct: "0.50", accounts: [{ id: 1, name: "TFSA" }] });
 const overview: Overview = {
   total: { total_cad: "80000.00", today_change_cad: "75.00", since_start_cad: "540.00", change_pct: "0.68" },
@@ -225,4 +225,33 @@ it("keeps a notification's link, and says 1 account", async () => {
   expect(await screen.findByRole("link", { name: "Prices missing" })).toHaveAttribute("href", "/a/1#holding-5");
   expect(await screen.findByText(/Could not load the chart/)).toBeInTheDocument();
   expect(screen.queryByText(/chart fills in/)).toBeNull();
+});
+
+it("lists a stock held long and short as two rows, the short tagged with its Today colour flipped", async () => {
+  const both = { ...overview, holdings: [
+    { ...holding(1), ticker: "SHOP", direction: "LONG" as const, day_change_pct: "-2.00" },
+    { ...holding(1), ticker: "SHOP", direction: "SHORT" as const, value_cad: "-500.00", day_change_pct: "-2.00",
+      accounts: [{ id: 2, name: "RRSP" }] },
+  ] };
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (url === "/api/overview") return ok(both);
+    if (url.startsWith("/api/overview/history")) return ok([]);
+    return ok({ ibkr_enabled: false, gateway: null, last_run: null, running: false, notifications: [], dismissed: [] });
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><AllAccounts /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const table = await screen.findByRole("table", { name: "Holdings across accounts" });
+  const [, longRow, shortRow] = within(table).getAllByRole("row");
+  expect(within(longRow).queryByText("Short")).toBeNull();
+  expect(within(shortRow).getByText("Short")).toHaveClass("tag");
+  expect(within(shortRow).getByText("-$500.00")).toBeInTheDocument();
+  expect(within(longRow).getByText("-2.0%")).toHaveClass("dn");
+  expect(within(shortRow).getByText("-2.0%")).toHaveClass("up");
+  expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+  errors.mockRestore();
 });

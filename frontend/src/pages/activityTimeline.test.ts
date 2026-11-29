@@ -51,3 +51,33 @@ it("splits Claude summaries into a past-tense title and the detail, dropping the
     .toEqual({ title: 'Paused strategy "A: B"', detail: "no new buys" });
   expect(splitSummary("Something new happened")).toEqual({ title: "Something new happened", detail: "" });
 });
+
+describe("shorts", () => {
+  const fee = (id: number, date: string, amount = "-0.50", position_id = 3, ticker = "SHOP.TO"): LedgerRow =>
+    ({ type: "cash", id, date, kind: "BORROW_FEE", amount, currency: "CAD", note: "1 night", position_id, ticker });
+
+  it("borrow fees group by week", () => {
+    // Mon 23 Nov to Sun 29 Nov 2026 is one ISO week; the next Monday starts another
+    const week = ["23", "24", "25", "26", "27", "28", "29"].map((d, i) => fee(10 + i, `2026-11-${d}`));
+    const { items } = buildTimeline({
+      ledger: [...week, fee(20, "2026-11-30", "-0.75"), fee(21, "2026-11-24", "-1.00", 4, "PTON")].reverse(),
+      ledgerLimit: 200, scans: [], actions: [], actionsTotal: 0,
+    });
+    const fees = items.filter((i) => i.kind === "cash");
+    expect(fees).toHaveLength(3);
+    const shop = fees.find((i) => i.date === "2026-11-29")!;
+    expect(shop.kind === "cash" && shop.row).toMatchObject({ kind: "BORROW_FEE", ticker: "SHOP.TO", amount: "-3.50", note: "7 days" });
+    const next = fees.find((i) => i.date === "2026-11-30")!;
+    expect(next.kind === "cash" && next.row).toMatchObject({ amount: "-0.75", note: "1 day" });
+    expect(fees.find((i) => i.date === "2026-11-24")!.text).toContain("PTON");
+  });
+
+  it("counts a weekend fee by its nights", () => {
+    const { items } = buildTimeline({
+      ledger: [{ ...fee(2, "2026-11-27", "-1.50"), note: "3 nights" }, fee(1, "2026-11-26")],
+      ledgerLimit: 200, scans: [], actions: [], actionsTotal: 0,
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].kind === "cash" && items[0].row).toMatchObject({ amount: "-2.00", note: "4 days" });
+  });
+});

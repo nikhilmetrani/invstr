@@ -100,3 +100,18 @@ def test_ledger_csv_lists_every_row(client):
     assert lines[0] == "date,type,kind,ticker,side,shares,price,currency,amount,realized_pnl,strategy,note"
     assert len(lines) == 1 + n_cash + 1  # cash entries + one SELL trade
     assert any(",trade,SELL,AAPL,SELL,4,220,USD,,80.00" in ln for ln in lines)
+
+
+def test_ledger_borrow_fee_rows_carry_position_and_ticker(client):
+    with db(client) as s:
+        sym = symbol(s, "SHOP")
+        pos = hold(s, sym, 5, "100")
+        s.add(CashEntry(account_id=1, date=FRI, currency="CAD", amount=Decimal("-0.50"),
+                        kind="BORROW_FEE", position_id=pos.id, note="1 night"))
+        s.commit()
+        pos_id = pos.id
+    fees = [r for r in client.get(f"{A}/ledger").json() if r.get("kind") == "BORROW_FEE"]
+    assert len(fees) == 1
+    assert fees[0]["position_id"] == pos_id and fees[0]["ticker"] == "SHOP"
+    deposits = [r for r in client.get(f"{A}/ledger").json() if r.get("kind") == "DEPOSIT"]
+    assert all(r["position_id"] is None and r["ticker"] is None for r in deposits)

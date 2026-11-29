@@ -40,17 +40,17 @@ export interface SignalRow {
   id: number; run_date: string; strategy_id: number; strategy_name: string;
   symbol_id: number; ticker: string; currency: Currency; exchange: string;
   /** What indicator_value is, e.g. "RSI", "SMA 50", "Close". */
-  indicator_label: string; side: "BUY" | "SELL";
+  indicator_label: string; side: OrderSide;
   close: string; indicator_value: number | null; rank_score: number | null;
   late: boolean; status: string; position_id: number | null;
   fundable: boolean; cost_cad: string | null; sizing: Sizing | null;
   suggested_shares: string | null; max_shares: string | null;
-  /** Null for SELL rows. */
+  /** Null for SELL and COVER rows. */
   stop_price: string | null;
   /** Run days between run_date and the latest run's market date; null before any run. */
   run_days_ago: number | null;
   unfundable_reason: "no room under risk limits" | "not enough cash" | null;
-  /** SELL rows only. */
+  /** SELL and COVER rows only. */
   shares?: string; unrealized_pnl?: string;
 }
 export interface Trade {
@@ -231,7 +231,9 @@ export interface LedgerRow {
   type: "cash" | "trade" | "flow"; id: number; date: string; currency?: Currency;
   amount_cad?: string; // flow rows: IMPORT / REIMPORT of holdings
   amount?: string; kind?: string; note?: string; trade_id?: number | null;
-  side?: "BUY" | "SELL"; shares?: string; price?: string; reason?: string; ticker?: string;
+  side?: OrderSide; shares?: string; price?: string; reason?: string; ticker?: string;
+  /** Cash rows: the position an entry belongs to (BORROW_FEE), with its stock in `ticker`. */
+  position_id?: number | null;
   created_by?: string | null; created_reason?: string | null;
   commission?: string; realized_pnl?: string | null;
   // trade rows: the stock, the owning strategy (null for manual or imported) and a sell's P&L in %
@@ -306,7 +308,9 @@ export interface OverviewAccount extends OverviewTotals {
          loss_used: string | null; loss_limit: string | null; loss_hit: boolean } | null;
 }
 export interface OverviewHolding {
-  symbol_id: number; ticker: string; currency: Currency; shares: string; value_cad: string | null;
+  symbol_id: number; ticker: string; currency: Currency;
+  /** One row per stock and direction; a short's value is negative. `day_change_pct` is the stock's. */
+  direction: Direction; shares: string; value_cad: string | null;
   pct_of_total: string | null; day_change_pct: string | null; accounts: { id: number; name: string }[];
 }
 export interface Overview {

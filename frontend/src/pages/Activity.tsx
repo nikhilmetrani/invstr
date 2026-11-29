@@ -37,10 +37,11 @@ function sinceOf(p: Period, now = new Date()): string | null {
 const FLOW_LABEL: Record<string, string> = { IMPORT: "Imported holdings", REIMPORT: "Re-imported holdings" };
 const CASH_LABEL: Record<string, string> = {
   DEPOSIT: "Deposit", WITHDRAWAL: "Withdrawal", FX_CONVERT: "Currency conversion", FX_CHARGE: "FX fee",
-  COMMISSION: "Commission", BUY: "Buy", SELL: "Sell",
+  COMMISSION: "Commission", BUY: "Buy", SELL: "Sell", SHORT: "Short sale", COVER: "Cover", BORROW_FEE: "Borrow fee",
 };
 const CASH_ICON: Record<string, IconName> = { DEPOSIT: "cashIn", WITHDRAWAL: "cashOut", FX_CONVERT: "swap" };
 const TRADE_REASON: Record<string, string> = { SIGNAL: "signal", MANUAL: "manual order", STOP: "stop hit" };
+const TRADE_VERB: Record<string, string> = { BUY: "Bought", SELL: "Sold", SHORT: "Shorted", COVER: "Covered" };
 
 function Ico({ name, claude }: { name: IconName; claude?: boolean }) {
   return <span className={`act-ico${claude ? " claude" : ""}`}><Icon name={name} /></span>;
@@ -83,10 +84,11 @@ function TradeRow({ r }: { r: LedgerRow }) {
   const ccy = (r.currency ?? "CAD") as Currency;
   const pnl = r.realized_pnl;
   const value = r.value;
-  const why = TRADE_REASON[r.reason ?? ""] ?? r.reason;
+  const marginCall = r.reason === "MARGIN_CALL";
+  const why = marginCall ? "covered at open, the loss used up the extra margin" : TRADE_REASON[r.reason ?? ""] ?? r.reason;
   return (
-    <Row lead={<Ico name={r.side === "SELL" ? "sell" : "buy"} />}
-      title={<>{r.side === "SELL" ? "Sold" : "Bought"} {r.symbol_id != null && r.ticker ? <TickerLink symbolId={r.symbol_id} ticker={r.ticker} currency={r.currency} /> : r.ticker}
+    <Row lead={<Ico name={r.side === "SELL" || r.side === "SHORT" ? "sell" : "buy"} />}
+      title={<>{marginCall ? "Margin call" : TRADE_VERB[r.side ?? "BUY"]} {r.symbol_id != null && r.ticker ? <TickerLink symbolId={r.symbol_id} ticker={r.ticker} currency={r.currency} /> : r.ticker}
         <Tag>{r.strategy_name ?? "No strategy"}</Tag>
         {r.created_by === "claude" && <ByClaude reason={r.created_reason} />}</>}
       meta={[`${qty(r.shares ?? "0")} sh @ ${priceIn(r.price ?? "0", ccy)}${why ? ` · ${why}` : ""}`]}
@@ -101,8 +103,9 @@ function CashRow({ r }: { r: LedgerRow }) {
   if (r.type === "flow") {
     return <Row lead={<Ico name="box" />} title={FLOW_LABEL[r.kind ?? ""] ?? r.kind} num={priceIn(r.amount_cad ?? "0", "CAD")} />;
   }
-  const label = CASH_LABEL[r.kind ?? ""] ?? r.kind ?? "";
-  const note = r.note && r.note.trim().toLowerCase() !== label.toLowerCase() ? r.note : "";
+  // borrow fees arrive grouped per stock and week, "{n} days" in the note
+  const label = r.kind === "BORROW_FEE" ? `Borrow fee ${r.ticker ?? ""} · ${r.note ?? ""}` : CASH_LABEL[r.kind ?? ""] ?? r.kind ?? "";
+  const note = r.kind !== "BORROW_FEE" && r.note && r.note.trim().toLowerCase() !== label.toLowerCase() ? r.note : "";
   const amount = Number(r.amount ?? 0);
   const text = priceIn(r.amount ?? "0", (r.currency ?? "CAD") as Currency);
   return (

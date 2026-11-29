@@ -148,3 +148,26 @@ it("lists morning scans and opens the picks for a date", async () => {
   await userEvent.click(day24.getByRole("button", { name: "See picks" }));
   expect(await screen.findByText("Picks · 24 Nov")).toBeInTheDocument();
 });
+
+it("reads shorts, covers, margin calls and weekly borrow fees, counting fees under Cash", async () => {
+  const fee = (id: number, date: string) => ({ type: "cash", id, date, currency: "CAD", kind: "BORROW_FEE",
+    amount: "-0.50", note: "1 night", position_id: 5, ticker: "SHOP.TO" });
+  setup({ "/api/accounts/3/ledger": [
+    { type: "trade", id: 11, date: "2026-11-27", currency: "USD", side: "COVER", shares: "5", price: "190.00",
+      reason: "MARGIN_CALL", ticker: "ABNB", realized_pnl: "-1512.00", value: "950.00", strategy_name: null, symbol_id: 3 },
+    { type: "trade", id: 10, date: "2026-11-26", currency: "USD", side: "COVER", shares: "120", price: "13.40",
+      reason: "STOP", ticker: "RIVN", realized_pnl: "-289.40", value: "1608.00", strategy_name: null, symbol_id: 2 },
+    fee(22, "2026-11-25"), fee(21, "2026-11-24"),
+    { type: "trade", id: 9, date: "2026-11-20", currency: "CAD", side: "SHORT", shares: "40", price: "152.30",
+      reason: "SIGNAL", ticker: "SHOP.TO", value: "6092.00", strategy_name: "Breakdown", symbol_id: 1 },
+  ] });
+  expect(await screen.findByRole("link", { name: "SHOP.TO" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "SHOP.TO" }).closest(".row-title")).toHaveTextContent(/^Shorted SHOP.TO/);
+  expect(screen.getByRole("link", { name: "RIVN" }).closest(".row-title")).toHaveTextContent(/^Covered RIVN/);
+  expect(screen.getByRole("link", { name: "ABNB" }).closest(".row-title")).toHaveTextContent(/^Margin call ABNB/);
+  expect(screen.getByText("Borrow fee SHOP.TO · 2 days")).toBeInTheDocument();
+  expect(screen.getByText("-$1.00")).toHaveClass("dn");
+  await userEvent.click(screen.getByRole("combobox", { name: "Show" }));
+  expect(screen.getByRole("option", { name: /Cash\s*1/ })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+});

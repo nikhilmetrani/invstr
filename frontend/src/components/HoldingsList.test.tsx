@@ -1,4 +1,5 @@
-import { render } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { PositionView } from "../api";
 import HoldingsList from "./HoldingsList";
 import { MemoryRouter } from "react-router-dom";
@@ -60,5 +61,44 @@ describe("sell check", () => {
   it("says a sell order is pending", () => {
     const { container } = show([{ kind: "pending" }]);
     expect(container).toHaveTextContent("Sell order pending");
+  });
+});
+
+describe("shorts", () => {
+  const short = { ...pos(2, 8, "SHOP.TO"), direction: "SHORT", shares: "40", avg_cost: "152.30", stop_price: "167.53",
+    last_price: "141.10", market_value: "-5644.00", unrealized_pnl: "448.00", collateral: "9138.00" } as PositionView;
+  const long = { ...pos(1, 7, "NVDA"), direction: "LONG", stop_price: "9.00" } as PositionView;
+
+  it("short holding shows tag, owed value and Cover action", async () => {
+    const onCover = vi.fn();
+    const onSell = vi.fn();
+    const { container } = renderR(
+      <HoldingsList positions={[long, short]} selectedId={null}
+        onSell={onSell} onCover={onCover} onPlan={() => {}} onSaveStop={async () => {}} />);
+    const [longRow, shortRow] = Array.from(container.querySelectorAll(".row")) as HTMLElement[];
+    expect(within(shortRow).getByText("Short")).toHaveClass("tag");
+    expect(within(longRow).getByText("Long")).toHaveClass("tag");
+    expect(shortRow).toHaveTextContent("stop $167.53 ↑");
+    expect(longRow).toHaveTextContent("stop $9.00 ↓");
+    expect(shortRow.querySelector(".row-num")).toHaveTextContent("-$5,644.00to buy back+$448.00 · +7.4%");
+    await userEvent.click(within(shortRow).getByRole("button", { name: "Menu for SHOP.TO" }));
+    expect(screen.queryByRole("menuitem", { name: "Sell" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Edit stop" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Cover" }));
+    expect(onCover).toHaveBeenCalledWith(short);
+    expect(onSell).not.toHaveBeenCalled();
+  });
+
+  it("shows no Long tag when nothing is short", () => {
+    renderR(<HoldingsList positions={[long]} selectedId={null}
+      onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}} />);
+    expect(screen.queryByText("Long")).toBeNull();
+  });
+
+  it("names the cover rules Covers when", () => {
+    const { container } = renderR(<HoldingsList selectedId={null} onSell={() => {}} onPlan={() => {}} onSaveStop={async () => {}}
+      positions={[{ ...short, sell_check: [{ kind: "rule", strategy: "Breakdown",
+        conditions: [{ text: "Close is above SMA 20", value: "139.2", triggered: false }] }] }]} />);
+    expect(container).toHaveTextContent("Covers when Close is above SMA 20 · now 139.2");
   });
 });

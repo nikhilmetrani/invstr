@@ -151,6 +151,37 @@ describe("Home", () => {
     expect(stat).toHaveTextContent("1 holding · FX fees $412.90");
   });
 
+  it("value strip shows shorts only when present", async () => {
+    const base = dash();
+    setup(dash({ account: { ...base.account, short_cad: "-8755.00", collateral_cad: "13600.00", long_cad: "29310.00" } }));
+    await screen.findByText("$104,320.18");
+    expect((screen.getByText("Shorts").closest(".stat") as HTMLElement)).toHaveTextContent("-$8,755.00");
+    expect((screen.getByText("Collateral held").closest(".stat") as HTMLElement)).toHaveTextContent("$13,600.00");
+    // with shorts, Invested is the longs' value (the collateral is not invested)
+    expect((screen.getByText("Invested").closest(".stat") as HTMLElement)).toHaveTextContent("$29,310.00");
+  });
+
+  it("value strip leaves the short stats out without shorts", async () => {
+    setup(dash());
+    await screen.findByText("$104,320.18");
+    expect(screen.queryByText("Shorts")).toBeNull();
+    expect(screen.queryByText("Collateral held")).toBeNull();
+  });
+
+  it("a short holding's Cover opens the ticket on Cover", async () => {
+    setup(dash({ positions: [pos({ id: 8, ticker: "PTON", direction: "SHORT", market_value: "-3111.00" })] }));
+    await openTab(/^Open/);
+    await userEvent.click(await screen.findByRole("button", { name: "Menu for PTON" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Cover" }));
+    expect(screen.getByTestId("ticket")).toHaveTextContent("PTON|COVER||8");
+  });
+
+  it("a cover signal shows Cover and opens the ticket on its position", async () => {
+    setup(dash({ buy_signals: [], sell_signals: [sig({ id: 22, ticker: "PTON", side: "COVER", position_id: 8, shares: "300" })] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cover PTON" }));
+    expect(screen.getByTestId("ticket")).toHaveTextContent("PTON|COVER|22|8");
+  });
+
   it("shows an alert for an account that does not exist, without loading its dashboard", async () => {
     const calls = setup(dash(), "/a/999");
     const alert = await screen.findByRole("alert");

@@ -1,4 +1,4 @@
-import type { Indicator, SignalRow } from "../api";
+import type { Indicator, OrderSide, SignalRow } from "../api";
 import { dayMonth } from "./ScanPicks";
 import { price, qty } from "../format";
 import { INDICATOR_LABELS } from "../strategyText";
@@ -9,12 +9,20 @@ import TickerLink from "./TickerLink";
 
 const label = (l: string) => INDICATOR_LABELS[l.toLowerCase() as Indicator] ?? l;
 const money = (v: string, currency: string) => `${currency === "USD" ? "US" : ""}${price(v)}`;
+const ACTION: Record<OrderSide, { label: string; icon: "buy" | "sell"; primary: boolean }> = {
+  BUY: { label: "Buy", icon: "buy", primary: true }, SHORT: { label: "Short", icon: "sell", primary: true },
+  SELL: { label: "Sell", icon: "sell", primary: false }, COVER: { label: "Cover", icon: "buy", primary: false },
+};
+/** An exit: the signal closes a position the account holds. */
+const exit = (s: SignalRow) => s.side === "SELL" || s.side === "COVER";
 
 function meta(s: SignalRow): string[] {
   const out: string[] = [];
   if (s.strategy_name) out.push(s.strategy_name);
   if (s.indicator_value != null) out.push(`${label(s.indicator_label)} ${s.indicator_value.toFixed(1)}`);
-  if (s.side === "SELL") out.push(`you hold ${qty(s.shares ?? s.suggested_shares ?? "0")} sh`);
+  const held = qty(s.shares ?? s.suggested_shares ?? "0");
+  if (s.side === "SELL") out.push(`you hold ${held} sh`);
+  else if (s.side === "COVER") out.push(`you're short ${held} sh`);
   else if (!s.fundable && s.unfundable_reason) out.push(s.unfundable_reason);
   else if (s.suggested_shares != null) out.push(`${qty(s.suggested_shares)} sh suggested`);
   return out;
@@ -35,7 +43,8 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy, 
           ? `No signals from the ${dayMonth(runDate)} update. New ones appear after each daily price update.`
           : "No signals today. They appear after each daily price update."}</Empty>
       ) : signals.map((s) => {
-        const room = s.side === "SELL" || s.fundable;
+        const room = exit(s) || s.fundable;
+        const act = ACTION[s.side];
         const note = research?.latest[s.symbol_id];
         const items: MenuItem[] = [{ label: "Skip today", icon: "skip", disabled: busy, onSelect: () => onSkip(s) }];
         if (research && !note) items.push({ label: "Copy research request", icon: "copy", onSelect: () => research.copy(s.symbol_id) });
@@ -51,9 +60,9 @@ export default function SignalList({ signals, selectedId, onOpen, onSkip, busy, 
             sub={s.close != null ? <span className="faint">last close</span> : undefined}
             actions={<>
               {room
-                ? <Button kind={s.side === "BUY" ? "primary" : "secondary"} size="sm" icon={s.side === "BUY" ? "buy" : "sell"}
-                    aria-label={`${s.side === "BUY" ? "Buy" : "Sell"} ${s.ticker}`} onClick={() => onOpen(s)}>
-                    {s.side === "BUY" ? "Buy" : "Sell"}</Button>
+                ? <Button kind={act.primary ? "primary" : "secondary"} size="sm" icon={act.icon}
+                    aria-label={`${act.label} ${s.ticker}`} onClick={() => onOpen(s)}>
+                    {act.label}</Button>
                 : <Button size="sm" aria-label={`View ${s.ticker}`} onClick={() => onOpen(s)}>View</Button>}
               <OverflowMenu label={`More for ${s.ticker}`} items={items} />
             </>} />

@@ -13,18 +13,20 @@ const money = (v: string, c: Currency) => {
 };
 const signed = (v: string, c: Currency) => `${Number(v) < 0 ? "" : "+"}${money(v, c)}`;
 
-/** The lines under a holding saying what the daily run checks for its sell. */
+/** The lines under a holding saying what the daily run checks for its sell (a short's cover). */
 export function sellCheckLines(p: PositionView): string[] {
   const checks: SellCheck[] = p.sell_check ?? [];
+  const short = p.direction === "SHORT";
   const rules = checks.filter((c): c is Extract<SellCheck, { kind: "rule" }> => c.kind === "rule");
   const lines = rules.map((c) => {
     const when = c.conditions.map((k) => `${k.text} · now ${k.value}`).join(" or ");
-    return `${rules.length > 1 ? `${c.strategy}: sells` : "Sells"} when ${when}`;
+    const verb = short ? "covers" : "sells";
+    return `${rules.length > 1 ? `${c.strategy}: ${verb}` : short ? "Covers" : "Sells"} when ${when}`;
   });
   for (const c of checks) {
     if (c.kind === "no_data") lines.push(`Can't check ${p.ticker} yet: not enough price history`);
-    else if (c.kind === "none") lines.push("No strategy sells it");
-    else if (c.kind === "pending") lines.push("Sell order pending");
+    else if (c.kind === "none") lines.push(short ? "No strategy covers it" : "No strategy sells it");
+    else if (c.kind === "pending") lines.push(short ? "Cover order pending" : "Sell order pending");
   }
   return lines;
 }
@@ -36,7 +38,7 @@ function checkDot(p: PositionView): "idle" | "warn" | null {
   return checks.some((c) => c.kind === "rule") ? "idle" : null;
 }
 
-export default function HoldingsList({ positions, selectedId, planSymbolIds = [], research, onSell, onPlan, onSaveStop, bare = false }: {
+export default function HoldingsList({ positions, selectedId, planSymbolIds = [], research, onSell, onCover = onSell, onPlan, onSaveStop, bare = false }: {
   positions: PositionView[]; selectedId: number | null;
   /** No heading (the home's Open tab names it). */
   bare?: boolean;
@@ -46,6 +48,8 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
   research?: ResearchApi;
   onPlan: (p: PositionView) => void;
   onSell: (p: PositionView) => void;
+  /** Opens the ticket on Cover for a short (defaults to onSell). */
+  onCover?: (p: PositionView) => void;
   onSaveStop: (p: PositionView, stop: string | null) => Promise<unknown>;
 }) {
   const [editing, setEditing] = useState<number | null>(null);
@@ -57,6 +61,9 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
     try { await onSaveStop(p, value); setEditing(null); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not save the stop"); }
   };
+
+  // Long is tagged only beside shorts, where it tells the two apart.
+  const anyShort = positions.some((p) => p.direction === "SHORT");
 
   return (
     <div className="sec">
@@ -72,24 +79,29 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
         const checks = sellCheckLines(p);
         const cost = Number(p.avg_cost) * Number(p.shares);
         const pct = pnl != null && cost > 0 ? (Number(pnl) / cost) * 100 : null;
+        const short = p.direction === "SHORT";
+        const close = short ? onCover : onSell;
         return (
           <Fragment key={p.id}>
-            <Row id={first ? `holding-${p.symbol_id}` : undefined} selected={p.id === selectedId} onOpen={() => onSell(p)}
+            <Row id={first ? `holding-${p.symbol_id}` : undefined} selected={p.id === selectedId} onOpen={() => close(p)}
               titleAction={<TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} icon />}
               title={<>
                 {p.ticker}
+                {short ? <Tag tone="down">Short</Tag> : anyShort && <Tag>Long</Tag>}
                 {p.source !== "APP" && <Tag>Imported</Tag>}
                 {p.created_by === "claude" && <ByClaude nested reason={p.reason} />}
                 {planSymbolIds.includes(p.symbol_id) && <Tag>Plan</Tag>}
               </>}
               meta={[`${qty(p.shares)} sh`, `avg ${money(p.avg_cost, p.currency)}`,
-                p.stop_price ? `stop ${money(p.stop_price, p.currency)}` : "no stop"]}
+                p.stop_price ? `stop ${money(p.stop_price, p.currency)} ${short ? "↑" : "↓"}` : "no stop"]}
               lines={checks.map((l, k) => (
                 <span key={k} className={dot === null ? "faint" : undefined}>
                   {k === 0 && dot && <span className={`dot ${dot}`} aria-hidden="true" />}{l}
                 </span>
               ))}
-              num={p.market_value ? money(p.market_value, p.currency) : "n/a"}
+              num={p.market_value
+                ? short ? <>{money(p.market_value, p.currency)}<small className="mute">to buy back</small></> : money(p.market_value, p.currency)
+                : "n/a"}
               sub={pnl != null
                 ? <span className={Number(pnl) < 0 ? "dn" : "up"}>
                     {signed(pnl, p.currency)}{pct != null && ` · ${pct < 0 ? "-" : "+"}${Math.abs(pct).toFixed(1)}%`}</span>
@@ -97,7 +109,9 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
               actions={<>
                 {note && <ResearchBadge note={note} onOpen={() => research.open(p.symbol_id, p.ticker)} />}
                 <OverflowMenu label={`Menu for ${p.ticker}`} items={[
-                  { label: "Sell", icon: "sell", onSelect: () => onSell(p) },
+                  short
+                    ? { label: "Cover", icon: "buy", onSelect: () => onCover(p) }
+                    : { label: "Sell", icon: "sell", onSelect: () => onSell(p) },
                   { label: "Edit stop", icon: "edit", onSelect: () => { setEditing(p.id); setStop(p.stop_price ?? ""); setError(null); } },
                   { label: "Plan", icon: "list", onSelect: () => onPlan(p) },
                   ...(research ? [{ label: "Copy research request", icon: "copy" as const, onSelect: () => research.copy(p.symbol_id) }] : []),

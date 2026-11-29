@@ -17,6 +17,39 @@ export function localDay(iso: string): string {
 
 const SCAN_STATES = new Set(["RAN", "FAILED", "NOT_RUN", "WAITING", "LATE"]);
 
+/** The Monday of a "2026-11-24" date's ISO week. */
+function isoWeek(date: string): string {
+  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** The days a borrow fee covers, from its note ("3 nights"); 1 when the note doesn't say. */
+const feeDays = (r: LedgerRow) => Number(/^(\d+) nights?$/.exec(r.note ?? "")?.[1] ?? 1);
+
+/** BORROW_FEE entries (one per short per session) folded into one row per stock per ISO week,
+ * dated on its latest day, with the summed amount and "{n} days" as its note. Other rows pass
+ * through in their order; each group sits where its newest entry was. */
+export function groupBorrowFees(rows: LedgerRow[]): LedgerRow[] {
+  const groups = new Map<string, { row: LedgerRow; cents: number; days: number }>();
+  const out: (LedgerRow | string)[] = [];
+  for (const r of rows) {
+    if (r.type !== "cash" || r.kind !== "BORROW_FEE") { out.push(r); continue; }
+    const key = `${r.position_id ?? r.ticker}|${r.currency}|${isoWeek(r.date)}`;
+    const g = groups.get(key);
+    const cents = Math.round(Number(r.amount ?? 0) * 100);
+    if (!g) { groups.set(key, { row: r, cents, days: feeDays(r) }); out.push(key); continue; }
+    g.cents += cents;
+    g.days += feeDays(r);
+    if (r.date > g.row.date) g.row = r;
+  }
+  return out.map((x) => {
+    if (typeof x !== "string") return x;
+    const g = groups.get(x)!;
+    return { ...g.row, amount: (g.cents / 100).toFixed(2), note: `${g.days} ${g.days === 1 ? "day" : "days"}` };
+  });
+}
+
 export interface Sources {
   ledger: LedgerRow[]; ledgerLimit: number;
   scans: ScanHistoryRow[];
@@ -27,7 +60,7 @@ export interface Sources {
  * (`more`) hides older items of the other sources, so a day is never shown half-filled. */
 export function buildTimeline(src: Sources): { items: Item[]; more: boolean } {
   const items: Item[] = [];
-  src.ledger.forEach((row) => {
+  groupBorrowFees(src.ledger).forEach((row) => {
     // import markers sit with the trade history (spec 4.4)
     const kind = row.type === "cash" ? "cash" : "trades";
     items.push({ kind, key: `${row.type}-${row.id}`, date: row.date.slice(0, 10), row,
@@ -77,6 +110,7 @@ const PAST: Record<string, string> = {
   Create: "Created", Edit: "Edited", Pause: "Paused", Resume: "Resumed", Archive: "Archived",
   Duplicate: "Duplicated", Cancel: "Cancelled", Place: "Placed", Save: "Saved", Add: "Added",
   Take: "Took", Start: "Started", Replay: "Replayed", Buy: "Bought", Sell: "Sold",
+  Short: "Shorted", Cover: "Covered",
 };
 
 /** Splits at the first `sep` that isn't inside double quotes; -1 when there is none. */

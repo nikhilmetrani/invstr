@@ -26,6 +26,7 @@ import { price, qty } from "../format";
 import AccountTrades from "../components/AccountTrades";
 
 const usd = (v: string) => `US${price(v)}`;
+const SIDE_LABEL: Record<OrderSide, string> = { BUY: "Buy", SELL: "Sell", SHORT: "Short", COVER: "Cover" };
 
 interface Ticket { symbol: TicketSymbol; side?: OrderSide; signalId?: number | null; positionId?: number | null; key: string;
   initialShares?: string; initialStop?: string; planStepId?: number | null }
@@ -41,7 +42,7 @@ function OpenOrders({ orders, busy, onCancel }: { orders: OrderView[]; busy: boo
       <SectionHead title="Open orders" count={orders.length} />
       {orders.map((o) => (
         <Row key={o.id}
-          title={<>{o.ticker ? <TickerLink symbolId={o.symbol_id} ticker={o.ticker} currency={o.currency} /> : "?"} · {o.side === "BUY" ? "Buy" : "Sell"} {qty(o.shares)}</>}
+          title={<>{o.ticker ? <TickerLink symbolId={o.symbol_id} ticker={o.ticker} currency={o.currency} /> : "?"} · {SIDE_LABEL[o.side]} {qty(o.shares)}</>}
           meta={[o.order_type === "LIMIT" && o.limit_price ? `Limit ${price(o.limit_price)}` : "Market",
             o.tif === "GTC" ? "good till cancelled" : "day order"]}
           actions={<Button kind="quiet" size="sm" aria-label={`Cancel order ${o.ticker ?? ""}`} disabled={busy}
@@ -108,7 +109,9 @@ export default function InvestingHome() {
   const signals = [...d.buy_signals, ...d.sell_signals].filter((s) => !skipped.has(s.id));
   const me = accounts.data?.find((x) => x.id === accountId);
   const actionError = skip.error ?? cancel.error;
-  const invested = Math.round((Number(a.total_cad) - Number(a.cad_cash) - Number(a.usd_cash) * Number(a.usd_cad)) * 100) / 100 + 0;
+  const shorts = Number(a.short_cad ?? 0) !== 0;
+  // With shorts, total minus cash would count the collateral as invested: show the longs' value.
+  const invested = shorts ? Number(a.long_cad) : Math.round((Number(a.total_cad) - Number(a.cad_cash) - Number(a.usd_cash) * Number(a.usd_cad)) * 100) / 100 + 0;
 
   const done = () => { setTicket(null); void refreshAll(); };
   const buyPlanStep = (b: PlanBuy) => setTicket({
@@ -157,6 +160,8 @@ export default function InvestingHome() {
         <Stat label="USD cash" value={usd(a.usd_cash)} />
         <Stat label="Invested" value={price(String(invested))}
           sub={`${d.positions.length} ${d.positions.length === 1 ? "holding" : "holdings"} · FX fees ${price(a.fx_fees_cad)}`} />
+        {shorts && <Stat label="Shorts" value={price(a.short_cad)} sub="to buy back" />}
+        {shorts && <Stat label="Collateral held" value={price(a.collateral_cad)} sub="not spendable" />}
       </StatStrip>
 
       {notice && <p className="muted small" role="status">{notice}</p>}
@@ -174,6 +179,10 @@ export default function InvestingHome() {
             onSell={(p) => setTicket({
               symbol: { id: p.symbol_id, ticker: p.ticker, currency: p.currency, exchange: p.exchange, last_close: p.last_price },
               side: "SELL", positionId: p.id, key: `pos-${p.id}`,
+            })}
+            onCover={(p) => setTicket({
+              symbol: { id: p.symbol_id, ticker: p.ticker, currency: p.currency, exchange: p.exchange, last_close: p.last_price },
+              side: "COVER", positionId: p.id, key: `pos-${p.id}`,
             })} />
         )}
         {tab === "next" && (

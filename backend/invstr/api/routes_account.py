@@ -24,13 +24,19 @@ router = APIRouter(prefix="/api/accounts/{account_id}")
 
 @router.get("/ledger")
 def ledger(account_id: AccountDep, s: SessionDep, limit: int = Query(200, ge=1, le=1000)):
-    """Cash entries, trades and import flows (IMPORT / REIMPORT markers), newest first."""
+    """Cash entries (a position's, such as a borrow fee, with its ticker), trades and import
+    flows (IMPORT / REIMPORT markers), newest first."""
     cash_rows = s.scalars(
         select(CashEntry).where(CashEntry.account_id == account_id)
-        .order_by(CashEntry.date.desc(), CashEntry.id.desc()).limit(limit))
+        .order_by(CashEntry.date.desc(), CashEntry.id.desc()).limit(limit)).all()
+    # entries tied to a position (BORROW_FEE) name its stock
+    pos_ids = {e.position_id for e in cash_rows if e.position_id}
+    held = dict(s.execute(select(Position.id, Symbol.ticker).join(
+        Symbol, Symbol.id == Position.symbol_id).where(Position.id.in_(pos_ids))).all()) if pos_ids else {}
     out = [{
         "type": "cash", "id": e.id, "date": e.date, "currency": e.currency,
         "amount": e.amount, "kind": e.kind, "trade_id": e.trade_id, "note": e.note,
+        "position_id": e.position_id, "ticker": held.get(e.position_id),
     } for e in cash_rows]
     trade_rows = s.execute(
         select(Trade, Symbol, Position).join(Position, Position.id == Trade.position_id)

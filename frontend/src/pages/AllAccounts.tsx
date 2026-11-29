@@ -8,7 +8,7 @@ import PageHeader from "../components/PageHeader";
 import { useStatus } from "../components/useStatus";
 import ValueChart from "../components/ValueChart";
 import { Change } from "../components/valueBits";
-import { Button, Empty, FilterBar, Range, SectionHead, Skeleton } from "../components/ui";
+import { Button, Empty, FilterBar, Range, SectionHead, Skeleton, Tag } from "../components/ui";
 import SinglePick from "../components/SinglePick";
 import { pctPoints, plural, price, qty, signedPrice } from "../format";
 
@@ -46,7 +46,8 @@ export default function AllAccounts() {
   const holdingLink = (h: (typeof holdings)[number]) => {
     const inv = h.accounts.find((a) => kindOf.get(a.id) === "INVESTING");
     const target = inv ?? h.accounts[0];
-    const ticker = <TickerLink symbolId={h.symbol_id} ticker={h.ticker} currency={h.currency} />;
+    const ticker = <><TickerLink symbolId={h.symbol_id} ticker={h.ticker} currency={h.currency} />
+      {h.direction === "SHORT" && <> <Tag tone="down">Short</Tag></>}</>;
     if (!target) return ticker;
     return <>{ticker} <Link className="faint small" to={inv ? `/a/${inv.id}#holding-${h.symbol_id}` : `/a/${target.id}`} aria-label={`Holding: ${h.ticker} in ${(inv ?? target).name}`}>Holding</Link></>;
   };
@@ -130,16 +131,20 @@ export default function AllAccounts() {
                       <th scope="col" className="n">Value</th><th scope="col" className="n">Today</th></tr>
                   </thead>
                   <tbody>
-                    {holdingRows.map((h) => (
-                      <tr key={h.symbol_id}>
-                        <td>{holdingLink(h)}</td>
-                        <td className="mute">{h.accounts.map((a) => a.name).join(", ")}</td>
-                        <td className="n">{qty(h.shares)}</td>
-                        <td className="n">{h.value_cad ? price(h.value_cad) : "n/a"}</td>
-                        <td className={`n ${h.day_change_pct == null ? "" : Number(h.day_change_pct) < 0 ? "dn" : Number(h.day_change_pct) > 0 ? "up" : ""}`}>
-                          {h.day_change_pct == null ? "" : pctPoints(h.day_change_pct)}</td>
-                      </tr>
-                    ))}
+                    {holdingRows.map((h) => {
+                      // a short gains when the stock falls
+                      const gain = Number(h.day_change_pct ?? 0) * (h.direction === "SHORT" ? -1 : 1);
+                      return (
+                        <tr key={`${h.symbol_id}-${h.direction}`}>
+                          <td>{holdingLink(h)}</td>
+                          <td className="mute">{h.accounts.map((a) => a.name).join(", ")}</td>
+                          <td className="n">{qty(h.shares)}</td>
+                          <td className="n">{h.value_cad ? price(h.value_cad) : "n/a"}</td>
+                          <td className={`n ${gain < 0 ? "dn" : gain > 0 ? "up" : ""}`}>
+                            {h.day_change_pct == null ? "" : pctPoints(h.day_change_pct)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
