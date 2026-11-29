@@ -26,12 +26,13 @@ const sig = (over: Partial<SignalRow> = {}): SignalRow => ({
 const pos = (over: Partial<PositionView> = {}): PositionView => ({
   id: 5, source: "APP", strategy_id: 1, strategy_name: "RSI", symbol_id: 9, ticker: "AAPL", currency: "USD", exchange: "NASDAQ",
   shares: "30", avg_cost: "190.00", stop_price: "171.00", opened_on: "2026-10-01", last_price: "194.00",
-  market_value: "5820.00", unrealized_pnl: "120.00", ...over,
+  market_value: "5820.00", unrealized_pnl: "120.00", direction: "LONG", collateral: "0.00", borrow_fees_paid: "0.00", ...over,
 });
 function dash(over: Partial<Dashboard> = {}): Dashboard {
   return {
     account: { total_cad: "104320.18", cad_cash: "61880.00", usd_cash: "5.00", buying_power: { CAD: "1", USD: "1" },
-      fx_fees_cad: "412.90", change_pct: "4.32", today_change_cad: "312.40", since_start_cad: "4000.00", usd_cad: "1.37", stale_fx: false, auto_trade: false },
+      fx_fees_cad: "412.90", change_pct: "4.32", today_change_cad: "312.40", since_start_cad: "4000.00", usd_cad: "1.37", stale_fx: false, auto_trade: false,
+      long_cad: "42440.18", short_cad: "0.00", collateral_cad: "0.00" },
     gateway: null, ibkr_enabled: false,
     last_run: { id: 1, market_date: "2026-11-20", started_at: "", finished_at: "", status: "OK",
       sources: [{ symbol: "AMD", source: "ibkr" }], late: false, missing_symbols: [], message: "" },

@@ -29,11 +29,12 @@ function setup(
   props: Partial<React.ComponentProps<typeof OrderTicket>> = {},
   symbol = amd,
   quoteBody: () => Quote | null = () => null,
+  settingsBody: object = { stop_pct: "10.00" },
 ) {
   const calls: { url: string; body: any }[] = [];
   const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
-    if (url.endsWith("/settings")) return ok({ stop_pct: "10.00" });
+    if (url.endsWith("/settings")) return ok(settingsBody);
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ url, body });
     if (url.endsWith("/quote")) { const q = quoteBody(); return q ? ok(q) : ok({}, 404); }
@@ -435,5 +436,106 @@ describe("OrderTicket", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     const placed = calls.find((c) => c.url.endsWith("/orders"))!;
     expect(placed.body).toMatchObject({ shares: "10", stop_mode: "PRICE", stop_value: "8.00", plan_step_id: 8 });
+  });
+});
+
+describe("OrderTicket short and cover", () => {
+  const shortsOn = { stop_pct: "10.00", short_enabled: true, short_margin_pct: "50", borrow_fee_pct: "3.0", short_stop_pct: "10", max_short_pct: "30" };
+  const shortsOff = { ...shortsOn, short_enabled: false };
+  const shortHeld = held([{ id: 21, source: "MANUAL", strategy_name: null, shares: "40", direction: "SHORT" }]);
+  const shortBlock = {
+    proceeds: "6092.00", margin: "3046.00", borrow_fee_day: "0.50", loss_if_stopped_cad: "609.20",
+    buying_power_after_cad: "9384.00", stop_price: "167.53", max_shares: "98.0000",
+  };
+
+  it("renders four sides when shorting is on", async () => {
+    setup({ currency: "CAD" }, {}, shop, () => null, shortsOn);
+    for (const name of ["Buy", "Sell", "Short", "Cover"])
+      expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Short" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Cover" })).toBeDisabled();
+  });
+
+  it("hides Short when shorting is off", async () => {
+    setup({ currency: "CAD" }, {}, shop, () => null, shortsOff);
+    await screen.findByText("Total in CAD");
+    expect(screen.getByRole("button", { name: "Buy" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Short" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cover" })).toBeNull();
+  });
+
+  it("holding a long disables Short with reason", async () => {
+    setup({ currency: "CAD", ...held([{ id: 11, source: "APP", strategy_name: "RSI swing", shares: "30", direction: "LONG" }]) },
+      {}, shop, () => null, shortsOn);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Short" })).toBeDisabled());
+    expect(screen.getByText(/Sell your shares first, then short/)).toBeInTheDocument();
+  });
+
+  it("holding a short offers Cover and disables Buy with reason", async () => {
+    setup({ currency: "CAD", ...shortHeld }, {}, shop, () => null, shortsOff);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cover" })).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Short" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Buy" })).toBeDisabled();
+    expect(screen.getByText(/Cover first, then buy/)).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Cover SHOP" })).toBeInTheDocument();
+  });
+
+  it("short preview rows", async () => {
+    setup({ currency: "CAD", suggested_shares: "40.0000", max_shares: "98.0000", short: shortBlock },
+      { side: "SHORT" }, shop, () => null, shortsOn);
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    expect(await screen.findByText("Sale value (held as collateral)", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText("Extra margin set aside (50%)")).toBeInTheDocument();
+    expect(screen.getByText("Borrow fee (3%/yr)")).toBeInTheDocument();
+    expect(screen.getByText("≈ $0.50 CAD / day")).toBeInTheDocument();
+    expect(screen.getByText("Loss if stopped")).toBeInTheDocument();
+    expect(screen.getByText("Buying power after")).toBeInTheDocument();
+    expect(screen.getByText("$9,384.00 CAD")).toBeInTheDocument();
+    expect(screen.getByLabelText("Stop (buys back if it rises to)")).toBeInTheDocument();
+    expect(screen.queryByText("Total in CAD")).toBeNull();
+    expect(screen.getByText("max 98")).toBeInTheDocument();
+    expect(screen.getByText("$167.53 CAD · +10% · from account")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Short SHOP" })).toBeInTheDocument();
+  });
+
+  it("places a short with the stop and the primary button names it", async () => {
+    const { calls, onDone } = setup({ currency: "CAD", short: shortBlock }, { side: "SHORT" }, shop, () => null, shortsOn);
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    await clickReview("Short 40 SHOP");
+    await userEvent.click(screen.getByRole("button", { name: "Place short order" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const placed = calls.find((c) => c.url.endsWith("/orders"))!;
+    expect(placed.body).toMatchObject({ side: "SHORT", shares: "40", stop_mode: "PCT", position_id: null });
+  });
+
+  it("cover preview rows, limit label and the cover order", async () => {
+    const { calls, onDone } = setup({
+      currency: "CAD", ...shortHeld,
+      cover: { cost: "5520.00", borrow_fees_paid: "4.48", commission: "1.00", profit: "566.52" },
+    }, { side: "COVER", positionId: 21 }, shop, () => null, shortsOn);
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    expect(screen.getByText("of 40")).toBeInTheDocument();
+    expect(await screen.findByText("Cost to buy back", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText("Borrow fees so far")).toBeInTheDocument();
+    expect(screen.getByText("Profit if filled")).toBeInTheDocument();
+    expect(screen.getByText("+$566.52 CAD")).toHaveClass("up");
+    expect(screen.queryByLabelText(/^Stop/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Limit" }));
+    expect(screen.getByLabelText("Limit (buy back at or below)")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Limit (buy back at or below)"), "138");
+    await clickReview("Cover 40 SHOP");
+    await userEvent.click(screen.getByRole("button", { name: "Place cover order" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    const placed = calls.find((c) => c.url.endsWith("/orders"))!;
+    expect(placed.body).toMatchObject({ side: "COVER", shares: "40", position_id: 21, stop_mode: "NONE", limit_price: "138" });
+  });
+
+  it("cover above the short's shares warns and blocks", async () => {
+    setup({ currency: "CAD", ...shortHeld }, { side: "COVER", positionId: 21 }, shop, () => null, shortsOn);
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    const sh = screen.getByLabelText("Shares");
+    await userEvent.clear(sh); await userEvent.type(sh, "41");
+    expect(screen.getByText("you're short only 40 shares")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cover 41 SHOP" })).toBeDisabled();
   });
 });

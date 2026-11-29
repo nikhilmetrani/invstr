@@ -16,7 +16,7 @@ const sig: SignalRow = {
 const pos: PositionView = {
   id: 5, source: "APP", strategy_id: 1, strategy_name: "RSI", symbol_id: 9, ticker: "SHOP", currency: "CAD", exchange: "TSX",
   shares: "30", avg_cost: "190.00", stop_price: "171.00", opened_on: "2026-10-01", last_price: "194.00",
-  market_value: "5820.00", unrealized_pnl: "120.00",
+  market_value: "5820.00", unrealized_pnl: "120.00", direction: "LONG", collateral: "0.00", borrow_fees_paid: "0.00",
 };
 const dash = {
   account: { total_cad: "104320.18", cad_cash: "61880.00", usd_cash: "5.00", buying_power: { CAD: "1", USD: "1" },

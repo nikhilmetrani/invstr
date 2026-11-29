@@ -69,11 +69,17 @@ export interface PositionView extends Attribution {
   symbol_id: number; ticker: string; currency: Currency; exchange: string; shares: string; avg_cost: string;
   /** Null for imported holdings without a stop. */
   stop_price: string | null; opened_on: string; last_price: string | null;
+  /** Signed: a short's value and P&L are negative while it owes more than it was sold for. */
   market_value: string | null; unrealized_pnl: string | null;
+  direction: Direction;
+  /** The collateral a short holds, not spendable (0 for a long). */
+  collateral: string; borrow_fees_paid: string;
   /** Absent when the position comes from a call that does not compute it. */
   sell_check?: SellCheck[];
 }
-export type OrderSide = "BUY" | "SELL";
+/** BUY/SELL open and close a long; SHORT/COVER open and close a short. */
+export type OrderSide = "BUY" | "SELL" | "SHORT" | "COVER";
+export type Direction = "LONG" | "SHORT";
 export type OrderType = "MARKET" | "LIMIT";
 export type Tif = "DAY" | "GTC";
 export type StopMode = "PCT" | "PRICE" | "NONE";
@@ -93,7 +99,11 @@ export interface OrderView {
   stop_value: string | null; position_id: number | null; signal_id: number | null;
   fill_on: string; status: string; note: string; created_at: string;
 }
-export interface PreviewHolding { id: number; source: string; strategy_name: string | null; shares: string }
+export interface PreviewHolding {
+  id: number; source: string; strategy_name: string | null; shares: string;
+  /** LONG when absent. */
+  direction?: Direction;
+}
 export interface Quote {
   price: string | null; price_kind: "minute" | "close" | null; price_at: string | null;
   prev_close: string | null; change_pct: number | null; currency: Currency; market_open: boolean;
@@ -116,6 +126,13 @@ export interface OrderPreview {
   /** CAD. For a SELL this is negative (net proceeds). */
   total_cad: string;
   buying_power_after_cad: string; warnings: string[]; holdings: PreviewHolding[];
+  /** SHORT only. Proceeds, margin and the day's fee are in the stock's currency. */
+  short?: {
+    proceeds: string; margin: string; borrow_fee_day: string; loss_if_stopped_cad: string | null;
+    buying_power_after_cad: string; stop_price: string | null; max_shares: string | null;
+  };
+  /** COVER only; null when no open short was chosen. In the stock's currency. */
+  cover?: { cost: string; borrow_fees_paid: string; commission: string; profit: string } | null;
 }
 export interface AccountDashboard {
   total_cad: string; cad_cash: string; usd_cash: string;
@@ -124,6 +141,8 @@ export interface AccountDashboard {
   /** Profit in CAD excluding deposits and imports. */
   since_start_cad: string;
   usd_cad: string | null; stale_fx: boolean; auto_trade: boolean;
+  /** Longs' value, the shorts' buy-back value (zero or negative) and the collateral they hold, CAD. */
+  long_cad: string; short_cad: string; collateral_cad: string;
 }
 export interface Dashboard {
   account: AccountDashboard; gateway: Gateway | null; ibkr_enabled: boolean;
@@ -234,6 +253,9 @@ export interface AccountSettings extends StockSetting {
   name: string; platform: string; risk_pct: string; concentration_pct: string; stop_pct: string;
   commission_per_trade: string; fx_fee_kind: FxFeeKind; fx_fee_value: string; strategy_ids: number[];
   auto_trade: boolean;
+  short_enabled: boolean; short_margin_pct: string; borrow_fee_pct: string; short_stop_pct: string;
+  /** Null: no cap on shorts. */
+  max_short_pct: string | null;
 }
 export type AccountSettingsBody = Partial<Omit<AccountSettings, "strategy_ids">> & { strategy_ids?: number[] };
 export interface DaySettings {
@@ -668,7 +690,7 @@ export interface DayEventRow {
   symbol_id: number | null; strategy_id: number | null;
 }
 export interface ScanRow {
-  market: string; rank: number; symbol_id: number; ticker: string;
+  market: string; side: "UP" | "DOWN"; rank: number; symbol_id: number; ticker: string;
   gap_pct: number | null; rel_volume: number | null; source: string | null; reason: string;
 }
 export interface DayLive {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Icon from "./Icon";
 import TickerLink from "./TickerLink";
 import Drawer from "./Drawer";
-import { Button, Seg, Skeleton, Tag } from "./ui";
+import { Button, Notice, Seg, Skeleton, Tag } from "./ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   getAccountSettings, getLatestResearch, getQuote, placeOrder, previewOrder,
@@ -10,7 +10,7 @@ import {
 } from "../api";
 import ResearchBadge from "./ResearchBadge";
 import { useResearch } from "./useResearch";
-import { isQty, money, price, priceIn, qty } from "../format";
+import { isQty, money, price, priceIn, qty, signedPrice } from "../format";
 import { asOf, moveClass, quotePollMs, signedPct, useFlash } from "./quoteBits";
 import SinglePick from "./SinglePick";
 
@@ -36,6 +36,11 @@ interface Props {
   onClose: () => void;
 }
 type StopChoice = "DEFAULT" | "PCT_CUSTOM" | "PRICE" | "NONE";
+
+const SIDE_NAME: Record<OrderSide, string> = { BUY: "Buy", SELL: "Sell", SHORT: "Short", COVER: "Cover" };
+const isShort = (h: PreviewHolding) => h.direction === "SHORT";
+/** The sides that close a holding (and send its position id). */
+const closing = (s: OrderSide) => s === "SELL" || s === "COVER";
 
 function holdingLabel(h: PreviewHolding) {
   return `${h.source === "APP" ? (h.strategy_name ?? "App") : h.source} · ${qty(h.shares)} sh`;
@@ -87,24 +92,26 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   const firstSentence = (t: string) => /^.*?[.!?](?=\s|$)/s.exec(t.trim())?.[0] ?? t.trim();
 
   const [holdings, setHoldings] = useState<PreviewHolding[]>([]);
-  const selected = side === "SELL"
-    ? holdings.find((h) => h.id === chosen) ?? (holdings.length === 1 ? holdings[0] : undefined)
-    : undefined;
+  const longs = holdings.filter((h) => !isShort(h));
+  const shorts = holdings.filter(isShort);
+  // The holdings the side closes: longs for a sell, shorts for a cover.
+  const closable = side === "SELL" ? longs : side === "COVER" ? shorts : [];
+  const selected = closable.find((h) => h.id === chosen) ?? (closable.length === 1 ? closable[0] : undefined);
 
   // Fractional shares: up to 4 decimal places.
   const sharesOk = isQty(shares);
   const sharesN = sharesOk ? Number(shares) : 0;
   const limitOk = orderType === "MARKET" || Number(limit) > 0;
-  const stopOk = side === "SELL" || stopChoice === "DEFAULT" || stopChoice === "NONE" || Number(stopValue) > 0;
+  const stopOk = closing(side) || stopChoice === "DEFAULT" || stopChoice === "NONE" || Number(stopValue) > 0;
 
   const buildRequest = (n: string): OrderRequest => {
     const req: OrderRequest = {
       side, symbol_id: symbol.id, shares: n, order_type: orderType,
       limit_price: orderType === "LIMIT" ? limit : null, tif, signal_id: signalId ?? null,
-      position_id: side === "SELL" ? (selected?.id ?? null) : null,
+      position_id: closing(side) ? (selected?.id ?? null) : null,
     };
     if (side === "BUY" && planStepId != null) req.plan_step_id = planStepId;
-    if (side === "SELL") req.stop_mode = "NONE";
+    if (closing(side)) req.stop_mode = "NONE";
     else if (stopChoice === "NONE") req.stop_mode = "NONE";
     else if (stopChoice === "PRICE") { req.stop_mode = "PRICE"; req.stop_value = stopValue || null; }
     else { req.stop_mode = "PCT"; req.stop_value = stopChoice === "PCT_CUSTOM" && stopValue ? stopValue : null; }
@@ -135,29 +142,47 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
   // Default the share count until the user types one.
   useEffect(() => {
     if (touched || reviewed) return;
-    if (side === "SELL") { if (selected) setShares(qty(selected.shares)); }
+    if (closing(side)) { if (selected) setShares(qty(selected.shares)); }
     else if (p?.suggested_shares != null && Number(p.suggested_shares) > 0) setShares(qty(p.suggested_shares));
   }, [touched, reviewed, side, selected, p]);
 
-  const canSell = holdings.length > 0;
+  // One direction per stock: a long blocks Short, a short blocks Buy. Short and Cover show
+  // when the account may short, and Cover always while a short is held.
+  const holdsLong = longs.length > 0;
+  const holdsShort = shorts.length > 0;
+  const shortEnabled = settings.data?.short_enabled === true;
   const switchSide = (s: OrderSide) => {
     setSide(s); setTouched(false); setShares(""); setReviewed(null); setError(null);
-    if (s === "SELL" && holdings.length !== 1) setChosen((c) => (holdings.some((h) => h.id === c) ? c : null));
+    const pool = s === "SELL" ? longs : s === "COVER" ? shorts : [];
+    if (closing(s) && pool.length !== 1) setChosen((c) => (pool.some((h) => h.id === c) ? c : null));
   };
+  const sideOptions: { value: OrderSide; label: string; disabled?: boolean }[] = [
+    { value: "BUY", label: "Buy", disabled: holdsShort }, { value: "SELL", label: "Sell", disabled: !holdsLong },
+  ];
+  if (shortEnabled) sideOptions.push({ value: "SHORT", label: "Short", disabled: holdsLong });
+  if (shortEnabled || holdsShort) sideOptions.push({ value: "COVER", label: "Cover", disabled: !holdsShort });
+  // Holding a short with the ticket still on the default Buy: Cover is the side that applies.
+  useEffect(() => {
+    if (holdsShort && side === "BUY" && initialSide == null && !touched) setSide("COVER");
+  }, [holdsShort, side, initialSide, touched]);
 
   const warnings = [...(p?.warnings ?? [])];
-  const overHeld = side === "SELL" && selected != null && sharesN > Number(selected.shares);
-  if (overHeld) warnings.push(`you hold only ${qty(selected!.shares)} shares`);
+  const overHeld = closing(side) && selected != null && sharesN > Number(selected.shares);
+  if (overHeld) warnings.push(side === "COVER"
+    ? `you're short only ${qty(selected!.shares)} shares`
+    : `you hold only ${qty(selected!.shares)} shares`);
   if (shares.trim() !== "" && !sharesOk) warnings.push("shares must be more than 0, with at most 4 decimal places");
   if (side === "BUY" && stopChoice === "NONE" && holdings.some((h) => h.source === "APP"))
     warnings.push(`this removes the stop on your existing ${symbol.ticker} holding`);
 
   // No blind orders: Review needs a current, successful preview.
   const stale = !matches || preview.isError || !p;
-  const blocked = !sharesOk || !limitOk || !stopOk || (side === "SELL" && !selected) || overHeld;
+  const blocked = !sharesOk || !limitOk || !stopOk || (closing(side) && !selected) || overHeld;
   const showSummary = !!p && !stale;
   const waitingSummary = limitOk && !preview.isError && !showSummary;
-  const verb = side === "BUY" ? "buy" : "sell";
+  const verb = side.toLowerCase();
+  const name = SIDE_NAME[side];
+  const shortSide = side === "SHORT" || side === "COVER";
 
   const change = (fn: () => void) => () => { fn(); setReviewed(null); setError(null); };
   const place = async () => {
@@ -169,7 +194,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
 
   const note = orderType === "LIMIT"
     ? (Number(limit) > 0
-      ? `Fills on the next trading day if ${symbol.ticker} trades at or ${side === "BUY" ? "below" : "above"} ${price(limit)}.`
+      ? `Fills on the next trading day if ${symbol.ticker} trades at or ${side === "BUY" || side === "COVER" ? "below" : "above"} ${price(limit)}.`
       : null)
     : "Fills at the next open.";
   const usd = (p?.currency ?? symbol.currency) === "USD";
@@ -177,10 +202,10 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
 
   const actions = !confirming ? (
     <Button kind="primary" block icon="check" disabled={blocked || stale} onClick={() => setReviewed(buildRequest(sharesStr))}>
-      Review {verb}</Button>
+      {shortSide ? `${name} ${sharesOk ? qty(shares) : ""} ${symbol.ticker}`.replace(/\s+/g, " ") : `Review ${verb}`}</Button>
   ) : (
     <>
-      <Button kind="primary" block icon={side === "BUY" ? "buy" : "sell"} disabled={blocked || placing} onClick={place}>
+      <Button kind="primary" block icon={side === "BUY" || side === "COVER" ? "buy" : "sell"} disabled={blocked || placing} onClick={place}>
         Place {verb} order</Button>
       <Button kind="quiet" block icon="back" onClick={() => setReviewed(null)}>Back</Button>
     </>
@@ -189,8 +214,8 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
 
   return (
     <>
-    <Drawer title={`${side === "BUY" ? "Buy" : "Sell"} ${symbol.ticker}`}
-      heading={<>{side === "BUY" ? "Buy" : "Sell"} <TickerLink symbolId={symbol.id} ticker={symbol.ticker} currency={symbol.currency} /></>} onClose={onClose} actions={footer}>
+    <Drawer title={`${name} ${symbol.ticker}`}
+      heading={<>{name} <TickerLink symbolId={symbol.id} ticker={symbol.ticker} currency={symbol.currency} /></>} onClose={onClose} actions={footer}>
       <div className="ticket">
         <div className="tk-s">
           <Tag>{symbol.exchange} · {symbol.currency}</Tag>{lastLine}
@@ -226,20 +251,25 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
             <Button kind="quiet" size="sm" onClick={() => research.api.open(symbol.id, symbol.ticker)}>Read note</Button>
           </div>
         )}
-        <Seg block label="Side" value={side} onChange={(v) => switchSide(v)}
-          options={[{ value: "BUY", label: "Buy" }, { value: "SELL", label: "Sell", disabled: !canSell }]} />
+        <Seg block label="Side" value={side} onChange={(v) => switchSide(v)} options={sideOptions} />
+        {holdsShort && (
+          <Notice title="Buy is off while you're short."> Cover first, then buy.</Notice>
+        )}
+        {holdsLong && shortEnabled && (
+          <Notice title="Short is off while you hold shares."> Sell your shares first, then short.</Notice>
+        )}
         <Seg block label="Order type" value={orderType} onChange={(v) => change(() => setOrderType(v))()}
           options={[{ value: "MARKET", label: "Market" }, { value: "LIMIT", label: "Limit" }]} />
 
         {orderType === "LIMIT" && (
-          <label className="fld"><span>Limit price</span>
+          <label className="fld"><span>{side === "COVER" ? "Limit (buy back at or below)" : "Limit price"}</span>
             <input type="number" min="0" step="0.01" inputMode="decimal" value={limit}
               onChange={(e) => change(() => setLimit(e.target.value))()} /></label>
         )}
-        {side === "SELL" && holdings.length > 1 && (
+        {closable.length > 1 && (
           <div className="fld"><span>Holding</span>
             <SinglePick label="Holding" noun="holdings" placeholder="Choose a holding" value={chosen}
-              options={holdings.map((h) => ({ value: h.id, label: holdingLabel(h) }))}
+              options={closable.map((h) => ({ value: h.id, label: holdingLabel(h) }))}
               onChange={(v) => change(() => { setChosen(v); setTouched(false); setShares(""); })()} /></div>
         )}
         <label className="fld"><span>Shares</span>
@@ -248,10 +278,14 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
         {side === "BUY" && p?.suggested_shares != null && (Number(p.suggested_shares) > 0
           ? <div className="hint">Risk rules suggest {qty(p.suggested_shares)}{p.max_shares != null && ` (max ${qty(p.max_shares)})`}</div>
           : <div className="hint">Your risk rules allow less than 1 share at this price.</div>)}
-        {side === "BUY" && (
+        {side === "SHORT" && p?.short?.max_shares != null && (Number(p.short.max_shares) > 0
+          ? <div className="hint">max {qty(p.short.max_shares)}</div>
+          : <div className="hint">Your risk rules allow less than 1 share at this price.</div>)}
+        {side === "COVER" && selected && <div className="hint">of {qty(selected.shares)}</div>}
+        {(side === "BUY" || side === "SHORT") && (
           <>
-            <div className="fld"><span>Stop loss</span>
-              <SinglePick<StopChoice> label="Stop loss" value={stopChoice}
+            <div className="fld"><span>{side === "SHORT" ? "Stop (buys back if it rises to)" : "Stop loss"}</span>
+              <SinglePick<StopChoice> label={side === "SHORT" ? "Stop (buys back if it rises to)" : "Stop loss"} value={stopChoice}
                 options={[{ value: "DEFAULT", label: defaultPct }, { value: "PCT_CUSTOM", label: "Custom %" },
                   { value: "PRICE", label: "Price" }, { value: "NONE", label: "None" }]}
                 onChange={(v) => change(() => { setStopChoice(v); setStopValue(""); })()} /></div>
@@ -265,13 +299,36 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
                 <input type="number" min="0" step="0.01" value={stopValue}
                   onChange={(e) => change(() => setStopValue(e.target.value))()} /></label>
             )}
+            {side === "SHORT" && showSummary && p?.short?.stop_price && (
+              <div className="hint">{price(p.short.stop_price, p.currency)}{stopChoice === "DEFAULT" ? ` · +${defaultPct} · from ${signalId != null ? "strategy" : "account"}` : ""}</div>
+            )}
           </>
         )}
         <div className="fld"><span>Good for</span>
           <SinglePick<Tif> label="Good for" value={tif} options={[{ value: "DAY", label: "Day" }, { value: "GTC", label: "Until cancelled" }]}
             onChange={(v) => change(() => setTif(v))()} /></div>
 
-        {showSummary && p && (
+        {showSummary && p && side === "SHORT" && p.short && (
+          <div className="sum sum-l">
+            <div><span>Sale value (held as collateral)</span><span>{price(p.short.proceeds, p.currency)}</span></div>
+            <div><span>Extra margin set aside ({Number(settings.data?.short_margin_pct ?? 0)}%)</span><span>{price(p.short.margin, p.currency)}</span></div>
+            <div><span>Borrow fee ({Number(settings.data?.borrow_fee_pct ?? 0)}%/yr)</span><span>≈ {price(p.short.borrow_fee_day, p.currency)} / day</span></div>
+            {p.short.loss_if_stopped_cad != null && (
+              <div><span>Loss if stopped</span><span>{signedPrice(`-${p.short.loss_if_stopped_cad}`, "CAD")}</span></div>
+            )}
+            <div className="tot"><span>Buying power after</span><span>{price(p.short.buying_power_after_cad, "CAD")}</span></div>
+          </div>
+        )}
+        {showSummary && p && side === "COVER" && p.cover && (
+          <div className="sum sum-l">
+            <div><span>Cost to buy back</span><span>{price(p.cover.cost, p.currency)}</span></div>
+            <div><span>Borrow fees so far</span><span>{price(p.cover.borrow_fees_paid, p.currency)}</span></div>
+            <div><span>Commission</span><span>{price(p.cover.commission, p.currency)}</span></div>
+            <div className="tot"><span>Profit if filled</span>
+              <span className={Number(p.cover.profit) >= 0 ? "up" : "down"}>{signedPrice(p.cover.profit, p.currency)}</span></div>
+          </div>
+        )}
+        {showSummary && p && !shortSide && (
           <div className="sum sum-l">
             <div><span>{side === "BUY" ? "Est. cost" : "Est. proceeds"}</span><span>{price(p.est_cost, p.currency)}</span></div>
             <div><span>Commission</span><span>{price(p.commission, p.currency)}</span></div>
