@@ -484,18 +484,20 @@ def _fill_buy(s: Session, order: Order, sym: Symbol, price: Decimal, d: date, fx
     return _finish(order, "FILLED", "; ".join(notes), n, price)
 
 
-def _short_room_shares(s: Session, order: Order, price: Decimal, d: date, fx: FxResult,
-                       usd: bool, max_short_pct: Decimal | None,
-                       whole_shares: bool) -> Decimal:
-    """Shares the account's short cap leaves room for on `d` (no cap: unlimited)."""
+def short_cap_room_shares(s: Session, account_id: int, price: Decimal, d: date,
+                          fx: FxResult | None, rate: Decimal, max_short_pct: Decimal | None,
+                          whole_shares: bool) -> Decimal:
+    """Shares at `price` (`rate` to CAD) the account's short cap leaves room for on `d`:
+    max_short_pct of the total less the shorts held (no cap: unlimited). Shared by the
+    investing and day fills."""
     if max_short_pct is None:
         return Decimal("Infinity")
     from invstr.paper.valuation import account_value  # valuation imports positions
-    v = account_value(s, d, fx, account_id=order.account_id)
+    v = account_value(s, d, fx, account_id=account_id)
     room_cad = max_short_pct * v.total_cad / 100 - abs(v.short_cad)
     if room_cad <= 0:
         return Decimal(0)
-    n = qty(room_cad / (price * (fx.rate if usd else 1)))
+    n = qty(room_cad / (price * rate))
     return whole(n) if whole_shares else n
 
 
@@ -508,8 +510,9 @@ def _fill_short(s: Session, order: Order, sym: Symbol, price: Decimal, d: date,
     bal = spendable(s, d, account_id=order.account_id)
     by_cash = max_short_shares(price, sym.currency, bal, fx.rate, fee, commission, margin_pct,
                                whole_shares=whole_shares)
-    by_cap = _short_room_shares(s, order, price, d, fx, usd, settings.max_short_pct,
-                                whole_shares)
+    by_cap = short_cap_room_shares(s, order.account_id, price, d, fx,
+                                   fx.rate if usd else Decimal(1), settings.max_short_pct,
+                                   whole_shares)
     n = min(order.shares, by_cash, by_cap)
     if n <= 0:
         return _finish(order, "REJECTED", SHORT_CAP if by_cap <= 0 else NO_CASH)

@@ -39,6 +39,13 @@ def charge(s: Session, pos, *, on: date, price: Decimal, fee_pct: Decimal) -> Ca
     return entry
 
 
+def charged_on(s: Session, pos, d: date) -> bool:
+    """Whether the short's borrow fee was already booked on `d`."""
+    return s.scalar(select(CashEntry.id).where(
+        CashEntry.account_id == pos.account_id, CashEntry.position_id == pos.id,
+        CashEntry.kind == "BORROW_FEE", CashEntry.date == d).limit(1)) is not None
+
+
 def charge_borrow_fees(s: Session, d: date, *, account_id: int,
                        skip_symbols: frozenset[int] | set[int] = frozenset()) -> None:
     """Charge every OPEN short of the account held on `d` with a bar on `d`, at its close.
@@ -49,8 +56,6 @@ def charge_borrow_fees(s: Session, d: date, *, account_id: int,
         if pos.direction != SHORT or pos.opened_on > d or pos.symbol_id in skip_symbols:
             continue
         b = bar_on(s, pos.symbol_id, d)
-        if b is None or s.scalar(select(CashEntry.id).where(
-                CashEntry.account_id == account_id, CashEntry.position_id == pos.id,
-                CashEntry.kind == "BORROW_FEE", CashEntry.date == d).limit(1)) is not None:
+        if b is None or charged_on(s, pos, d):
             continue
         charge(s, pos, on=d, price=px(b.close), fee_pct=fee_pct)

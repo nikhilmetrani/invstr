@@ -45,7 +45,6 @@ from invstr.day.rules import DayStrategyDef, buy_signal, level_value, sell_signa
 from invstr.day.scan import MARKET_CURRENCY
 from invstr.fees import FxFee, fx_fee_of
 from invstr.models import (
-    CashEntry,
     DayEvent,
     DayOrder,
     IntradayBar,
@@ -54,12 +53,17 @@ from invstr.models import (
     Symbol,
     Trade,
 )
-from invstr.money import D, cash, px, qty, qty_str, whole
+from invstr.money import D, cash, px, qty_str, whole
 from invstr.paper import borrow
 from invstr.paper.cash import book_buy_cash, book_short_cash, spendable
-from invstr.paper.orders import SHORT_CAP, max_affordable_shares, max_short_shares
+from invstr.paper.orders import (
+    SHORT_CAP,
+    max_affordable_shares,
+    max_short_shares,
+    short_cap_room_shares,
+)
 from invstr.paper.positions import sell_shares
-from invstr.paper.valuation import account_value, fx_on_or_before
+from invstr.paper.valuation import fx_on_or_before
 from invstr.sizing import stop_for
 
 NO_CASH = "not enough cash"
@@ -225,19 +229,6 @@ def _fill_buy(s: Session, c: _Ctx, order: DayOrder, price: Decimal,
     c.log("BUY", text, order.strategy_id)
 
 
-def _short_cap_shares(s: Session, c: _Ctx, price: Decimal, rate: Decimal,
-                      max_short_pct: Decimal | None, whole_shares: bool) -> Decimal:
-    """Shares the account's short cap leaves room for now (no cap: unlimited)."""
-    if max_short_pct is None:
-        return Decimal("Infinity")
-    value = account_value(s, c.day, fx_on_or_before(s, c.day), account_id=c.account_id)
-    room = max_short_pct * value.total_cad / 100 - abs(value.short_cad)
-    if room <= 0:
-        return Decimal(0)
-    n = qty(room / (price * rate))
-    return whole(n) if whole_shares else n
-
-
 def _fill_short(s: Session, c: _Ctx, order: DayOrder, price: Decimal,
                 day_df: pd.DataFrame | None) -> None:
     """Fill a SHORT as a new position (never merged): proceeds in, its margin locked as
@@ -251,7 +242,8 @@ def _fill_short(s: Session, c: _Ctx, order: DayOrder, price: Decimal,
     bal = spendable(s, c.day, account_id=c.account_id)
     by_cash = max_short_shares(price, sym.currency, bal, rate, c.fee, c.commission,
                                acc.short_margin_pct, whole_shares=whole_shares)
-    by_cap = _short_cap_shares(s, c, price, rate, acc.max_short_pct, whole_shares)
+    by_cap = short_cap_room_shares(s, c.account_id, price, c.day, fx_on_or_before(s, c.day),
+                                   rate, acc.max_short_pct, whole_shares)
     n = min(order.shares, by_cash, by_cap)
     if n <= 0:
         return _refuse(c, order, SHORT_CAP if by_cap <= 0 else NO_CASH, sym.ticker)
@@ -464,9 +456,7 @@ def _charge_borrow(s: Session, c: _Ctx, close: Decimal) -> None:
     """The borrow fee of each short of the stock still OPEN after the close, once a day."""
     fee_pct = None
     for pos in _open_positions(s, c.account_id, c.sym.id):
-        if pos.direction != direction.SHORT or s.scalar(select(CashEntry.id).where(
-                CashEntry.account_id == c.account_id, CashEntry.position_id == pos.id,
-                CashEntry.kind == "BORROW_FEE", CashEntry.date == c.day).limit(1)) is not None:
+        if pos.direction != direction.SHORT or borrow.charged_on(s, pos, c.day):
             continue
         if fee_pct is None:
             fee_pct = account_settings(s, c.account_id).borrow_fee_pct
@@ -678,8 +668,9 @@ def run_minute(s: Session, account_id: int, *, minute: datetime, bars: dict[int,
                buy_symbols: set[int] | None = None) -> list[DayEvent]:
     """One minute for a day account (spec 3.6): settle each stock with a bar (`process_bar`),
     check the daily loss limit, then with auto trading on: strategies' sell rules (covers for
-    shorts), and buy signals (shorts for SHORT strategies) strongest first (ties by strategy id, then symbol id), each placed as a
-    risk-sized bracket or logged as a SKIP with the limit it would break. `buy_symbols`
+    shorts), and buy signals (shorts for SHORT strategies) strongest first (ties by strategy
+    id, then symbol id), each placed as a risk-sized bracket or logged as a SKIP with the
+    limit it would break. `buy_symbols`
     limits the stocks buys are evaluated on (None: all; the live loop leaves out stocks whose
     minute is backlog). Bars must already be stored (prices for sizing and limits are read
     from the ledger). Only flushes."""
