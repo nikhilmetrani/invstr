@@ -2,14 +2,12 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { getAccounts, getDashboard, getHistory, type DayLive, type HistoryRange } from "../api";
-import AccountPanel from "../components/AccountPanel";
 import DayLog from "../components/DayLog";
 import DayPositions from "../components/day/DayPositions";
 import DayStrip from "../components/day/DayStrip";
 import AccountTrades from "../components/AccountTrades";
 import { tone } from "../components/day/dayFormat";
 import { useDayLive } from "../components/day/useDayLive";
-import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
 import ScanStrip, { useScanTabInfo } from "../components/ScanStrip";
 import HomeTabs, { useHomeTab } from "../components/home/HomeTabs";
@@ -32,7 +30,6 @@ export default function DayHome() {
   const id = Number(useParams().accountId);
   const navigate = useNavigate();
   const [range, setRange] = useState<HistoryRange | "1D">("1D");
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   // Pending orders (Next up) come from the dashboard: refreshed every minute while the market is open, like the live feed.
@@ -55,7 +52,7 @@ export default function DayHome() {
       <PageHeader
         title={<>{me?.name ?? "Account"} <Tag tone={marketOpen(new Date()) ? "up" : "neutral"}>{marketOpen(new Date()) ? "Market open" : "Market closed"}</Tag></>}
         sub={d ? priceLine(d, live.polling) : "Day trading"}>
-        <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
+        <Button disabled={!me} onClick={() => navigate(`/a/${id}/settings`)}>Settings</Button>
       </PageHeader>
 
       {dash.isError && <p className="error" role="alert">Could not load the account: {dash.error.message}</p>}
@@ -97,18 +94,12 @@ export default function DayHome() {
                 </div>
               )}
               {tab === "trades" && <AccountTrades accountId={id} kind="DAY" />}
-              {tab === "scan" && <ScanStrip accountId={id} onSettings={() => setSettingsOpen(true)} empty />}
+              {tab === "scan" && <ScanStrip accountId={id} onSettings={() => navigate(`/a/${id}/settings#stocks`)} empty />}
             </HomeTabs>
           </>
         )}
       </div>
 
-      {settingsOpen && (
-        <Drawer title={`${me?.name ?? "Account"} settings`} onClose={() => setSettingsOpen(false)}>
-          <AccountPanel id={id} name={me?.name ?? "Account"} kind="DAY"
-            onDeleted={() => { setSettingsOpen(false); navigate("/"); }} />
-        </Drawer>
-      )}
     </Shell>
   );
 }

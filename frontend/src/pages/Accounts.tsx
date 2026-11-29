@@ -4,7 +4,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { createAccount, getSummary, getWatchlists, type AccountKind, type SummaryRow, type Watchlist } from "../api";
 import { setupLine } from "../accountSetup";
 import { cadWhole } from "../format";
-import AccountPanel from "../components/AccountPanel";
 import ByClaude from "../components/ByClaude";
 import DayLimitsFields, { DEFAULT_LIMITS, limitsBody, validateLimits, type DayLimits } from "../components/DayLimitsFields";
 import Drawer, { DrawerActions } from "../components/Drawer";
@@ -75,13 +74,10 @@ function NewAccount({ onDone }: { onDone: (id: number) => void }) {
   );
 }
 
-type SettingsTarget = { id: number; name: string; kind: AccountKind };
-
-function AccountRow({ r, lists, onSettings }: { r: SummaryRow; lists: Watchlist[]; onSettings: (t: SettingsTarget) => void }) {
+function AccountRow({ r, lists }: { r: SummaryRow; lists: Watchlist[] }) {
   const nav = useNavigate();
   const id = r.account_id!;
   const isDay = r.kind === "DAY";
-  const target: SettingsTarget = { id, name: r.name, kind: isDay ? "DAY" : "INVESTING" };
   const names = lists.filter((l) => r.setup?.watchlist_ids.includes(l.id)).map((l) => l.name);
   const meta = r.setup
     ? setupLine(r.setup, names).map((m) =>
@@ -95,11 +91,11 @@ function AccountRow({ r, lists, onSettings }: { r: SummaryRow; lists: Watchlist[
       onOpen={() => nav(`/a/${id}`)} openLabel={`Open ${r.name}`}
       actions={(
         <>
-          <Button size="sm" onClick={() => onSettings(target)}>Settings<span className="sr-only"> {r.name}</span></Button>
+          <Button size="sm" onClick={() => nav(`/a/${id}/settings`)}>Settings<span className="sr-only"> {r.name}</span></Button>
           <OverflowMenu label={`More for ${r.name}`} items={[
             ...(isDay ? [] : [{ label: "Import", icon: "upload" as const, onSelect: () => nav(`/accounts/${id}/import`) }]),
             ...(isDay ? [] : ["sep" as const]),
-            { label: "Delete…", icon: "trash" as const, danger: true, onSelect: () => onSettings(target) },
+            { label: "Delete…", icon: "trash" as const, danger: true, onSelect: () => nav(`/a/${id}/settings#delete`) },
           ]} />
         </>
       )}
@@ -110,7 +106,7 @@ function AccountRow({ r, lists, onSettings }: { r: SummaryRow; lists: Watchlist[
 export default function Accounts() {
   const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
   const watchlists = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
-  const [settingsFor, setSettingsFor] = useState<SettingsTarget | null>(null);
+  const nav = useNavigate();
   const [creating, setCreating] = useState(false);
   const accounts = summary.data?.filter((r) => r.account_id !== null) ?? [];
   const groups = [
@@ -129,17 +125,12 @@ export default function Accounts() {
         : groups.filter((g) => g.rows.length > 0).map((g) => (
           <div className="sec" key={g.title}>
             <SectionHead title={g.title} count={g.rows.length} />
-            {g.rows.map((r) => <AccountRow key={r.account_id} r={r} lists={watchlists.data ?? []} onSettings={setSettingsFor} />)}
+            {g.rows.map((r) => <AccountRow key={r.account_id} r={r} lists={watchlists.data ?? []} />)}
           </div>
         ))}
       {creating && (
         <Drawer title="New account" onClose={() => setCreating(false)}>
-          <NewAccount onDone={() => setCreating(false)} />
-        </Drawer>
-      )}
-      {settingsFor && (
-        <Drawer title={`${settingsFor.name} settings`} onClose={() => setSettingsFor(null)}>
-          <AccountPanel id={settingsFor.id} name={settingsFor.name} kind={settingsFor.kind} onDeleted={() => setSettingsFor(null)} />
+          <NewAccount onDone={(id) => { setCreating(false); nav(`/a/${id}/settings`); }} />
         </Drawer>
       )}
     </div>

@@ -13,8 +13,6 @@ import { Button, Notice, Range, Row, SectionHead, Skeleton, StatStrip, Stat } fr
 import SignalList from "../components/SignalList";
 import HoldingsList from "../components/HoldingsList";
 import { useResearch } from "../components/useResearch";
-import AccountPanel from "../components/AccountPanel";
-import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
 import PlanCard, { type PlanBuy } from "../components/PlanCard";
 import PlanEditor from "../components/PlanEditor";
@@ -56,7 +54,6 @@ export default function InvestingHome() {
   const accountId = Number(useParams().accountId);
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [range, setRange] = useState<HistoryRange>("1M");
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
@@ -136,7 +133,7 @@ export default function InvestingHome() {
     <Shell>
       <PageHeader title={me?.name ?? "Account"}
         sub={me?.platform ? `${me.platform} · paper copy, nothing is really traded` : "Paper trading, nothing is really traded"}>
-        <Button disabled={!me} onClick={() => setSettingsOpen(true)}>Settings</Button>
+        <Button disabled={!me} onClick={() => navigate(`/a/${accountId}/settings`)}>Settings</Button>
       </PageHeader>
 
       <div className="home">
@@ -209,7 +206,7 @@ export default function InvestingHome() {
         {tab === "activity" && <RecentActivity accountId={accountId} lastRun={d.last_run} />}
         {tab === "trades" && <AccountTrades accountId={accountId} kind="INVESTING" />}
         {tab === "scan" && (
-          <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)} empty
+          <ScanStrip accountId={accountId} onSettings={() => navigate(`/a/${accountId}/settings#stocks`)} empty
             onPick={(symbol, side) => setTicket({ symbol, side, key: `scan-${symbol.id}` })} />
         )}
       </HomeTabs>
@@ -225,12 +222,6 @@ export default function InvestingHome() {
       )}
       {holdResearch.ui}
       {sigResearch.ui}
-      {settingsOpen && (
-        <Drawer title={`${me?.name ?? "Account"} settings`} onClose={() => setSettingsOpen(false)}>
-          <AccountPanel id={accountId} name={me?.name ?? "Account"} kind={me?.kind ?? "INVESTING"}
-            onDeleted={() => { setSettingsOpen(false); navigate("/"); }} />
-        </Drawer>
-      )}
     </Shell>
   );
 }

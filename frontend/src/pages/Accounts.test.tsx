@@ -1,8 +1,13 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import Accounts from "./Accounts";
+
+function Where() {
+  const l = useLocation();
+  return <p data-testid="where">{l.pathname + l.hash}</p>;
+}
 
 const settings = {
   name: "TFSA", platform: "Wealthsimple", risk_pct: "1", concentration_pct: "20", stop_pct: "10",
@@ -50,13 +55,8 @@ function setup(withClaude = false, withDay = false) {
     return ok({}, 404);
   }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><MemoryRouter><Accounts /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><MemoryRouter><Accounts /><Where /></MemoryRouter></QueryClientProvider>);
   return calls;
-}
-
-async function openPanel() {
-  await userEvent.click(await screen.findByRole("button", { name: /Settings/ }));
-  return screen.findByRole("form", { name: "Settings for TFSA" });
 }
 
 describe("Accounts", () => {
@@ -74,83 +74,6 @@ describe("Accounts", () => {
     expect(screen.getAllByRole("button", { name: /^Settings/ })).toHaveLength(2);
   });
 
-  it("shorting section saves five fields", async () => {
-    const calls = setup();
-    const form = await openPanel();
-    expect(within(form).queryByLabelText("Extra margin (% of short value)")).not.toBeInTheDocument();
-    await userEvent.click(within(form).getByRole("checkbox", { name: "Allow short selling" }));
-    expect(within(form).getByText(/buys it back at the next open/)).toBeInTheDocument();
-    await userEvent.clear(within(form).getByLabelText("Extra margin (% of short value)"));
-    await userEvent.type(within(form).getByLabelText("Extra margin (% of short value)"), "60");
-    await userEvent.clear(within(form).getByLabelText("Borrow fee (% / year)"));
-    await userEvent.type(within(form).getByLabelText("Borrow fee (% / year)"), "4.5");
-    await userEvent.clear(within(form).getByLabelText("Short stop (% above entry)"));
-    await userEvent.type(within(form).getByLabelText("Short stop (% above entry)"), "8");
-    await userEvent.clear(within(form).getByLabelText("Max in shorts (% of value)"));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    const patch = () => calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH");
-    await vi.waitFor(() => expect(patch()).toBeTruthy());
-    expect(patch()!.body).toMatchObject({
-      short_enabled: true, short_margin_pct: "60", borrow_fee_pct: "4.5", short_stop_pct: "8", max_short_pct: null,
-    });
-  });
-
-  it("fixed fee shows CAD suffix and saves kind FIXED", async () => {
-    const calls = setup();
-    const form = await openPanel();
-    expect(within(form).getByTestId("fx-suffix")).toHaveTextContent("%");
-    await userEvent.click(within(form).getByRole("button", { name: "Fixed amount" }));
-    expect(within(form).getByTestId("fx-suffix")).toHaveTextContent("CAD");
-    const v = within(form).getByLabelText("FX fee value");
-    await userEvent.clear(v);
-    await userEvent.type(v, "4.95");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText("Saved.");
-    const put = calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH")!;
-    expect(put.body).toMatchObject({ fx_fee_kind: "FIXED", fx_fee_value: "4.95", strategy_ids: [1, 3] });
-  });
-
-  it("shows the account's stocks and saves the five fields in the PATCH body", async () => {
-    const calls = setup();
-    const form = await openPanel();
-    expect(within(form).getByText("Stocks it can buy")).toBeInTheDocument();
-    expect(within(form).getByTestId("stocks-summary")).toHaveTextContent(
-      "This account can buy from 2 watchlist stocks + up to 10 scan picks a day");
-    expect(await within(form).findByTestId("today-picks")).toHaveTextContent("Today: AMD, PLTR");
-    expect(within(form).getByTestId("account-strategies")).toHaveTextContent("Strategies on it: RSI");
-    await userEvent.click(within(form).getByRole("button", { name: "Watchlists" }));
-    await userEvent.click(within(screen.getByRole("listbox", { name: "Watchlists" })).getByRole("option", { name: /^Banks/ }));
-    await userEvent.click(within(form).getByRole("button", { name: "Canada" }));
-    await userEvent.clear(within(form).getByLabelText("Picks a day per market"));
-    await userEvent.type(within(form).getByLabelText("Picks a day per market"), "7");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText("Saved.");
-    const patch = calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH")!;
-    expect(patch.body).toMatchObject({
-      watchlists_all: false, watchlist_ids: [1, 2], scan_on: true, scan_markets: ["US", "CA"], scan_top_n: 7,
-    });
-  });
-
-  it("warns when nothing is ticked and the scan is off", async () => {
-    setup();
-    const form = await openPanel();
-    await userEvent.click(within(form).getByRole("checkbox", { name: "Use the morning scan" }));
-    expect(within(form).queryByRole("status")).not.toBeInTheDocument();
-    await userEvent.click(within(form).getByRole("checkbox", { name: "Use watchlists" }));
-    expect(within(form).getByRole("status")).toHaveTextContent("This account has no stocks to buy");
-  });
-
-  it("percent fee validates 0-100", async () => {
-    const calls = setup();
-    const form = await openPanel();
-    const v = within(form).getByLabelText("FX fee value");
-    await userEvent.clear(v);
-    await userEvent.type(v, "101");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await within(form).findByText(/FX fee percent must be between 0 and 100/)).toBeInTheDocument();
-    expect(calls.some((c) => c.url === "/api/accounts/1" && c.method === "PATCH")).toBe(false);
-  });
-
   it("new account appears in list", async () => {
     const calls = setup();
     await screen.findByText("Wealthsimple");
@@ -164,6 +87,7 @@ describe("Accounts", () => {
     expect(await screen.findByText("C$1,000")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ name: "IBKR", platform: "IBKR", starting_cash_cad: "1000" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();  // the panel closes once created
+    await vi.waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/a/2/settings"));
   });
 
   it("rows open the account and link to its import", async () => {
@@ -174,45 +98,19 @@ describe("Accounts", () => {
     expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
   });
 
-  it("a day account's menu has no Import, and Delete… opens the settings drawer", async () => {
+  it("a day account's menu has no Import, and Delete… goes to the settings page's delete section", async () => {
     setup(false, true);
     await userEvent.click(await screen.findByRole("button", { name: "More for ORB live" }));
     expect(screen.queryByRole("menuitem", { name: "Import" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
-    expect(await screen.findByRole("dialog", { name: "ORB live settings" })).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/a/5/settings#delete");
   });
 
-  it("settings panel closes on Escape", async () => {
+  it("Settings opens the account's settings page", async () => {
     setup();
-    await openPanel();
-    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await screen.findByRole("button", { name: /Settings/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/a/1/settings");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("deletes an account after confirming", async () => {
-    const calls = setup();
-    await openPanel();
-    const dlg = screen.getByRole("dialog");
-    await userEvent.click(within(dlg).getByRole("button", { name: "Delete account" }));
-    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
-    await userEvent.click(within(dlg).getByRole("button", { name: "Delete TFSA" }));
-    await screen.findByText("No accounts yet");
-    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/accounts/1"]);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open TFSA" })).not.toBeInTheDocument();
-  });
-
-  it("auto trade checkbox is sent, and an assigned archived strategy is kept but not listed", async () => {
-    const calls = setup();
-    const form = await openPanel();
-    await userEvent.click(within(form).getByRole("checkbox", { name: "Trade signals automatically" }));
-    await userEvent.click(within(form).getByRole("button", { name: "Strategies" }));
-    const picker = within(screen.getByRole("listbox", { name: "Strategies" }));
-    expect(picker.queryByRole("option", { name: /^Old/ })).not.toBeInTheDocument();
-    await userEvent.click(picker.getByRole("option", { name: /^SMA/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText("Saved.");
-    expect(calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH")!.body).toMatchObject({ auto_trade: true, strategy_ids: [1, 3, 2] });
   });
 
   it("tags an account Claude started, with its reason", async () => {
@@ -247,51 +145,9 @@ describe("Accounts", () => {
         return ok({}, 404);
       }));
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      render(<QueryClientProvider client={qc}><MemoryRouter><Accounts /></MemoryRouter></QueryClientProvider>);
+      render(<QueryClientProvider client={qc}><MemoryRouter><Accounts /><Where /></MemoryRouter></QueryClientProvider>);
       return calls;
     }
-
-    it("shows day settings only for a DAY account, with day strategies in the picker", async () => {
-      const calls = setupDay();
-      await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[1]);
-      const form = await screen.findByRole("form", { name: "Settings for ORB live" });
-      expect(within(form).getByRole("group", { name: "Day trading limits" })).toBeInTheDocument();
-      expect(within(form).getByLabelText("No new entries after")).toHaveValue("15:30");
-      expect(within(form).getByRole("checkbox", { name: "Flatten at close" })).toBeChecked();
-      expect(within(form).getByText(/Changes to flatten at close apply from the next close/)).toBeInTheDocument();
-      await userEvent.click(within(form).getByRole("button", { name: "Strategies" }));
-      const picker = within(screen.getByRole("listbox", { name: "Strategies" }));
-      expect(picker.getByText("ORB + VWAP")).toBeInTheDocument();
-      expect(picker.queryByText("RSI")).not.toBeInTheDocument();
-      await userEvent.keyboard("{Escape}");
-      await userEvent.clear(within(form).getByLabelText("Max trades per day"));
-      await userEvent.type(within(form).getByLabelText("Max trades per day"), "6");
-      await userEvent.click(within(form).getByRole("checkbox", { name: /Flatten at close/ }));
-      await userEvent.click(screen.getByRole("button", { name: "Save" }));
-      const dayPatch = () => calls.find((c) => c.url === "/api/accounts/5/day-settings" && c.method === "PATCH");
-      await vi.waitFor(() => expect(dayPatch()).toBeTruthy());
-      expect(dayPatch()!.body).toMatchObject({ max_trades_per_day: 6, sell_at_close: false, no_buys_after: "15:30" });
-    });
-
-    it("a day account's shorting note says the margin call covers at the next minute", async () => {
-      setupDay();
-      await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[1]);
-      const form = await screen.findByRole("form", { name: "Settings for ORB live" });
-      await userEvent.click(within(form).getByRole("checkbox", { name: "Allow short selling" }));
-      expect(within(form).getByText(/it is bought back at the next minute's open/)).toBeInTheDocument();
-      expect(within(form).queryByText(/daily run/)).not.toBeInTheDocument();
-      expect(within(form).getByRole("checkbox", { name: /Also close everything/ })).toBeInTheDocument();
-    });
-
-    it("an investing account has no day settings and lists investing strategies", async () => {
-      const calls = setupDay();
-      await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[0]);
-      const form = await screen.findByRole("form", { name: "Settings for TFSA" });
-      expect(within(form).queryByRole("group", { name: "Day trading limits" })).not.toBeInTheDocument();
-      await userEvent.click(within(form).getByRole("button", { name: "Strategies" }));
-      expect(within(screen.getByRole("listbox", { name: "Strategies" })).getByText("RSI")).toBeInTheDocument();
-      expect(calls.some((c) => c.url.includes("day-settings"))).toBe(false);
-    });
 
     it("creates a day-trading account with both currencies and the limits", async () => {
       const calls = setupDay();

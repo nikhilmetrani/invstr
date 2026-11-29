@@ -1,10 +1,15 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import App from "../App";
 import Home from "./Home";
 import type { Dashboard, PositionView, SignalRow } from "../api";
+
+function SettingsStub() {
+  const l = useLocation();
+  return <p>{`at ${l.pathname}${l.hash}`}</p>;
+}
 
 vi.mock("../components/ValueChart", () => ({ default: () => <div data-testid="chart" /> }));
 vi.mock("../components/OrderTicket", () => ({
@@ -81,7 +86,7 @@ function setup(d: Dashboard, path = "/a/1") {
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
-        <Routes><Route path="/a/:accountId" element={<Home />} /><Route path="/" element={<p>at root</p>} /><Route path="/stocks/:id" element={<p>at stock</p>} /></Routes>
+        <Routes><Route path="/a/:accountId" element={<Home />} /><Route path="/" element={<p>at root</p>} /><Route path="/a/:accountId/settings" element={<SettingsStub />} /><Route path="/stocks/:id" element={<p>at stock</p>} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -277,23 +282,20 @@ describe("Home", () => {
     expect(screen.queryByTestId("ticket")).not.toBeInTheDocument();
   });
 
-  it("shows the morning scan strip, and its Settings button opens the same drawer", async () => {
+  it("shows the morning scan strip, and its Settings button opens the page at #stocks", async () => {
     setup(dash());
     await openTab(/^Scan/);
     expect(await screen.findByText("Morning scan is off")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
-    expect(await screen.findByRole("dialog", { name: "TFSA settings" })).toBeInTheDocument();
+    expect(await screen.findByText("at /a/1/settings#stocks")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("opens the account settings in a drawer from the header, and deleting goes to /", async () => {
-    const calls = setup(dash());
+  it("opens the account settings page from the header", async () => {
+    setup(dash());
     await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    const dlg = await screen.findByRole("dialog", { name: "TFSA settings" });
-    expect(await within(dlg).findByRole("form", { name: "Settings for TFSA" })).toBeInTheDocument();
-    expect(calls.some((c) => c.url === "/api/accounts/1/settings")).toBe(true);
-    await userEvent.click(within(dlg).getByRole("button", { name: "Delete account" }));
-    await userEvent.click(within(dlg).getByRole("button", { name: "Delete TFSA" }));
-    expect(await screen.findByText("at root")).toBeInTheDocument();
+    expect(await screen.findByText("at /a/1/settings")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("tells an auto-trading account that its signals are traded automatically", async () => {
