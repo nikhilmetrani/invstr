@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { getAccounts, type AccountSummary } from "../api";
 import { marketOpen } from "../market";
-import { getLastAccount, setLastAccount } from "../account";
+import { allAccountsChosen, getLastAccount, setAllAccountsChosen, setLastAccount } from "../account";
 import { price, signedPrice } from "../format";
 import Icon, { type IconName } from "./Icon";
 import GlobalSearch from "./GlobalSearch";
@@ -141,10 +141,16 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
     : null);
   const current = all.find((a) => a.id === currentId);
 
-  const allPage = useMatch("/all") !== null;
+  const onAll = useMatch("/all") !== null;
+  useEffect(() => {
+    if (onAll) setAllAccountsChosen(true);
+    else if (routeId !== null) setAllAccountsChosen(false);
+  }, [onAll, routeId]);
   // Creating an account: no account is in view, so the switcher and search don't show the last one.
   const newPage = useMatch("/accounts/new") !== null;
-  const viewing = newPage ? undefined : current;
+  // All accounts stays chosen on workspace pages until an account is opened.
+  const allPage = onAll || (!newPage && routeId === null && allAccountsChosen());
+  const viewing = newPage || allPage ? undefined : current;
   const [more, setMore] = useState(false);
   const { pathname } = useLocation();
   const moreOn = MORE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) && !pathname.endsWith("/import");

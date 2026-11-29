@@ -214,6 +214,31 @@ describe("Shell", () => {
     expect(within(menu).getByRole("menuitem", { name: /Paper account/ })).not.toHaveClass("on");
   });
 
+  it("keeps All accounts chosen on workspace pages until an account is opened", async () => {
+    localStorage.setItem("invstr.account", "1");
+    setup("/all");
+    const btn = await screen.findByRole("button", { name: "Switch account" });
+    await waitFor(() => expect(btn).toHaveTextContent("All accounts"));
+    for (const name of ["Strategies", "Replays", "Settings"]) {
+      await userEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name }));
+      const b = screen.getByRole("button", { name: "Switch account" });
+      expect(b).toHaveTextContent("All accounts");
+      expect(b).not.toHaveTextContent("Paper account");
+      expect(screen.queryByRole("link", { name: "Account settings" })).not.toBeInTheDocument();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Switch account" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /RSI swing/ }));
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Strategies" }));
+    expect(screen.getByRole("button", { name: "Switch account" })).toHaveTextContent("RSI swing");
+  });
+
+  it("a workspace page shows the last account when All accounts wasn't the last choice", async () => {
+    localStorage.setItem("invstr.account", "1");
+    setup("/strategies");
+    const btn = await screen.findByRole("button", { name: "Switch account" });
+    await waitFor(() => expect(btn).toHaveTextContent("Paper account"));
+  });
+
   describe("live dot", () => {
     afterEach(() => vi.useRealTimers());
     const dayAcct = { id: 3, name: "ORB test", platform: "", total_cad: "900.00", change_pct: null, kind: "DAY" };

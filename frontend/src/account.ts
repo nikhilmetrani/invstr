@@ -15,3 +15,14 @@ export function forgetLastAccount(id: number): void {
 export function setLastAccount(id: number): void {
   try { localStorage.setItem(KEY, String(id)); } catch { /* storage unavailable */ }
 }
+
+const ALL_KEY = "invstr.allAccounts";
+
+/** Whether All accounts was the last choice in the switcher (workspace pages keep showing it). */
+export function allAccountsChosen(): boolean {
+  try { return localStorage.getItem(ALL_KEY) === "1"; } catch { return false; }
+}
+
+export function setAllAccountsChosen(on: boolean): void {
+  try { if (on) localStorage.setItem(ALL_KEY, "1"); else localStorage.removeItem(ALL_KEY); } catch { /* storage unavailable */ }
+}
