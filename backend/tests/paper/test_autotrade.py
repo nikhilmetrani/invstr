@@ -3,6 +3,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from invstr.accounts import set_account_strategies, update_account
+from invstr.engine.signals import fundable_flags
 from invstr.models import Order, Signal, Watchlist, WatchlistItem
 from invstr.money import D
 from invstr.paper.autotrade import auto_trade
@@ -175,3 +176,28 @@ def test_an_explicit_stock_set_replaces_the_accounts(s):
     _sig(s, st, other)
     auto_trade(s, FRI, account_id=1, allowed={other.id})
     assert [o.symbol_id for o in _orders(s)] == [other.id]
+
+
+def test_autotrade_places_short(s):
+    st = _world(s)
+    st.definition = {**st.definition, "direction": "SHORT"}
+    update_account(s, 1, short_enabled=True)
+    sym = _stock(s, "AAA")
+    sig = _sig(s, st, sym, side="SHORT")
+    [view] = fundable_flags(s, [sig], FRI, account_id=1)
+    assert view.fundable and view.sizing.shares > 0
+    assert auto_trade(s, FRI, account_id=1) == []
+    (o,) = _orders(s)
+    assert (o.side, o.status, o.order_type, o.tif) == ("SHORT", "PENDING", "MARKET", "DAY")
+    assert o.shares == view.sizing.shares and o.signal_id == sig.id
+    assert o.strategy_id == st.id and o.stop_value == D("5")
+
+
+def test_autotrade_no_short_when_shorting_off(s):
+    st = _world(s)
+    st.definition = {**st.definition, "direction": "SHORT"}
+    sig = _sig(s, st, _stock(s, "AAA"), side="SHORT")
+    [view] = fundable_flags(s, [sig], FRI, account_id=1)
+    assert not view.fundable and view.unfundable_reason == "shorting is off"
+    auto_trade(s, FRI, account_id=1)
+    assert _orders(s) == []

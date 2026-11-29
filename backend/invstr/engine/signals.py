@@ -15,6 +15,7 @@ from invstr.account_stocks import stocks_for
 from invstr.accounts import account_settings, account_strategy_ids
 from invstr.data.store import get_frame
 from invstr.day.text import describe_day_strategy
+from invstr.direction import CLOSE_SIDE, CLOSING_SIDES, DIRECTION_OF, OPEN_SIDE, OPENING_SIDES
 from invstr.fees import cad_needed_for_usd, fx_fee_of
 from invstr.models import (
     Account,
@@ -29,8 +30,8 @@ from invstr.models import (
     WatchlistItem,
 )
 from invstr.money import D, cash, px
-from invstr.paper.cash import balances, reserved
-from invstr.paper.orders import NO_CASH, max_affordable_shares
+from invstr.paper.cash import reserved, spendable
+from invstr.paper.orders import NO_CASH, max_affordable_shares, max_short_shares
 from invstr.paper.positions import exposure_for_symbol
 from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.sizing import Sizing, SizingInput, size_position
@@ -45,6 +46,7 @@ from invstr.strategy.rules import (
 from invstr.strategy.text import describe_condition_is, describe_conditions
 
 NO_ROOM = "no room under risk limits"
+SHORTING_OFF_NOTE = "shorting is off"
 
 
 def universe(s: Session) -> list[Symbol]:
@@ -75,11 +77,12 @@ def signal_stop_pct(s: Session, sig: Signal) -> Decimal:
 def _upsert(s: Session, d: date, strategy_id: int, symbol_id: int, side: str, *, close: Decimal,
             indicator_value: float | None, rank_score: float, late: bool,
             position_id: int | None, replay_id: int | None = None) -> Signal:
-    """BUY is keyed by (strategy, symbol), SELL by (strategy, position), within live
-    signals (`replay_id` None) or one replay's."""
+    """BUY and SHORT are keyed by (strategy, symbol), SELL and COVER by (strategy, position),
+    within live signals (`replay_id` None) or one replay's."""
     key = [Signal.strategy_id == strategy_id, Signal.side == side,
            Signal.replay_id.is_(None) if replay_id is None else Signal.replay_id == replay_id]
-    key.append(Signal.symbol_id == symbol_id if side == "BUY" else Signal.position_id == position_id)
+    key.append(Signal.symbol_id == symbol_id if side in OPENING_SIDES
+               else Signal.position_id == position_id)
     sig = s.scalar(select(Signal).where(Signal.run_date == d, *key))
     if sig is None:
         sig = Signal(run_date=d, strategy_id=strategy_id, symbol_id=symbol_id, side=side,
@@ -120,9 +123,11 @@ def strategy_series(sd: StrategyDef, df: pd.DataFrame) -> pd.DataFrame:
 def replay_signals(s: Session, d: date, *, replay_id: int, strategy_id: int, sd: StrategyDef,
                    account_id: int, series: dict[int, pd.DataFrame]) -> list[Signal]:
     """The replay's signals for day `d`, from precomputed `series` (symbol id -> frame):
-    a BUY per stock that buys on `d` with a finite rank, a SELL per OPEN position of the
-    account owned by the strategy (no PENDING sell) whose stock sells on `d`. Flushes."""
+    an entry (BUY, or SHORT for a short strategy) per stock that enters on `d` with a finite
+    rank, an exit (SELL or COVER) per OPEN position of the account owned by the strategy in
+    its direction (no PENDING exit) whose stock exits on `d`. Flushes."""
     out: list[Signal] = []
+    entry, exit_ = OPEN_SIDE[sd.direction], CLOSE_SIDE[sd.direction]
     bar_close = {}
 
     def row(sid: int):
@@ -141,37 +146,40 @@ def replay_signals(s: Session, d: date, *, replay_id: int, strategy_id: int, sd:
         rank = _num(r["rank"])
         if rank is None:
             continue
-        out.append(_upsert(s, d, strategy_id, sid, "BUY", close=close_of(sid),
+        out.append(_upsert(s, d, strategy_id, sid, entry, close=close_of(sid),
                            indicator_value=_num(r["ind"]), rank_score=rank, late=False,
                            position_id=None, replay_id=replay_id))
     pending = set(s.scalars(select(Order.position_id).where(
-        Order.account_id == account_id, Order.status == "PENDING", Order.side == "SELL",
-        Order.position_id.is_not(None))))
+        Order.account_id == account_id, Order.status == "PENDING",
+        Order.side.in_(CLOSING_SIDES), Order.position_id.is_not(None))))
     for pos in s.scalars(select(Position).where(
             Position.account_id == account_id, Position.status == "OPEN",
-            Position.strategy_id == strategy_id).order_by(Position.id)):
+            Position.strategy_id == strategy_id, Position.direction == sd.direction)
+            .order_by(Position.id)):
         r = row(pos.symbol_id)
         if pos.id in pending or r is None or not bool(r["sell"]):
             continue
-        out.append(_upsert(s, d, strategy_id, pos.symbol_id, "SELL", close=close_of(pos.symbol_id),
+        out.append(_upsert(s, d, strategy_id, pos.symbol_id, exit_, close=close_of(pos.symbol_id),
                            indicator_value=_num(r["ind"]), rank_score=0.0, late=False,
                            position_id=pos.id, replay_id=replay_id))
     return out
 
 
 def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
-    """Account-agnostic signals. BUYs ignore holdings (visible_signals hides per account);
-    SELLs are per open position, plus one per assigned strategy for imported holdings.
+    """Account-agnostic signals. Entries (BUY, or SHORT for a short strategy) ignore holdings
+    (visible_signals hides per account); exits (SELL or COVER) are per open position of the
+    strategy's direction, plus one per assigned long strategy for imported holdings.
 
-    Every strategy is visited. Only active ones assigned to an account buy (nobody sees the
-    buys of an unassigned strategy), only in the stocks of the accounts it is assigned to
-    (the union of their `stocks_for` on `d`), and only active ones sell imported holdings;
-    paused and archived strategies still sell the positions they own."""
+    Every strategy is visited. Only active ones assigned to an account enter (nobody sees the
+    entries of an unassigned strategy), only in the stocks of the accounts it is assigned to
+    (the union of their `stocks_for` on `d` in its direction), and only active long ones sell
+    imported holdings; paused and archived strategies still close the positions they own."""
     out: list[Signal] = []
     strategies = list(s.scalars(select(Strategy).where(Strategy.kind == "INVESTING")
                                 .order_by(Strategy.id)))
     pending_sell_pos = set(s.scalars(select(Order.position_id).where(
-        Order.status == "PENDING", Order.side == "SELL", Order.position_id.is_not(None))))
+        Order.status == "PENDING", Order.side.in_(CLOSING_SIDES),
+        Order.position_id.is_not(None))))
     open_positions = list(s.scalars(
         select(Position).join(Account, Account.id == Position.account_id)
         .where(Position.status == "OPEN", Account.kind != "REPLAY").order_by(Position.id)))
@@ -181,18 +189,26 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
             .join(Account, Account.id == AccountStrategy.account_id)
             .where(Account.kind != "REPLAY")):
         assigned.setdefault(acct, set()).add(sid)
-    stocks = {acc.id: stocks_for(s, acc, d) for acc in s.scalars(select(Account).where(
-        Account.id.in_(assigned), Account.kind == "INVESTING"))}
+    accounts = list(s.scalars(select(Account).where(
+        Account.id.in_(assigned), Account.kind == "INVESTING")))
+    stocks: dict[str, dict[int, set[int]]] = {}  # direction -> account id -> stocks
+
+    def stocks_of(direction: str) -> dict[int, set[int]]:
+        if direction not in stocks:
+            stocks[direction] = {acc.id: stocks_for(s, acc, d, direction=direction)
+                                 for acc in accounts}
+        return stocks[direction]
 
     for st in strategies:
         sd = StrategyDef.model_validate(st.definition)
         first_left = sd.buy_all[0].left
+        entry, exit_ = OPEN_SIDE[sd.direction], CLOSE_SIDE[sd.direction]
 
         candidates: set[int] = set()
         if st.active:
             for acct, ids in assigned.items():
                 if st.id in ids:
-                    candidates |= stocks.get(acct, set())
+                    candidates |= stocks_of(sd.direction).get(acct, set())
         for sym_id in sorted(candidates):
             sym = s.get(Symbol, sym_id)
             df = get_frame(s, sym.id, d)
@@ -205,12 +221,14 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
                 continue
             ind = _num(operand_series(first_left, df).loc[d])
             out.append(_upsert(
-                s, d, st.id, sym.id, "BUY", close=px(D(str(df.loc[d, "close"]))),
+                s, d, st.id, sym.id, entry, close=px(D(str(df.loc[d, "close"]))),
                 indicator_value=ind, rank_score=rank, late=late, position_id=None))
 
         for pos in open_positions:
+            if pos.direction != sd.direction:
+                continue
             owns = pos.strategy_id == st.id
-            imported = (st.active and pos.source == "IMPORT"
+            imported = (st.active and sd.direction == "LONG" and pos.source == "IMPORT"
                         and st.id in assigned.get(pos.account_id, set()))
             if not (owns or imported) or pos.id in pending_sell_pos:
                 continue
@@ -219,7 +237,7 @@ def generate_signals(s: Session, d: date, *, late: bool) -> list[Signal]:
                 continue
             ind = _num(operand_series(first_left, df).loc[d])
             out.append(_upsert(
-                s, d, st.id, pos.symbol_id, "SELL", close=px(D(str(df.loc[d, "close"]))),
+                s, d, st.id, pos.symbol_id, exit_, close=px(D(str(df.loc[d, "close"]))),
                 indicator_value=ind, rank_score=0.0, late=late, position_id=pos.id))
     return out
 
@@ -325,7 +343,9 @@ def visible_signals(s: Session, *, account_id: int, today: date,
     `replay_id` only that replay's (its BUYs skip the active and assigned checks: the replay
     runs the strategy as it was at the start).
 
-    BUYs need an active, assigned strategy. A SELL of a position the strategy opened needs
+    Entries (BUY, SHORT) need an active, assigned strategy, and one direction per stock: a
+    SHORT is hidden beside an OPEN long or a PENDING BUY in the stock, a BUY beside an OPEN
+    short or a PENDING SHORT. An exit (SELL, COVER) of a position the strategy opened needs
     nothing more (it closes what it opened, even once paused, archived or unassigned); a SELL
     of an imported position needs the strategy active and assigned.
     """
@@ -343,14 +363,21 @@ def visible_signals(s: Session, *, account_id: int, today: date,
     held = {(p.strategy_id, p.symbol_id) for p in positions.values()
             if p.status == "OPEN" and p.source == "APP"}
     pending_sell_pos = set(s.scalars(select(Order.position_id).where(
-        Order.account_id == account_id, Order.status == "PENDING", Order.side == "SELL",
-        Order.position_id.is_not(None))))
-    pending_buys = set(s.scalars(select(Order.signal_id).where(
-        Order.account_id == account_id, Order.status == "PENDING", Order.side == "BUY",
-        Order.signal_id.is_not(None))))
+        Order.account_id == account_id, Order.status == "PENDING",
+        Order.side.in_(CLOSING_SIDES), Order.position_id.is_not(None))))
+    pending = list(s.execute(select(Order.side, Order.symbol_id, Order.signal_id).where(
+        Order.account_id == account_id, Order.status == "PENDING",
+        Order.side.in_(OPENING_SIDES))))
+    pending_buys = {sig_id for _, _, sig_id in pending if sig_id is not None}
+    # side of an entry signal -> stocks where the other direction is open or pending
+    blocked = {"BUY": {sym for side, sym, _ in pending if side == "SHORT"},
+               "SHORT": {sym for side, sym, _ in pending if side == "BUY"}}
+    for p in positions.values():
+        if p.status == "OPEN":
+            blocked["BUY" if p.direction == "SHORT" else "SHORT"].add(p.symbol_id)
     out = []
     for sig in sigs:
-        if sig.side == "SELL":
+        if sig.side in CLOSING_SIDES:
             pos = positions.get(sig.position_id)
             if pos is None or pos.status != "OPEN" or pos.id in pending_sell_pos:
                 continue
@@ -359,7 +386,8 @@ def visible_signals(s: Session, *, account_id: int, today: date,
                 continue
         elif ((replay_id is None and (sig.strategy_id not in active
                                       or sig.strategy_id not in assigned))
-              or (sig.strategy_id, sig.symbol_id) in held or sig.id in pending_buys):
+              or (sig.strategy_id, sig.symbol_id) in held or sig.id in pending_buys
+              or sig.symbol_id in blocked.get(sig.side, ())):
             continue
         out.append(sig)
     return out
@@ -377,35 +405,45 @@ class SignalView:
     sizing: Sizing | None
     cost_cad: Decimal | None
     fundable: bool
-    # NO_ROOM when risk/concentration limits leave 0 shares, NO_CASH when cash runs out;
-    # None when fundable or when it cannot be sized (no USD/CAD rate, invalid price).
+    # NO_ROOM when risk/concentration (or short cap) limits leave 0 shares, NO_CASH when cash
+    # runs out, SHORTING_OFF_NOTE for a SHORT on an account with shorting off; None when
+    # fundable or when it cannot be sized (no USD/CAD rate, invalid price).
     unfundable_reason: str | None = None
 
 
 def fundable_flags(s: Session, signals: list[Signal], today: date, *,
                    account_id: int) -> list[SignalView]:
-    """Walk NEW buys strongest first, spending a copy of the account's cash balances."""
+    """Walk NEW entries (BUY and SHORT) strongest first, spending a copy of the account's
+    spendable cash less what pending limit orders reserve. A buy spends its cost, a short
+    its margin; both the commission. Shorts are also held under the short cap."""
     settings = account_settings(s, account_id)
     fee = fx_fee_of(s, account_id)
     held_back = reserved(s, account_id=account_id)
     bal = {c: max(v - held_back.get(c, Decimal(0)), Decimal(0))
-           for c, v in balances(s, as_of=today, account_id=account_id).items()}
+           for c, v in spendable(s, today, account_id=account_id).items()}
     fxr = fx_on_or_before(s, today)
     rate = fxr.rate if fxr is not None else None
-    portfolio = account_value(s, today, account_id=account_id).total_cad
+    value = account_value(s, today, account_id=account_id)
+    portfolio = value.total_cad
+    # Room under the short cap (CAD), less the shorts funded in this pass; None: no cap.
+    short_room = (None if settings.max_short_pct is None
+                  else settings.max_short_pct * portfolio / 100 - abs(value.short_cad))
     commission = cash(settings.commission_per_trade)
     views: dict[int, SignalView] = {}
-    # Planned loss and exposure (CAD) of the buys funded in this pass, per symbol.
+    # Planned loss and exposure (CAD) of the entries funded in this pass, per symbol.
     funded: dict[int, tuple[Decimal, Decimal]] = {}
 
     for i, sig in enumerate(signals):
-        if not (sig.side == "BUY" and sig.status == "NEW"):
+        if not (sig.side in OPENING_SIDES and sig.status == "NEW"):
             views[i] = SignalView(sig, None, None, True)
+        elif sig.side == "SHORT" and not settings.short_enabled:
+            views[i] = SignalView(sig, None, None, False, SHORTING_OFF_NOTE)
 
     buys = sorted((i for i in range(len(signals)) if i not in views),
                   key=lambda i: -signals[i].rank_score)
     for i in buys:
         sig = signals[i]
+        is_short = sig.side == "SHORT"
         sym = s.get(Symbol, sig.symbol_id)
         usd = sym.currency == "USD"
         if usd and rate is None:
@@ -422,7 +460,10 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
                 portfolio_value_cad=portfolio, risk_pct=settings.risk_pct,
                 concentration_pct=settings.concentration_pct, stop_pct=stop_pct,
                 price=sig.close, fx_to_cad=fx_to_cad,
-                existing_planned_loss_cad=planned, existing_exposure_cad=exposure))
+                existing_planned_loss_cad=planned, existing_exposure_cad=exposure,
+                direction=DIRECTION_OF[sig.side],
+                short_room_cad=(max(short_room, Decimal(0))
+                                if is_short and short_room is not None else None)))
         except ValueError:
             views[i] = SignalView(sig, None, None, False)
             continue
@@ -430,11 +471,19 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
         if n <= 0:
             views[i] = SignalView(sig, sizing, None, False, NO_ROOM)
             continue
-        if max_affordable_shares(sig.close, sym.currency, bal, rate or Decimal(1),
-                                 fee, commission) < n:
+        if is_short:
+            affordable = max_short_shares(sig.close, sym.currency, bal, rate or Decimal(1),
+                                          fee, commission, settings.short_margin_pct)
+        else:
+            affordable = max_affordable_shares(sig.close, sym.currency, bal, rate or Decimal(1),
+                                               fee, commission)
+        if affordable < n:
             views[i] = SignalView(sig, sizing, None, False, NO_CASH)
             continue
-        need = cash(sig.close * n) + commission
+        if is_short:  # the fill's margin: the proceeds' margin_pct
+            need = cash(cash(sig.close * n) * settings.short_margin_pct / 100) + commission
+        else:
+            need = cash(sig.close * n) + commission
         if not usd:
             bal["CAD"] -= need
             cost_cad = need
@@ -447,18 +496,21 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
             cost_cad = cash(from_usd * rate) + conv
         views[i] = SignalView(sig, sizing, cost_cad, True)
         funded[sym.id] = (
-            extra_planned + n * (sig.close - sizing.stop_price) * fx_to_cad,
+            extra_planned + n * abs(sig.close - sizing.stop_price) * fx_to_cad,
             extra_exposure + n * sig.close * fx_to_cad)
+        if is_short and short_room is not None:
+            short_room -= n * sig.close * fx_to_cad
     return [views[i] for i in range(len(signals))]
 
 
 def suggest(s: Session, *, account_id: int, symbol_id: int, price: Decimal,
             stop_price: Decimal | None, today: date,
-            stop_pct: Decimal | None = None) -> Sizing:
+            stop_pct: Decimal | None = None, direction: str = "LONG") -> Sizing:
     """Ticket suggestion and max for the account, from the stop typed (else `stop_pct`,
-    else the account's)."""
+    else the account's `stop_pct`, or `short_stop_pct` for a short)."""
     settings = account_settings(s, account_id)
-    stop_pct = settings.stop_pct if stop_pct is None else stop_pct
+    if stop_pct is None:
+        stop_pct = settings.short_stop_pct if direction == "SHORT" else settings.stop_pct
     sym = s.get(Symbol, symbol_id)
     fxr = fx_on_or_before(s, today)
     if sym.currency == "USD":
@@ -474,4 +526,4 @@ def suggest(s: Session, *, account_id: int, symbol_id: int, price: Decimal,
         risk_pct=settings.risk_pct, concentration_pct=settings.concentration_pct,
         stop_pct=stop_pct, price=price, fx_to_cad=fx_to_cad,
         existing_planned_loss_cad=planned, existing_exposure_cad=exposure,
-        stop_price=stop_price))
+        stop_price=stop_price, direction=direction))

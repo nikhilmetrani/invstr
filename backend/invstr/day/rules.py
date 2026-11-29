@@ -111,6 +111,7 @@ class DayStrategyDef(BaseModel):
     sell_any: list[DayCondition] = Field(default=[], max_length=5)
     stop: StopSpec
     target: TargetSpec = TargetSpec()
+    direction: Literal["LONG", "SHORT"] = "LONG"
 
     @model_validator(mode="after")
     def _check(self):

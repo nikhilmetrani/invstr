@@ -19,7 +19,7 @@ from invstr.paper.cash import deposit
 from invstr.paper.orders import OrderRequest, place_order
 from invstr.strategy.rules import SEED_RSI_DEF
 from tests.fakes import make_bars
-from tests.paper.helpers import hold, load_bars, strategy, symbol
+from tests.paper.helpers import hold, load_bars, short, strategy, symbol
 
 START = date(2026, 9, 1)
 FALL = [100 - i for i in range(40)]
@@ -201,3 +201,49 @@ def test_buy_candidates_are_the_union_of_the_assigned_accounts_stocks(s):
     assert stocks_for(s, s.get(Account, 2), d) == {b_sym.id, pick.id}
     buys = {g.symbol_id for g in generate_signals(s, d, late=False) if g.side == "BUY"}
     assert buys == {a_sym.id, b_sym.id, pick.id}
+
+
+def _sma3(op):
+    return {"left": {"kind": "indicator", "indicator": "close"}, "op": op,
+            "right": {"kind": "indicator", "indicator": "sma", "params": {"period": 3}}}
+
+
+SHORT_DEF = {"direction": "SHORT", "buy_all": [_sma3("below")], "sell_any": [_sma3("above")],
+             "stop_pct": 10}
+
+
+def mk_short(s, name="shorty"):
+    st = strategy(s, name)
+    st.definition = dict(SHORT_DEF)
+    s.flush()
+    assign(s, st)
+    return st
+
+
+def test_short_strategy_emits_short_and_cover(s):
+    w = wlist(s, "w")
+    falling, d = stock(s, "AAA", FALL, w)
+    rising, _ = stock(s, "BBB", RISE, w)
+    st = mk_short(s)
+    pos = short(s, rising, "10", "80", "400")
+    pos.strategy_id = st.id
+    s.flush()
+    sigs = generate_signals(s, d, late=False)
+    assert sorted((g.side, g.symbol_id, g.position_id) for g in sigs) == [
+        ("COVER", rising.id, pos.id), ("SHORT", falling.id, None)]
+
+
+def test_short_signal_hidden_when_long_held(s):
+    w = wlist(s, "w")
+    sym, d = stock(s, "AAA", FALL, w)
+    other, _ = stock(s, "BBB", FALL, w)
+    mk_short(s)
+    mk(s, "long")
+    deposit(s, D("100000"), d, account_id=1)
+    hold(s, sym, 5, "61")  # a manual long in AAA
+    short(s, other, "5", "61", "150")  # a manual short in BBB
+    sigs = generate_signals(s, d, late=False)
+    assert {(g.side, g.symbol_id) for g in sigs} == {
+        ("SHORT", sym.id), ("SHORT", other.id), ("BUY", sym.id), ("BUY", other.id)}
+    shown = {(g.side, g.symbol_id) for g in visible_signals(s, account_id=1, today=d)}
+    assert shown == {("SHORT", other.id), ("BUY", sym.id)}

@@ -58,6 +58,8 @@ class StrategyDef(BaseModel):
     buy_all: list[Condition] = Field(min_length=1, max_length=5)
     sell_any: list[Condition] = Field(min_length=1, max_length=5)
     stop_pct: float = Field(10.0, gt=0, lt=100)
+    # SHORT: buy_all opens a short (SHORT signals), sell_any covers it (COVER signals)
+    direction: Literal["LONG", "SHORT"] = "LONG"
 
 
 def operand_series(op: Operand, df: pd.DataFrame) -> pd.Series:

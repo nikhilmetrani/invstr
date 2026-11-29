@@ -24,22 +24,24 @@ def watchlist_symbols(s: Session, acc: Account) -> set[int]:
     return set(s.scalars(q))
 
 
-def scan_symbols(s: Session, acc: Account, day: date) -> set[int]:
+def scan_symbols(s: Session, acc: Account, day: date, side: str = "UP") -> set[int]:
     """With the scan on, the top `scan_top_n` picks by rank per market in `scan_markets` from
-    the morning scan stored for `day`; otherwise none."""
+    the morning scan stored for `day` on `side` (UP gainers, DOWN losers); otherwise none."""
     if not acc.scan_on:
         return set()
     out: set[int] = set()
     for market in acc.scan_markets:
         out |= set(s.scalars(select(DayScan.symbol_id).where(
-            DayScan.date == day, DayScan.market == market)
+            DayScan.date == day, DayScan.market == market, DayScan.side == side)
             .order_by(DayScan.rank, DayScan.id).limit(acc.scan_top_n)))
     return out
 
 
-def stocks_for(s: Session, acc: Account, day: date) -> set[int]:
-    """Every stock the account's strategies may buy on `day`."""
-    return watchlist_symbols(s, acc) | scan_symbols(s, acc, day)
+def stocks_for(s: Session, acc: Account, day: date, direction: str = "LONG") -> set[int]:
+    """Every stock the account's strategies may buy (LONG) or short (SHORT) on `day`: the
+    watchlists plus the scan's gainers for longs, its losers for shorts."""
+    return watchlist_symbols(s, acc) | scan_symbols(
+        s, acc, day, side="UP" if direction == "LONG" else "DOWN")
 
 
 def scan_stored(s: Session, day: date, markets) -> bool:

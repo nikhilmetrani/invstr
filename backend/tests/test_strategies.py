@@ -162,3 +162,13 @@ def test_cannot_resume_an_archived_strategy(s):
     with pytest.raises(ValueError, match="restore it first"):
         update_strategy(s, st.id, active=True)
     assert update_strategy(s, st.id, active=False).archived is True
+
+
+def test_direction_locks_with_rules(s, acc):
+    st = make(s)
+    order(s, st, acc, "FILLED")
+    with pytest.raises(StrategyLocked):
+        update_strategy(s, st.id, definition={**deepcopy(SEED_RSI_DEF), "direction": "SHORT"})
+    other = make(s, "B")
+    update_strategy(s, other.id, definition={**deepcopy(SEED_RSI_DEF), "direction": "SHORT"})
+    assert other.definition["direction"] == "SHORT"
