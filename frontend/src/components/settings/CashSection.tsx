@@ -35,7 +35,7 @@ export default function CashSection({ id, account }: { id: number; account?: Acc
       <form className="row" onSubmit={(e) => { e.preventDefault(); if (amt) dep.mutate(); }}>
         <label>Deposit (CAD) <input type="number" step="any" min="0" aria-label="Deposit amount" value={amt}
           onChange={(e) => setAmt(e.target.value)} /></label>
-        <Button kind="primary" type="submit" disabled={dep.isPending}><Icon name="plus" />Deposit</Button>
+        <Button type="submit" disabled={dep.isPending}><Icon name="plus" />Deposit</Button>
       </form>
       {dep.isError && <p className="error" role="alert">{dep.error.message}</p>}
       {dep.isSuccess && <p className="muted">Deposited.</p>}
@@ -44,7 +44,7 @@ export default function CashSection({ id, account }: { id: number; account?: Acc
         <SinglePick<typeof dir> size="inline" label="Direction" value={dir} onChange={setDir}
           options={[{ value: "CAD-USD", label: "CAD to USD" }, { value: "USD-CAD", label: "USD to CAD" }]} />
         <input type="number" step="any" min="0" aria-label="Convert amount" value={cAmt} onChange={(e) => setCAmt(e.target.value)} />
-        <Button kind="primary" type="submit" disabled={conv.isPending}><Icon name="refresh" />Convert</Button>
+        <Button type="submit" disabled={conv.isPending}><Icon name="refresh" />Convert</Button>
       </form>
       {conv.isError && <p className="error" role="alert">{conv.error.message}</p>}
       {conv.isSuccess && <p className="muted">Converted.</p>}

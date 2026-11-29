@@ -146,6 +146,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
   const moreOn = MORE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) && !pathname.endsWith("/import");
   const homeTo = currentId !== null ? `/a/${currentId}` : "/";
   const activityTo = currentId !== null ? `/a/${currentId}/activity` : "/";
+  const settingsTo = currentId !== null ? `/a/${currentId}/settings` : "/";
   const desktop = useDesktop();
   const sb = useSidebar();
   const rail = desktop && sb.collapsed;
@@ -205,6 +206,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
             <div className="nav-grp">This account</div>
             {side(homeTo, "Home", "home", true)}
             {side(activityTo, "Activity", "activity", true)}
+            {side(settingsTo, "Account settings", "settings", true)}
           </>}
           <div className="nav-grp">Workspace</div>
           {side("/strategies", "Strategies", "strategy")}

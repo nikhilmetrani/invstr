@@ -113,7 +113,7 @@ describe("Shell", () => {
     const side = screen.getByRole("navigation", { name: "Main" });
     const tabs = screen.getByRole("navigation", { name: "Tabs" });
     expect(within(side).getAllByRole("link").map((a) => a.textContent))
-      .toEqual(["Home", "Activity", "Strategies", "Watchlists", "Replays", "Accounts", "Settings"]);
+      .toEqual(["Home", "Activity", "Account settings", "Strategies", "Watchlists", "Replays", "Accounts", "Settings"]);
     expect(side).toHaveTextContent("This account");
     expect(side).toHaveTextContent("Workspace");
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent))
@@ -150,6 +150,7 @@ describe("Shell", () => {
     const side = screen.getByRole("navigation", { name: "Main" });
     expect(within(side).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/a/2");
     expect(within(side).getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/a/2/activity");
+    expect(within(side).getByRole("link", { name: "Account settings" })).toHaveAttribute("href", "/a/2/settings");
   });
 
   it("falls back to the first account when the stored one is gone", async () => {

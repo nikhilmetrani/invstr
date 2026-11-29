@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { getAccounts } from "./api";
 import { getLastAccount } from "./account";
 import Shell from "./components/Shell";
+import AccountSettings from "./pages/AccountSettings";
 import Accounts from "./pages/Accounts";
 import AllAccounts from "./pages/AllAccounts";
 import Activity from "./pages/Activity";
@@ -52,6 +53,7 @@ export default function App() {
       <Route path="/" element={<RootRedirect />} />
       <Route path="/a/:accountId" element={<HomeRoute />} />
       <Route path="/a/:accountId/activity" element={page(<Activity />)} />
+      <Route path="/a/:accountId/settings" element={page(<AccountSettings />)} />
       <Route path="/day" element={<DayRedirect />} />
       <Route path="/day/:accountId" element={<DayRedirect />} />
       <Route path="/all" element={page(<AllAccounts />)} />
