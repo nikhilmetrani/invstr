@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select, update
 
-from invstr.accounts import create_account, set_account_strategies
+from invstr.accounts import create_account, set_account_strategies, update_account
 from invstr.data.store import store_history
 from invstr.data.types import Bar as DataBar
 from invstr.day.replay import market_picks, replay_result
@@ -17,6 +17,7 @@ from invstr.models import (
     Account,
     AccountSnapshot,
     Bar,
+    CashEntry,
     DayReplay,
     FxRate,
     Order,
@@ -672,3 +673,106 @@ def test_scan_picks_of_a_day_read_prices_up_to_that_day_only():
     up_to_d2 = {sid: [r for r in rs if r[0] <= d2] for sid, rs in rows.items()}
     assert market_picks(up_to_d2, currency, d2, ["US"], 1) == [1]  # later prices change nothing
     assert market_picks(rows, currency, d2, ["CA"], 1) == []  # only the scanned markets
+
+
+SHORT_BELOW_100 = {
+    "direction": "SHORT",
+    "buy_all": [{"left": {"kind": "indicator", "indicator": "close"}, "op": "crosses_below",
+                 "right": {"kind": "number", "value": 100}}],
+    "sell_any": [{"left": {"kind": "indicator", "indicator": "close"}, "op": "below",
+                  "right": {"kind": "number", "value": 90}}],
+    "stop_pct": 10,
+}
+
+
+def falling(d):
+    return 105.0 if d < DAYS[3] else 95.0 if d < DAYS[10] else 85.0
+
+
+def test_invest_replay_runs_short_strategy(sf):
+    """AAA falls: shorted at DAYS[4]'s open after crossing below 100, covered at DAYS[11]'s
+    open after closing below 90. The account may short without a settings account, pays the
+    borrow fee each night held and ends with a positive return."""
+    st_id = setup(sf, aaa=falling, bbb=lambda d: 150.0, definition=SHORT_BELOW_100)
+    rep_id = run(sf, st_id)
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "DONE", rep.message
+        assert s.get(Account, rep.account_id).short_enabled
+        assert [t[:4] for t in trades(s, rep.account_id)] == [
+            ("AAA", "SHORT", DAYS[4], Decimal("95.0000")),
+            ("AAA", "COVER", DAYS[11], Decimal("85.0000"))]
+        fees = list(s.scalars(select(CashEntry.date).where(
+            CashEntry.account_id == rep.account_id, CashEntry.kind == "BORROW_FEE")
+            .order_by(CashEntry.date)))
+        assert fees == DAYS[4:11]
+        result = replay_result(s, rep_id)
+        assert Decimal(result["return_pct"]) > 0
+        assert sum(m["trades"] for m in result["months_rows"]) == 1  # the short opened once
+        cover = next(x for x in common.live_details(
+            common.replay_trades(s, rep.account_id), marks=True)["trade_marks"]
+            if x["side"] == "COVER")
+        assert Decimal(cover["result_pct"]) > 0  # covered below the short price
+        (row,) = common.account_positions(s, rep.account_id, day=False, last_day=END)
+        assert row["direction"] == "SHORT" and Decimal(row["result_cad"]) > 0
+        # buy-and-hold stays long: AAA and BBB bought at the first close
+        assert set(invest.buy_and_hold_holdings(s, rep).shares) == set(
+            rep.definition[invest.STOCK_IDS])
+
+
+def test_invest_replay_margin_call_covers_a_short(sf):
+    """AAA is shorted at 95, then closes at 150 (at or above its collateral of 142.50): a
+    margin call covers it at the next open, as in the daily run."""
+    def squeeze(d):
+        return 105.0 if d < DAYS[3] else 95.0 if d < DAYS[6] else 150.0
+    st_id = setup(sf, aaa=squeeze, bbb=lambda d: 150.0,
+                  definition={**SHORT_BELOW_100, "stop_pct": 90})
+    rep_id = run(sf, st_id)
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "DONE", rep.message
+        cover = s.scalar(select(Order).where(Order.account_id == rep.account_id,
+                                             Order.side == "COVER"))
+        assert cover.trigger == "MARGIN_CALL" and cover.status == "FILLED"
+        assert [t[:3] for t in trades(s, rep.account_id)][-1] == ("AAA", "COVER", DAYS[7])
+
+
+def test_short_strategy_scan_picks_rank_gap_downs(sf, monkeypatch):
+    """With the scan on, a SHORT strategy's picks are the day's gap downs: DROP opens at 90
+    on volume on DAYS[5] (closing at 95, below 100, every day) and is shorted at DAYS[6]'s
+    open; GAP gaps up and is never picked."""
+    monkeypatch.setattr(common, "STARTER_LIST", [("GAP", "USD", "NYSE"), ("DROP", "USD", "NYSE")])
+    below_100 = {**SHORT_BELOW_100, "buy_all": [{**SHORT_BELOW_100["buy_all"][0], "op": "below"}]}
+    st_id = setup(sf, aaa=lambda d: 150.0, bbb=lambda d: 150.0, definition=below_100)
+    with sf() as s:
+        store_history(s, symbol(s, "GAP", "USD"), [
+            DataBar(d, 99.0 if d == DAYS[5] else 95.0, 100.0, 94.0, 95.0, 95.0,
+                    5000 if d == DAYS[5] else 1000) for d in weekdays()], "fake")
+        store_history(s, symbol(s, "DROP", "USD"), [
+            DataBar(d, 90.0 if d == DAYS[5] else 95.0, 96.0, 89.0, 95.0, 95.0,
+                    3000 if d == DAYS[5] else 1000) for d in weekdays()], "fake")
+        s.commit()
+    rep_id = run(sf, st_id, watchlist_ids=[], watchlists_all=False, scan_on=True,
+                 scan_markets=["US"], scan_top_n=1)
+    with sf() as s:
+        rep = s.get(DayReplay, rep_id)
+        assert rep.status == "DONE", rep.message
+        assert trades(s, rep.account_id)[0][:3] == ("DROP", "SHORT", DAYS[6])
+        assert {t[0] for t in trades(s, rep.account_id)} == {"DROP"}
+
+
+def test_settings_account_short_settings_are_copied(sf):
+    st_id = setup(sf, definition=SHORT_BELOW_100)
+    with sf() as s:
+        src = create_account(s, "Shorts", kind="INVESTING")
+        update_account(s, src.id, short_enabled=False, short_margin_pct="80",
+                       borrow_fee_pct="5", short_stop_pct="15", max_short_pct=None)
+        rep = start_invest_replay(s, st_id, months=1, today=TODAY, account_id=src.id)
+        acc = s.get(Account, rep.account_id)
+        # the settings account's choice wins, even shorting off for a short strategy
+        assert (acc.short_enabled, acc.short_margin_pct, acc.borrow_fee_pct,
+                acc.short_stop_pct, acc.max_short_pct) == (
+            False, Decimal(80), Decimal(5), Decimal(15), None)
+        settings = replay_result(s, rep.id)["settings"]
+        assert (settings["short_enabled"], settings["short_margin_pct"],
+                settings["max_short_pct"]) == (False, "80", None)

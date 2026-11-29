@@ -16,12 +16,12 @@ the replay's watchlist stocks (and with its broader list STARTER_LIST) and its h
 plus, when the replay scans, the day's stocks in play rebuilt in two passes per scanned
 market from the scan's pool (`common.scan_pool`: STARTER_LIST, every stock the live scan
 ever returned and the replay's watchlist stocks): daily prices keep the 3 x top N best by
-gap % times volume against the 20-day average, then 1-minute bars are fetched for those
-only and ranked by opening-range relative volume -> top N per market. Daily prices for
-ranking come from `bars` where a stock has them, else are fetched in batches (Yahoo first,
-`replay_daily_sources`) into `day_daily_bars`, never into `bars`, so no daily-run lock is
-needed. 1-minute bars are fetched several stocks and up to
-a week per request.
+gap % times volume against the 20-day average (gap downs for a SHORT strategy), then 1-minute
+bars are fetched for those only and ranked by opening-range relative volume -> top N per
+market. Daily prices for ranking come from `bars` where a stock has them, else are fetched in
+batches (Yahoo first, `replay_daily_sources`) into `day_daily_bars`, never into `bars`, so no
+daily-run lock is needed. 1-minute bars are fetched several stocks and up to a week per
+request.
 
 Fetched prices are stored, so a later replay over the same days skips straight to
 replaying. Network calls happen with nothing uncommitted; before each one during market
@@ -42,10 +42,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invstr import direction
 from invstr.accounts import unique_account_name
 from invstr.calendar import exchange_open, session_close_ts, session_open_ts
 from invstr.data.types import SourceUnavailable, SymbolRef
@@ -110,6 +112,12 @@ YAHOO_ALL = "Prices from Yahoo"
 REPLAY_TOP_N = common.DAY_TOP_N  # stocks in play a day per market without a settings account
 
 DailyRow = tuple[date, float, float, int]  # (date, open, close, volume)
+
+
+def scan_side(dirn: str) -> Literal["UP", "DOWN"]:
+    """The scan side a strategy of direction `dirn` ranks its stocks in play by: gap downs
+    (losers) for a short strategy, else gap ups."""
+    return "DOWN" if dirn == direction.SHORT else "UP"
 
 
 def _currencies(defn: DayStrategyDef) -> list[str]:
@@ -208,10 +216,12 @@ def start_replay(s: Session, strategy_id: int, *, days: int = DEFAULT_DAYS,
 # --- the two-pass universe ----------------------------------------------------------------
 
 
-def pass_one(daily: dict[int, list[DailyRow]], day: date, keep: int) -> list[int]:
-    """Symbol ids gapping up on volume on `day`, best first: gap % (open against the
-    previous close) times volume against the average of the previous 20 days, both above 0;
-    ties by symbol id. `daily` rows are oldest first; only rows up to `day` are read."""
+def pass_one(daily: dict[int, list[DailyRow]], day: date, keep: int,
+             side: Literal["UP", "DOWN"] = "UP") -> list[int]:
+    """Symbol ids gapping on volume on `day`, best first: gap % (open against the previous
+    close; with side DOWN, the gap down as a positive %) times volume against the average of
+    the previous 20 days, both above 0; ties by symbol id. `daily` rows are oldest first;
+    only rows up to `day` are read."""
     scored = []
     for sid, rows in daily.items():
         i = bisect_left(rows, (day,))  # the first row on or after `day`
@@ -223,6 +233,8 @@ def pass_one(daily: dict[int, list[DailyRow]], day: date, keep: int) -> list[int
         if prev_close <= 0 or avg <= 0:
             continue
         gap = (today[1] - prev_close) / prev_close * 100
+        if side == "DOWN":
+            gap = -gap
         ratio = today[3] / avg
         if gap > 0 and ratio > 0:
             scored.append((-round(gap * ratio, 6), sid))
@@ -230,15 +242,15 @@ def pass_one(daily: dict[int, list[DailyRow]], day: date, keep: int) -> list[int
 
 
 def market_picks(daily: dict[int, list[DailyRow]], currency: dict[int, str], day: date,
-                 markets: list[str], keep: int) -> list[int]:
+                 markets: list[str], keep: int, side: Literal["UP", "DOWN"] = "UP") -> list[int]:
     """Pass one per market: for each of `markets` open on `day`, in order, the `keep` best of
-    its stocks (`currency`: symbol id -> currency) by `pass_one`."""
+    its stocks (`currency`: symbol id -> currency) by `pass_one` on `side`."""
     out: list[int] = []
     for market in markets:
         ccy = MARKET_CURRENCY[market]
         if exchange_open(ccy, day):
             out += pass_one({sid: r for sid, r in daily.items() if currency.get(sid) == ccy},
-                            day, keep)
+                            day, keep, side)
     return out
 
 
@@ -401,9 +413,10 @@ def _fetch_minutes(s: Session, ctx: _Run, rep: DayReplay, wants: dict[int, set[d
 def _kept(ctx: _Run, day: date, daily: dict[int, list[DailyRow]],
           syms: dict[int, Symbol]) -> list[int]:
     """Pass 1 of the day's stocks in play: per scanned market, 3 x top N by gap % times
-    volume (daily bars)."""
+    volume (daily bars); gap downs for a short strategy."""
     currency = {sid: sym.currency for sid, sym in syms.items()}
-    return market_picks(daily, currency, day, ctx.scan_markets, PASS_ONE_FACTOR * ctx.top_n)
+    return market_picks(daily, currency, day, ctx.scan_markets, PASS_ONE_FACTOR * ctx.top_n,
+                        scan_side(ctx.defn.direction))
 
 
 def _rank(s: Session, ctx: _Run, day: date, kept: list[int], syms: dict[int, Symbol]
@@ -466,6 +479,7 @@ def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
     # The live scan's picks exist from 5 minutes after the open (the scan's due time).
     scan_from = min(session_open_ts(c, day) for c in open_ccys) + SCAN_DELAY
     with_picks = ctx.watched | set(picks)
+    short = ctx.defn.direction == direction.SHORT
     by_minute: dict[datetime, dict[int, MinuteBar]] = defaultdict(dict)
     for sid, df in frames.items():
         for ts, o, h, lo, c, v in zip(df.index, df["open"], df["high"], df["low"],
@@ -476,10 +490,12 @@ def _trade_day(s: Session, ctx: _Run, day: date, universe: set[int],
         if k and k % STOP_CHECK_MINUTES == 0:
             common.check_stop(s, ctx.replay_id)
         bars = by_minute[minute]
-        context = minute_context(minute, bars, frames, history, prev_close,
-                                 stocks={ctx.account_id: (with_picks if minute >= scan_from
-                                                          else ctx.watched)},
-                                 close_ts=close_ts, symbols=syms)
+        stocks = {ctx.account_id: with_picks if minute >= scan_from else ctx.watched}
+        # the replay's one strategy enters in its direction from the same (direction-ranked)
+        # stocks, as the live loop's day_stocks gives a short strategy the losers
+        context = minute_context(minute, bars, frames, history, prev_close, stocks=stocks,
+                                 close_ts=close_ts, symbols=syms,
+                                 short_stocks=stocks if short else None)
         run_minute(s, ctx.account_id, minute=minute, bars=bars, watch=watch, context=context)
         s.commit()
     for ccy in open_ccys:
@@ -592,7 +608,7 @@ def replay_result(s: Session, replay_id: int, *, full: bool = True) -> dict:
     trades = common.replay_trades(s, rep.account_id)
     buys: dict[date, int] = defaultdict(int)
     for t, _ in trades:
-        if t.side == "BUY":
+        if t.side in direction.OPENING_SIDES:  # buys and shorts
             buys[t.fill_date] += 1
     days = [{"date": d.isoformat(), "trades": buys.get(d, 0), "pnl_cad": str(pnl)}
             for d, pnl in common.daily_pnl(snaps, rep.start)]

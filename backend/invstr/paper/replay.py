@@ -2,8 +2,9 @@
 
 A replay runs an INVESTING strategy, with the rules it had when the replay started
 (`DayReplay.definition`), over the run days of the last 1-36 months against a hidden REPLAY
-account, through the daily run's own per-account steps: fill pending orders and stops, the
-day's signals (replay-scoped, never the live `signals` rows), automatic trading, snapshot.
+account, through the daily run's own per-account steps: fill pending orders and stops, margin
+calls and borrow fees on shorts, the day's signals (replay-scoped, never the live `signals`
+rows), automatic trading, snapshot.
 
 Its stocks: a fixed list chosen at the start (its watchlists' stocks, with the broader list
 also the S&P 500 + TSX 60), plus with the morning scan each day's picks, rebuilt from daily
@@ -59,13 +60,16 @@ from invstr.data.store import (
     store_history,
 )
 from invstr.data.types import SourceUnavailable
-from invstr.day.replay import DAILY_LOOKBACK, load_daily, market_picks
+from invstr.day.replay import DAILY_LOOKBACK, load_daily, market_picks, scan_side
 from invstr.day.scan import MARKET_CURRENCY
+from invstr.direction import OPENING_SIDES
 from invstr.engine.daily_run import RUN_LOCK
 from invstr.engine.signals import replay_signals, strategy_series, visible_signals
 from invstr.models import AccountSnapshot, Bar, DayReplay, FxRate, Order, Position, Symbol
 from invstr.money import D, cash, px
 from invstr.paper.autotrade import trade_signals
+from invstr.paper.borrow import charge_borrow_fees
+from invstr.paper.margin import margin_calls
 from invstr.paper.metrics import TWO, max_drawdown, pct
 from invstr.paper.orders import cancel_order, fill_orders_for
 from invstr.paper.positions import apply_split
@@ -362,12 +366,15 @@ def _prepare(s: Session, ctx: _Run, rep: DayReplay, days: list[date]
 def _scan_picks(s: Session, rep: DayReplay, days: list[date], pool: set[int]
                 ) -> dict[date, set[int]]:
     """Each day's morning scan picks, rebuilt from daily prices as day replays rank theirs
-    (`market_picks`: gap % at the open times the day's volume against the 20-day average),
-    the top `scan_top_n` per market open that day. A day's picks read prices up to that day
-    only, and are traded from its close (signals at the close fill at the next open)."""
+    (`market_picks`: gap % at the open times the day's volume against the 20-day average;
+    gap downs for a SHORT strategy), the top `scan_top_n` per market open that day. A day's
+    picks read prices up to that day only, and are traded from its close (signals at the
+    close fill at the next open)."""
     currency = dict(s.execute(select(Symbol.id, Symbol.currency).where(Symbol.id.in_(pool))).all())
     daily = load_daily(s, list(currency), days[0] - DAILY_LOOKBACK, days[-1])
-    return {d: set(market_picks(daily, currency, d, list(rep.scan_markets), rep.scan_top_n))
+    side = scan_side(_definition(rep).direction)
+    return {d: set(market_picks(daily, currency, d, list(rep.scan_markets), rep.scan_top_n,
+                                side))
             for d in days}
 
 
@@ -403,6 +410,8 @@ def _run(s: Session, ctx: _Run, rep: DayReplay) -> None:
         fx = _fx_on(s, d)
         fill_orders_for(s, d, fx, account_id=acc)
         process_stops(s, d, fx, account_id=acc)
+        margin_calls(s, d, account_id=acc)  # the notes are the daily run's, not a replay's
+        charge_borrow_fees(s, d, account_id=acc)
         allowed = fixed | picks.get(d, set())  # the day's stocks: the fixed list + its picks
         held = set(s.scalars(select(Position.symbol_id).where(
             Position.account_id == acc, Position.status == "OPEN")))
@@ -647,7 +656,7 @@ def invest_result(s: Session, rep: DayReplay, *, full: bool = True) -> dict:
     trades = common.replay_trades(s, rep.account_id)
     buys: dict[str, int] = defaultdict(int)
     for t, _ in trades:
-        if t.side == "BUY":
+        if t.side in OPENING_SIDES:  # buys and shorts
             buys[t.fill_date.strftime("%Y-%m")] += 1
     pnl: dict[str, Decimal] = {}
     for d, x in common.daily_pnl(snaps, rep.start):

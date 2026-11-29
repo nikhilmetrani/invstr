@@ -296,7 +296,9 @@ def test_list_rows_carry_page_fields(client):
         assert row["spark"] == [] and row["end_value_cad"] is None
         assert row["start_value_cad"] is None and row["gain_cad"] is None
         assert set(row["settings"]) == {"risk_pct", "concentration_pct", "stop_pct",
-                                        "commission_per_trade", "fx_fee_kind", "fx_fee_value"}
+                                        "commission_per_trade", "fx_fee_kind", "fx_fee_value",
+                                        "short_enabled", "short_margin_pct", "borrow_fee_pct",
+                                        "short_stop_pct", "max_short_pct"}
     i, dy = rows[inv["id"]], rows[day["id"]]
     assert i["cash_cad"] == "25000.00" and i["stock_count"] == stored
     assert i["strategy_kind"] == "INVESTING" and i["rules_changed"] is False

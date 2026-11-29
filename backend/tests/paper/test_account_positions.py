@@ -49,3 +49,32 @@ def test_sold_held_and_imported_positions(s):
     assert sorted(r["ticker"] for r in since) == ["BBB", "CCC"]
     assert s.get(Position, imported.id) is imported  # nothing was added to the session
     assert not s.new
+
+
+def test_account_positions_short_row(s):
+    """A short covered at a profit: opening and closing shares by direction, the result is
+    realized less the position's borrow fees; an open short is marked with the sign flipped."""
+    from invstr.models import CashEntry
+    aaa, bbb = symbol(s, "AAA"), symbol(s, "BBB")
+    load_bars(s, aaa, [bar(MON, 45.0)])
+    load_bars(s, bbb, [bar(MON, 18.0)])
+    covered = hold(s, aaa, 10, "50", on=date(2026, 10, 1))
+    covered.direction = "SHORT"
+    trade(s, covered, "SHORT", 10, "50", date(2026, 10, 1))
+    trade(s, covered, "COVER", 10, "40", date(2026, 10, 20), pnl=D("100"))
+    covered.status, covered.shares = "CLOSED", D(0)
+    for on, fee in ((date(2026, 10, 2), "1.50"), (date(2026, 10, 3), "0.50")):
+        s.add(CashEntry(account_id=1, date=on, currency="CAD", amount=-D(fee),
+                        kind="BORROW_FEE", position_id=covered.id))
+    still = hold(s, bbb, 5, "20", on=FRI)
+    still.direction = "SHORT"
+    trade(s, still, "SHORT", 5, "20", FRI)
+    s.flush()
+
+    by = {r["ticker"]: r for r in account_positions(s, 1, day=False, last_day=MON)}
+    row = by["AAA"]
+    assert row["direction"] == "SHORT" and row["open"] is False
+    assert row["shares"] == "10" and row["buy_price"] == "50.0000"
+    assert row["sell_price"] == "40.0000" and row["result_cad"] == "98.00"  # 100 - 2 fees
+    assert by["BBB"]["direction"] == "SHORT" and by["BBB"]["open"] is True
+    assert by["BBB"]["result_cad"] == "10.00"  # 5 x (20 - 18)

@@ -20,6 +20,7 @@ from invstr.day import replay
 from invstr.day.data import MinuteBar
 from invstr.day.live import DAY_LOCK, DayLive
 from invstr.day.replay import (
+    market_picks,
     pass_one,
     replay_day,
     replay_result,
@@ -360,6 +361,21 @@ def test_pass_one_keeps_gappers_and_drops_quiet_stocks():
     }
     assert pass_one(rows, d, keep=3) == [1, 2, 5]
     assert pass_one(rows, d, keep=1) == [1]
+
+
+def test_pass_one_down_ranks_gap_downs():
+    d = DAYS[0]
+    rows = {
+        1: daily(history(d) + [(d, 95.0, 94.0, 3000)]),  # gap -5% x volume 3 = 15
+        2: daily(history(d) + [(d, 98.0, 98.0, 2000)]),  # -2% x 2 = 4
+        3: daily(history(d) + [(d, 105.0, 105.0, 9000)]),  # gap up: not a loser
+        4: daily(history(d) + [(d, 100.0, 100.0, 9000)]),  # no gap
+        5: daily(history(d) + [(d, 99.0, 99.0, 4000)]),  # -1% x 4 = 4, ties 2 by id
+    }
+    assert pass_one(rows, d, keep=3, side="DOWN") == [1, 2, 5]
+    assert pass_one(rows, d, keep=3) == [3]  # UP is the default
+    currency = dict.fromkeys(rows, "USD")
+    assert market_picks(rows, currency, d, ["US"], 1, side="DOWN") == [1]
 
 
 def store_daily(s, sym, rows):
@@ -812,6 +828,46 @@ def test_scan_picks_trade_only_from_the_scan_time(sf, monkeypatch):
             DayOrder.account_id == acc, DayOrder.side == "BUY"))]
         assert placed == [utc("09:35", d)]  # the live scan is due at the open + 5 minutes
         assert s.get(DayReplay, rep_id).status == "DONE"
+
+
+def test_short_strategy_replay_shorts_the_days_gap_downs(sf, monkeypatch):
+    """A SHORT strategy's replay ranks the day's stocks in play by gap down: DROP (a loser)
+    is the top 1 pick and is shorted; GAP gaps up and is not picked. The replay account may
+    short without a settings account."""
+    monkeypatch.setattr(replay, "STARTER_LIST", [("DROP", "USD", "NYSE")])
+    d = DAYS[0]
+    with sf() as s:
+        rates(s)
+        ids = {}
+        for t, row in (("GAP", (d, 105.0, 105.0, 3000)), ("DROP", (d, 95.0, 95.0, 3000))):
+            sym = Symbol(ticker=t, currency="USD", exchange="NYSE", name="")
+            s.add(sym)
+            s.flush()
+            store_daily(s, sym, history(d) + [row])
+            ids[t] = sym.id
+        s.add(DayScan(date=date(2026, 11, 2), market="US", symbol_id=ids["GAP"], rank=1,
+                      source="ibkr", reason="x"))
+        defn = {"direction": "SHORT", "markets": ["US"], "entry_from": "09:30",
+                "buy_all": [{"left": {"kind": "indicator", "indicator": "close"}, "op": "below",
+                             "right": {"kind": "number", "value": 200}}],
+                "stop": {"kind": "PCT", "pct": 1}, "target": {"kind": "PCT", "pct": 1.5}}
+        st = create_strategy(s, name="Short", definition=defn, kind="DAY")
+        SCANS[st.id] = 1
+        s.commit()
+        st_id = st.id
+    src = FakeIntraday(bars={("GAP", d): bars_of(d, [105] * 10),
+                             ("DROP", d): bars_of(d, [95] * 10)})
+    with sf() as s:
+        rep = start_replay(s, st_id, days=1, today=DAYS[1], sources=[src])
+        s.commit()
+        rep_id, acc = rep.id, rep.account_id
+        assert s.get(Account, acc).short_enabled
+    run(sf, rep_id, [src])
+    with sf() as s:
+        assert s.get(DayReplay, rep_id).status == "DONE", s.get(DayReplay, rep_id).message
+        placed = {(o.symbol_id, o.side) for o in s.scalars(select(DayOrder).where(
+            DayOrder.account_id == acc, DayOrder.side.in_(("BUY", "SHORT"))))}
+        assert placed == {(ids["DROP"], "SHORT")}
 
 
 def test_stock_without_prices_is_noted_on_the_replay_account(sf):

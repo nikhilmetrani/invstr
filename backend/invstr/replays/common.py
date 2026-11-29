@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from invstr import direction
 from invstr.account_stocks import clean_stock_setting, watchlist_symbols
 from invstr.accounts import (
     DaySettings,
@@ -39,6 +40,7 @@ from invstr.models import (
     Account,
     AccountSnapshot,
     AccountStrategy,
+    CashEntry,
     DayDailyBar,
     DayReplay,
     DayScan,
@@ -66,8 +68,10 @@ KEPT = "prices fetched so far are kept"
 STOPPED_BEFORE = "Stopped before it started"
 START_CASH = (("CAD", Decimal(25000)), ("USD", Decimal(25000)))
 POLL = 1  # seconds between lock checks
+_SHORT_FIELDS = ("short_enabled", "short_margin_pct", "borrow_fee_pct", "short_stop_pct",
+                 "max_short_pct")
 _COPIED_ACCOUNT_FIELDS = ("risk_pct", "concentration_pct", "stop_pct", "commission_per_trade",
-                          "fx_fee_kind", "fx_fee_value")
+                          "fx_fee_kind", "fx_fee_value", *_SHORT_FIELDS)
 _KIND_LABEL = {"DAY": "a day-trading account", "INVESTING": "an investing account"}
 
 PRICES_STEP = "Getting prices"  # every price step's text starts with this
@@ -218,8 +222,9 @@ def make_replay_account(s: Session, *, strategy: Strategy, start: date, name: st
     """The replay's hidden REPLAY account: `cash` (currency, amount; zero amounts skipped)
     deposited the day before `start`, auto trading on, only `strategy` assigned. Settings are
     copied from `settings_account_id`, which must be of `kind` (DAY: also its day-trading
-    settings); without one, a day replay has the day test defaults and an investment replay
-    a new account's defaults. Flushes."""
+    settings), its short settings included; without one, a day replay has the day test
+    defaults and an investment replay a new account's defaults, with shorting on when the
+    strategy is SHORT. Flushes."""
     if kind not in _KIND_LABEL:
         raise ValueError("kind must be DAY or INVESTING")
     settings, fields = None, {}
@@ -241,6 +246,9 @@ def make_replay_account(s: Session, *, strategy: Strategy, start: date, name: st
         template = s.get(Account, 1)
         if template is not None:
             fields = {"risk_pct": template.risk_pct}
+    short = (strategy.definition or {}).get("direction") == direction.SHORT
+    if settings_account_id is None and short:
+        fields["short_enabled"] = True  # a short strategy's replay may short
     on = start - timedelta(days=1)
     for ccy, amount in cash:
         if amount > 0:
@@ -463,15 +471,33 @@ def replay_positions(s: Session, rep: DayReplay) -> list[dict]:
     return account_positions(s, rep.account_id, day=rep.kind == "DAY", last_day=_last_day(s, rep))
 
 
+def _borrow_fees_cad(s: Session, account_id: int) -> dict[int, Decimal]:
+    """The account's borrow fees per position, in CAD at each fee day's rate (negative)."""
+    rates: dict[date, Decimal] = {}
+    out: dict[int, Decimal] = {}
+    for pid, ccy, on, amount in s.execute(
+            select(CashEntry.position_id, CashEntry.currency, CashEntry.date, CashEntry.amount)
+            .where(CashEntry.account_id == account_id, CashEntry.kind == "BORROW_FEE",
+                   CashEntry.position_id.is_not(None))):
+        if ccy != "CAD" and on not in rates:
+            at = fx_on_or_before(s, on)
+            rates[on] = Decimal(1) if at is None else at.rate
+        out[pid] = out.get(pid, Decimal(0)) + amount * (Decimal(1) if ccy == "CAD" else rates[on])
+    return out
+
+
 def account_positions(s: Session, account_id: int, *, day: bool, last_day: date,
                       since: date | None = None) -> list[dict]:
-    """An account's positions, one row each (every buy of it with its sells), by first buy
-    time then position id; with `since`, only those still held on or after it. Closed: result
-    is the sells' realized P&L in CAD. Still open after `last_day`: marked at the last close
-    (day accounts: the last minute bar), plus what partial sells realized. Money in CAD is
-    trade amount times the trade's own FX rate (no commission). An imported holding (no buy
-    trade) counts as bought on its import date at its average cost, `imported` true; holdings
-    a later import replaced are left out. `day` gives times and minutes held."""
+    """An account's positions, one row each (every opening trade of it, a buy or a short,
+    with its closing ones), by first opening time then position id; with `since`, only those
+    still held on or after it. `direction` is LONG or SHORT; the buy/sell fields are the
+    opening and closing trades in either direction. Closed: result is the closing trades'
+    realized P&L in CAD. Still open after `last_day`: marked at the last close (day accounts:
+    the last minute bar) by `direction.unrealized`, plus what partial closes realized. A
+    position's borrow fees are taken off its result. Money in CAD is trade amount times the
+    trade's own FX rate (no commission). An imported holding (no buy trade) counts as bought
+    on its import date at its average cost, `imported` true; holdings a later import replaced
+    are left out. `day` gives times and minutes held."""
     by_pos: dict[int, list[tuple[Trade, Symbol]]] = {}
     for t, sym in replay_trades(s, account_id):
         by_pos.setdefault(t.position_id, []).append((t, sym))
@@ -489,23 +515,26 @@ def account_positions(s: Session, account_id: int, *, day: bool, last_day: date,
                         fx_rate=rate, filled_at=None)
             by_pos.setdefault(p.id, []).insert(0, (buy, sym))
     fx = fx_on_or_before(s, last_day)
+    fees = _borrow_fees_cad(s, account_id)
     rows = []
     for pid, items in by_pos.items():
         if pid not in positions:
             continue
-        buys = [t for t, _ in items if t.side == "BUY"]
-        sells = [t for t, _ in items if t.side == "SELL"]
-        if not buys:
+        dirn = positions[pid].direction or direction.LONG
+        opens = [t for t, _ in items if t.side == direction.OPEN_SIDE[dirn]]
+        closes = [t for t, _ in items if t.side == direction.CLOSE_SIDE[dirn]]
+        if not opens:
             continue
         sym = items[0][1]
-        first = buys[0]
-        bought = sum((t.shares for t in buys), Decimal(0))
-        cost_ccy = sum((t.shares * t.price for t in buys), Decimal(0))
-        cost_cad = sum((t.shares * t.price * t.fx_rate for t in buys), Decimal(0))
-        sold = sum((t.shares for t in sells), Decimal(0))
-        realized = sum(((t.realized_pnl or Decimal(0)) * t.fx_rate for t in sells), Decimal(0))
+        first = opens[0]
+        bought = sum((t.shares for t in opens), Decimal(0))
+        cost_ccy = sum((t.shares * t.price for t in opens), Decimal(0))
+        cost_cad = sum((t.shares * t.price * t.fx_rate for t in opens), Decimal(0))
+        sold = sum((t.shares for t in closes), Decimal(0))
+        realized = sum(((t.realized_pnl or Decimal(0)) * t.fx_rate for t in closes), Decimal(0))
+        realized += fees.get(pid, Decimal(0))
         is_open = bought - sold > 0
-        last = sells[-1] if sells else None
+        last = closes[-1] if closes else None
         result: Decimal | None = realized
         sold_at = sold_date = sell_price = None
         marked_at = None
@@ -516,13 +545,14 @@ def account_positions(s: Session, account_id: int, *, day: bool, last_day: date,
                 result = None
             else:
                 left = bought - sold
-                result = realized + (mark * left - cost_ccy / bought * left) * rate
+                result = realized + direction.unrealized(dirn, left, cost_ccy / bought,
+                                                         mark) * rate
             held_to = last_day
         else:
             held_to = last.fill_date
             sold_date = last.fill_date.isoformat()
             sold_at = _toronto_iso(last.filled_at) if day and last.filled_at else sold_date
-            sell_price = str(px(sum((t.shares * t.price for t in sells), Decimal(0)) / sold))
+            sell_price = str(px(sum((t.shares * t.price for t in closes), Decimal(0)) / sold))
         end_at = last.filled_at if last else marked_at
         minutes = None
         if day and first.filled_at and end_at:
@@ -532,7 +562,7 @@ def account_positions(s: Session, account_id: int, *, day: bool, last_day: date,
             continue
         rows.append({
             "position_id": pid, "imported": first.reason == "IMPORT", "symbol_id": sym.id, "ticker": sym.ticker,
-            "currency": sym.currency, "open": is_open,
+            "currency": sym.currency, "open": is_open, "direction": dirn,
             "bought_at": (_toronto_iso(first.filled_at) if day and first.filled_at
                           else bought_date.isoformat()),
             "bought_date": bought_date.isoformat(), "sold_at": sold_at, "sold_date": sold_date,
@@ -585,11 +615,12 @@ def phase_of(rep: DayReplay) -> str | None:
 
 
 def trade_item(t: Trade, sym: Symbol) -> dict:
-    """One fill as the live view shows it; a sell's result % is its price over the position's
-    average cost at the sell, else None."""
+    """One fill as the live view shows it; a sell's or cover's result % is its price against
+    the position's average cost at the fill (sign flipped for a cover), else None."""
     res = None
-    if t.side == "SELL" and t.avg_cost:
-        res = str(pct((t.price / t.avg_cost - 1) * 100))
+    if t.side in direction.CLOSING_SIDES and t.avg_cost:
+        res = str(pct(direction.sign(direction.DIRECTION_OF[t.side])
+                      * (t.price / t.avg_cost - 1) * 100))
     return {"date": t.fill_date.isoformat(), "side": t.side, "ticker": sym.ticker,
             "shares": qty_str(t.shares), "price": str(t.price),
             "currency": sym.currency, "result_pct": res}
@@ -677,7 +708,10 @@ def replay_extras(s: Session, rep: DayReplay, snaps: list[AccountSnapshot]) -> d
         "settings": None if acc is None else {
             "risk_pct": str(acc.risk_pct), "concentration_pct": str(acc.concentration_pct),
             "stop_pct": str(acc.stop_pct), "commission_per_trade": str(acc.commission_per_trade),
-            "fx_fee_kind": acc.fx_fee_kind, "fx_fee_value": str(acc.fx_fee_value)},
+            "fx_fee_kind": acc.fx_fee_kind, "fx_fee_value": str(acc.fx_fee_value),
+            "short_enabled": acc.short_enabled, "short_margin_pct": str(acc.short_margin_pct),
+            "borrow_fee_pct": str(acc.borrow_fee_pct), "short_stop_pct": str(acc.short_stop_pct),
+            "max_short_pct": None if acc.max_short_pct is None else str(acc.max_short_pct)},
         "strategy_kind": st.kind if st else None,
         "rules_changed": rules != st.definition if invest and st else None,
         "rules": rules,

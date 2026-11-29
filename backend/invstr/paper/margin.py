@@ -25,8 +25,8 @@ def margin_calls(s: Session, d: date, *, account_id: int,
     """For each OPEN short of the account whose close on `d` x shares is at or above its
     collateral and that has no PENDING cover: cancel its other PENDING orders and place a
     MARKET DAY cover of all its shares (trigger MARGIN_CALL), to fill at the next open.
-    Symbols in `skip_symbols` (price history changed unexplained) are left alone. Returns run
-    notes. Only flushes."""
+    Symbols in `skip_symbols` (price history changed unexplained) are left alone. Also an
+    investment replay's own step (`allow_replay`). Returns run notes. Only flushes."""
     now = datetime.combine(d, RUN_TIME, tzinfo=TORONTO)
     name = get_account(s, account_id).name
     notes: list[str] = []
@@ -45,7 +45,7 @@ def margin_calls(s: Session, d: date, *, account_id: int,
             cancel_order(s, o.id, account_id=account_id)
         order = place_order(s, OrderRequest("COVER", pos.symbol_id, pos.shares,
                                             position_id=pos.id),
-                            account_id=account_id, now=now)
+                            account_id=account_id, now=now, allow_replay=True)
         order.trigger = "MARGIN_CALL"
         s.flush()
         notes.append(MARGIN_CALL_NOTE.format(ticker=s.get(Symbol, pos.symbol_id).ticker,
