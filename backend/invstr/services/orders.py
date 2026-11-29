@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,7 +25,7 @@ from invstr.paper.orders import (
 )
 from invstr.paper.plans import plan_figures
 from invstr.paper.positions import realized_if_closed, released_collateral
-from invstr.paper.valuation import fx_on_or_before
+from invstr.paper.valuation import account_value, fx_on_or_before
 from invstr.services import quotes
 from invstr.sizing import Sizing, stop_for
 
@@ -39,7 +39,7 @@ def _holdings(s: Session, account_id: int, symbol_id: int) -> list[dict]:
     out = []
     for p in rows:
         st = s.get(Strategy, p.strategy_id) if p.strategy_id is not None else None
-        out.append({"id": p.id, "source": p.source,
+        out.append({"id": p.id, "source": p.source, "direction": p.direction,
                     "strategy_name": st.name if st else None, "shares": p.shares})
     return out
 
@@ -185,10 +185,14 @@ def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date
             warnings.append("limit is below the last close")
         loss = (None if stop_price is None
                 else cash((stop_price - basis) * req.shares * to_cad))
+        value = account_value(s, today, account_id=account_id).total_cad
+        loss_pct = (None if loss is None or value <= 0
+                    else (loss / value * 100).quantize(Decimal("0.1"), ROUND_HALF_UP))
         extra["short"] = {
             "proceeds": est, "margin": margin,
             "borrow_fee_day": cash(est * settings.borrow_fee_pct / 100 / 365),
-            "loss_if_stopped_cad": loss, "buying_power_after_cad": cash(power_cad - total),
+            "loss_if_stopped_cad": loss, "loss_if_stopped_pct": loss_pct,
+            "buying_power_after_cad": cash(power_cad - total),
             "stop_price": stop_price, "max_shares": max_shares,
         }
     else:

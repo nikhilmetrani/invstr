@@ -444,7 +444,7 @@ describe("OrderTicket short and cover", () => {
   const shortsOff = { ...shortsOn, short_enabled: false };
   const shortHeld = held([{ id: 21, source: "MANUAL", strategy_name: null, shares: "40", direction: "SHORT" }]);
   const shortBlock = {
-    proceeds: "6092.00", margin: "3046.00", borrow_fee_day: "0.50", loss_if_stopped_cad: "609.20",
+    proceeds: "6092.00", margin: "3046.00", borrow_fee_day: "0.50", loss_if_stopped_cad: "609.20", loss_if_stopped_pct: "2.4",
     buying_power_after_cad: "9384.00", stop_price: "167.53", max_shares: "98.0000",
   };
 
@@ -489,6 +489,7 @@ describe("OrderTicket short and cover", () => {
     expect(screen.getByText("Borrow fee (3%/yr)")).toBeInTheDocument();
     expect(screen.getByText("≈ $0.50 CAD / day")).toBeInTheDocument();
     expect(screen.getByText("Loss if stopped")).toBeInTheDocument();
+    expect(screen.getByText("-$609.20 CAD · 2.4%")).toBeInTheDocument();
     expect(screen.getByText("Buying power after")).toBeInTheDocument();
     expect(screen.getByText("$9,384.00 CAD")).toBeInTheDocument();
     expect(screen.getByLabelText("Stop (buys back if it rises to)")).toBeInTheDocument();

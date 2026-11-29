@@ -129,6 +129,8 @@ export interface OrderPreview {
   /** SHORT only. Proceeds, margin and the day's fee are in the stock's currency. */
   short?: {
     proceeds: string; margin: string; borrow_fee_day: string; loss_if_stopped_cad: string | null;
+    /** The loss as a percent of account value, 1 dp. */
+    loss_if_stopped_pct: string | null;
     buying_power_after_cad: string; stop_price: string | null; max_shares: string | null;
   };
   /** COVER only; null when no open short was chosen. In the stock's currency. */

@@ -483,7 +483,7 @@ def test_preview_stop_modes_and_holdings(client):
                                                       "stop_value": "60"}).json()
     assert above["suggested_shares"] is None
     assert [h["id"] for h in pct["holdings"]] == [pos_id]
-    assert pct["holdings"][0] == {"id": pos_id, "source": "APP",
+    assert pct["holdings"][0] == {"id": pos_id, "source": "APP", "direction": "LONG",
                                   "strategy_name": "RSI 30/70", "shares": "10"}
     sell = client.post(f"{A}/orders/preview", json={
         "side": "SELL", "symbol_id": sym_id, "shares": 4, "position_id": pos_id,
@@ -567,6 +567,7 @@ def test_preview_short_numbers(client):
     assert sh["proceeds"] == "6092.00" and sh["margin"] == "3046.00"
     assert sh["borrow_fee_day"] == "0.50"
     assert sh["loss_if_stopped_cad"] == "609.20"
+    assert sh["loss_if_stopped_pct"] == "2.4"  # of the 25,000 account value
     assert sh["stop_price"] == "167.5300" and p["stop_price"] == "167.5300"
     assert sh["buying_power_after_cad"] == "21954.00"  # 25,000 less the margin
     assert p["total_cad"] == "3046.00" and p["buying_power_after_cad"] == "21954.00"
@@ -607,6 +608,7 @@ def test_preview_cover_profit(client):
     assert p["cover"] == {"cost": "5520.00", "borrow_fees_paid": "4.48", "commission": "1.00",
                           "profit": "566.52"}
     assert p["max_shares"] == "40" and p["warnings"] == []
+    assert [(h["id"], h["direction"]) for h in p["holdings"]] == [(pos_id, "SHORT")]
     assert p["total_cad"] == "5521.00"
     # 25,000 + 6,092 proceeds − 9,138 locked − 4.48 fees, then +9,138 released − 5,521
     assert Decimal(p["buying_power_after_cad"]) == Decimal("21949.52") + Decimal("3617.00")

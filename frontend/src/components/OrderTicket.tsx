@@ -314,7 +314,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
             <div><span>Extra margin set aside ({Number(settings.data?.short_margin_pct ?? 0)}%)</span><span>{price(p.short.margin, p.currency)}</span></div>
             <div><span>Borrow fee ({Number(settings.data?.borrow_fee_pct ?? 0)}%/yr)</span><span>≈ {price(p.short.borrow_fee_day, p.currency)} / day</span></div>
             {p.short.loss_if_stopped_cad != null && (
-              <div><span>Loss if stopped</span><span>{signedPrice(`-${p.short.loss_if_stopped_cad}`, "CAD")}</span></div>
+              <div><span>Loss if stopped</span><span>{signedPrice(`-${p.short.loss_if_stopped_cad}`, "CAD")}{p.short.loss_if_stopped_pct != null && ` · ${Number(p.short.loss_if_stopped_pct).toFixed(1)}%`}</span></div>
             )}
             <div className="tot"><span>Buying power after</span><span>{price(p.short.buying_power_after_cad, "CAD")}</span></div>
           </div>
