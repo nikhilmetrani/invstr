@@ -471,7 +471,8 @@ export interface Operand {
   kind: "indicator" | "number"; indicator?: Indicator; params: { period?: number }; value?: number;
 }
 export interface Condition { left: Operand; op: CondOp; right: Operand }
-export interface StrategyDef { buy_all: Condition[]; sell_any: Condition[]; stop_pct: number }
+/** `direction` is absent on older strategies (LONG); it locks with the rules. */
+export interface StrategyDef { buy_all: Condition[]; sell_any: Condition[]; stop_pct: number; direction?: Direction }
 /** Decimal strings, null when there is nothing to average. */
 export interface TradeStats {
   closed: number; win_rate: string | null; avg_gain_pct: string | null; avg_loss_pct: string | null;
@@ -531,15 +532,15 @@ export interface DayOperand {
 }
 export interface DayCondition { left: DayOperand; op: DayOp; right?: DayOperand | null; bars?: number }
 export type StopSpec =
-  | { kind: "PCT"; pct: number } | { kind: "LEVEL"; level: "or_low" | "vwap" | "day_low"; buffer_pct?: number }
+  | { kind: "PCT"; pct: number } | { kind: "LEVEL"; level: "or_low" | "vwap" | "day_low" | "or_high" | "day_high"; buffer_pct?: number }
   | { kind: "PRICE"; price: number };
 export type TargetSpec =
   | { kind: "NONE" } | { kind: "PCT"; pct: number } | { kind: "R"; r: number }
-  | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" } | { kind: "PRICE"; price: number };
+  | { kind: "LEVEL"; level: "vwap" | "day_high" | "or_high" | "day_low" | "or_low" } | { kind: "PRICE"; price: number };
 export interface DayStrategyDef {
   markets: ("US" | "CA")[]; bar_minutes: 1 | 5;
   entry_from: string; entry_until: string; buy_all: DayCondition[]; sell_any: DayCondition[];
-  stop: StopSpec; target: TargetSpec;
+  stop: StopSpec; target: TargetSpec; direction?: Direction;
 }
 export interface DayStrategyRow extends Omit<StrategyRow, "definition"> {
   kind: "DAY"; definition: DayStrategyDef; rules_text?: string;

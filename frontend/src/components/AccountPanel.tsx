@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
-import { Button, Seg } from "./ui";
+import { Button, Notice, Seg } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
@@ -28,6 +28,12 @@ function validate(f: Form): string | null {
   const fee = Number(f.fx_fee_value);
   if (f.fx_fee_value === "" || !(fee >= 0)) return "FX fee must be 0 or more";
   if (f.fx_fee_kind === "PCT" && fee > 100) return "FX fee percent must be between 0 and 100";
+  if (f.short_enabled) {
+    if (f.short_margin_pct === "" || !(Number(f.short_margin_pct) >= 0)) return "Extra margin must be 0 or more";
+    if (f.borrow_fee_pct === "" || !(Number(f.borrow_fee_pct) >= 0)) return "Borrow fee must be 0 or more";
+    if (!(Number(f.short_stop_pct) > 0 && Number(f.short_stop_pct) <= 100)) return "Short stop % must be between 0 and 100";
+    if (f.max_short_pct !== null && !(Number(f.max_short_pct) > 0 && Number(f.max_short_pct) <= 100)) return "Max in shorts must be between 0 and 100 (empty for no cap)";
+  }
   if (f.scan_on && f.scan_markets.length === 0) return "Pick at least one market for the morning scan";
   if (!(Number.isInteger(f.scan_top_n) && f.scan_top_n >= 1 && f.scan_top_n <= 50)) return "Scan picks a day must be from 1 to 50";
   return null;
@@ -109,6 +115,27 @@ function SettingsPanel({ id, s, strategies, day }: { id: number; s: AccountSetti
         <span>Automatic trading</span>
         <label><input type="checkbox" checked={f.auto_trade}
           onChange={(e) => setF({ ...f, auto_trade: e.target.checked })} /> Trade signals automatically</label>
+      </div>
+      <div role="group" aria-label="Shorting">
+        <h4>Shorting</h4>
+        <div className="fld">
+          <span>Short selling</span>
+          <label><input type="checkbox" checked={f.short_enabled}
+            onChange={(e) => setF({ ...f, short_enabled: e.target.checked })} /> Allow short selling</label>
+        </div>
+        {f.short_enabled && (
+          <>
+            <Num label="Extra margin (% of short value)" k="short_margin_pct" f={f} set={setF} />
+            <Num label="Borrow fee (% / year)" k="borrow_fee_pct" f={f} set={setF} />
+            <Num label="Short stop (% above entry)" k="short_stop_pct" f={f} set={setF} />
+            <label className="fld">Max in shorts (% of value)
+              <input type="number" step="any" min="0" placeholder="No cap" value={f.max_short_pct ?? ""}
+                onChange={(e) => setF({ ...f, max_short_pct: e.target.value === "" ? null : e.target.value })} />
+            </label>
+            <Notice title="Margin call:">{" "}if a short's loss uses up its extra margin, the daily run buys it back at the next open and
+              notes it in the run.</Notice>
+          </>
+        )}
       </div>
       {day && <DayLimitsFields value={limits} onChange={setLimits} />}
       <div className="fld-col">

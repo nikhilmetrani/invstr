@@ -356,3 +356,32 @@ describe("Strategies page", () => {
     });
   });
 });
+
+describe("Strategies: direction", () => {
+  const shortRow = { ...seed, id: 8, name: "Breakdown", accounts: [], definition: { ...DEF, direction: "SHORT" } };
+
+  it("short direction renames rule headings", async () => {
+    setup([seed, shortRow]);
+    expect((await card("RSI swing")).getByText("Long")).toHaveClass("tag-up");
+    const b = await card("Breakdown");
+    expect(b.getByText("Short", { selector: ".tag" })).toHaveClass("tag-down");
+    expect(b.getByText("10% above entry")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New strategy" }));
+    const dlg = screen.getByRole("dialog", { name: "New strategy" });
+    expect(within(dlg).getByRole("group", { name: "Buy when all of" })).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole("button", { name: "Short" }));
+    expect(within(dlg).getByRole("group", { name: "Short when all of" })).toBeInTheDocument();
+    expect(within(dlg).getByRole("group", { name: "Cover when any of" })).toBeInTheDocument();
+    expect(within(dlg).getByLabelText("Stop above entry")).toBeInTheDocument();
+  });
+
+  it("direction locked with rules", async () => {
+    setup([seed, { ...shortRow, locked: true }]);
+    await userEvent.click((await (await card("Breakdown")).findByRole("button", { name: "More for Breakdown" })));
+    await userEvent.click(within(screen.getByRole("menu", { name: "More for Breakdown" })).getByRole("menuitem", { name: "Rename" }));
+    const dlg = screen.getByRole("dialog", { name: "Edit strategy" });
+    expect(within(dlg).getByRole("button", { name: "Short" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dlg).getByRole("button", { name: "Short" })).toBeDisabled();
+    expect(within(dlg).getByRole("button", { name: "Long" })).toBeDisabled();
+  });
+});

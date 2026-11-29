@@ -8,6 +8,7 @@ const settings = {
   name: "TFSA", platform: "Wealthsimple", risk_pct: "1", concentration_pct: "20", stop_pct: "10",
   commission_per_trade: "0", fx_fee_kind: "PCT", fx_fee_value: "1.5", strategy_ids: [1, 3], auto_trade: false,
   watchlists_all: false, watchlist_ids: [1], scan_on: true, scan_markets: ["US"], scan_top_n: 10,
+  short_enabled: false, short_margin_pct: "50", borrow_fee_pct: "3.0", short_stop_pct: "10", max_short_pct: "30",
 };
 const lists = [
   { id: 1, name: "Tech", items: [{ id: 10, ticker: "AAPL" }, { id: 11, ticker: "MSFT" }] },
@@ -71,6 +72,27 @@ describe("Accounts", () => {
     expect(screen.queryByText("Total")).not.toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^Settings/ })).toHaveLength(2);
+  });
+
+  it("shorting section saves five fields", async () => {
+    const calls = setup();
+    const form = await openPanel();
+    expect(within(form).queryByLabelText("Extra margin (% of short value)")).not.toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("checkbox", { name: "Allow short selling" }));
+    expect(within(form).getByText(/buys it back at the next open/)).toBeInTheDocument();
+    await userEvent.clear(within(form).getByLabelText("Extra margin (% of short value)"));
+    await userEvent.type(within(form).getByLabelText("Extra margin (% of short value)"), "60");
+    await userEvent.clear(within(form).getByLabelText("Borrow fee (% / year)"));
+    await userEvent.type(within(form).getByLabelText("Borrow fee (% / year)"), "4.5");
+    await userEvent.clear(within(form).getByLabelText("Short stop (% above entry)"));
+    await userEvent.type(within(form).getByLabelText("Short stop (% above entry)"), "8");
+    await userEvent.clear(within(form).getByLabelText("Max in shorts (% of value)"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const patch = () => calls.find((c) => c.url === "/api/accounts/1" && c.method === "PATCH");
+    await vi.waitFor(() => expect(patch()).toBeTruthy());
+    expect(patch()!.body).toMatchObject({
+      short_enabled: true, short_margin_pct: "60", borrow_fee_pct: "4.5", short_stop_pct: "8", max_short_pct: null,
+    });
   });
 
   it("fixed fee shows CAD suffix and saves kind FIXED", async () => {
@@ -234,8 +256,9 @@ describe("Accounts", () => {
       await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[1]);
       const form = await screen.findByRole("form", { name: "Settings for ORB live" });
       expect(within(form).getByRole("group", { name: "Day trading limits" })).toBeInTheDocument();
-      expect(within(form).getByLabelText("No new buys after")).toHaveValue("15:30");
-      expect(within(form).getByText(/Changes to sell at close apply from the next close/)).toBeInTheDocument();
+      expect(within(form).getByLabelText("No new entries after")).toHaveValue("15:30");
+      expect(within(form).getByRole("checkbox", { name: "Flatten at close" })).toBeChecked();
+      expect(within(form).getByText(/Changes to flatten at close apply from the next close/)).toBeInTheDocument();
       await userEvent.click(within(form).getByRole("button", { name: "Strategies" }));
       const picker = within(screen.getByRole("listbox", { name: "Strategies" }));
       expect(picker.getByText("ORB + VWAP")).toBeInTheDocument();
@@ -243,7 +266,7 @@ describe("Accounts", () => {
       await userEvent.keyboard("{Escape}");
       await userEvent.clear(within(form).getByLabelText("Max trades per day"));
       await userEvent.type(within(form).getByLabelText("Max trades per day"), "6");
-      await userEvent.click(within(form).getByRole("checkbox", { name: /Sell everything at the close/ }));
+      await userEvent.click(within(form).getByRole("checkbox", { name: /Flatten at close/ }));
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       const dayPatch = () => calls.find((c) => c.url === "/api/accounts/5/day-settings" && c.method === "PATCH");
       await vi.waitFor(() => expect(dayPatch()).toBeTruthy());

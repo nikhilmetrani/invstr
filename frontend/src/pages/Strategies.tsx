@@ -5,7 +5,7 @@ import {
   archiveStrategy, createStrategy, deleteStrategy, duplicateStrategy, getCompare, getDayCompare, getDayStrategies,
   getReplays, getScorecard, type Scorecard, getStrategiesFull,
   restoreStrategy, testStrategy, updateStrategy,
-  type CompareRow, type DayStrategyRow, type ReplayRow, type HistoryRange, type PositionsRecord, type StrategyDef, type StrategyAccount, type StrategyRow,
+  type CompareRow, type DayStrategyRow, type ReplayRow, type Direction, type HistoryRange, type PositionsRecord, type StrategyDef, type StrategyAccount, type StrategyRow,
 } from "../api";
 import DayStrategyForm from "../components/DayStrategyForm";
 import { describeDayStrategy, describeUniverse } from "../dayStrategyText";
@@ -21,22 +21,23 @@ import { Rules, condBody, newBuy, newSell, operandError, toCondForm, type CondFo
 import { strategyRules } from "../strategyText";
 
 interface BuilderForm {
-  name: string; buy: CondForm[]; sell: CondForm[]; stop: string;
+  name: string; buy: CondForm[]; sell: CondForm[]; stop: string; direction: Direction;
 }
 
 function fromRow(r: StrategyRow | null): BuilderForm {
-  if (!r) return { name: "", buy: [newBuy()], sell: [newSell()], stop: "10" };
+  if (!r) return { name: "", buy: [newBuy()], sell: [newSell()], stop: "10", direction: "LONG" };
   return {
     name: r.name, buy: r.definition.buy_all.map(toCondForm), sell: r.definition.sell_any.map(toCondForm),
-    stop: String(r.definition.stop_pct),
+    stop: String(r.definition.stop_pct), direction: r.definition.direction ?? "LONG",
   };
 }
 
 function validate(f: BuilderForm, rules: boolean): string | null {
   if (!f.name.trim()) return "Name is required";
   if (!rules) return null;
-  if (f.buy.length === 0) return "Add at least one buy rule";
-  if (f.sell.length === 0) return "Add at least one sell rule";
+  const [enter, leave] = f.direction === "SHORT" ? ["short", "cover"] : ["buy", "sell"];
+  if (f.buy.length === 0) return `Add at least one ${enter} rule`;
+  if (f.sell.length === 0) return `Add at least one ${leave} rule`;
   for (const c of [...f.buy, ...f.sell]) {
     const e = operandError(c.left) ?? operandError(c.right);
     if (e) return e;
@@ -48,6 +49,7 @@ function validate(f: BuilderForm, rules: boolean): string | null {
 
 const definitionOf = (f: BuilderForm): StrategyDef => ({
   buy_all: f.buy.map(condBody), sell_any: f.sell.map(condBody), stop_pct: Number(f.stop),
+  ...(f.direction === "SHORT" ? { direction: "SHORT" as const } : {}),
 });
 
 function Builder({ row, onDone }: { row: StrategyRow | null; onDone: () => void }) {
@@ -70,6 +72,7 @@ function Builder({ row, onDone }: { row: StrategyRow | null; onDone: () => void 
     if (!err) save.mutate();
   };
   const formId = useId();
+  const short = f.direction === "SHORT";
   return (
     <form id={formId} className="builder" onSubmit={submit}>
       <DrawerActions>
@@ -79,18 +82,25 @@ function Builder({ row, onDone }: { row: StrategyRow | null; onDone: () => void 
       {save.isError && <p className="error" role="alert">{save.error.message}</p>}
       <label className="fld">Name
         <input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <div className="fld">
+        <span>Direction</span>
+        <Seg label="Direction" value={f.direction} onChange={(direction) => setF({ ...f, direction })} disabled={locked}
+          options={[{ value: "LONG", label: "Long" }, { value: "SHORT", label: "Short" }]} />
+      </div>
       {locked ? (
         <p className="note">Rules locked — duplicate to change. You can still rename it.</p>
       ) : (
         <>
-          <Rules title="Buy when all of" prefix="Buy" rows={f.buy} set={(buy) => setF({ ...f, buy })} fresh={newBuy} />
-          <p className="muted small">Signals are ranked by how far past the first buy rule the stock is.</p>
+          <Rules title={short ? "Short when all of" : "Buy when all of"} prefix={short ? "Short" : "Buy"} rows={f.buy}
+            set={(buy) => setF({ ...f, buy })} fresh={newBuy} />
+          <p className="muted small">Signals are ranked by how far past the first {short ? "short" : "buy"} rule the stock is.</p>
           <p className="muted small">Lowest low and Highest high look at the days before today, so “Low &lt; Lowest low 20” is a
             new 20-day low. Days since low counts days since the lowest low within the period (0 = today).
             Volatility % is the yearly price swing implied by daily moves over the period.</p>
-          <Rules title="Sell when any of" prefix="Sell" rows={f.sell} set={(sell) => setF({ ...f, sell })} fresh={newSell} />
-          <label className="fld">Stop %
-            <input type="number" step="any" min="0" max="100" value={f.stop}
+          <Rules title={short ? "Cover when any of" : "Sell when any of"} prefix={short ? "Cover" : "Sell"} rows={f.sell}
+            set={(sell) => setF({ ...f, sell })} fresh={newSell} />
+          <label className="fld">{short ? "Stop % above entry" : "Stop %"}
+            <input type="number" step="any" min="0" max="100" value={f.stop} aria-label={short ? "Stop above entry" : "Stop %"}
               onChange={(e) => setF({ ...f, stop: e.target.value })} /></label>
         </>
       )}
@@ -144,6 +154,8 @@ const accountText = (a: StrategyAccount) => `${a.name} · ${a.stocks} stocks${a.
 /** A day strategy's one-line text as labelled rules: "Buy when X · Stop at Y" becomes Buy X, Stop at Y. */
 function dayRules(text: string): [string, string][] {
   return text.split(" · ").map((part): [string, string] => {
+    if (part.startsWith("Short when ")) return ["Short", part.slice(11)];
+    if (part.startsWith("Cover when ")) return ["Cover", part.slice(11)];
     if (part.startsWith("Buy when ")) return ["Buy", part.slice(9)];
     if (part.startsWith("Sell when ")) return ["Sell", part.slice(10)];
     if (part.startsWith("Stop ")) return ["Stop", part.slice(5)];
@@ -170,8 +182,8 @@ function latestReplays(rows: ReplayRow[] | undefined): Map<number, Replayed> {
 
 const tone = (v: string | null) => (v == null ? "" : Number(v) < 0 ? " dn" : " up");
 
-function Card({ r, rules, universe, replay, onEdit, onTest, onReplay, testLabel = "Test in a new account", replayLabel = "Replay" }: {
-  r: CardRow; rules: [string, string][]; universe?: string; replay?: Replayed; onEdit: () => void; onTest: () => void;
+function Card({ r, direction, rules, universe, replay, onEdit, onTest, onReplay, testLabel = "Test in a new account", replayLabel = "Replay" }: {
+  r: CardRow; direction?: Direction; rules: [string, string][]; universe?: string; replay?: Replayed; onEdit: () => void; onTest: () => void;
   onReplay: () => void; testLabel?: string; replayLabel?: string;
 }) {
   const qc = useQueryClient();
@@ -197,6 +209,7 @@ function Card({ r, rules, universe, replay, onEdit, onTest, onReplay, testLabel 
     <article className={r.accounts.length || r.archived ? "strat-card" : "strat-card unused"} aria-label={r.name}>
       <div className="top">
         <h3>{r.name}{r.created_by === "claude" && <ByClaude reason={r.reason} />}</h3>
+        <Tag tone={direction === "SHORT" ? "down" : "up"}>{direction === "SHORT" ? "Short" : "Long"}</Tag>
         {!r.archived && (
           <button type="button" role="switch" className="switch" aria-checked={r.active} aria-label={`Pause ${r.name}`}
             onClick={() => act.mutate(() => updateStrategy(r.id, { active: !r.active }))}>
@@ -443,11 +456,11 @@ export default function Strategies() {
             {shown.length === 0 ? <Empty title="No strategies match this filter." /> : (
               <div className="card-grid">
                 {isDay ? (dayList.data ?? []).filter(keep).map((r) => (
-                  <Card key={r.id} r={r} rules={dayRules(r.rules_text ?? describeDayStrategy(r.definition))}
+                  <Card key={r.id} r={r} direction={r.definition.direction} rules={dayRules(r.rules_text ?? describeDayStrategy(r.definition))}
                     universe={describeUniverse(r.definition)} onEdit={() => setEditing(r)} onTest={() => setLive(r)}
                     testLabel="Run it live" replayLabel="Replay recent days" onReplay={() => replay(r.id)} />
                 )) : (list.data ?? []).filter(keep).map((r) => (
-                  <Card key={r.id} r={r} rules={strategyRules(r.definition)} replay={latest.get(r.id)}
+                  <Card key={r.id} r={r} direction={r.definition.direction} rules={strategyRules(r.definition)} replay={latest.get(r.id)}
                     onEdit={() => setEditing(r)} onTest={() => setTesting(r)} onReplay={() => replay(r.id)} />
                 ))}
               </div>

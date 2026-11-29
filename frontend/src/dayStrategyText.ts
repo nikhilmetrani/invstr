@@ -48,16 +48,16 @@ function condition(c: DayCondition): string {
   return `${operand(c.left)} ${DAY_OP_LABELS[c.op]} ${operand(c.right!)}`;
 }
 
-export function describeStop(s: DayStrategyDef["stop"]): string {
-  if (s.kind === "PCT") return `Stop ${n(s.pct)}% below entry`;
+export function describeStop(s: DayStrategyDef["stop"], short = false): string {
+  if (s.kind === "PCT") return `Stop ${n(s.pct)}% ${short ? "above" : "below"} entry`;
   if (s.kind === "PRICE") return `Stop at ${n(s.price)}`;
-  return `Stop at ${LEVELS[s.level]}${s.buffer_pct ? ` minus ${n(s.buffer_pct)}%` : ""}`;
+  return `Stop at ${LEVELS[s.level]}${s.buffer_pct ? ` ${short ? "plus" : "minus"} ${n(s.buffer_pct)}%` : ""}`;
 }
 
-export function describeTarget(t: DayStrategyDef["target"]): string {
+export function describeTarget(t: DayStrategyDef["target"], short = false): string {
   switch (t.kind) {
     case "NONE": return "No target";
-    case "PCT": return `Target ${n(t.pct)}% above entry`;
+    case "PCT": return `Target ${n(t.pct)}% ${short ? "below" : "above"} entry`;
     case "R": return `Target ${n(t.r)}x the risk`;
     case "PRICE": return `Target at ${n(t.price)}`;
     default: return `Target ${LEVELS[t.level]}`;
@@ -66,10 +66,12 @@ export function describeTarget(t: DayStrategyDef["target"]): string {
 
 /** "1-min bars, entries 09:35-11:30 · Buy when ... · Stop at the opening range low · Target 2x the risk" */
 export function describeDayStrategy(d: DayStrategyDef): string {
+  const short = d.direction === "SHORT";
+  const [enter, leave] = short ? ["Short", "Cover"] : ["Buy", "Sell"];
   const parts = [`${d.bar_minutes}-min bars, entries ${d.entry_from}-${d.entry_until}`,
-    `Buy when ${d.buy_all.map(condition).join(" and ")}`];
-  if (d.sell_any.length) parts.push(`Sell when ${d.sell_any.map(condition).join(" or ")}`);
-  parts.push(describeStop(d.stop), describeTarget(d.target));
+    `${enter} when ${d.buy_all.map(condition).join(" and ")}`];
+  if (d.sell_any.length) parts.push(`${leave} when ${d.sell_any.map(condition).join(" or ")}`);
+  parts.push(describeStop(d.stop, short), describeTarget(d.target, short));
   return parts.join(" · ");
 }
 

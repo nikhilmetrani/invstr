@@ -1,8 +1,8 @@
 import { useId, useState, type FormEvent } from "react";
-import { Button } from "./ui";
+import { Button, Seg } from "./ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  createDayStrategy, updateDayStrategy, type DayStrategyDef, type DayStrategyRow, type StopSpec, type TargetSpec,
+  createDayStrategy, updateDayStrategy, type DayStrategyDef, type Direction, type DayStrategyRow, type StopSpec, type TargetSpec,
 } from "../api";
 import { LEVELS, describeDayStrategy } from "../dayStrategyText";
 import {
@@ -14,7 +14,7 @@ import SinglePick, { type PickOption } from "./SinglePick";
 
 type Market = "US" | "CA";
 interface DayForm {
-  name: string; markets: Market[]; barMinutes: "1" | "5"; from: string; until: string;
+  name: string; direction: Direction; markets: Market[]; barMinutes: "1" | "5"; from: string; until: string;
   buy: DayCondForm[]; sell: DayCondForm[];
   stopKind: StopSpec["kind"]; stopPct: string; stopLevel: string; stopPrice: string; stopBuffer: string;
   targetKind: TargetSpec["kind"]; targetPct: string; targetR: string; targetLevel: string; targetPrice: string;
@@ -22,7 +22,7 @@ interface DayForm {
 
 function fromRow(r: DayStrategyRow | null): DayForm {
   const blank: DayForm = {
-    name: "", markets: ["US", "CA"], barMinutes: "1", from: "09:35", until: "15:30",
+    name: "", direction: "LONG", markets: ["US", "CA"], barMinutes: "1", from: "09:35", until: "15:30",
     buy: [newDayBuy()], sell: [],
     stopKind: "PCT", stopPct: "1", stopLevel: "", stopPrice: "", stopBuffer: "0",
     targetKind: "NONE", targetPct: "2", targetR: "2", targetLevel: "", targetPrice: "",
@@ -30,7 +30,7 @@ function fromRow(r: DayStrategyRow | null): DayForm {
   if (!r) return blank;
   const d = r.definition;
   return {
-    ...blank, name: r.name, markets: d.markets, barMinutes: String(d.bar_minutes) as "1" | "5",
+    ...blank, name: r.name, direction: d.direction ?? "LONG", markets: d.markets, barMinutes: String(d.bar_minutes) as "1" | "5",
     from: d.entry_from, until: d.entry_until, buy: d.buy_all.map(toDayCondForm), sell: d.sell_any.map(toDayCondForm),
     stopKind: d.stop.kind,
     stopPct: d.stop.kind === "PCT" ? String(d.stop.pct) : blank.stopPct,
@@ -78,14 +78,14 @@ export function validateDay(f: DayForm, rules: boolean): string | null {
 function stopOf(f: DayForm): StopSpec {
   if (f.stopKind === "PCT") return { kind: "PCT", pct: Number(f.stopPct) };
   if (f.stopKind === "PRICE") return { kind: "PRICE", price: Number(f.stopPrice) };
-  return { kind: "LEVEL", level: f.stopLevel as "or_low" | "vwap" | "day_low", buffer_pct: Number(f.stopBuffer) };
+  return { kind: "LEVEL", level: f.stopLevel as "or_low" | "vwap" | "day_low" | "or_high" | "day_high", buffer_pct: Number(f.stopBuffer) };
 }
 function targetOf(f: DayForm): TargetSpec {
   switch (f.targetKind) {
     case "PCT": return { kind: "PCT", pct: Number(f.targetPct) };
     case "R": return { kind: "R", r: Number(f.targetR) };
     case "PRICE": return { kind: "PRICE", price: Number(f.targetPrice) };
-    case "LEVEL": return { kind: "LEVEL", level: f.targetLevel as "vwap" | "day_high" | "or_high" };
+    case "LEVEL": return { kind: "LEVEL", level: f.targetLevel as "vwap" | "day_high" | "or_high" | "day_low" | "or_low" };
     default: return { kind: "NONE" };
   }
 }
@@ -93,7 +93,12 @@ export const dayDefinitionOf = (f: DayForm): DayStrategyDef => ({
   markets: f.markets, bar_minutes: Number(f.barMinutes) as 1 | 5,
   entry_from: f.from, entry_until: f.until, buy_all: f.buy.map(dayCondBody), sell_any: f.sell.map(dayCondBody),
   stop: stopOf(f), target: targetOf(f),
+  ...(f.direction === "SHORT" ? { direction: "SHORT" as const } : {}),
 });
+
+/** A short's stop sits above the entry and its target below; the level choices mirror a long's. */
+const STOP_LEVELS = { LONG: ["or_low", "vwap", "day_low"], SHORT: ["or_high", "vwap", "day_high"] };
+const TARGET_LEVELS = { LONG: ["vwap", "day_high", "or_high"], SHORT: ["vwap", "day_low", "or_low"] };
 
 const levelOptions = (keys: string[]): PickOption[] => keys.map((k) => ({ value: k, label: LEVELS[k] }));
 
@@ -120,6 +125,13 @@ export default function DayStrategyForm({ row, onDone }: {
     setLocalError(err);
     if (!err) save.mutate();
   };
+  const short = f.direction === "SHORT";
+  const [enter, leave] = short ? ["Short", "Cover"] : ["Buy", "Sell"];
+  /** A level of the other direction is no longer on offer, so it is cleared. */
+  const setDirection = (direction: Direction) => set({
+    direction, stopLevel: STOP_LEVELS[direction].includes(f.stopLevel) ? f.stopLevel : "",
+    targetLevel: TARGET_LEVELS[direction].includes(f.targetLevel) ? f.targetLevel : "",
+  });
   const toggleMarket = (m: Market) =>
     set({ markets: f.markets.includes(m) ? f.markets.filter((x) => x !== m) : [...f.markets, m] });
   const words = !locked && validateDay({ ...f, name: "x" }, true) === null
@@ -133,6 +145,11 @@ export default function DayStrategyForm({ row, onDone }: {
       {save.isError && <p className="error" role="alert">{save.error.message}</p>}
       <label className="fld">Name
         <input type="text" value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
+      <div className="fld">
+        <span>Direction</span>
+        <Seg label="Direction" value={f.direction} onChange={setDirection} disabled={locked}
+          options={[{ value: "LONG", label: "Long" }, { value: "SHORT", label: "Short" }]} />
+      </div>
       {locked ? (
         <p className="note">Rules locked — duplicate to change. You can still rename it.</p>
       ) : (
@@ -149,14 +166,14 @@ export default function DayStrategyForm({ row, onDone }: {
             <input type="text" aria-label="Entry from" value={f.from} placeholder="09:35" onChange={(e) => set({ from: e.target.value })} /></label>
           <label className="fld">Buy until
             <input type="text" aria-label="Entry until" value={f.until} placeholder="15:30" onChange={(e) => set({ until: e.target.value })} /></label>
-          <DayRules title="Buy when all of" prefix="Buy" rows={f.buy} set={(buy) => set({ buy })} fresh={newDayBuy} />
-          <p className="muted small">Signals are ranked by how far past the first buy rule the stock is.</p>
-          <DayRules title="Sell when any of (optional)" prefix="Sell" rows={f.sell} set={(sell) => set({ sell })} fresh={newDaySell} />
+          <DayRules title={`${enter} when all of`} prefix={enter} rows={f.buy} set={(buy) => set({ buy })} fresh={newDayBuy} />
+          <p className="muted small">Signals are ranked by how far past the first {enter.toLowerCase()} rule the stock is.</p>
+          <DayRules title={`${leave} when any of (optional)`} prefix={leave} rows={f.sell} set={(sell) => set({ sell })} fresh={newDaySell} />
           <div role="group" aria-label="Stop">
-            <h4>Stop</h4>
+            <h4>{short ? "Stop (above)" : "Stop"}</h4>
             <div className="fld"><span>Stop type</span>
               <SinglePick<StopSpec["kind"]> label="Stop type" value={f.stopKind} onChange={(v) => set({ stopKind: v })}
-                options={[{ value: "PCT", label: "Percent below entry" }, { value: "LEVEL", label: "A level" }, { value: "PRICE", label: "A fixed price" }]} /></div>
+                options={[{ value: "PCT", label: short ? "Percent above entry" : "Percent below entry" }, { value: "LEVEL", label: "A level" }, { value: "PRICE", label: "A fixed price" }]} /></div>
             {f.stopKind === "PCT" && (
               <label className="fld">Stop %
                 <input type="number" step="any" min="0" max="50" aria-label="Stop %" value={f.stopPct} onChange={(e) => set({ stopPct: e.target.value })} /></label>
@@ -165,8 +182,8 @@ export default function DayStrategyForm({ row, onDone }: {
               <>
                 <div className="fld"><span>Stop level</span>
                   <SinglePick label="Stop level" placeholder="Choose a level" value={f.stopLevel || null}
-                    options={levelOptions(["or_low", "vwap", "day_low"])} onChange={(v) => set({ stopLevel: v })} /></div>
-                <label className="fld">Buffer below the level, %
+                    options={levelOptions(STOP_LEVELS[f.direction])} onChange={(v) => set({ stopLevel: v })} /></div>
+                <label className="fld">Buffer {short ? "above" : "below"} the level, %
                   <input type="number" step="any" min="0" max="5" aria-label="Stop buffer %" value={f.stopBuffer}
                     onChange={(e) => set({ stopBuffer: e.target.value })} /></label>
               </>
@@ -177,10 +194,10 @@ export default function DayStrategyForm({ row, onDone }: {
             )}
           </div>
           <div role="group" aria-label="Target">
-            <h4>Target</h4>
+            <h4>{short ? "Target (below)" : "Target"}</h4>
             <div className="fld"><span>Target type</span>
               <SinglePick<TargetSpec["kind"]> label="Target type" value={f.targetKind} onChange={(v) => set({ targetKind: v })}
-                options={[{ value: "NONE", label: "No target" }, { value: "PCT", label: "Percent above entry" },
+                options={[{ value: "NONE", label: "No target" }, { value: "PCT", label: short ? "Percent below entry" : "Percent above entry" },
                   { value: "R", label: "A multiple of the risk" }, { value: "LEVEL", label: "A level" }, { value: "PRICE", label: "A fixed price" }]} /></div>
             {f.targetKind === "PCT" && (
               <label className="fld">Target %
@@ -193,7 +210,7 @@ export default function DayStrategyForm({ row, onDone }: {
             {f.targetKind === "LEVEL" && (
               <div className="fld"><span>Target level</span>
                 <SinglePick label="Target level" placeholder="Choose a level" value={f.targetLevel || null}
-                  options={levelOptions(["vwap", "day_high", "or_high"])} onChange={(v) => set({ targetLevel: v })} /></div>
+                  options={levelOptions(TARGET_LEVELS[f.direction])} onChange={(v) => set({ targetLevel: v })} /></div>
             )}
             {f.targetKind === "PRICE" && (
               <label className="fld">Target price

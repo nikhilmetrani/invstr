@@ -31,7 +31,7 @@ export function validateLimits(l: DayLimits): string | null {
   if (!/^\d+$/.test(l.open) || Number(l.open) < 1) return "Max open positions must be a whole number of at least 1";
   const size = Number(l.sizePct);
   if (l.sizePct.trim() === "" || !(size > 0 && size <= 100)) return "Max size per position must be above 0 and at most 100%";
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(l.noBuys)) return "No new buys after must look like 15:30";
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(l.noBuys)) return "No new entries after must look like 15:30";
   const slip = Number(l.slippage);
   if (l.slippage.trim() === "" || !(slip >= 0 && slip < 100)) return "Slippage must be from 0 to under 100%";
   return null;
@@ -60,15 +60,15 @@ export default function DayLimitsFields({ value: l, onChange }: { value: DayLimi
         <input type="number" min="1" step="1" value={l.open} onChange={(e) => set({ open: e.target.value })} /></label>
       <label className="fld">Max size per position, %
         <input type="number" min="0" step="any" value={l.sizePct} onChange={(e) => set({ sizePct: e.target.value })} /></label>
-      <label className="fld">No new buys after
+      <label className="fld">No new entries after
         <input type="text" placeholder="15:30" value={l.noBuys} onChange={(e) => set({ noBuys: e.target.value })} /></label>
       <label className="fld">Slippage, %
         <input type="number" min="0" step="any" value={l.slippage} onChange={(e) => set({ slippage: e.target.value })} /></label>
       <div className="fld">
         <span>At the close</span>
-        <label><input type="checkbox" checked={l.sellAtClose} onChange={(e) => set({ sellAtClose: e.target.checked })} /> Sell everything at the close</label>
+        <label><input type="checkbox" checked={l.sellAtClose} onChange={(e) => set({ sellAtClose: e.target.checked })} /> Flatten at close</label>
       </div>
-      <p className="note">Changes to sell at close apply from the next close. Cash only, no margin.</p>
+      <p className="note">Changes to flatten at close apply from the next close. Cash only, no margin.</p>
     </div>
   );
 }

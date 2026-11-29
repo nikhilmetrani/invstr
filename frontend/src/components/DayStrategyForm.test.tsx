@@ -21,6 +21,44 @@ function setup() {
 }
 
 describe("DayStrategyForm", () => {
+  it("day form offers or_high for a short stop", async () => {
+    const { posts, dlg } = setup();
+    await userEvent.type(within(dlg).getByLabelText("Name"), "Fade");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Short" }));
+    expect(within(dlg).getByRole("heading", { name: "Stop (above)" })).toBeInTheDocument();
+    expect(within(dlg).getByRole("heading", { name: "Target (below)" })).toBeInTheDocument();
+    expect(within(dlg).getByRole("group", { name: "Short when all of" })).toBeInTheDocument();
+    await pick(within(dlg).getByLabelText("Stop type"), "LEVEL");
+    await userEvent.click(within(dlg).getByLabelText("Stop level"));
+    const stops = within(screen.getByRole("listbox", { name: "Stop level" })).getAllByRole("option").map((o) => o.dataset.value);
+    expect(stops).toEqual(["or_high", "vwap", "day_high"]);
+    await userEvent.keyboard("{Escape}");
+    await pick(within(dlg).getByLabelText("Stop level"), "or_high");
+    await pick(within(dlg).getByLabelText("Target type"), "LEVEL");
+    await userEvent.click(within(dlg).getByLabelText("Target level"));
+    const targets = within(screen.getByRole("listbox", { name: "Target level" })).getAllByRole("option").map((o) => o.dataset.value);
+    expect(targets).toEqual(["vwap", "day_low", "or_low"]);
+    await userEvent.keyboard("{Escape}");
+    await pick(within(dlg).getByLabelText("Target level"), "day_low");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body.definition).toMatchObject({
+      direction: "SHORT", stop: { kind: "LEVEL", level: "or_high" }, target: { kind: "LEVEL", level: "day_low" },
+    });
+  });
+
+  it("direction locked with rules (day)", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const row: any = { id: 3, name: "Fade", locked: true, definition: {
+      markets: ["US"], bar_minutes: 1, entry_from: "09:35", entry_until: "11:30", buy_all: [], sell_any: [],
+      stop: { kind: "PCT", pct: 1 }, target: { kind: "NONE" }, direction: "SHORT" } };
+    render(<QueryClientProvider client={new QueryClient()}><DayStrategyForm row={row} onDone={() => {}} /></QueryClientProvider>);
+    const short = screen.getByRole("button", { name: "Short" });
+    expect(short).toHaveAttribute("aria-pressed", "true");
+    expect(short).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Long" })).toBeDisabled();
+  });
+
   it("rejects an entry window that ends before it starts, or opens before 09:30", async () => {
     const { posts, dlg } = setup();
     await userEvent.type(within(dlg).getByLabelText("Name"), "X");
