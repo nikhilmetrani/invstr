@@ -200,6 +200,20 @@ describe("Shell", () => {
     expect(screen.getByRole("button", { name: "Switch account" })).toHaveTextContent("All accounts");
   });
 
+  it("on the new account page no account is selected, even after visiting one", async () => {
+    localStorage.setItem("invstr.account", "1");
+    setup("/accounts/new");
+    await screen.findAllByRole("button", { name: "Switch account" });
+    const btn = screen.getByRole("button", { name: "Switch account" });
+    expect(btn).toHaveTextContent("New account");
+    expect(btn).not.toHaveTextContent("Paper account");
+    expect(screen.queryByRole("link", { name: "Account settings" })).not.toBeInTheDocument();
+    await userEvent.click(btn);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "+ New account" })).toHaveClass("on");
+    expect(within(menu).getByRole("menuitem", { name: /Paper account/ })).not.toHaveClass("on");
+  });
+
   describe("live dot", () => {
     afterEach(() => vi.useRealTimers());
     const dayAcct = { id: 3, name: "ORB test", platform: "", total_cad: "900.00", change_pct: null, kind: "DAY" };

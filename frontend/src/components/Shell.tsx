@@ -35,7 +35,10 @@ function AccountRow({ a, on, live, onChoose }: { a: AccountSummary; on: boolean;
   );
 }
 
-function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSummary | undefined; allPage: boolean; all: AccountSummary[]; rail: boolean }) {
+/** `newPage`: on the new account page no account is selected (the button says "New account"). */
+function AccountSwitcher({ current, allPage, newPage, all, rail }: {
+  current: AccountSummary | undefined; allPage: boolean; newPage: boolean; all: AccountSummary[]; rail: boolean;
+}) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -85,10 +88,10 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
   return (
     <div className="acctsw">
       <button type="button" className="acctsw-btn" ref={btn} aria-haspopup="menu" aria-expanded={open}
-        aria-label="Switch account" title={rail ? (allPage ? "All accounts" : current?.name) : undefined} onClick={() => (open ? close() : setOpen(true))}>
-        {rail && <span className="acct-ini" aria-hidden="true">{allPage ? "All" : current ? initials(current.name) : "?"}</span>}
+        aria-label="Switch account" title={rail ? (allPage ? "All accounts" : newPage ? "New account" : current?.name) : undefined} onClick={() => (open ? close() : setOpen(true))}>
+        {rail && <span className="acct-ini" aria-hidden="true">{allPage ? "All" : newPage ? "+" : current ? initials(current.name) : "?"}</span>}
         <small>{allPage ? "Overview" : current ? (current.kind === "DAY" ? "Day trading" : "Investing") : "Account"}</small>
-        <b>{allPage ? "All accounts" : current ? current.name : "Choose account"}</b>
+        <b>{allPage ? "All accounts" : newPage ? "New account" : current ? current.name : "Choose account"}</b>
         <Icon name="chevronDown" />
         {!allPage && current && (
           <span className="acct-n">{price(current.total_cad)}
@@ -109,7 +112,7 @@ function AccountSwitcher({ current, allPage, all, rail }: { current: AccountSumm
           {group("Investing", investing)}
           {group("Day trading", day)}
           <div className="sep" />
-          <Link to="/accounts/new" role="menuitem" onClick={() => close(true)}>+ New account</Link>
+          <Link to="/accounts/new" role="menuitem" className={newPage ? "on" : undefined} onClick={() => close(true)}>+ New account</Link>
         </div>,
         document.body,
       )}
@@ -139,6 +142,9 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
   const current = all.find((a) => a.id === currentId);
 
   const allPage = useMatch("/all") !== null;
+  // Creating an account: no account is in view, so the switcher and search don't show the last one.
+  const newPage = useMatch("/accounts/new") !== null;
+  const viewing = newPage ? undefined : current;
   const [more, setMore] = useState(false);
   const { pathname } = useLocation();
   const moreOn = MORE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) && !pathname.endsWith("/import");
@@ -198,9 +204,9 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
               aria-expanded={!rail} onClick={sb.toggle} />}
           </span>
         </div>
-        <AccountSwitcher current={current} allPage={allPage} all={all} rail={rail} />
+        <AccountSwitcher current={viewing} allPage={allPage} newPage={newPage} all={all} rail={rail} />
         <nav className="side-nav" aria-label="Main">
-          {!allPage && <>
+          {!allPage && !newPage && <>
             <div className="nav-grp">This account</div>
             {side(homeTo, "Home", "home", true)}
             {side(activityTo, "Activity", "activity", true)}
@@ -220,7 +226,7 @@ export default function Shell({ children, aside }: { children: ReactNode; aside?
       <main className="main">
         <div className="topbar">
           <HistoryButtons />
-          <GlobalSearch account={current} seed={seed} />
+          <GlobalSearch account={viewing} seed={seed} />
         </div>
         {children}
       </main>
