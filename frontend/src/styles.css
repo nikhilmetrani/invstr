@@ -68,7 +68,8 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .spill { display: flex; align-items: center; gap: var(--s2); background: var(--sunken); border: 0; border-radius: var(--r-pill); padding: var(--s2) var(--s3); font-size: var(--t-meta); color: inherit; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); flex: none; display: inline-block; }
 .dot.warn { background: var(--warn); } .dot.bad { background: var(--down); }
-.st-lines { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s3); }
+/* ul.plain zeroes list margins, so this needs the element too to keep its gap above Run now */
+ul.st-lines { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s3); }
 .st { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-meta); }
 .st small { margin-left: auto; padding-left: var(--s2); color: var(--ink-3); font-size: var(--t-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -138,6 +139,9 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
   .side-nav { display: flex; flex-direction: column; gap: 2px; }
   .side-sp { display: block; flex: 1; }
   .side-status { display: block; padding: 0 var(--s2); }
+  /* narrow column: the date goes under its label instead of squeezing it to one word per line */
+  .side-status .st { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: var(--s2); row-gap: 0; }
+  .side-status .st small { grid-column: 2; margin-left: 0; padding-left: 0; }
   .top-status { display: none; }
   .main { padding: 0 var(--s5) var(--s5); }
   .ticket-col {
@@ -203,7 +207,7 @@ h4 { margin: 0 0 var(--s2); font-size: 14px; }
 .drawer .drawer-sec { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--rule); }
 
 /* ---- home ---- */
-.chart-head { display: flex; justify-content: flex-end; margin-top: var(--s3); }
+.chart-head { display: flex; justify-content: flex-end; margin: var(--s3) 0 var(--s2); }
 .chart-empty { height: 130px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 12px;
   border: 1px dashed var(--rule); border-radius: 12px; margin: var(--s2) 0 var(--s4); }
 

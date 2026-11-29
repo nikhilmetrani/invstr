@@ -166,7 +166,7 @@ export default function ForYouTab({ s, accountId, accountName, all, onAll, onBuy
   const away = s.held_elsewhere;
 
   return (
-    <div className="for-you">
+    <div className="for-you stack">
       {!day && s.positions.length === 0 && away.length > 0 && (
         <Notice tone="idle" title={`Held in ${away.map((a) => `${a.account_name} (${qty(a.shares)} shares)`).join(", ")}`}
           action={<>{away.map((a) => (

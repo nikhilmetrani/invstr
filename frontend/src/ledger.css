@@ -26,7 +26,7 @@
 .seg.seg-l .n { margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .seg.seg-l.seg-block { display: flex; } .seg.seg-l.seg-block button { flex: 1; padding: 7px; }
 /* A tab row: its own line, a gap before the content, scrolls sideways when it does not fit (phones). */
-.tabs.tabs-l { display: flex; width: fit-content; max-width: 100%; overflow-x: auto; scrollbar-width: none; align-self: flex-start; margin-bottom: var(--s3); }
+.tabs.tabs-l { display: flex; width: fit-content; max-width: 100%; overflow-x: auto; scrollbar-width: none; align-self: flex-start; margin-bottom: var(--s4); }
 .range { display: inline-flex; gap: 2px; }
 .range button { border: 0; background: none; font-size: var(--t-meta); color: var(--ink-3); padding: 3px 8px; border-radius: var(--r-ctl); cursor: pointer; font-variant-numeric: tabular-nums; }
 .range button[aria-pressed="true"] { background: var(--sunken); color: var(--ink); font-weight: 600; }
@@ -55,7 +55,7 @@
 .stat .meter.warn i { background: var(--warn); }
 
 /* section header */
-.sec-head { display: flex; align-items: center; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--rule-strong); min-height: 36px; }
+.sec-head { display: flex; align-items: center; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--rule-strong); min-height: 36px; margin-bottom: var(--s2); }
 .sec-head h3 { margin: 0; font-size: var(--t-title); font-weight: 600; }
 .sec-head .count { color: var(--ink-3); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
 .sec-head .act { margin-left: auto; display: flex; gap: var(--s1); align-items: center; }
@@ -424,7 +424,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .tab-warn { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: var(--s1); border-radius: var(--r-pill);
   background: var(--warn); color: #fff; font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 1px; }
 .home-activity .feed > div { grid-template-columns: 52px minmax(0, 1fr); }
-.trades-tools { margin-bottom: var(--s3); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+.trades-tools { margin-bottom: var(--s4); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
 
 /* Filters (FilterBar + SinglePick size="filter" / MultiPick trigger="filter"): square, dashed, "Name: value ▾";
    blue with a × while they narrow the list. Deliberately unlike tabs (the pill track). */
