@@ -5,7 +5,7 @@ from invstr.models import CashEntry, Signal, Trade
 from invstr.money import D
 from invstr.paper.cash import balances, deposit
 from invstr.paper.stops import process_stops
-from tests.paper.helpers import FRI, MON, bar, fx_for, hold, load_bars, strategy, symbol
+from tests.paper.helpers import FRI, MON, bar, fx_for, hold, load_bars, short, strategy, symbol
 
 
 def _setup(s, mon_bar, currency="CAD"):
@@ -104,3 +104,35 @@ def test_skip_symbols_left_alone(s):
     sym, pos = _setup(s, bar(MON, 47.0, low=44.0))
     assert process_stops(s, MON, account_id=1, skip_symbols={sym.id}) == []
     assert pos.status == "OPEN"
+
+
+def _short_setup(s, mon_bar):
+    deposit(s, D("1000"), FRI, account_id=1)
+    sym = symbol(s, "SHT")
+    load_bars(s, sym, [bar(FRI, 100.0), mon_bar])
+    pos = short(s, sym, "10", "100", "1500.00", stop="110")
+    return sym, pos
+
+
+def test_short_stop_covers_at_stop(s):
+    _, pos = _short_setup(s, bar(MON, 105.0, high=111.0))
+    [t] = process_stops(s, MON, account_id=1)
+    assert (t.side, t.price, t.reason, t.shares) == ("COVER", D("110.0000"), "STOP", D("10"))
+    assert t.realized_pnl == D("-100.00")
+    assert pos.status == "CLOSED"
+
+
+def test_short_stop_not_hit_below_stop(s):
+    _, pos = _short_setup(s, bar(MON, 105.0, high=109.99))
+    assert process_stops(s, MON, account_id=1) == []
+    assert pos.status == "OPEN"
+
+
+def test_short_gap_up_covers_at_open(s):
+    _, pos = _short_setup(s, bar(MON, 200.0))
+    cad_before_short = D("1000.00")
+    [t] = process_stops(s, MON, account_id=1)
+    assert (t.side, t.price) == ("COVER", D("200.0000"))
+    assert t.realized_pnl == D("-1000.00")
+    assert pos.status == "CLOSED"
+    assert balances(s, account_id=1)["CAD"] < cad_before_short

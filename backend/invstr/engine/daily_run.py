@@ -1,7 +1,8 @@
 """The daily run for one market date, and catch-up over every missed run day.
 
 Each day is processed in date order: fetch FX and bars; for each account in id order, fill
-its pending orders (sells, then buys in placement order) and process its stops; generate
+its pending orders (sells, then buys in placement order), process its stops, place margin
+call covers and charge borrow fees on its shorts; generate
 signals once; snapshot every account. A day that ended OK is never processed again, so
 re-running a day cannot duplicate fills, signals or snapshots; PARTIAL and FAILED days
 are retried by the next catch-up.
@@ -38,6 +39,8 @@ from invstr.day.scan import MARKET_CURRENCY, scanning_accounts
 from invstr.engine.signals import generate_signals, universe
 from invstr.models import Account, Bar, Order, Position, Run, Symbol
 from invstr.paper.autotrade import auto_trade
+from invstr.paper.borrow import charge_borrow_fees
+from invstr.paper.margin import MARGIN_CALL_NOTE, margin_calls
 from invstr.paper.orders import fill_orders_for
 from invstr.paper.plans import evaluate_plans
 from invstr.paper.positions import apply_split
@@ -232,6 +235,8 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
         for account_id in accounts:
             fill_orders_for(s, d, fx, account_id=account_id)
             process_stops(s, d, fx, account_id=account_id, skip_symbols=skip)
+            notes += margin_calls(s, d, account_id=account_id)  # notes, never PARTIAL
+            charge_borrow_fees(s, d, account_id=account_id)
         generate_signals(s, d, late=late)
         if not _later_day_done(s, d):  # a retried older day must not trade on stale signals
             for account_id in accounts:
@@ -286,6 +291,18 @@ def run_issues(message: str) -> tuple[date | None, list[str]]:
         elif m := history.match(part):
             changed.append(m.group(1))
     return fx_date, changed
+
+
+_MARGIN_CALL = re.compile("^" + re.escape(MARGIN_CALL_NOTE)
+                          .replace(r"\{ticker\}", "(?P<ticker>.+?)")
+                          .replace(r"\{account\}", "(?P<account>.+)") + "$")
+
+
+def margin_call_issues(message: str) -> list[tuple[str, str]]:
+    """(ticker, account name) of each margin call noted in a run message."""
+    return [(m.group("ticker"), m.group("account"))
+            for part in (message or "").split("; ")
+            if (m := _MARGIN_CALL.match(part.strip()))]
 
 
 def worth_retrying(run: Run) -> bool:

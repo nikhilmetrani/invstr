@@ -25,7 +25,7 @@ from invstr.models import (
 )
 from invstr.seed import seed
 from tests.fakes import FakeSource, make_bars
-from tests.paper.helpers import bar, hold
+from tests.paper.helpers import bar, hold, short
 
 START = date(2026, 9, 1)
 FALL = [100 - i for i in range(40)]
@@ -113,6 +113,19 @@ def test_run_day_processes_each_account(s):
     assert snaps == {1: Decimal("100000.00"), acc2.id: Decimal("1000.00"),
                      acc3.id: Decimal("0.00")}
     assert _count(s, Signal) == 1  # signals once, not per account
+
+
+def test_run_day_margin_call_and_borrow_fee(s):
+    sym, src = _world(s, watch=False)
+    pos = short(s, sym, "10", "50", "600.00", on=START)  # D_LAST close 61: 610 >= 600
+    s.commit()
+    run = run_day(s, D_LAST, [src], late=False)
+    assert run.status == "OK"
+    assert "margin call: AAA (" in run.message
+    [o] = s.scalars(select(Order).where(Order.status == "PENDING")).all()
+    assert (o.side, o.trigger, o.position_id) == ("COVER", "MARGIN_CALL", pos.id)
+    fee = s.scalar(select(CashEntry).where(CashEntry.kind == "BORROW_FEE"))
+    assert (fee.date, fee.position_id) == (D_LAST, pos.id) and fee.amount < 0
 
 
 def test_run_day_rejects_non_run_day(s):

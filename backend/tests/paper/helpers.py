@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from invstr.data.store import FxResult, ensure_bars
 from invstr.data.types import Bar
-from invstr.models import CashEntry, Position, Strategy, Symbol
+from invstr.models import CashEntry, Position, Strategy, Symbol, Trade
 from invstr.money import D, cash, px
 from invstr.strategy.rules import SEED_RSI_DEF
 from tests.fakes import FakeSource
@@ -70,3 +70,23 @@ def cash_entry(s, currency: str, amount: str, on: date = FRI, kind: str = "FX_CO
                account_id: int = 1) -> None:
     s.add(CashEntry(account_id=account_id, date=on, currency=currency, amount=cash(Decimal(amount)), kind=kind))
     s.flush()
+
+
+def short(s, sym: Symbol, shares: str, price: str, collateral: str, *, stop: str | None = None,
+          on: date = FRI, account_id: int = 1) -> Position:
+    """An OPEN short as a SHORT fill leaves it: opening trade, SHORT cash entry, collateral."""
+    pos = Position(account_id=account_id, symbol_id=sym.id, shares=D(shares), avg_cost=px(D(price)),
+                   stop_price=None if stop is None else px(D(stop)), opened_on=on, status="OPEN",
+                   direction="SHORT", collateral=cash(D(collateral)))
+    s.add(pos)
+    s.flush()
+    tr = Trade(position_id=pos.id, side="SHORT", shares=D(shares), price=px(D(price)),
+               currency=sym.currency, fill_date=on, reason="MANUAL", commission=D("0.00"),
+               buy_commission_alloc=D("0.00"), realized_pnl=D("0.00"), fx_rate=D(1))
+    s.add(tr)
+    s.flush()
+    s.add(CashEntry(account_id=account_id, date=on, currency=sym.currency,
+                    amount=cash(D(shares) * D(price)), kind="SHORT", trade_id=tr.id,
+                    position_id=pos.id))
+    s.flush()
+    return pos

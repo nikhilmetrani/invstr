@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from invstr.calendar import TORONTO, latest_completed_session, run_days
 from invstr.day.scan import needed_markets
-from invstr.engine.daily_run import RUN_LOCK, days_to_run, run_issues
+from invstr.engine.daily_run import RUN_LOCK, days_to_run, margin_call_issues, run_issues
 from invstr.models import Account, Position, Run, SettingKV, Symbol
 from invstr.services.scan_view import failed_markets_today
 from invstr.services.status import PROBLEM_RUN_DAYS, latest_runs, recording_since
@@ -216,6 +216,15 @@ def build_notifications(runs: dict[date, Run], latest: date | None, since: date 
                 f"history:{iso}:{ticker}", "warn", f"{ticker}'s price history changed",
                 f"Past prices were revised (often a split). Check that your {ticker} "
                 "shares and stop still look right.", links, at=_run_at(r))))
+        for ticker, name in margin_call_issues(r.message):
+            links = [{"kind": "link", "label": f"Open {ticker} in {name}",
+                      "to": f"/a/{account_id}#holding-{symbol_id}"}
+                     for account_id, holder, symbol_id, _ in sorted(holders.get(ticker, []))
+                     if holder == name][:1]
+            found.append((d, _item(
+                f"margin:{iso}:{ticker}", "warn", f"Margin call on {ticker}",
+                f"The {ticker} short in {name} was worth its collateral at the close, so all "
+                "its shares are covered at the next open.", links, [ticker], at=_run_at(r))))
     found.sort(key=lambda x: (_TONE_ORDER[x[1]["tone"]], -x[0].toordinal()))
     items = [item for _, item in found]
     if scan:

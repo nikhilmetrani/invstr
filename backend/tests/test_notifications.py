@@ -250,3 +250,19 @@ def test_missing_and_late_items_use_their_runs_time():
     by = {i["key"].split(":")[0]: i for i in items}
     assert by["missing"]["at"] == "2026-11-21T03:30:00+00:00"
     assert by["late"]["at"] == "2026-11-21T03:30:00+00:00"
+
+
+def test_run_day_margin_note_and_notification():
+    from invstr.paper.margin import MARGIN_CALL_NOTE
+    d = date(2026, 11, 23)
+    msg = f"Bought 3 AAPL for Main; {MARGIN_CALL_NOTE.format(ticker='ABNB', account='TFSA')}"
+    runs = [run(day) for day in run_days(date(2026, 11, 16), date(2026, 11, 20))]
+    runs.append(run(d, message=msg))
+    holders = {"ABNB": [(1, "Main", 9, "INVESTING"), (3, "TFSA", 7, "INVESTING")]}
+    items = build(runs, holders=holders, latest=d)
+    [m] = [i for i in items if i["key"].startswith("margin")]
+    assert m["key"] == "margin:2026-11-23:ABNB"
+    assert (m["tone"], m["title"]) == ("warn", "Margin call on ABNB")
+    assert m["actions"] == [{"kind": "link", "label": "Open ABNB in TFSA",
+                             "to": "/a/3#holding-7"}]
+    assert m["tickers"] == ["ABNB"]
