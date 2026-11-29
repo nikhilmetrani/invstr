@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drop Accounts, new account page</title>
+<style>
+:root{--paper:#faf9f6;--surface:#fff;--sunken:#f2f0eb;--rule:#e7e4dc;--rule-strong:#d3cfc4;--ink:#1c1d1f;--ink-2:#5f5d58;--ink-3:#8f8c85;--up:#1d7f47;--down:#c23b33;--warn:#a86d12;--accent:#2d5d93;--accent-soft:rgb(45 93 147/.10);--on-ink:#fff;
+--serif:"Source Serif 4",Georgia,serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;--r-ctl:8px;--r-box:12px;--r-pill:999px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--sans)}
+.wrap{max-width:1240px;margin:0 auto;padding:32px 16px 64px}
+h1{font:500 28px/1.2 var(--serif);margin:0 0 6px}
+.lede{color:var(--ink-2);max-width:800px;margin:0 0 8px}
+.chap{margin-top:40px;padding-top:28px;border-top:1px solid var(--rule)}
+.chap>h2{font:500 20px/1.3 var(--serif);margin:0 0 4px}
+.chap>.why{color:var(--ink-2);max-width:800px;margin:0 0 18px;font-size:13px}
+.frame{background:var(--paper);border:1px solid var(--rule-strong);border-radius:var(--r-box);overflow:hidden}
+.frame>.cap{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);padding:10px 14px;border-bottom:1px solid var(--rule);background:var(--sunken)}
+.num{font-variant-numeric:tabular-nums}
+.mute{color:var(--ink-2)}.faint{color:var(--ink-3)}.dn{color:var(--down)}.up{color:var(--up)}
+.small{font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:20px;align-items:start}
+.callout{font-size:12px;color:var(--accent);margin:10px 0 0}
+.callout b{font-weight:600}
+.app{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:560px}
+.side{border-right:1px solid var(--rule);background:var(--surface);padding:14px 12px;font-size:13px}
+.side .brand{font:600 15px var(--serif);margin-bottom:14px}
+.side .acct{border:1px solid var(--rule);border-radius:var(--r-ctl);padding:7px 9px;margin-bottom:14px}
+.side .acct b{display:block}
+.side .grp{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);margin:10px 8px 4px}
+.side .it{padding:6px 8px;border-radius:6px;color:var(--ink-2)}
+.side .it.on{background:var(--sunken);color:var(--ink);font-weight:500}
+.side .it.gone{text-decoration:line-through;color:var(--down);opacity:.7}
+.top{display:flex;align-items:center;gap:10px;padding:10px 24px;border-bottom:1px solid var(--rule);background:var(--surface)}
+.search{flex:1;max-width:420px;margin:0 auto;border:1px solid var(--rule-strong);border-radius:var(--r-pill);padding:6px 14px;color:var(--ink-3);font-size:13px}
+.main{padding:22px 28px 22px;position:relative}
+.back{font-size:13px;color:var(--accent)}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 18px;flex-wrap:wrap}
+.ph h2{font:500 26px/1.15 var(--serif);margin:0}
+.ph .sub{color:var(--ink-2);font-size:13px}
+.ph .acts{display:flex;gap:8px}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r-ctl);padding:7px 14px;font-weight:500;font-size:13px;white-space:nowrap}
+.btn.primary{background:var(--ink);color:var(--on-ink)}
+.btn.sec2{border:1px solid var(--rule-strong);background:var(--surface)}
+.btn.quiet{color:var(--ink-2)}
+.btn.sm{padding:4px 10px;font-size:12px}
+.hero{font:500 34px/1.1 var(--serif)}
+.chart{height:90px;border-radius:var(--r-ctl);background:linear-gradient(180deg,rgb(29 127 71/.10),transparent);border-bottom:2px solid rgb(29 127 71/.5);margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:13px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-box);overflow:hidden}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--rule)}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:500;background:var(--sunken)}
+td.n,th.n{text-align:right}
+tr.g td{font-weight:600;background:var(--paper)}
+td .nm{font-weight:500}
+td .su{font-size:12px;color:var(--ink-3)}
+.dots{color:var(--ink-3);padding:0 4px}
+.tag{display:inline-block;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;border-radius:4px;padding:1px 6px;vertical-align:1px;background:var(--sunken);color:var(--ink-2)}
+.tag.new{background:var(--accent-soft);color:var(--accent)}
+.menu{border:1px solid var(--rule);border-radius:var(--r-ctl);box-shadow:0 10px 30px rgb(28 29 31/.14);background:var(--surface);width:230px;font-size:13px}
+.menu div{padding:8px 12px}.menu div+div{border-top:1px solid var(--rule)}
+.menu .lbl{font-size:11px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em;padding-bottom:2px}
+.menu .strike{text-decoration:line-through;color:var(--down)}
+.menu .add{color:var(--accent)}
+/* new account form */
+.na{max-width:760px}
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.kind{border:1px solid var(--rule-strong);border-radius:var(--r-box);padding:14px;background:var(--surface)}
+.kind.on{border:2px solid var(--accent);padding:13px;background:linear-gradient(var(--accent-soft),var(--accent-soft)),var(--surface)}
+.kind b{font:500 16px var(--serif);display:block;margin-bottom:2px}
+.kind p{margin:0;color:var(--ink-2);font-size:12.5px}
+.kind .rd{float:right;width:16px;height:16px;border-radius:50%;border:2px solid var(--rule-strong)}
+.kind.on .rd{border:5px solid var(--accent)}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-box);padding:18px 20px;margin-top:16px}
+.card h3{font:500 17px/1.3 var(--serif);margin:0}
+.card .d{color:var(--ink-2);font-size:13px;margin:2px 0 14px}
+.f2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 18px}
+.fld label{display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px}
+.fld .h{font-size:12px;color:var(--ink-3);margin-top:4px}
+.input{border:1px solid var(--rule-strong);border-radius:var(--r-ctl);padding:7px 10px;background:var(--surface);display:flex;justify-content:space-between;gap:8px}
+.input .u{color:var(--ink-3)}
+.input.ph1{color:var(--ink-3)}
+.pick{border:1px solid var(--rule-strong);border-radius:var(--r-ctl);padding:7px 10px;background:var(--surface);display:flex;justify-content:space-between}
+.acc{border-top:1px solid var(--rule)}
+.acc-row{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--rule)}
+.acc-row:last-child{border-bottom:0}
+.acc-row .t{font-weight:500}
+.acc-row .v{color:var(--ink-2);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-row .lnk{color:var(--accent);font-size:13px}
+.acc-open{border:1px solid var(--rule);border-radius:var(--r-ctl);padding:14px;margin:4px 0 12px;background:var(--paper)}
+.acc-open .hd{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.acc-open .hd b{font-weight:500}
+.ex{background:var(--sunken);border-radius:var(--r-ctl);padding:10px 12px;font-size:13px;color:var(--ink-2);margin-top:12px}
+.ex b{color:var(--ink);font-weight:600}
+.seg{display:inline-flex;background:var(--sunken);border-radius:var(--r-pill);padding:3px;gap:2px}
+.seg span{padding:4px 12px;border-radius:var(--r-pill);font-size:13px;color:var(--ink-2)}
+.seg span.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.12);font-weight:500}
+.foot{display:flex;justify-content:flex-end;gap:10px;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--rule)}
+.foot .w{flex:1;font-size:13px;color:var(--ink-2)}
+.chg{color:var(--warn);font-weight:500}
+.phone{width:360px;border:1px solid var(--rule-strong);border-radius:28px;overflow:hidden;background:var(--paper);margin:0 auto}
+.phone .pt{padding:12px 16px 10px;background:var(--surface);border-bottom:1px solid var(--rule)}
+.phone .pb{padding:12px 16px}
+.phone .kinds{grid-template-columns:1fr}
+.phone .card{padding:14px}
+.phone .acc-row{grid-template-columns:1fr auto}
+.phone .acc-row .v{grid-column:1/2;grid-row:2}
+.phone .psave{display:flex;gap:8px;align-items:center;padding:10px 16px;background:var(--surface);border-top:1px solid var(--rule)}
+.phone .tabbar{display:flex;justify-content:space-around;padding:8px 0 14px;border-top:1px solid var(--rule);background:var(--surface);font-size:11px;color:var(--ink-3)}
+.mv{width:100%;font-size:13px}
+.mv td{vertical-align:top}
+.welcome{text-align:center;padding:28px 10px 8px}
+.welcome h3{font:500 24px var(--serif);margin:0 0 6px}
+</style></head><body><div class="wrap">
+
+<h1>Accounts page goes; a new account is a page</h1>
+<p class="lede">The Accounts page repeats what <b>All accounts</b> already shows: the accounts grouped by kind with their values. So it goes. Its two jobs move. Creating an account becomes a page at <b>/accounts/new</b> that looks like the settings page. Managing an account moves onto the All accounts rows and the account's own settings. The new-account page asks only for the essentials. Everything else starts from an existing account's settings and opens only if you want to change it.</p>
+<p class="callout">Blue notes under a mockup are my choices for you to react to.</p>
+
+<!-- ================= 1. ALL ACCOUNTS ================= -->
+<section class="chap">
+<h2>1 · All accounts takes over (1440px)</h2>
+<p class="why">The page header gets the two actions from the Accounts page: <b>New account</b> as the one primary button, plus Import from Wealthsimple. Each row gains the setup line the Accounts page showed, and a Settings button with a ⋯ menu. The sidebar loses "Accounts".</p>
+<div class="frame"><div class="cap">/all · All accounts</div>
+<div class="app">
+  <div class="side">
+    <div class="brand">invstr</div>
+    <div class="acct"><span class="faint small">Overview</span><b>All accounts</b></div>
+    <div class="grp">Workspace</div>
+    <div class="it">Strategies</div><div class="it">Watchlists</div><div class="it">Replays</div><div class="it gone">Accounts</div><div class="it">Settings</div>
+  </div>
+  <div>
+    <div class="top"><span class="faint">‹ ›</span><div class="search">Search stocks  /</div></div>
+    <div class="main">
+      <div class="ph"><div><h2>All accounts</h2><div class="sub">5 accounts · CAD</div></div>
+        <div class="acts"><span class="btn sec2">Show accounts: All ▾</span><span class="btn sec2">⤒ Import from Wealthsimple</span><span class="btn primary">+ New account</span></div></div>
+      <div class="hero num">C$214,860</div><div class="small"><span class="up">+C$9,412 (4.6%)</span> since start · <span class="up">+C$812</span> today</div>
+      <div class="chart"></div>
+      <table>
+        <thead><tr><th>Account</th><th class="n">Value</th><th class="n">Today</th><th class="n">Since start</th><th>30 days</th><th></th></tr></thead>
+        <tbody>
+          <tr class="g"><td>▾ Investing <span class="faint">3</span></td><td class="n num">C$128,240</td><td class="n num up">+C$540</td><td class="n num up">+C$6,120</td><td></td><td></td></tr>
+          <tr><td><span class="nm">TFSA growth</span> <span class="tag">Wealthsimple</span><div class="su">3 strategies · all watchlists · <span class="up">auto trading on</span></div></td><td class="n num">C$52,418</td><td class="n num up">+C$312</td><td class="n num up">+C$2,418</td><td class="faint">╱╲╱‾</td><td class="n"><span class="btn sec2 sm">Settings</span><span class="dots">⋯</span></td></tr>
+          <tr><td><span class="nm">RRSP</span> <span class="tag">Wealthsimple</span><div class="su">2 strategies · Core list</div></td><td class="n num">C$61,002</td><td class="n num up">+C$198</td><td class="n num up">+C$3,002</td><td class="faint">╱‾╲╱</td><td class="n"><span class="btn sec2 sm">Settings</span><span class="dots">⋯</span></td></tr>
+          <tr><td><span class="nm">Margin</span><div class="su">1 strategy · scan US 20 · shorting on</div></td><td class="n num">C$14,820</td><td class="n num up">+C$30</td><td class="n num up">+C$700</td><td class="faint">‾╲╱╱</td><td class="n"><span class="btn sec2 sm">Settings</span><span class="dots">⋯</span></td></tr>
+          <tr class="g"><td>▾ Day trading <span class="faint">2</span></td><td class="n num">C$86,620</td><td class="n num up">+C$272</td><td class="n num up">+C$3,292</td><td></td><td></td></tr>
+          <tr><td><span class="nm">Momentum day</span><div class="su">2 strategies · scan US 20 · loss limit C$500</div></td><td class="n num">C$24,880</td><td class="n num dn">−C$120</td><td class="n num up">+C$880</td><td class="faint">╲╱‾╲</td><td class="n"><span class="btn sec2 sm">Settings</span><span class="dots">⋯</span></td></tr>
+        </tbody>
+      </table>
+      <div style="display:flex;justify-content:flex-end;margin-top:6px"><div class="menu"><div>Open</div><div>Import holdings</div><div class="dn">Delete…</div></div></div>
+    </div>
+  </div>
+</div></div>
+<p class="callout"><b>My choice:</b> row clicks still open the account's Home. Settings is the one visible row action, and the ⋯ menu holds Import holdings (investing only) and Delete…, which go to the settings page's <b>#delete</b>. On phones the table already hides Status and 30 days, so the setup line goes under the name and Settings moves into ⋯.</p>
+</section>
+
+<!-- ================= 2. WHERE THINGS MOVE ================= -->
+<section class="chap">
+<h2>2 · Where every Accounts link goes now</h2>
+<div class="grid">
+  <div class="card" style="margin-top:0">
+    <table class="mv">
+      <thead><tr><th>Today</th><th>After</th></tr></thead>
+      <tbody>
+        <tr><td>Sidebar → Accounts</td><td>Removed (All accounts is in the switcher)</td></tr>
+        <tr><td>Phone More sheet → Accounts</td><td>Removed</td></tr>
+        <tr><td>Switcher → + New account</td><td><b>/accounts/new</b></td></tr>
+        <tr><td>Switcher → Manage accounts</td><td>Removed (All accounts sits at the top)</td></tr>
+        <tr><td>No accounts yet (first run)</td><td><b>/accounts/new</b>, welcome version</td></tr>
+        <tr><td>Stock page "No account yet"</td><td>Create an account → <b>/accounts/new</b></td></tr>
+        <tr><td>Import holdings "Back to accounts"</td><td>Back to the account's settings</td></tr>
+        <tr><td>Wealthsimple import done / Cancel</td><td><b>/all</b></td></tr>
+        <tr><td>Old <b>/accounts</b> links</td><td>Redirect to <b>/all</b></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div>
+    <div class="small faint" style="text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Account switcher</div>
+    <div class="menu" style="width:260px">
+      <div><b>All accounts</b></div>
+      <div class="lbl">Investing</div><div>TFSA growth</div><div>RRSP</div>
+      <div class="lbl">Day trading</div><div>Momentum day</div>
+      <div class="add">+ New account</div>
+      <div class="strike">Manage accounts</div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ================= 3. NEW ACCOUNT, START ================= -->
+<section class="chap">
+<h2>3 · New account: the essentials (1440px)</h2>
+<p class="why">The essentials are the kind, a name, where it lives and the starting cash. Below them, one card says which account the rest is copied from. Each setting group sits on one line with its value. Nothing else is open until you click Change.</p>
+<div class="frame"><div class="cap">/accounts/new</div>
+<div class="main">
+  <div class="back">‹ All accounts</div>
+  <div class="ph"><div><h2>New account</h2><div class="sub">Paper money only. You can change everything later in its settings.</div></div></div>
+  <div class="na">
+    <div class="kinds">
+      <div class="kind on"><span class="rd"></span><b>Investing</b><p>Daily signals and orders that fill at the next open. Hold for days to months. Import your real holdings any time.</p></div>
+      <div class="kind"><span class="rd"></span><b>Day trading</b><p>Bracket orders on 1-minute bars during the session, closed by the end of the day. Cash in CAD and USD.</p></div>
+    </div>
+    <div class="card">
+      <h3>The basics</h3>
+      <div class="f3" style="margin-top:12px">
+        <div class="fld"><label>Name</label><div class="input">TFSA dividends</div></div>
+        <div class="fld"><label>Platform <span class="faint">(optional)</span></label><div class="input ph1">Wealthsimple</div></div>
+        <div class="fld"><label>Starting cash</label><div class="input num">25,000<span class="u">CAD</span></div><div class="h">Empty for the default from Settings</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Everything else</h3>
+      <div class="d">Copied from an account you already have. Change any of it now or later.</div>
+      <div class="fld" style="max-width:320px;margin-bottom:6px"><label>Settings from</label><div class="pick"><span>TFSA growth</span><span class="faint">▾</span></div></div>
+      <div class="acc">
+        <div class="acc-row"><span class="t">Stocks</span><span class="v">All watchlists · no scan</span><span class="lnk">Change</span></div>
+        <div class="acc-row"><span class="t">Strategies</span><span class="v">Golden cross 50/200, RSI 2 pullback · auto trade on</span><span class="lnk">Change</span></div>
+        <div class="acc-row"><span class="t">Sizing</span><span class="v">1% risk · 10% per stock · 8% stop</span><span class="lnk">Change</span></div>
+        <div class="acc-row"><span class="t">Fees</span><span class="v">C$0 a trade · 1.5% FX</span><span class="lnk">Change</span></div>
+        <div class="acc-row"><span class="t">Shorting</span><span class="v">Off</span><span class="lnk">Change</span></div>
+      </div>
+    </div>
+    <div class="foot"><span class="w">Opens the new account's Home when it's ready.</span><span class="btn quiet">Cancel</span><span class="btn primary">Create account</span></div>
+  </div>
+</div></div>
+<p class="callout"><b>My choice:</b> "Settings from" lists your accounts of the chosen kind and defaults to the one you were last on. If you have none of that kind, it reads "Defaults" and the lines show the defaults, for example 0.5% risk and the US scan for a day account. Strategies are copied only when the source is the same kind.</p>
+</section>
+
+<!-- ================= 4. EXPANDED ================= -->
+<section class="chap">
+<h2>4 · Opening one group: day trading, Day limits changed</h2>
+<p class="why">Choosing Day trading swaps the cash field for CAD + USD, and Sizing becomes Day limits. Change opens the same card as on the settings page, in place. The line keeps a dot and shows the new value when you close it.</p>
+<div class="frame"><div class="cap">/accounts/new · Day trading</div>
+<div class="main">
+  <div class="na">
+    <div class="kinds">
+      <div class="kind"><span class="rd"></span><b>Investing</b><p>Daily signals and orders that fill at the next open.</p></div>
+      <div class="kind on"><span class="rd"></span><b>Day trading</b><p>Bracket orders on 1-minute bars, closed by the end of the day.</p></div>
+    </div>
+    <div class="card">
+      <h3>The basics</h3>
+      <div class="f2" style="margin-top:12px">
+        <div class="fld"><label>Name</label><div class="input">Gap day</div></div>
+        <div class="fld"><label>Platform <span class="faint">(optional)</span></label><div class="input ph1">Paper</div></div>
+        <div class="fld"><label>Starting cash, CAD</label><div class="input num">25,000<span class="u">CAD</span></div></div>
+        <div class="fld"><label>Starting cash, USD</label><div class="input num">25,000<span class="u">USD</span></div><div class="h">US stocks trade in USD with no conversion fee per trade.</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Everything else</h3>
+      <div class="fld" style="max-width:320px;margin:10px 0 6px"><label>Settings from</label><div class="pick"><span>Momentum day</span><span class="faint">▾</span></div></div>
+      <div class="acc">
+        <div class="acc-row"><span class="t">Stocks</span><span class="v">Scan US · 20 picks</span><span class="lnk">Change</span></div>
+        <div class="acc-row"><span class="t">Strategies</span><span class="v">ORB + VWAP, VWAP pullback · auto trade on</span><span class="lnk">Change</span></div>
+        <div class="acc-open">
+          <div class="hd"><b>Day limits <span class="chg">•</span></b><span class="lnk" style="color:var(--accent)">Done</span></div>
+          <div class="f3">
+            <div class="fld"><label>Max daily loss</label><div style="display:flex;gap:6px"><span class="seg"><span class="on">CAD</span><span>%</span></span><div class="input num" style="flex:1">300</div></div></div>
+            <div class="fld"><label>Max trades a day</label><div class="input num">6</div></div>
+            <div class="fld"><label>Max open positions</label><div class="input num">2</div></div>
+          </div>
+          <div class="ex">With <b>C$58,900</b> (USD at today's rate): at most <b>C$14,725</b> per position and 2 at once. The day stops opening trades after a <b>C$300</b> loss or 6 trades.</div>
+          <div class="small faint" style="margin-top:8px">+ 4 more: size per position, no new entries after, slippage, flatten at close</div>
+        </div>
+        <div class="acc-row"><span class="t">Fees</span><span class="v">C$1 a trade · 1.5% FX</span><span class="lnk">Change</span></div>
+        <div class="acc-row"><span class="t">Shorting</span><span class="v">On · 50% extra margin</span><span class="lnk">Change</span></div>
+      </div>
+    </div>
+    <div class="foot"><span class="w"><span class="chg">Changed from Momentum day:</span> Day limits</span><span class="btn quiet">Cancel</span><span class="btn primary">Create account</span></div>
+  </div>
+</div></div>
+<p class="callout"><b>My choice:</b> an open group shows its three most-used fields first, plus "+ 4 more" for the rest, which is a second layer of disclosure. The footer names what you changed from the source, so it's clear the rest is a copy.</p>
+</section>
+
+<!-- ================= 5. PHONE + FIRST RUN ================= -->
+<section class="chap">
+<h2>5 · Phone, and the very first account</h2>
+<p class="why">On a phone the kind cards stack and each line wraps under its name. With no accounts yet, the same page opens with a short welcome and no Settings from (there's nothing to copy).</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr))">
+  <div class="phone">
+    <div class="pt"><div class="back">‹ All accounts</div><div style="font:500 21px var(--serif)">New account</div></div>
+    <div class="pb">
+      <div class="kinds">
+        <div class="kind on"><span class="rd"></span><b>Investing</b><p>Daily signals, fills at the next open.</p></div>
+        <div class="kind"><span class="rd"></span><b>Day trading</b><p>1-minute brackets, closed by the end of the day.</p></div>
+      </div>
+      <div class="card">
+        <h3>The basics</h3>
+        <div class="fld" style="margin-top:10px"><label>Name</label><div class="input">TFSA dividends</div></div>
+        <div class="fld" style="margin-top:10px"><label>Starting cash</label><div class="input num">25,000<span class="u">CAD</span></div></div>
+        <div class="small faint" style="margin-top:8px">+ Platform</div>
+      </div>
+      <div class="card">
+        <h3>Everything else</h3>
+        <div class="small mute">From <b>TFSA growth</b> ▾</div>
+        <div class="acc" style="margin-top:8px">
+          <div class="acc-row"><span class="t">Stocks</span><span class="lnk">Change</span><span class="v">All watchlists · no scan</span></div>
+          <div class="acc-row"><span class="t">Sizing</span><span class="lnk">Change</span><span class="v">1% · 10% · 8%</span></div>
+          <div class="acc-row"><span class="t">Shorting</span><span class="lnk">Change</span><span class="v">Off</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="psave"><span class="btn quiet sm">Cancel</span><span style="flex:1"></span><span class="btn primary sm">Create account</span></div>
+    <div class="tabbar"><span>Home</span><span>Activity</span><span>Strategies</span><span>More</span></div>
+  </div>
+  <div class="frame"><div class="cap">/accounts/new · no accounts yet</div>
+    <div class="main">
+      <div class="welcome"><h3>Welcome to invstr</h3><p class="mute small" style="max-width:420px;margin:0 auto">Start with a paper account. It trades with pretend money on real prices, and nothing is ever sent to a broker.</p></div>
+      <div class="kinds" style="margin-top:14px">
+        <div class="kind on"><span class="rd"></span><b>Investing</b><p>Daily signals, fills at the next open.</p></div>
+        <div class="kind"><span class="rd"></span><b>Day trading</b><p>1-minute brackets during the session.</p></div>
+      </div>
+      <div class="card"><h3>The basics</h3>
+        <div class="f2" style="margin-top:10px"><div class="fld"><label>Name</label><div class="input ph1">My account</div></div><div class="fld"><label>Starting cash</label><div class="input num">25,000<span class="u">CAD</span></div></div></div>
+      </div>
+      <div class="card"><h3>Everything else</h3><div class="d" style="margin:2px 0 0">Starts with the defaults: all watchlists, the RSI strategy, 1% risk, shorting off. Change it in the account's settings later.</div></div>
+      <div class="foot"><span class="btn sec2">⤒ Import from Wealthsimple instead</span><span class="w"></span><span class="btn primary">Create account</span></div>
+    </div>
+  </div>
+</div>
+<p class="callout"><b>My choice:</b> on phones Platform hides behind "+ Platform", since it's only a reminder. On first run, Import from Wealthsimple is offered next to Create, because it can create the accounts for you.</p>
+</section>
+
+</div></body></html>
