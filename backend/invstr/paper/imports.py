@@ -29,6 +29,19 @@ class NoRate(ValueError):
     pass
 
 
+class ShortsOpen(ValueError):
+    pass
+
+
+def has_shorts(s: Session, account_id: int) -> bool:
+    """An OPEN short position, or a pending SHORT or COVER order."""
+    return s.scalar(select(Position.id).where(
+        Position.account_id == account_id, Position.status == "OPEN",
+        Position.direction == "SHORT").limit(1)) is not None or s.scalar(
+        select(Order.id).where(Order.account_id == account_id, Order.status == "PENDING",
+                               Order.side.in_(("SHORT", "COVER"))).limit(1)) is not None
+
+
 @dataclass
 class ImportRow:
     ticker: str
@@ -148,6 +161,8 @@ def is_empty(s: Session, account_id: int) -> bool:
 def import_snapshot(s: Session, *, account_id: int, rows: list[PreviewRow],
                     cash: dict[str, Decimal], on: date, replace: bool) -> None:
     require_investing(s, account_id, "importing holdings")
+    if has_shorts(s, account_id):
+        raise ShortsOpen("Cover your shorts first")
     if not is_empty(s, account_id) and not replace:
         raise ValueError("account is not empty; confirm re-import")
     new = [r for r in rows if r.status in ("OK", "FLOORED")]

@@ -16,7 +16,16 @@ from invstr.api.schemas import ImportCash, ImportCommitRow, WsBulkBody, WsFileBo
 from invstr.calendar import latest_completed_session
 from invstr.engine.daily_run import RUN_LOCK, backfill_bars
 from invstr.models import Account, Symbol
-from invstr.paper.imports import ImportRow, NoRate, PreviewRow, import_snapshot, is_empty, preview
+from invstr.paper.imports import (
+    ImportRow,
+    NoRate,
+    PreviewRow,
+    ShortsOpen,
+    has_shorts,
+    import_snapshot,
+    is_empty,
+    preview,
+)
 from invstr.paper.wealthsimple import parse_activities, ref_of
 
 router = APIRouter(prefix="/api/import")
@@ -114,6 +123,8 @@ def wealthsimple_import(body: WsBulkBody, request: Request, s: SessionDep):
         if target is not None and target.kind != "INVESTING":
             raise HTTPException(422, "importing holdings is not available for a "
                                      "day-trading account")
+        if target is not None and has_shorts(s, target.id):
+            raise HTTPException(409, f"{target.name}: Cover your shorts first")
     needs_ok = [s.get(Account, i.account_id).name for i in body.items
                 if i.account_id is not None and not i.replace and not is_empty(s, i.account_id)]
     if needs_ok:
@@ -133,6 +144,9 @@ def wealthsimple_import(body: WsBulkBody, request: Request, s: SessionDep):
     except NoRate as e:
         s.rollback()
         raise HTTPException(422, str(e)) from e
+    except ShortsOpen as e:
+        s.rollback()
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:  # a name already in use
         s.rollback()
         raise HTTPException(422, str(e)) from e

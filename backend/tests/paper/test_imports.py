@@ -7,13 +7,14 @@ from invstr.money import D
 from invstr.paper.cash import balances, net_deposits_cad
 from invstr.paper.imports import (
     ImportRow,
+    ShortsOpen,
     import_snapshot,
     normalize_listing,
     parse_template_csv,
     preview,
 )
 from invstr.paper.valuation import account_value, snapshot, twr
-from tests.paper.helpers import FRI, MON, bar, fx_for, load_bars, symbol
+from tests.paper.helpers import FRI, MON, bar, fx_for, load_bars, short, symbol
 
 CSV = "ticker,exchange,currency,shares,avg_cost\nAAA,TSE,CAD,12.5,10\nUUU,NASDAQ,USD,5,20\n"
 
@@ -184,3 +185,20 @@ def test_suffixed_tickers_match_existing_symbols(s):
     [p] = preview(s, [row("CNQ.TO")])
     assert p.status == "OK" and p.symbol_id is not None
     assert (p.row.ticker, p.row.exchange, p.row.currency) == ("CNQ", "TSE", "CAD")
+
+
+def test_import_refused_with_shorts(s):
+    a = symbol(s, "AAA")
+    short(s, a, "10", "10", "100")
+    s.commit()
+    with pytest.raises(ShortsOpen, match="Cover your shorts first"):
+        import_snapshot(s, account_id=1, rows=[], cash={}, on=FRI, replace=True)
+
+
+@pytest.mark.parametrize("side", ["SHORT", "COVER"])
+def test_import_refused_with_pending_short_order(s, side):
+    a = symbol(s, "AAA")
+    s.add(Order(account_id=1, symbol_id=a.id, side=side, shares=D(1), fill_on=MON))
+    s.commit()
+    with pytest.raises(ShortsOpen):
+        import_snapshot(s, account_id=1, rows=[], cash={}, on=FRI, replace=True)

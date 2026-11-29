@@ -1629,3 +1629,21 @@ def test_account_positions_endpoint(client):
     today = client.get(f"{A}/positions", params={"range": "TODAY"}).json()
     assert today["start"] == today["end"] == "2026-11-21"
     assert client.get(f"{A}/positions", params={"range": "5Y"}).status_code == 422
+
+
+def test_import_api_409_with_shorts(client):
+    from tests.paper.helpers import short
+
+    sid = new_symbol_id(client)
+    acc = client.post("/api/accounts", json={"name": "Shorty"}).json()["id"]
+    with db(client) as s:
+        load_bars(s, s.get(Symbol, sid), [bar(FRI, 10)])
+        short(s, s.get(Symbol, sid), "10", "10", "100", account_id=acc)
+        s.commit()
+    r = client.post(f"/api/accounts/{acc}/import", json=_holdings_body(sid, replace=True))
+    assert r.status_code == 409 and "Cover your shorts first" in r.json()["detail"]
+    body = {"items": [_ws_item(sid, ref="wealthsimple:S1", account_id=acc, replace=True)]}
+    r = client.post("/api/import/wealthsimple", json=body)
+    assert r.status_code == 409 and "Cover your shorts first" in r.json()["detail"]
+    with db(client) as s:
+        assert s.get(Account, acc).external_ref is None
