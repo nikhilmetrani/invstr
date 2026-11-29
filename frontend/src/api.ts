@@ -280,6 +280,10 @@ export const createAccount = (body: NewAccountBody) =>
 export const deleteAccount = (a: number) => request<void>(acct(a), { method: "DELETE" });
 export const getAccountSettings = (a: number) => request<AccountSettings>(`${acct(a)}/settings`);
 export const getDaySettings = (a: number) => request<DaySettings>(`${acct(a)}/day-settings`);
+/** What a new account of this kind starts with (settings without name/platform; day limits for DAY). */
+export interface AccountDefaults { settings: Omit<AccountSettings, "name" | "platform">; day_settings: DaySettings | null }
+export const getAccountDefaults = (kind: AccountKind) =>
+  request<AccountDefaults>(`/api/accounts/defaults?kind=${kind}`);
 export const patchDaySettings = (a: number, body: DaySettingsBody) =>
   request<DaySettings>(`${acct(a)}/day-settings`, json("PATCH", body));
 export const patchAccount = (a: number, body: AccountSettingsBody) =>

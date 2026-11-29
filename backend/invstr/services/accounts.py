@@ -5,24 +5,40 @@ from __future__ import annotations
 from sqlalchemy import func, select
 
 from invstr.account_stocks import stock_setting
-from invstr.accounts import account_strategy_ids, get_account
+from invstr.accounts import DaySettings, account_strategy_ids, get_account, new_account_defaults
 from invstr.api.schemas import jsonable
 from invstr.models import Account, AccountStrategy, DayAccountSettings, Strategy
 from invstr.money import cash
 from invstr.paper.valuation import all_accounts_summary
 
 
+def _settings_values(a, strategy_ids) -> dict:
+    """An account's (or a new one's) settings, without name and platform."""
+    return {
+        "risk_pct": a.risk_pct, "concentration_pct": a.concentration_pct,
+        "stop_pct": a.stop_pct, "commission_per_trade": a.commission_per_trade,
+        "fx_fee_kind": a.fx_fee_kind, "fx_fee_value": a.fx_fee_value,
+        "auto_trade": a.auto_trade, "short_enabled": a.short_enabled,
+        "short_margin_pct": a.short_margin_pct, "borrow_fee_pct": a.borrow_fee_pct,
+        "short_stop_pct": a.short_stop_pct, "max_short_pct": a.max_short_pct,
+        "strategy_ids": sorted(strategy_ids), **stock_setting(a),
+    }
+
+
 def settings_view(s, account_id: int) -> dict:
     a = get_account(s, account_id)
+    return jsonable({"name": a.name, "platform": a.platform,
+                     **_settings_values(a, account_strategy_ids(s, account_id))})
+
+
+def defaults_view(s, kind: str) -> dict:
+    """What a new account of this kind starts with, shaped like the settings views:
+    `settings` (no name/platform) and `day_settings` (None for INVESTING)."""
+    d = new_account_defaults(s, kind)
+    day = d["day_settings"]
     return jsonable({
-        "name": a.name, "platform": a.platform, "risk_pct": a.risk_pct,
-        "concentration_pct": a.concentration_pct, "stop_pct": a.stop_pct,
-        "commission_per_trade": a.commission_per_trade, "fx_fee_kind": a.fx_fee_kind,
-        "fx_fee_value": a.fx_fee_value, "auto_trade": a.auto_trade,
-        "short_enabled": a.short_enabled, "short_margin_pct": a.short_margin_pct,
-        "borrow_fee_pct": a.borrow_fee_pct, "short_stop_pct": a.short_stop_pct,
-        "max_short_pct": a.max_short_pct,
-        "strategy_ids": sorted(account_strategy_ids(s, account_id)), **stock_setting(a),
+        "settings": _settings_values(Account(**d["account"]), d["strategy_ids"]),
+        "day_settings": None if day is None else DaySettings(**day, sell_at_close_from=None),
     })
 
 

@@ -10,7 +10,7 @@ import NewAccount from "./NewAccount";
 
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof api>()),
-  getAccounts: vi.fn(), getAccountSettings: vi.fn(), getDaySettings: vi.fn(), getWatchlists: vi.fn(),
+  getAccounts: vi.fn(), getAccountDefaults: vi.fn(), getAccountSettings: vi.fn(), getDaySettings: vi.fn(), getWatchlists: vi.fn(),
   getStrategiesFull: vi.fn(), getDayStrategies: vi.fn(), getDayScans: vi.fn(), createAccount: vi.fn(), patchAccount: vi.fn(),
 }));
 const m = vi.mocked(api);
@@ -25,6 +25,12 @@ const day: api.DaySettings = {
   max_daily_loss_kind: "CAD", max_daily_loss_value: "500", also_sell_on_loss_limit: false, max_trades_per_day: 10,
   max_open_positions: 3, max_position_pct: "25", no_buys_after: "15:30", slippage_pct: "0.05", sell_at_close: true,
 };
+const defaults = (kind: api.AccountKind): api.AccountDefaults => {
+  const { name: _n, platform: _p, ...rest } = kind === "DAY"
+    ? settings({ risk_pct: "0.5", strategy_ids: [], auto_trade: false, watchlists_all: false, scan_on: true })
+    : settings({ risk_pct: "1.25", auto_trade: false });
+  return { settings: rest, day_settings: kind === "DAY" ? { ...day, max_daily_loss_kind: "PCT", max_daily_loss_value: "2", max_trades_per_day: 8 } : null };
+};
 const acct = (id: number, name: string, kind: api.AccountKind): api.AccountSummary =>
   ({ id, name, platform: "", total_cad: "1000", change_pct: null, kind });
 
@@ -37,6 +43,7 @@ beforeEach(() => {
     : id === 2 ? settings({ name: "Margin", platform: "", risk_pct: "2" })
     : settings({ name: "Day desk", platform: "", strategy_ids: [9], risk_pct: "0.5", scan_on: true }));
   m.getDaySettings.mockResolvedValue(day);
+  m.getAccountDefaults.mockImplementation(async (kind) => defaults(kind));
   m.getWatchlists.mockResolvedValue([]);
   m.getStrategiesFull.mockResolvedValue([
     { id: 5, name: "RSI 2 pullback", definition: null } as unknown as api.StrategyRow,
@@ -60,9 +67,10 @@ const open = async () => {
 };
 const line = (title: string) => screen.getByRole("button", { name: `Change ${title}` }).closest("li")!;
 const foot = () => screen.getByRole("region", { name: "Create" });
+const sourceTag = () => screen.getByRole("combobox", { name: "Settings from" }).querySelector(".sp-tag")?.textContent ?? null;
 
 describe("NewAccount page", () => {
-  it("defaults to investing with the basics and settings copied from the last used investing account", async () => {
+  it("defaults to investing with the basics and the Defaults source, even with a last used account", async () => {
     setLastAccount(2);
     await open();
     expect(screen.getByText("Paper money only. You can change everything later in its settings.")).toBeInTheDocument();
@@ -74,23 +82,85 @@ describe("NewAccount page", () => {
     expect(screen.getByLabelText("Platform")).toHaveAttribute("placeholder", "Wealthsimple");
     expect(screen.getByLabelText("Starting cash")).toBeInTheDocument();
     expect(screen.getByText("Empty for the default from Settings")).toBeInTheDocument();
-    await waitFor(() => expect(picked("Settings from")).toBe("Margin"));
-    await waitFor(() => expect(line("Sizing")).toHaveTextContent("2% · 10% · 8%"));
-    expect(line("Strategies")).toHaveTextContent("1 · auto");
+    await waitFor(() => expect(picked("Settings from")).toBe("Defaults"));
+    expect(m.getAccountDefaults).toHaveBeenCalledWith("INVESTING");
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1.25% · 10% · 8%"));
+    expect(line("Strategies")).toHaveTextContent("1");
+    expect(sourceTag()).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reset to/ })).toBeNull();
     expect(line("Shorting")).toHaveTextContent("Off");
     expect(screen.queryByRole("button", { name: "Change Day limits" })).toBeNull();
     expect(foot()).toHaveTextContent("Opens the new account's Home when it's ready.");
   });
 
-  it("falls back to the first account of the kind when the last used one is another kind", async () => {
-    setLastAccount(3);
+  it("lists Defaults first, then the accounts of the kind", async () => {
     await open();
-    await waitFor(() => expect(picked("Settings from")).toBe("TFSA growth"));
+    await userEvent.click(screen.getByRole("combobox", { name: "Settings from" }));
+    const opts = within(screen.getByRole("listbox", { name: "Settings from" })).getAllByRole("option");
+    expect(opts.map((o) => o.dataset.value)).toEqual(["0", "1", "2"]);
+    expect(opts[0]).toHaveTextContent("What a new account starts with");
+  });
+
+  it("marks a changed source Custom and Reset to restores it", async () => {
+    await open();
+    await pick("Settings from", 2);
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("2% · 10% · 8%"));
+    expect(sourceTag()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Change Sizing" }));
+    const risk = screen.getByLabelText("Risk per trade");
+    await userEvent.clear(risk);
+    await userEvent.type(risk, "3");
+    expect(picked("Settings from")).toBe("Margin");
+    expect(sourceTag()).toBe("Custom");
+    await userEvent.click(screen.getByRole("button", { name: "Reset to Margin" }));
+    expect(screen.queryByRole("region", { name: "Sizing" })).toBeNull();
+    expect(line("Sizing")).toHaveTextContent("2% · 10% · 8%");
+    expect(sourceTag()).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reset to/ })).toBeNull();
+    expect(foot()).toHaveTextContent("Opens the new account's Home when it's ready.");
+  });
+
+  it("choosing Defaults again discards the changes", async () => {
+    await open();
+    await pick("Settings from", 2);
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("2%"));
+    await userEvent.click(screen.getByRole("button", { name: "Change Sizing" }));
+    await userEvent.clear(screen.getByLabelText("Risk per trade"));
+    await userEvent.type(screen.getByLabelText("Risk per trade"), "3");
+    await pick("Settings from", 0);
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1.25% · 10% · 8%"));
+    expect(sourceTag()).toBeNull();
+    expect(foot()).not.toHaveTextContent("Changed from");
+  });
+
+  it("Defaults with no change posts only, with no PATCH", async () => {
+    const { router } = await open();
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1.25%"));
+    await userEvent.type(screen.getByLabelText("Name"), "Plain");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/a/99"));
+    expect(m.createAccount).toHaveBeenCalledWith({ name: "Plain" });
+    expect(m.patchAccount).not.toHaveBeenCalled();
+  });
+
+  it("Defaults with a change marks it Custom and PATCHes the change", async () => {
+    const { router } = await open();
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1.25%"));
+    await userEvent.click(screen.getByRole("button", { name: "Change Sizing" }));
+    await userEvent.clear(screen.getByLabelText("Risk per trade"));
+    await userEvent.type(screen.getByLabelText("Risk per trade"), "2.5");
+    expect(sourceTag()).toBe("Custom");
+    expect(foot()).toHaveTextContent("Changed from Defaults: Sizing");
+    expect(screen.getByRole("button", { name: "Reset to Defaults" })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Name"), "Tuned");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/a/99"));
+    expect(m.patchAccount).toHaveBeenCalledWith(99, expect.objectContaining({ risk_pct: "2.5", strategy_ids: [5] }));
   });
 
   it("opens a group's card with Change, marks an edit and names it in the footer, and Done closes it", async () => {
-    setLastAccount(2);
     await open();
+    await pick("Settings from", 2);
     await waitFor(() => expect(line("Sizing")).toHaveTextContent("2%"));
     await userEvent.click(screen.getByRole("button", { name: "Change Sizing" }));
     expect(screen.getByRole("region", { name: "Sizing" })).toBeInTheDocument();
@@ -106,8 +176,8 @@ describe("NewAccount page", () => {
   });
 
   it("creates an investing account and copies the settings without name or platform", async () => {
-    setLastAccount(2);
     const { router } = await open();
+    await pick("Settings from", 2);
     await waitFor(() => expect(line("Sizing")).toHaveTextContent("2%"));
     await userEvent.type(screen.getByLabelText("Name"), "TFSA dividends");
     await userEvent.type(screen.getByLabelText("Platform"), "Wealthsimple");
@@ -125,7 +195,7 @@ describe("NewAccount page", () => {
 
   it("leaves out an empty platform and starting cash", async () => {
     await open();
-    await waitFor(() => expect(picked("Settings from")).toBe("TFSA growth"));
+    await pick("Settings from", 1);
     await userEvent.type(screen.getByLabelText("Name"), "Plain");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(m.createAccount).toHaveBeenCalledWith({ name: "Plain" }));
@@ -138,11 +208,12 @@ describe("NewAccount page", () => {
     expect(screen.getByLabelText("Starting cash, USD")).toHaveValue(25000);
     expect(screen.getByText("US stocks trade in USD with no conversion fee per trade.")).toBeInTheDocument();
     expect(screen.getByLabelText("Platform")).toHaveAttribute("placeholder", "Paper");
-    await waitFor(() => expect(picked("Settings from")).toBe("Day desk"));
+    await waitFor(() => expect(picked("Settings from")).toBe("Defaults"));
     await userEvent.click(screen.getByRole("combobox", { name: "Settings from" }));
     const opts = within(screen.getByRole("listbox", { name: "Settings from" })).getAllByRole("option");
-    expect(opts.map((o) => o.dataset.value)).toEqual(["3"]);
+    expect(opts.map((o) => o.dataset.value)).toEqual(["0", "3"]);
     await userEvent.keyboard("{Escape}");
+    await pick("Settings from", 3);
     await waitFor(() => expect(line("Day limits")).toHaveTextContent("−C$500 · 10"));
     expect(screen.queryByRole("button", { name: "Change Sizing" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Change Day limits" }));
@@ -165,6 +236,7 @@ describe("NewAccount page", () => {
     renderRoutes(routes, "/accounts/new", qc);
     await screen.findByRole("heading", { level: 2, name: "New account" });
     await userEvent.click(screen.getByRole("radio", { name: /Day trading/ }));
+    await pick("Settings from", 3);
     await waitFor(() => expect(line("Day limits")).toHaveTextContent("−C$500 · 10"));
     await userEvent.click(screen.getByRole("button", { name: "Change Fees" }));
     const com = screen.getByLabelText("Commission per trade (CAD)");
@@ -178,24 +250,24 @@ describe("NewAccount page", () => {
     expect(foot()).not.toHaveTextContent("Day limits");
   });
 
-  it("switching kind resets the source and closes open groups", async () => {
-    setLastAccount(1);
+  it("switching kind resets the source to Defaults and closes open groups", async () => {
     await open();
+    await pick("Settings from", 1);
     await waitFor(() => expect(line("Strategies")).toHaveTextContent("1"));
     await userEvent.click(screen.getByRole("button", { name: "Change Strategies" }));
     expect(screen.getByRole("region", { name: "Strategies" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: /Day trading/ }));
     expect(screen.queryByRole("region", { name: "Strategies" })).toBeNull();
-    await waitFor(() => expect(picked("Settings from")).toBe("Day desk"));
-    await userEvent.type(screen.getByLabelText("Name"), "Gap day");
-    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    await waitFor(() => expect(m.patchAccount).toHaveBeenCalled());
-    expect(m.patchAccount.mock.calls[0][1]).toMatchObject({ strategy_ids: [9] });
+    await waitFor(() => expect(picked("Settings from")).toBe("Defaults"));
+    expect(m.getAccountDefaults).toHaveBeenCalledWith("DAY");
+    await waitFor(() => expect(line("Day limits")).toHaveTextContent("−2% · 8"));
+    await userEvent.click(screen.getByRole("radio", { name: /Investing/ }));
+    await waitFor(() => expect(picked("Settings from")).toBe("Defaults"));
   });
 
   it("changing the source reloads the lines and closes groups", async () => {
-    setLastAccount(1);
     await open();
+    await pick("Settings from", 1);
     await waitFor(() => expect(line("Sizing")).toHaveTextContent("1% · 10% · 8%"));
     await userEvent.click(screen.getByRole("button", { name: "Change Sizing" }));
     await pick("Settings from", 2);
@@ -203,19 +275,22 @@ describe("NewAccount page", () => {
     await waitFor(() => expect(line("Sizing")).toHaveTextContent("2% · 10% · 8%"));
   });
 
-  it("with no account of the kind, starts with the defaults and sends no PATCH", async () => {
+  it("with no account of the kind, offers only Defaults and posts the day defaults with no PATCH", async () => {
     m.getAccounts.mockResolvedValue([acct(1, "TFSA growth", "INVESTING")]);
     await open();
     await userEvent.click(screen.getByRole("radio", { name: /Day trading/ }));
-    expect(screen.getByText("Starts with the defaults. Change them in the account's settings after creating it.")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Settings from" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Change / })).toBeNull();
+    expect(screen.queryByText(/Starts with the defaults/)).toBeNull();
+    await waitFor(() => expect(line("Day limits")).toHaveTextContent("−2% · 8"));
+    await userEvent.click(screen.getByRole("combobox", { name: "Settings from" }));
+    const opts = within(screen.getByRole("listbox", { name: "Settings from" })).getAllByRole("option");
+    expect(opts.map((o) => o.dataset.value)).toEqual(["0"]);
+    await userEvent.keyboard("{Escape}");
     await userEvent.type(screen.getByLabelText("Name"), "Gap day");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(m.createAccount).toHaveBeenCalled());
     const body = m.createAccount.mock.calls[0][0];
     expect(body).toMatchObject({ kind: "DAY", starting_cash_cad: "25000", starting_cash_usd: "25000" });
-    expect(body).not.toHaveProperty("day_settings");
+    expect(body.day_settings).toMatchObject({ max_daily_loss_kind: "PCT", max_daily_loss_value: "2", max_trades_per_day: 8 });
     expect(m.patchAccount).not.toHaveBeenCalled();
   });
 
@@ -227,7 +302,9 @@ describe("NewAccount page", () => {
     expect(screen.getByRole("link", { name: /Import from Wealthsimple instead/ })).toHaveAttribute("href", "/import/wealthsimple");
     expect(screen.queryByRole("link", { name: "Cancel" })).toBeNull();
     expect(screen.queryByRole("link", { name: "‹ All accounts" })).toBeNull();
-    expect(screen.getByText("Starts with the defaults. Change them in the account's settings after creating it.")).toBeInTheDocument();
+    expect(screen.queryByText(/Starts with the defaults/)).toBeNull();
+    await waitFor(() => expect(picked("Settings from")).toBe("Defaults"));
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1.25% · 10% · 8%"));
   });
 
   it("Cancel goes back to All accounts", async () => {
@@ -251,9 +328,8 @@ describe("NewAccount page", () => {
   });
 
   it("opens a group with a broken field and blocks Create", async () => {
-    setLastAccount(1);
     await open();
-    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1%"));
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1.25%"));
     await userEvent.click(screen.getByRole("button", { name: "Change Sizing" }));
     await userEvent.clear(screen.getByLabelText("Risk per trade"));
     await userEvent.click(screen.getByRole("button", { name: "Done with Sizing" }));
@@ -267,7 +343,8 @@ describe("NewAccount page", () => {
   it("says the account was created when its settings could not be saved", async () => {
     m.patchAccount.mockRejectedValue(new Error("boom"));
     const { router } = await open();
-    await waitFor(() => expect(picked("Settings from")).toBe("TFSA growth"));
+    await pick("Settings from", 1);
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1% · 10% · 8%"));
     await userEvent.type(screen.getByLabelText("Name"), "X");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText(/The account was created, but its settings could not be saved: boom/)).toBeInTheDocument();
@@ -287,8 +364,8 @@ describe("NewAccount page", () => {
     await userEvent.keyboard("{ArrowLeft}");
     expect(screen.getByRole("radio", { name: /Investing/ })).toHaveAttribute("aria-checked", "true");
   });
-  it("keeps Create disabled while the source's settings load", async () => {
-    m.getAccountSettings.mockImplementation(() => new Promise(() => {}));
+  it("keeps Create disabled while the Defaults load", async () => {
+    m.getAccountDefaults.mockImplementation(() => new Promise(() => {}));
     await open();
     await userEvent.type(screen.getByLabelText("Name"), "X");
     expect(screen.getByText("Loading its settings…")).toBeInTheDocument();
@@ -301,12 +378,24 @@ describe("NewAccount page", () => {
   it("shows a failed source load with Try again and keeps Create disabled", async () => {
     m.getAccountSettings.mockRejectedValueOnce(new Error("down"));
     await open();
+    await pick("Settings from", 1);
     expect(await screen.findByText(/Could not load its settings: down/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Name"), "X");
     expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
     expect(m.createAccount).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(line("Sizing")).toHaveTextContent("1% · 10% · 8%"));
+    expect(screen.getByRole("button", { name: "Create account" })).toBeEnabled();
+  });
+
+  it("shows a failed Defaults load with Try again and keeps Create disabled", async () => {
+    m.getAccountDefaults.mockRejectedValueOnce(new Error("down"));
+    await open();
+    expect(await screen.findByText(/Could not load its settings: down/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Name"), "X");
+    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1.25% · 10% · 8%"));
     expect(screen.getByRole("button", { name: "Create account" })).toBeEnabled();
   });
 

@@ -40,7 +40,7 @@ from invstr.paper.imports import (
     preview,
 )
 from invstr.paper.wealthsimple import parse_activities, ref_of
-from invstr.services.accounts import settings_view, summary_rows
+from invstr.services.accounts import defaults_view, settings_view, summary_rows
 from invstr.services.day import require_day
 from invstr.services.overview import account_today_change
 
@@ -112,6 +112,14 @@ def remove_account(account_id: AccountDep, s: SessionDep):
 @router.get("/summary")
 def summary(request: Request, s: SessionDep):
     return jsonable(summary_rows(s, today_of(request)))
+
+
+@router.get("/defaults")
+def read_defaults(s: SessionDep, kind: str):
+    """What a new INVESTING or DAY account starts with (the New account page's "Defaults")."""
+    if kind not in ("INVESTING", "DAY"):
+        raise HTTPException(422, "kind must be INVESTING or DAY")
+    return defaults_view(s, kind)
 
 
 @router.get("/{account_id}/settings")

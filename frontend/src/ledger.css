@@ -552,6 +552,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .na-page { max-width: 820px; }
 .na-page .fld .sp { flex: 0 1 260px; width: 260px; max-width: 100%; }
 .na-page .fld .sp-trig { width: 100%; }
+.na-reset { display: flex; justify-content: flex-end; margin: calc(-1 * var(--s2)) 0 var(--s2); }
 .na-welcome { text-align: center; padding: var(--s5) var(--s3) var(--s2); }
 .na-welcome h3 { margin: 0 0 6px; font-family: var(--serif); font-weight: 500; font-size: 24px; }
 .na-welcome p { margin: 0 auto; max-width: 420px; color: var(--ink-2); font-size: var(--t-small); }

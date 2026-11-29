@@ -281,16 +281,48 @@ def account_strategy_ids(s: Session, account_id: int) -> set[int]:
     ))
 
 
+def _column_default(field: str):
+    """The Python-side default of an Account column (None when it has none)."""
+    d = Account.__table__.c[field].default
+    if d is None:
+        return None
+    return d.arg(None) if d.is_callable else d.arg
+
+
+def new_account_defaults(s: Session, kind: str) -> dict:
+    """What `create_account` gives a new account of this kind: `account` (Account column
+    values), `strategy_ids` and `day_settings` (None for INVESTING).
+
+    Account 1's sizing, stop, fees and short margin settings are the template (column
+    defaults without it); a DAY or REPLAY account's risk per trade starts at 0.5%. Stocks:
+    INVESTING (and REPLAY) start with every watchlist and the scan off; DAY with no watchlists
+    and the morning scan on in the US. INVESTING accounts start with the RSI strategy."""
+    if kind not in ("INVESTING", "DAY", "REPLAY"):
+        raise ValueError("kind must be INVESTING, DAY or REPLAY")
+    fields = (*_DECIMAL_FIELDS, "fx_fee_kind", "auto_trade", "short_enabled", "max_short_pct",
+              *_STOCK_FIELDS)
+    account = {k: _column_default(k) for k in fields}
+    template = s.get(Account, 1)
+    if template is not None:
+        account |= {k: getattr(template, k) for k in (*_DECIMAL_FIELDS, "fx_fee_kind")}
+    if kind != "INVESTING":
+        account["risk_pct"] = Decimal("0.5")
+    account |= ({"scan_on": True, "scan_markets": ["US"]} if kind == "DAY"
+                else {"watchlists_all": True})
+    rsi = s.scalar(select(Strategy.id).where(Strategy.name == RSI_STRATEGY_NAME))
+    return {"account": account,
+            "strategy_ids": [rsi] if rsi is not None and kind == "INVESTING" else [],
+            "day_settings": None if kind == "INVESTING" else dict(_DAY_DEFAULTS)}
+
+
 def create_account(s: Session, name: str, platform: str = "",
                    starting_cash_cad: Decimal | None = None,
                    on: date | None = None, kind: str = "INVESTING",
                    day_settings: dict | None = None) -> Account:
-    """New account with account 1's settings and the RSI strategy; optional starting deposit.
+    """New account with `new_account_defaults` for its kind; optional starting deposit.
 
-    A DAY or REPLAY account gets day settings (defaults, then `day_settings`) and no RSI
-    strategy; a DAY account's risk per trade starts at 0.5%. Stocks: an INVESTING account starts
-    with every watchlist and the scan off; a DAY account with no watchlists and the morning scan
-    on in the US (callers creating one for a day strategy set the strategy's markets)."""
+    A DAY or REPLAY account's day settings are the defaults, then `day_settings` (callers
+    creating a DAY account for a day strategy set the strategy's markets afterwards)."""
     if kind not in ("INVESTING", "DAY", "REPLAY"):
         raise ValueError("kind must be INVESTING, DAY or REPLAY")
     if kind == "INVESTING" and day_settings:
@@ -299,24 +331,14 @@ def create_account(s: Session, name: str, platform: str = "",
     extra = _clean_day(day_settings or {}, _DAY_DEFAULTS) if kind != "INVESTING" else {}
     if set(extra) - set(_DAY_DEFAULTS):
         raise ValueError(f"unknown day setting: {min(set(extra) - set(_DAY_DEFAULTS))}")
-    template = s.get(Account, 1)
-    copied = {} if template is None else {
-        k: getattr(template, k) for k in (*_DECIMAL_FIELDS, "fx_fee_kind")
-    }
-    if kind != "INVESTING":
-        copied["risk_pct"] = Decimal("0.5")
-    # Investing starts on every watchlist with the scan off; a day account starts on the scan
-    # (US) alone, with no watchlists ticked.
-    stocks = ({"scan_on": True, "scan_markets": ["US"]} if kind == "DAY"
-              else {"watchlists_all": True})
-    acc = Account(name=name, platform=platform, kind=kind, **stocks, **copied)
+    defaults = new_account_defaults(s, kind)
+    acc = Account(name=name, platform=platform, kind=kind, **defaults["account"])
     s.add(acc)
     s.flush()
-    if kind != "INVESTING":
-        s.add(DayAccountSettings(account_id=acc.id, **{**_DAY_DEFAULTS, **extra}))
-    rsi = s.scalar(select(Strategy).where(Strategy.name == RSI_STRATEGY_NAME))
-    if rsi is not None and kind == "INVESTING":
-        s.add(AccountStrategy(account_id=acc.id, strategy_id=rsi.id))
+    if defaults["day_settings"] is not None:
+        s.add(DayAccountSettings(account_id=acc.id, **{**defaults["day_settings"], **extra}))
+    for strategy_id in defaults["strategy_ids"]:
+        s.add(AccountStrategy(account_id=acc.id, strategy_id=strategy_id))
     if starting_cash_cad is not None:
         s.add(CashEntry(account_id=acc.id, date=on or date.today(), currency="CAD",
                         amount=cash(starting_cash_cad), kind="DEPOSIT",

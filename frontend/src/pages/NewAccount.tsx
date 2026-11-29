@@ -2,10 +2,9 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  createAccount, getAccountSettings, getAccounts, getDaySettings, getWatchlists, patchAccount,
+  createAccount, getAccountDefaults, getAccountSettings, getAccounts, getDaySettings, getWatchlists, patchAccount,
   type AccountKind, type AccountSummary, type NewAccountBody,
 } from "../api";
-import { getLastAccount } from "../account";
 import { limitsBody, limitsFrom, validateLimits, type DayLimits } from "../components/DayLimitsFields";
 import Icon from "../components/Icon";
 import PageHeader from "../components/PageHeader";
@@ -29,8 +28,10 @@ import { Button } from "../components/ui";
 const INVALIDATE = ["accounts", "summary", "overview"];
 const NOT_COPIED: SectionId[] = ["general", "cash", "delete"];
 const kindOf = (a: AccountSummary): AccountKind => a.kind ?? "INVESTING";
+/** The "Settings from" value for what a new account starts with (account ids start at 1). */
+const DEFAULTS = 0;
 
-/** `/accounts/new`: the essentials, plus everything else copied from an account of the same kind. */
+/** `/accounts/new`: the essentials, plus everything else from the defaults or an account of the same kind. */
 export default function NewAccount() {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   if (accounts.isPending) return <p className="muted">Loading…</p>;
@@ -43,11 +44,6 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
   const navigate = useNavigate();
   const firstRun = accounts.length === 0;
   const ofKind = (k: AccountKind) => accounts.filter((a) => kindOf(a) === k);
-  const defaultSource = (k: AccountKind): number | null => {
-    const list = ofKind(k);
-    const last = getLastAccount();
-    return (list.find((a) => a.id === last) ?? list[0])?.id ?? null;
-  };
 
   const [kind, setKind] = useState<AccountKind>("INVESTING");
   const isDay = kind === "DAY";
@@ -56,36 +52,43 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
   const [cash, setCash] = useState("");
   const [dayCad, setDayCad] = useState("25000");
   const [dayUsd, setDayUsd] = useState("25000");
-  const [sourceId, setSourceId] = useState<number | null>(() => defaultSource("INVESTING"));
+  const [sourceId, setSourceId] = useState<number>(DEFAULTS);
+  const fromDefaults = sourceId === DEFAULTS;
   // Edits to the copied settings; null (the whole edit or either part) means "as the source has them".
   const [edit, setEdit] = useState<{ f: Form | null; limits: DayLimits | null } | null>(null);
   const [open, setOpen] = useState<Set<SectionId>>(new Set());
   const [checked, setChecked] = useState(false);
 
+  const defaults = useQuery({
+    queryKey: ["account-defaults", kind], queryFn: () => getAccountDefaults(kind), enabled: fromDefaults,
+  });
   const settings = useQuery({
-    queryKey: ["account-settings", sourceId], queryFn: () => getAccountSettings(sourceId!), enabled: sourceId !== null,
+    queryKey: ["account-settings", sourceId], queryFn: () => getAccountSettings(sourceId), enabled: !fromDefaults,
   });
   const daySettings = useQuery({
-    queryKey: ["day-settings", sourceId], queryFn: () => getDaySettings(sourceId!), enabled: isDay && sourceId !== null,
+    queryKey: ["day-settings", sourceId], queryFn: () => getDaySettings(sourceId), enabled: isDay && !fromDefaults,
   });
-  const strategies = useStrategyRows(sourceId !== null ? kind : undefined);
-  const lists = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists, enabled: sourceId !== null });
+  const strategies = useStrategyRows(kind);
+  const lists = useQuery({ queryKey: ["watchlists"], queryFn: getWatchlists });
 
-  const base: Form | null = sourceId !== null && settings.data ? settings.data : null;
-  const baseLimits: DayLimits | null = isDay && daySettings.data ? limitsFrom(daySettings.data) : null;
+  const base: Form | null = useMemo(() => fromDefaults
+    ? (defaults.data ? { name: "", platform: "", ...defaults.data.settings } : null)
+    : (settings.data ?? null), [fromDefaults, defaults.data, settings.data]);
+  const sourceDay = fromDefaults ? defaults.data?.day_settings : daySettings.data;
+  const baseLimits: DayLimits | null = isDay && sourceDay ? limitsFrom(sourceDay) : null;
   const ready = base !== null && (!isDay || baseLimits !== null);
   const f = edit?.f ?? base;
   const limits = edit?.limits ?? baseLimits;
   const setF = (nf: Form) => setEdit((e) => ({ f: nf, limits: e?.limits ?? null }));
   const setLimits = (nl: DayLimits) => setEdit((e) => ({ f: e?.f ?? null, limits: nl }));
 
-  // A chosen source must load before Create, or the account would silently start from the defaults.
-  const waiting = sourceId !== null && !ready;
+  // The chosen source (Defaults too) must load before Create, or the account would start from other values.
+  const waiting = !ready;
   const sections = useMemo(() => sectionsFor(kind).filter((x) => !NOT_COPIED.includes(x)), [kind]);
   const changed = ready && f ? changedSections(base, f, baseLimits, limits) : [];
-  const sourceName = accounts.find((a) => a.id === sourceId)?.name ?? "";
+  const sourceName = fromDefaults ? "Defaults" : accounts.find((a) => a.id === sourceId)?.name ?? "";
 
-  const reset = (src: number | null) => {
+  const reset = (src: number) => {
     setSourceId(src);
     setEdit(null);
     setOpen(new Set());
@@ -93,7 +96,7 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
   const changeKind = (k: AccountKind) => {
     if (k === kind) return;
     setKind(k);
-    reset(defaultSource(k));
+    reset(DEFAULTS);
   };
 
   // Errors: the basics, and the copied groups' fields (only once Create was tried).
@@ -117,7 +120,9 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
             ...(ready && limits ? { day_settings: limitsBody(limits) } : {}) }
         : { name: name.trim(), ...p, ...(cash.trim() ? { starting_cash_cad: cash.trim() } : {}) };
       const acct = await createAccount(body);
-      if (ready && f) {
+      // The server already starts a new account with the defaults; day limits went in the POST.
+      const sameAsServer = fromDefaults && changed.every((c) => c === "limits");
+      if (ready && f && !sameAsServer) {
         const { name: _n, platform: _p, ...copied } = f;
         try { await patchAccount(acct.id, copied); } catch (e) { return { id: acct.id, patchError: (e as Error).message }; }
       }
@@ -160,7 +165,12 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
   };
 
   const created = create.data;
-  const sourceOptions = ofKind(kind).map((a) => ({ value: a.id, label: a.name, ...(a.platform ? { detail: a.platform } : {}) }));
+  const custom = changed.length > 0;
+  const sourceOptions = [
+    { value: DEFAULTS, label: "Defaults", detail: "What a new account starts with" },
+    ...ofKind(kind).map((a) => ({ value: a.id, label: a.name, ...(a.platform ? { detail: a.platform } : {}) })),
+  ].map((o) => (custom && o.value === sourceId ? { ...o, tag: "Custom" } : o));
+  const srcQuery = fromDefaults ? defaults : settings;
 
   return (
     <div className="set-page na-page">
@@ -199,28 +209,27 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
         )}
       </SettingsSection>
       <SettingsSection id="copy" title="Everything else"
-        description={sourceId === null
-          ? "Starts with the defaults. Change them in the account's settings after creating it."
-          : "Copied from an account you already have. Change any of it now or later."}>
-        {sourceId !== null && (
-          <>
-            <Field label="Settings from">
-              {(a) => <SinglePick id={a.id} label="Settings from" value={sourceId} options={sourceOptions} noun="accounts"
-                onChange={(v) => { if (v !== sourceId) reset(v); }} />}
-            </Field>
-            {settings.isError ? (
-              <p className="error" role="alert">Could not load its settings: {settings.error.message}{" "}
-                <Button size="sm" onClick={() => { void settings.refetch(); }}>Try again</Button></p>
-            ) : daySettings.isError ? (
-              <p className="error" role="alert">Could not load its day limits: {daySettings.error.message}{" "}
-                <Button size="sm" onClick={() => { void daySettings.refetch(); }}>Try again</Button></p>
-            )
-              : !ready ? <p className="muted">Loading its settings…</p>
-              : <CopyGroups sections={sections} values={values} changed={changed} open={open} card={card}
-                  onOpen={(id) => setOpen((o) => new Set([...o, id]))}
-                  onDone={(id) => setOpen((o) => { const n = new Set(o); n.delete(id); return n; })} />}
-          </>
+        description="From the defaults or an account you already have. Change any of it now or later.">
+        <Field label="Settings from">
+          {(a) => <SinglePick id={a.id} label="Settings from" value={sourceId} options={sourceOptions} noun="accounts"
+            onChange={(v) => { if (v !== sourceId) reset(v); }} />}
+        </Field>
+        {custom && (
+          <div className="na-reset">
+            <Button kind="quiet" size="sm" onClick={() => reset(sourceId)}>Reset to {sourceName}</Button>
+          </div>
         )}
+        {srcQuery.isError ? (
+          <p className="error" role="alert">Could not load its settings: {srcQuery.error.message}{" "}
+            <Button size="sm" onClick={() => { void srcQuery.refetch(); }}>Try again</Button></p>
+        ) : !fromDefaults && daySettings.isError ? (
+          <p className="error" role="alert">Could not load its day limits: {daySettings.error.message}{" "}
+            <Button size="sm" onClick={() => { void daySettings.refetch(); }}>Try again</Button></p>
+        )
+          : !ready ? <p className="muted">Loading its settings…</p>
+          : <CopyGroups sections={sections} values={values} changed={changed} open={open} card={card}
+              onOpen={(id) => setOpen((o) => new Set([...o, id]))}
+              onDone={(id) => setOpen((o) => { const n = new Set(o); n.delete(id); return n; })} />}
       </SettingsSection>
       {create.isError && <p className="error" role="alert">Could not create the account: {create.error.message}</p>}
       {created?.patchError && (
