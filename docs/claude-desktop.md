@@ -65,7 +65,7 @@ Set `MCP: "off"` (quoted: unquoted, YAML reads `off` as false) or remove the lin
 
 ## What Claude can change and how you approve it
 
-In `write` mode Claude can place and cancel paper orders (investing accounts only), create, edit, duplicate, pause and archive strategies, start strategy tests, create and edit day-trading strategies, start replays of them, save holding plans, manage watchlists and save or delete research notes. It cannot do anything outside invstr, and it never places real orders. Each change takes two calls:
+In `write` mode Claude can place and cancel paper orders (BUY, SELL, SHORT or COVER; investing accounts only), create, edit, duplicate, pause and archive strategies, start strategy tests, create and edit day-trading strategies, start replays of them, save holding plans, manage watchlists and save or delete research notes. It cannot do anything outside invstr, and it never places real orders. Each change takes two calls:
 
 1. **Preview.** Claude calls the tool without a `token`. Nothing is saved. invstr returns a one-line `summary` of what would happen, with the numbers (shares, estimated cost, stop, warnings), and a `token` valid for 10 minutes. Claude should show you this line.
 2. **Confirm.** Claude calls the tool again with the same arguments plus that `token` and the `summary`. Claude Desktop shows you this call, summary included, and asks you to approve it. Approve change tools each time; never choose "Always allow" for them, or Claude can apply changes without you reading them.
@@ -77,6 +77,10 @@ Every applied change is logged. Look under Activity > "Actions by Claude" (on an
 ## What Claude can read
 
 Accounts (value, cash, return, settings), holdings with stops and plan links, pending orders, trades, value history, strategies (rules in plain words, stats, open value), the comparison of test accounts, signals with whether each account acted, skipped or could not fund them, holding plans, stored prices with the indicator values the rules use (60 sessions by default, up to 400), the run status and notifications (`get_status`), Claude's own scorecard (`claude_scorecard`: the holdings and strategies Claude created next to your manual ones, since Claude's first order) and the log of what Claude changed (`claude_actions`, shown in the app on the Activity page as "Actions by Claude"). History tools return the last 90 days and 100 rows by default and page with `limit` / `offset`.
+
+### Short selling
+
+`place_paper_order` takes `side` BUY, SELL, SHORT or COVER, two-step like every change. A SHORT needs shorting switched on for the account (Account settings > Shorting) and opens its own holding with a stop above the entry (`stop_pct`, default the account's short stop %); the preview shows the estimated cost and warns about the short cap. A COVER buys a short back and needs the holding's `position_id` (see `get_account`). A stock is held one way only: no short beside a long, no buy beside a short. A strategy's `definition` may carry `direction` (`LONG` or `SHORT`; a short strategy shorts on `buy_all` and covers on `sell_any`), for investing and day strategies; the scorecard counts shorts with the same profit and loss as the app. Claude cannot change an account's short settings.
 
 ### Day trading
 

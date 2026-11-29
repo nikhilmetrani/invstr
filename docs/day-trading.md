@@ -16,8 +16,19 @@ or open it from All accounts. Old `/day` and `/day/<id>` links redirect to the a
 - **The bar a buy fills.** The target is not credited on the bar the buy fills in, while the stop
   is. A bar that opens and spikes through the target could have done so before your fill; one
   that drops through the stop could have come after it.
-- **Sell at close.** With "sell at close" on, open positions are sold on the last bar before the
+- **Sell at close.** With "sell at close" on (labelled "Flatten at close" once shorting exists), open positions are sold, and shorts covered, on the last bar before the
   close (Toronto 16:00), and unfilled orders are cancelled.
+- **Shorts.** With shorting on for the account (Account settings > Shorting), a bracket can be a Short.
+  Its stop sits above the entry and its target below; a bar that reaches both counts as the stop, and
+  slippage works against you (a short fills lower, a cover higher). The stop hits when the high reaches
+  it, at the open if the bar gaps over it. A short's margin (proceeds plus the account's margin %) is
+  locked, and if its loss uses up the extra margin it is covered at the next minute's open (a margin
+  call). A short still open at the session close pays the borrow fee for the nights until the next
+  session; one flattened at the close pays nothing. "No new buys after" also blocks new shorts, and
+  "Sell now" reads "Cover now" on a short.
+- **Short scan.** The morning scan also stores each market's biggest decliners ("Falling"). Strategies
+  that short see the decliners and the volume picks; strategies that buy see the gainers and the volume
+  picks, as before.
 - **Limits.** The daily loss limit, trades per day, open positions, position size and "no buys
   after" are checked on every order, live and in replays.
 - **Replays are estimates.** They use the stored 1-minute prices (Yahoo keeps about 7 days; IBKR

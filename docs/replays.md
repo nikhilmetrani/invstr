@@ -31,6 +31,15 @@ Replays page also lists every run, opens one, and compares up to six of one kind
 The result shows the return and largest drop, the same figures for buy and hold, a chart with a
 "Replay" and a "Buy and hold" line, and a table by month whose trades you can open.
 
+## Short strategies
+
+Both kinds of replay run short strategies. Shorts lock margin, pay the borrow fee and are covered by a
+margin call when a loss uses up the extra margin, as in a live account. The replay copies the short
+settings (margin %, borrow fee, stop %, cap) from its "settings from" account; without one, shorting is
+on with the defaults whenever the chosen strategy shorts. Buy and hold stays long. Trades read
+Entry and Exit with a Short tag, and a position's result includes its borrow fees. The morning scan of a
+replay also ranks the day's biggest decliners for short strategies.
+
 ## Watching a replay run
 
 While a replay runs, its page shows the graph over the whole period: it grows as days are
@@ -48,7 +57,7 @@ again). The choice is remembered in this browser. On a phone the panel is a coll
 "Measures and settings" after Trades.
 
 The **Trades** switch next to the graph's "% return / C$ value" switch (off by default, remembered in this
-browser) draws a triangle for each buy and sell on investment replays (on the CAD or USD side, only that
+browser) draws a triangle for each buy, sell, short and cover on investment replays (on the CAD or USD side, only that
 currency's trades), or a bar of trades per day on day replays (Combined only).
 
 ## Returns by currency
