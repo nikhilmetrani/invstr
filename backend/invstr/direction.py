@@ -60,5 +60,11 @@ def target_fill(direction: str, open_: Decimal, target: Decimal) -> Decimal:
     return min(open_, target) if direction == SHORT else max(open_, target)
 
 
+def short_margin(price: Decimal, shares: Decimal, margin_pct: Decimal) -> Decimal:
+    """The extra margin a short of `shares` at `price` locks: the proceeds' margin_pct, as
+    the fill books it."""
+    return cash(cash(price * shares) * margin_pct / 100)
+
+
 def stop_from_pct(price: Decimal, pct: Decimal, direction: str = LONG) -> Decimal:
     return px(price * (1 - sign(direction) * pct / 100))

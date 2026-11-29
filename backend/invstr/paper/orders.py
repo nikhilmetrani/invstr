@@ -21,7 +21,15 @@ from invstr.accounts import account_settings, account_strategy_ids, get_account
 from invstr.calendar import next_fill_date
 from invstr.data.store import FxResult, bar_on
 from invstr.data.types import Bar
-from invstr.direction import CLOSE_SIDE, CLOSING_SIDES, DIRECTION_OF, LONG, OPENING_SIDES, SHORT
+from invstr.direction import (
+    CLOSE_SIDE,
+    CLOSING_SIDES,
+    DIRECTION_OF,
+    LONG,
+    OPENING_SIDES,
+    SHORT,
+    short_margin,
+)
 from invstr.fees import FxFee, cad_needed_for_usd, fx_fee_of
 from invstr.models import Order, Position, Signal, SignalAction, Symbol, Trade
 from invstr.money import QTY_STEP, D, cash, is_qty, px, qty, qty_str, whole
@@ -276,7 +284,11 @@ def cancel_order(s: Session, order_id: int, *, account_id: int) -> None:
 
 
 def _fits(n: Decimal, price, currency, bal, rate, fee, commission) -> bool:
-    need = cash(price * n) + commission
+    return _need_fits(cash(price * n) + commission, currency, bal, rate, fee)
+
+
+def _need_fits(need: Decimal, currency, bal, rate, fee) -> bool:
+    """Whether cash pays `need` (in the stock's currency), converting CAD for a USD shortfall."""
     if currency == "CAD":
         return bal["CAD"] - need >= 0
     shortfall = need - bal["USD"]
@@ -338,15 +350,23 @@ def max_short_shares(
     *,
     whole_shares: bool = False,
 ) -> Decimal:
-    """Most shares a short's extra margin (price x margin_pct / 100 a share, plus
+    """Most shares a short's extra margin (`short_margin`, as the fill books it, plus
     commission and any FX conversion fee) can be paid for; a margin of 0 means unlimited
     by cash once the commission (and any FX conversion for it) fits."""
-    margin = px(price * margin_pct / 100)
-    if margin <= 0:
-        fits = _fits(Decimal(0), price, currency, bal, rate, fee, cash(commission))
+    commission = cash(commission)
+    if px(price * margin_pct / 100) <= 0:
+        fits = _need_fits(commission, currency, bal, rate, fee)
         return Decimal("Infinity") if fits else Decimal(0)
-    return max_affordable_shares(margin, currency, bal, rate, fee, commission,
-                                 whole_shares=whole_shares)
+    # Estimate from the unrounded margin a share (within a cent of the booked margin), then
+    # settle with the booked margin's rounding.
+    n = max_affordable_shares(price * margin_pct / 100, currency, bal, rate, fee, commission)
+    fits = lambda k: _need_fits(short_margin(price, k, margin_pct) + commission,
+                                currency, bal, rate, fee)
+    while n > 0 and not fits(n):
+        n = max(Decimal(0), n - QTY_STEP)
+    while fits(n + QTY_STEP):
+        n += QTY_STEP
+    return whole(n) if whole_shares else n
 
 
 # --- filling ------------------------------------------------------------------------------
@@ -502,7 +522,7 @@ def _fill_short(s: Session, order: Order, sym: Symbol, price: Decimal, d: date,
         notes.append(stop_note)
 
     proceeds = cash(price * n)
-    margin = cash(proceeds * margin_pct / 100)
+    margin = short_margin(price, n, margin_pct)
     pos = _merge_target(s, order)
     if pos is None:
         pos = Position(account_id=order.account_id, strategy_id=order.strategy_id,

@@ -270,3 +270,16 @@ def test_activity_summary_counts_shorts_and_borrow_fees(s):
     assert (out["buys"], out["sells"]) == (1, 1)
     assert out["realized_pnl"]["CAD"] == D("448.00")
     assert out["borrow_fees"]["CAD"] == D("1.25") and out["fees"]["CAD"] == D("0.00")
+
+
+@pytest.mark.parametrize("whole_shares", [False, True])
+def test_max_short_shares_uses_the_fills_margin(whole_shares):
+    from invstr.direction import short_margin
+    from invstr.fees import FxFee
+    from invstr.money import QTY_STEP
+    from invstr.paper.orders import max_short_shares
+    price, m, bal = D("33.33"), D("50"), {"CAD": D("1000.37"), "USD": D("0")}
+    n = max_short_shares(price, "CAD", bal, D("1.4"), FxFee("PCT", D("1.5")), D("1"), m,
+                         whole_shares=whole_shares)
+    step = D(1) if whole_shares else QTY_STEP
+    assert short_margin(price, n, m) + 1 <= bal["CAD"] < short_margin(price, n + step, m) + 1

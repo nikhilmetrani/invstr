@@ -9,14 +9,24 @@ from invstr.engine.signals import (
     NO_ROOM,
     fundable_flags,
     generate_signals,
+    sell_checks,
     strategy_stop_pct,
     suggest,
     visible_signals,
 )
-from invstr.models import Account, AccountStrategy, DayScan, Signal, Watchlist, WatchlistItem
+from invstr.models import (
+    Account,
+    AccountStrategy,
+    DayScan,
+    Order,
+    Signal,
+    Watchlist,
+    WatchlistItem,
+)
 from invstr.money import D
 from invstr.paper.cash import deposit
 from invstr.paper.orders import OrderRequest, place_order
+from invstr.strategies import update_strategy
 from invstr.strategy.rules import SEED_RSI_DEF
 from tests.fakes import make_bars
 from tests.paper.helpers import hold, load_bars, short, strategy, symbol
@@ -247,3 +257,41 @@ def test_short_signal_hidden_when_long_held(s):
         ("SHORT", sym.id), ("SHORT", other.id), ("BUY", sym.id), ("BUY", other.id)}
     shown = {(g.side, g.symbol_id) for g in visible_signals(s, account_id=1, today=d)}
     assert shown == {("SHORT", other.id), ("BUY", sym.id)}
+
+
+def test_direction_flip_same_day_reuses_the_signal(s):
+    w = wlist(s, "w")
+    sym, d = stock(s, "AAA", FALL, w)
+    st = strategy(s, "flip")
+    st.definition = {**SHORT_DEF, "direction": "LONG"}
+    s.flush()
+    assign(s, st)
+    [buy] = generate_signals(s, d, late=False)
+    assert buy.side == "BUY"
+    update_strategy(s, st.id, definition=SHORT_DEF)
+    [again] = generate_signals(s, d, late=False)  # a rerun of the same day
+    assert again.id == buy.id and again.side == "SHORT" and again.symbol_id == sym.id
+    assert s.query(Signal).count() == 1
+
+
+def test_sell_check_pending_cover(s):
+    w = wlist(s, "w")
+    sym, d = stock(s, "AAA", RISE, w)
+    st = mk_short(s)
+    pos = short(s, sym, "10", "80", "400")
+    pos.strategy_id = st.id
+    s.add(Order(account_id=1, symbol_id=sym.id, side="COVER", shares=D("10"),
+                status="PENDING", position_id=pos.id, fill_on=d))
+    s.flush()
+    assert sell_checks(s, 1, d)[pos.id] == [{"kind": "pending"}]
+
+
+def test_sell_check_imported_holding_only_long_strategies(s):
+    w = wlist(s, "w")
+    sym, d = stock(s, "AAA", RISE, w)
+    mk_short(s)
+    long_st = mk(s, "long")
+    pos = hold(s, sym, 5, "60")
+    pos.source = "IMPORT"
+    s.flush()
+    assert [i["strategy"] for i in sell_checks(s, 1, d)[pos.id]] == [long_st.name]

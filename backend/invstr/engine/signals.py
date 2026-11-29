@@ -15,7 +15,14 @@ from invstr.account_stocks import stocks_for
 from invstr.accounts import account_settings, account_strategy_ids
 from invstr.data.store import get_frame
 from invstr.day.text import describe_day_strategy
-from invstr.direction import CLOSE_SIDE, CLOSING_SIDES, DIRECTION_OF, OPEN_SIDE, OPENING_SIDES
+from invstr.direction import (
+    CLOSE_SIDE,
+    CLOSING_SIDES,
+    DIRECTION_OF,
+    OPEN_SIDE,
+    OPENING_SIDES,
+    short_margin,
+)
 from invstr.fees import cad_needed_for_usd, fx_fee_of
 from invstr.models import (
     Account,
@@ -77,18 +84,22 @@ def signal_stop_pct(s: Session, sig: Signal) -> Decimal:
 def _upsert(s: Session, d: date, strategy_id: int, symbol_id: int, side: str, *, close: Decimal,
             indicator_value: float | None, rank_score: float, late: bool,
             position_id: int | None, replay_id: int | None = None) -> Signal:
-    """BUY and SHORT are keyed by (strategy, symbol), SELL and COVER by (strategy, position),
-    within live signals (`replay_id` None) or one replay's."""
-    key = [Signal.strategy_id == strategy_id, Signal.side == side,
+    """Entries (BUY or SHORT) are keyed by (strategy, symbol), exits (SELL or COVER) by
+    (strategy, position), within live signals (`replay_id` None) or one replay's, as the
+    unique indexes are: a rerun after a strategy's direction changed turns the day's BUY
+    into a SHORT rather than adding one."""
+    opening = side in OPENING_SIDES
+    key = [Signal.strategy_id == strategy_id,
+           Signal.side.in_(OPENING_SIDES if opening else CLOSING_SIDES),
            Signal.replay_id.is_(None) if replay_id is None else Signal.replay_id == replay_id]
-    key.append(Signal.symbol_id == symbol_id if side in OPENING_SIDES
-               else Signal.position_id == position_id)
+    key.append(Signal.symbol_id == symbol_id if opening else Signal.position_id == position_id)
     sig = s.scalar(select(Signal).where(Signal.run_date == d, *key))
     if sig is None:
         sig = Signal(run_date=d, strategy_id=strategy_id, symbol_id=symbol_id, side=side,
                      status="NEW", position_id=position_id, replay_id=replay_id)
         s.add(sig)
     # A rerun refreshes the numbers but never changes who acted on it (SignalAction).
+    sig.side = side
     sig.close = close
     sig.indicator_value = indicator_value
     sig.rank_score = rank_score
@@ -294,16 +305,17 @@ def buy_checks(s: Session, symbol_id: int, strategy_ids: list[int],
 def sell_checks(s: Session, account_id: int, today: date) -> dict[int, list[dict]]:
     """What the daily run checks for each OPEN position of the account, on the latest stored
     bar on or before `today`, by the rules of `generate_signals` (a position's own strategy,
-    even paused; for an imported one every active strategy assigned to the account).
+    even paused; for an imported one every active long strategy assigned to the account).
 
     Items: {kind: "rule", strategy, conditions: [{text, value, triggered}]} (`value` is the
     left side now, a string); {kind: "no_data"} (a value is missing); {kind: "none"} (no
-    strategy checks it); {kind: "pending"} (a sell order is pending, the check skips it)."""
+    strategy checks it); {kind: "pending"} (a sell or cover order is pending, the check
+    skips it)."""
     positions = list(s.scalars(select(Position).where(
         Position.account_id == account_id, Position.status == "OPEN").order_by(Position.id)))
     pending = set(s.scalars(select(Order.position_id).where(
-        Order.account_id == account_id, Order.status == "PENDING", Order.side == "SELL",
-        Order.position_id.is_not(None))))
+        Order.account_id == account_id, Order.status == "PENDING",
+        Order.side.in_(CLOSING_SIDES), Order.position_id.is_not(None))))
     assigned = account_strategy_ids(s, account_id)
     active = {st.id: st for st in s.scalars(select(Strategy).where(
         Strategy.active.is_(True), Strategy.kind == "INVESTING", Strategy.id.in_(assigned)))}
@@ -317,8 +329,9 @@ def sell_checks(s: Session, account_id: int, today: date) -> dict[int, list[dict
             owner = s.get(Strategy, pos.strategy_id)
             if owner is not None and owner.kind == "INVESTING":
                 checking.append(owner)
-        elif pos.source == "IMPORT":
-            checking = [active[i] for i in sorted(active)]
+        elif pos.source == "IMPORT" and pos.direction == "LONG":
+            checking = [active[i] for i in sorted(active)
+                        if StrategyDef.model_validate(active[i].definition).direction == "LONG"]
         if not checking:
             out[pos.id] = [{"kind": "none"}]
             continue
@@ -480,8 +493,8 @@ def fundable_flags(s: Session, signals: list[Signal], today: date, *,
         if affordable < n:
             views[i] = SignalView(sig, sizing, None, False, NO_CASH)
             continue
-        if is_short:  # the fill's margin: the proceeds' margin_pct
-            need = cash(cash(sig.close * n) * settings.short_margin_pct / 100) + commission
+        if is_short:
+            need = short_margin(sig.close, n, settings.short_margin_pct) + commission
         else:
             need = cash(sig.close * n) + commission
         if not usd:

@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invstr.accounts import account_settings
+from invstr.direction import short_margin
 from invstr.fees import FxFee, cad_needed_for_usd, fee_cad
 from invstr.models import AccountFlow, CashEntry, Order, Position, Symbol
 from invstr.money import cash
@@ -101,7 +102,7 @@ def reserved(s: Session, *, account_id: int) -> dict[str, Decimal]:
     )
     for side, shares, limit_price, ccy in rows:
         if side == "SHORT":
-            out[ccy] += cash(shares * limit_price * settings.short_margin_pct / 100) + commission
+            out[ccy] += short_margin(limit_price, shares, settings.short_margin_pct) + commission
         else:
             out[ccy] += cash(shares * limit_price) + commission
     return out
