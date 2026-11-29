@@ -20,16 +20,18 @@ from invstr.paper.positions import open_positions
 MARGIN_CALL_NOTE = "margin call: {ticker} ({account}) covers at the next open"
 
 
-def margin_calls(s: Session, d: date, *, account_id: int) -> list[str]:
+def margin_calls(s: Session, d: date, *, account_id: int,
+                 skip_symbols: frozenset[int] | set[int] = frozenset()) -> list[str]:
     """For each OPEN short of the account whose close on `d` x shares is at or above its
     collateral and that has no PENDING cover: cancel its other PENDING orders and place a
     MARKET DAY cover of all its shares (trigger MARGIN_CALL), to fill at the next open.
-    Returns run notes. Only flushes."""
+    Symbols in `skip_symbols` (price history changed unexplained) are left alone. Returns run
+    notes. Only flushes."""
     now = datetime.combine(d, RUN_TIME, tzinfo=TORONTO)
     name = get_account(s, account_id).name
     notes: list[str] = []
     for pos in open_positions(s, account_id=account_id):
-        if pos.direction != SHORT or pos.opened_on > d:
+        if pos.direction != SHORT or pos.opened_on > d or pos.symbol_id in skip_symbols:
             continue
         b = bar_on(s, pos.symbol_id, d)
         if b is None or px(b.close) * pos.shares < pos.collateral:

@@ -128,6 +128,18 @@ def test_run_day_margin_call_and_borrow_fee(s):
     assert (fee.date, fee.position_id) == (D_LAST, pos.id) and fee.amount < 0
 
 
+def test_retried_older_day_places_no_margin_call(s):
+    sym, src = _world(s, watch=False)
+    short(s, sym, "10", "50", "600.00", on=START)
+    s.add(Run(market_date=D_LAST, started_at=datetime(2026, 10, 27), status="OK", late=False,
+              missing_symbols=[], message=""))
+    s.commit()
+    run = run_day(s, RUN_DAYS[-2], [src], late=True)  # close 62: 620 >= 600
+    assert run.status == "OK" and "margin call" not in run.message
+    assert s.scalar(select(Order).where(Order.status == "PENDING")) is None
+    assert s.scalar(select(CashEntry).where(CashEntry.kind == "BORROW_FEE")) is not None
+
+
 def test_run_day_rejects_non_run_day(s):
     _, src = _world(s)
     with pytest.raises(ValueError):

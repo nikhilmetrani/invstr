@@ -54,3 +54,9 @@ def test_margin_call_cancels_other_pending_orders(s):
     assert add.status == "CANCELLED"
     [o] = _pending(s)
     assert o.trigger == "MARGIN_CALL"
+
+
+def test_skipped_symbol_gets_no_margin_call(s):
+    sym, _ = _setup(s, 150.0)
+    assert margin_calls(s, MON, account_id=1, skip_symbols={sym.id}) == []
+    assert _pending(s) == []

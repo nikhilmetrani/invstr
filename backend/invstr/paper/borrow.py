@@ -39,12 +39,14 @@ def charge(s: Session, pos, *, on: date, price: Decimal, fee_pct: Decimal) -> Ca
     return entry
 
 
-def charge_borrow_fees(s: Session, d: date, *, account_id: int) -> None:
+def charge_borrow_fees(s: Session, d: date, *, account_id: int,
+                       skip_symbols: frozenset[int] | set[int] = frozenset()) -> None:
     """Charge every OPEN short of the account held on `d` with a bar on `d`, at its close.
-    A short already charged on `d` (a PARTIAL day run again) is skipped. Only flushes."""
+    A short already charged on `d` (a PARTIAL day run again) and symbols in `skip_symbols`
+    (price history changed unexplained) are skipped. Only flushes."""
     fee_pct = account_settings(s, account_id).borrow_fee_pct
     for pos in open_positions(s, account_id=account_id):
-        if pos.direction != SHORT or pos.opened_on > d:
+        if pos.direction != SHORT or pos.opened_on > d or pos.symbol_id in skip_symbols:
             continue
         b = bar_on(s, pos.symbol_id, d)
         if b is None or s.scalar(select(CashEntry.id).where(

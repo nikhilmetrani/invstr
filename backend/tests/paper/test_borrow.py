@@ -47,3 +47,11 @@ def test_charge_borrow_fees_at_the_close(s):
     charge_borrow_fees(s, FRI, account_id=1)  # FRI run again (PARTIAL retry): no second fee
     charge_borrow_fees(s, TUE, account_id=1)  # no bar on TUE: nothing
     assert len(s.scalars(select(CashEntry).where(CashEntry.kind == "BORROW_FEE")).all()) == 1
+
+
+def test_skipped_symbol_pays_no_fee(s):
+    sym = symbol(s, "SHT")
+    load_bars(s, sym, [bar(FRI, 100.0)])
+    short(s, sym, "10", "100", "1500.00")
+    charge_borrow_fees(s, FRI, account_id=1, skip_symbols={sym.id})
+    assert s.scalar(select(CashEntry).where(CashEntry.kind == "BORROW_FEE")) is None

@@ -169,8 +169,9 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
 
     Market data (FX, bars) is committed as it is fetched, so the write lock is never held
     across network calls and a retry need not refetch. The ledger work (every account's
-    fills, stops and snapshot, plus signals) and the Run row commit together in one short
-    transaction. On any error that transaction is rolled back, a FAILED Run is written,
+    fills, stops, margin calls, borrow fees, auto trading, plans and snapshot, plus signals)
+    and the Run row commit together in one short transaction. Margin calls, like auto
+    trading, are skipped on a retried day older than a processed one. On any error that transaction is rolled back, a FAILED Run is written,
     and the error re-raised.
     """
     if not is_run_day(d):
@@ -232,13 +233,16 @@ def run_day(s: Session, d: date, sources: list[BarSource], *, late: bool) -> Run
         listed = list_accounts(s)  # REPLAY accounts are hidden
         accounts = [a.id for a in listed if a.kind == "INVESTING"]  # DAY accounts trade intraday
         skip = {sym.id for sym in changed}
+        later_done = _later_day_done(s, d)
         for account_id in accounts:
             fill_orders_for(s, d, fx, account_id=account_id)
             process_stops(s, d, fx, account_id=account_id, skip_symbols=skip)
-            notes += margin_calls(s, d, account_id=account_id)  # notes, never PARTIAL
-            charge_borrow_fees(s, d, account_id=account_id)
+            if not later_done:  # a retried older day must not cover on a stale close
+                notes += margin_calls(s, d, account_id=account_id,
+                                      skip_symbols=skip)  # notes, never PARTIAL
+            charge_borrow_fees(s, d, account_id=account_id, skip_symbols=skip)  # once per day
         generate_signals(s, d, late=late)
-        if not _later_day_done(s, d):  # a retried older day must not trade on stale signals
+        if not later_done:  # a retried older day must not trade on stale signals
             for account_id in accounts:
                 notes += auto_trade(s, d, account_id=account_id)  # no-op unless auto_trade is on
             for account_id in accounts:
