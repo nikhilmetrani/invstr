@@ -6,7 +6,7 @@ import pytest
 from invstr.day.limits import LossUnknown
 from invstr.paper.valuation import snapshot
 from tests.api.test_api import db, make_client
-from tests.paper.helpers import FRI, MON, bar, fx_for, hold, load_bars, symbol
+from tests.paper.helpers import FRI, MON, bar, fx_for, hold, load_bars, short, symbol
 
 
 @pytest.fixture
@@ -74,6 +74,20 @@ def test_holdings_merge_by_stock_across_accounts(client):
     assert h["shares"] == "15" and [a["id"] for a in h["accounts"]] == [1, b]
     assert h["value_cad"] == "900.00" and h["day_change_pct"] == "20.00"
     assert h["pct_of_total"] is not None
+
+
+def test_long_and_short_of_one_stock_are_two_rows(client):
+    b = _second_account(client)
+    with db(client) as s:
+        sym = symbol(s, "AAA")
+        load_bars(s, sym, [bar(date(2026, 11, 19), 50, close=50), bar(FRI, 60, close=60)])
+        hold(s, sym, 100, "50")
+        short(s, sym, "40", "55", "1100", account_id=b)
+        s.commit()
+    hs = client.get("/api/overview").json()["holdings"]
+    assert [(h["direction"], h["shares"], h["value_cad"], [a["id"] for a in h["accounts"]])
+            for h in hs] == [("LONG", "100", "6000.00", [1]), ("SHORT", "40", "-2400.00", [b])]
+    assert Decimal(hs[0]["pct_of_total"]) > 0 > Decimal(hs[1]["pct_of_total"])
 
 
 def test_holding_without_fx_rate_has_no_value_and_sorts_last(client):

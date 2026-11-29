@@ -78,30 +78,32 @@ def _group(rows: list[dict]) -> dict:
 
 def _holdings(s, today: date, total: Decimal) -> list[dict]:
     fx = fx_on_or_before(s, today)
-    by_symbol: dict[int, dict] = {}
+    """One row per stock and direction (a stock held long in one account and short in another
+    gets two rows): positive shares, a signed value (a short is owed, so negative)."""
+    by_symbol: dict[tuple[int, str], dict] = {}
     for pos, acc in s.execute(
             select(Position, Account).join(Account, Account.id == Position.account_id)
             .where(Position.status == "OPEN", Account.kind != "REPLAY")
             .order_by(Position.id)):
-        h = by_symbol.setdefault(pos.symbol_id, {"shares": ZERO, "accounts": {}})
-        h["shares"] += sign(pos.direction) * pos.shares  # net: a short counts as owed
+        h = by_symbol.setdefault((pos.symbol_id, pos.direction), {"shares": ZERO, "accounts": {}})
+        h["shares"] += pos.shares
         h["accounts"].setdefault(acc.id, acc.name)
     out = []
-    for sid, h in by_symbol.items():
+    for (sid, way), h in by_symbol.items():
         sym = s.get(Symbol, sid)
         last = last_close_on_or_before(s, sid, today)
         value = pct = chg = None
         if last is not None:
             rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else None)
             if rate is not None:
-                value = cash(h["shares"] * px(last.close) * rate)
+                value = cash(sign(way) * h["shares"] * px(last.close) * rate)
                 if total != 0:
                     pct = cash(value / total * 100)
             prev = last_close_on_or_before(s, sid, last.date - timedelta(days=1))
             if prev is not None and px(prev.close) != 0:
                 chg = cash((px(last.close) / px(prev.close) - 1) * 100)
         out.append({"symbol_id": sid, "ticker": sym.ticker, "currency": sym.currency,
-                    "shares": qty_str(h["shares"]), "value_cad": value, "pct_of_total": pct,
+                    "direction": way, "shares": qty_str(h["shares"]), "value_cad": value, "pct_of_total": pct,
                     "day_change_pct": chg,
                     "accounts": [{"id": i, "name": n} for i, n in sorted(h["accounts"].items())]})
     out.sort(key=lambda r: (r["value_cad"] is None, -(r["value_cad"] or ZERO), r["ticker"]))
