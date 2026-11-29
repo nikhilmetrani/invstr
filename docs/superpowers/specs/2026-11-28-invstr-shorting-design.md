@@ -72,7 +72,7 @@ The owner wants strategies that find weak stocks and short them automatically. T
 ### Borrow fee
 
 - Charged in the daily run for each SHORT position open at that run day's close.
-- Amount: value × `borrow_fee_pct` / 365 × the calendar days since its last charge (or since it opened). This is booked as a `BORROW_FEE` cash entry in the stock's currency, so a Monday charge covers the weekend.
+- Amount: value × `borrow_fee_pct` / 365 × the nights until the stock's next session. This is booked as a `BORROW_FEE` cash entry in the stock's currency, so a Friday charge covers the weekend, and a short covered at the next open has still paid for the night it was held.
 - A short opened and covered within one session pays no fee. Day shorts flattened at the close pay nothing; one held overnight pays.
 - DAY accounts aren't in the daily run, so the day engine charges their fees itself. In `close_session`, after any flatten, each short still open is charged at the last minute close; day replays do the same. This is my call: it keeps DAY accounts under `DAY_LOCK` only.
 - A fee is never refused for cash.
