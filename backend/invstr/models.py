@@ -193,7 +193,7 @@ class Trade(Base):
     __tablename__ = "trades"
     id: Mapped[int] = mapped_column(primary_key=True)
     position_id: Mapped[int] = mapped_column(ForeignKey("positions.id"))
-    side: Mapped[str] = mapped_column(String)  # BUY|SELL
+    side: Mapped[str] = mapped_column(String)  # BUY|SELL|SHORT|COVER
     shares: Mapped[Decimal] = mapped_column(DecimalText)
     price: Mapped[Decimal] = mapped_column(DecimalText)
     currency: Mapped[str] = mapped_column(String)
@@ -252,7 +252,7 @@ class Order(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
     symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
-    side: Mapped[str] = mapped_column(String)
+    side: Mapped[str] = mapped_column(String)  # BUY|SELL|SHORT|COVER
     shares: Mapped[Decimal] = mapped_column(DecimalText)
     order_type: Mapped[str] = mapped_column(String, default="MARKET")  # MARKET|LIMIT
     limit_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
@@ -440,7 +440,7 @@ class DayOrder(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     strategy_id: Mapped[int | None] = mapped_column(ForeignKey("strategies.id"), nullable=True)
     symbol_id: Mapped[int] = mapped_column(ForeignKey("symbols.id"))
-    side: Mapped[str] = mapped_column(String)  # BUY|SELL
+    side: Mapped[str] = mapped_column(String)  # BUY|SELL|SHORT|COVER
     shares: Mapped[Decimal] = mapped_column(DecimalText)
     order_type: Mapped[str] = mapped_column(String)  # MARKET|LIMIT
     limit_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)

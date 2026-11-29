@@ -180,7 +180,12 @@ def test_account_settings_get_put(client):
     assert s["strategy_ids"] == [1] and set(s) == {
         "name", "platform", "risk_pct", "concentration_pct", "stop_pct",
         "commission_per_trade", "fx_fee_kind", "fx_fee_value", "strategy_ids", "auto_trade",
-        "watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n"}
+        "watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n",
+        "short_enabled", "short_margin_pct", "borrow_fee_pct", "short_stop_pct", "max_short_pct"}
+    assert s["short_enabled"] is False and s["max_short_pct"] == "30"
+    r = client.put(f"{A}/settings", json={"short_enabled": True, "max_short_pct": None})
+    assert r.status_code == 200 and r.json()["short_enabled"] is True
+    assert r.json()["max_short_pct"] is None
     r = client.put(f"{A}/settings", json={"risk_pct": "2", "fx_fee_kind": "FIXED",
                                           "fx_fee_value": "9.99", "name": "Main",
                                           "strategy_ids": []})

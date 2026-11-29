@@ -36,9 +36,11 @@ RSI_STRATEGY_NAME = "RSI 30/70"
 _ZERO, _HUNDRED = Decimal(0), Decimal(100)
 _DECIMAL_FIELDS = (
     "risk_pct", "concentration_pct", "stop_pct", "commission_per_trade", "fx_fee_value",
+    "short_margin_pct", "borrow_fee_pct", "short_stop_pct",
 )
 _STOCK_FIELDS = ("watchlists_all", "watchlist_ids", "scan_on", "scan_markets", "scan_top_n")
-_EDITABLE = {"name", "platform", "fx_fee_kind", "auto_trade", *_DECIMAL_FIELDS, *_STOCK_FIELDS}
+_EDITABLE = {"name", "platform", "fx_fee_kind", "auto_trade", "short_enabled", "max_short_pct",
+             *_DECIMAL_FIELDS, *_STOCK_FIELDS}
 
 
 class AccountNameTaken(ValueError):
@@ -53,6 +55,11 @@ class AccountSettings:
     commission_per_trade: Decimal
     fx_fee_kind: str
     fx_fee_value: Decimal
+    short_enabled: bool
+    short_margin_pct: Decimal
+    borrow_fee_pct: Decimal
+    short_stop_pct: Decimal
+    max_short_pct: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -91,7 +98,8 @@ def get_account(s: Session, account_id: int) -> Account:
 def account_settings(s: Session, account_id: int) -> AccountSettings:
     a = get_account(s, account_id)
     return AccountSettings(a.risk_pct, a.concentration_pct, a.stop_pct, a.commission_per_trade,
-                           a.fx_fee_kind, a.fx_fee_value)
+                           a.fx_fee_kind, a.fx_fee_value, a.short_enabled, a.short_margin_pct,
+                           a.borrow_fee_pct, a.short_stop_pct, a.max_short_pct)
 
 
 def list_accounts(s: Session) -> list[Account]:
@@ -189,6 +197,15 @@ def _validate(values: dict) -> None:
         raise ValueError("stop_pct must be in (0, 100)")
     if values["commission_per_trade"] < _ZERO:
         raise ValueError("commission_per_trade must be >= 0")
+    if not _ZERO <= values["short_margin_pct"] <= 300:
+        raise ValueError("short_margin_pct must be in [0, 300]")
+    if not _ZERO <= values["borrow_fee_pct"] < _HUNDRED:
+        raise ValueError("borrow_fee_pct must be in [0, 100)")
+    if not _ZERO < values["short_stop_pct"] < _HUNDRED:
+        raise ValueError("short_stop_pct must be in (0, 100)")
+    cap = values.get("max_short_pct")
+    if cap is not None and not _ZERO < cap <= _HUNDRED:
+        raise ValueError("max_short_pct must be in (0, 100]")
     kind, fee = values["fx_fee_kind"], values["fx_fee_value"]
     if kind == "PCT":
         if not _ZERO <= fee < _HUNDRED:
@@ -216,7 +233,10 @@ def update_account(s: Session, account_id: int, **changes) -> Account:
     if unknown:
         raise ValueError(f"unknown account field: {min(unknown)}")
     parsed = {k: _parse_decimal(k, changes[k]) for k in _DECIMAL_FIELDS if k in changes}
-    merged = {k: getattr(acc, k) for k in (*_DECIMAL_FIELDS, "fx_fee_kind")} | parsed
+    merged = {k: getattr(acc, k) for k in (*_DECIMAL_FIELDS, "fx_fee_kind", "max_short_pct")} | parsed
+    if "max_short_pct" in changes:
+        cap = changes["max_short_pct"]
+        merged["max_short_pct"] = None if cap is None else _parse_decimal("max_short_pct", cap)
     if "fx_fee_kind" in changes:
         merged["fx_fee_kind"] = changes["fx_fee_kind"]
     _validate(merged)
@@ -229,6 +249,10 @@ def update_account(s: Session, account_id: int, **changes) -> Account:
         if not isinstance(changes["auto_trade"], bool):
             raise ValueError("auto_trade must be true or false")
         acc.auto_trade = changes["auto_trade"]
+    if "short_enabled" in changes:
+        if not isinstance(changes["short_enabled"], bool):
+            raise ValueError("short_enabled must be true or false")
+        acc.short_enabled = changes["short_enabled"]
     for k, v in (merged | stocks).items():
         setattr(acc, k, v)
     s.flush()

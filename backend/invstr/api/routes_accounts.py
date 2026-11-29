@@ -150,6 +150,8 @@ def write_day_settings(account_id: AccountDep, body: DaySettingsBody, request: R
 @router.put("/{account_id}/settings")
 def write_settings(account_id: AccountDep, body: AccountSettingsBody, s: SessionDep):
     changes = body.model_dump(exclude_none=True)
+    if "max_short_pct" in body.model_fields_set:  # an explicit null means no cap
+        changes["max_short_pct"] = body.max_short_pct
     strategy_ids = changes.pop("strategy_ids", None)
     try:
         if strategy_ids is not None:

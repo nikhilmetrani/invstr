@@ -94,3 +94,28 @@ def test_set_account_strategies_replaces(seeded):
     set_account_strategies(seeded, 1, [])
     assert account_strategy_ids(seeded, 1) == set()
     assert seeded.get(Account, 1) is not None
+
+
+def test_short_settings_defaults(seeded):
+    st = account_settings(seeded, 1)
+    assert st.short_enabled is False
+    assert st.short_margin_pct == 50
+    assert st.borrow_fee_pct == Decimal("3.0")
+    assert st.short_stop_pct == 10
+    assert st.max_short_pct == 30
+
+
+def test_short_settings_validate(seeded):
+    with pytest.raises(ValueError, match="short_margin_pct"):
+        update_account(seeded, 1, short_margin_pct="-1")
+    with pytest.raises(ValueError, match="borrow_fee_pct"):
+        update_account(seeded, 1, borrow_fee_pct="100")
+    with pytest.raises(ValueError, match="short_stop_pct"):
+        update_account(seeded, 1, short_stop_pct="0")
+    with pytest.raises(ValueError, match="max_short_pct"):
+        update_account(seeded, 1, max_short_pct="0")
+    with pytest.raises(ValueError, match="short_enabled"):
+        update_account(seeded, 1, short_enabled="yes")
+    update_account(seeded, 1, max_short_pct=None, short_enabled=True, short_margin_pct="300")
+    st = account_settings(seeded, 1)
+    assert st.max_short_pct is None and st.short_enabled is True and st.short_margin_pct == 300

@@ -151,6 +151,11 @@ class AccountSettingsBody(BaseModel):
     fx_fee_value: _Num | None = None
     strategy_ids: list[int] | None = None
     auto_trade: bool | None = None
+    short_enabled: bool | None = None
+    short_margin_pct: _Num | None = None
+    borrow_fee_pct: _Num | None = None
+    short_stop_pct: _Num | None = None
+    max_short_pct: _Num | None = None
     watchlists_all: bool | None = None
     watchlist_ids: list[int] | None = None
     scan_on: bool | None = None
