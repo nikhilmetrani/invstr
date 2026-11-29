@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Account settings page</title>
+<style>
+:root{--paper:#faf9f6;--surface:#fff;--sunken:#f2f0eb;--rule:#e7e4dc;--rule-strong:#d3cfc4;--ink:#1c1d1f;--ink-2:#5f5d58;--ink-3:#8f8c85;--up:#1d7f47;--down:#c23b33;--warn:#a86d12;--accent:#2d5d93;--accent-soft:rgb(45 93 147/.10);--on-ink:#fff;
+--serif:"Source Serif 4",Georgia,serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;--r-ctl:8px;--r-box:12px;--r-pill:999px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--sans)}
+.wrap{max-width:1240px;margin:0 auto;padding:32px 16px 64px}
+h1{font:500 28px/1.2 var(--serif);margin:0 0 6px}
+.lede{color:var(--ink-2);max-width:780px;margin:0 0 8px}
+.chap{margin-top:40px;padding-top:28px;border-top:1px solid var(--rule)}
+.chap>h2{font:500 20px/1.3 var(--serif);margin:0 0 4px}
+.chap>.why{color:var(--ink-2);max-width:780px;margin:0 0 18px;font-size:13px}
+.frame{background:var(--paper);border:1px solid var(--rule-strong);border-radius:var(--r-box);overflow:hidden}
+.frame>.cap{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);padding:10px 14px;border-bottom:1px solid var(--rule);background:var(--sunken)}
+.num{font-variant-numeric:tabular-nums}
+.mute{color:var(--ink-2)}.faint{color:var(--ink-3)}.dn{color:var(--down)}.up{color:var(--up)}
+.small{font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:20px;align-items:start}
+.callout{font-size:12px;color:var(--accent);margin:10px 0 0}
+.callout b{font-weight:600}
+
+/* app shell */
+.app{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:640px}
+.side{border-right:1px solid var(--rule);background:var(--surface);padding:14px 12px;font-size:13px}
+.side .brand{font:600 15px var(--serif);margin-bottom:14px}
+.side .acct{border:1px solid var(--rule);border-radius:var(--r-ctl);padding:7px 9px;margin-bottom:14px}
+.side .acct b{display:block}
+.side .it{padding:6px 8px;border-radius:6px;color:var(--ink-2)}
+.side .it.on{background:var(--sunken);color:var(--ink);font-weight:500}
+.top{display:flex;align-items:center;gap:10px;padding:10px 24px;border-bottom:1px solid var(--rule);background:var(--surface)}
+.search{flex:1;max-width:420px;margin:0 auto;border:1px solid var(--rule-strong);border-radius:var(--r-pill);padding:6px 14px;color:var(--ink-3);font-size:13px}
+.main{padding:22px 28px 0;position:relative}
+.back{font-size:13px;color:var(--accent)}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 18px}
+.ph h2{font:500 26px/1.15 var(--serif);margin:0}
+.ph .sub{color:var(--ink-2);font-size:13px}
+
+/* settings layout */
+.set{display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;align-items:start}
+.snav{position:sticky;top:16px;font-size:13px}
+.snav a{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:6px;color:var(--ink-2);text-decoration:none;border-left:2px solid transparent}
+.snav a .v{color:var(--ink-3);font-size:12px;white-space:nowrap}
+.snav a.on{background:var(--surface);color:var(--ink);font-weight:500;border-left-color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0/.06)}
+.snav a.dirty:after{content:"•";color:var(--warn);margin-left:4px}
+.snav hr{border:0;border-top:1px solid var(--rule);margin:8px 0}
+.snav a.danger{color:var(--down)}
+.sec{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-box);padding:18px 20px;margin-bottom:16px}
+.sec h3{font:500 17px/1.3 var(--serif);margin:0}
+.sec .d{color:var(--ink-2);font-size:13px;margin:2px 0 14px;max-width:620px}
+.sec.dz{border-color:rgb(194 59 51/.35)}
+.f2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 18px}
+.fld label,.fld .l{display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px}
+.fld .h{font-size:12px;color:var(--ink-3);margin-top:4px}
+.input{border:1px solid var(--rule-strong);border-radius:var(--r-ctl);padding:7px 10px;background:var(--surface);display:flex;justify-content:space-between;gap:8px}
+.input .u{color:var(--ink-3)}
+.input.changed{border-color:var(--warn);box-shadow:0 0 0 3px rgb(168 109 18/.10)}
+.seg{display:inline-flex;background:var(--sunken);border-radius:var(--r-pill);padding:3px;gap:2px}
+.seg span{padding:4px 12px;border-radius:var(--r-pill);font-size:13px;color:var(--ink-2)}
+.seg span.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.12);font-weight:500}
+.sw{display:flex;align-items:flex-start;gap:10px;padding:10px 0}
+.sw+.sw{border-top:1px solid var(--rule)}
+.tg{flex:none;width:34px;height:20px;border-radius:10px;background:var(--rule-strong);position:relative;margin-top:1px}
+.tg:after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.2)}
+.tg.on{background:var(--accent)}.tg.on:after{left:auto;right:2px}
+.sw b{font-weight:500;display:block}
+.sw .h{font-size:12px;color:var(--ink-2)}
+.ex{background:var(--sunken);border-radius:var(--r-ctl);padding:10px 12px;font-size:13px;color:var(--ink-2);margin-top:14px}
+.ex b{color:var(--ink);font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule-strong);border-radius:var(--r-pill);padding:3px 10px;font-size:13px;margin:0 6px 6px 0;background:var(--surface)}
+.chip .x{color:var(--ink-3)}
+.chip.add{border-style:dashed;color:var(--ink-2)}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:9px 0;border-bottom:1px solid var(--rule);align-items:center}
+.srow:last-child{border-bottom:0}
+.srow .n{font-weight:500}
+.srow .r{font-size:12px;color:var(--ink-3)}
+.tag{display:inline-block;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;border-radius:4px;padding:1px 6px;vertical-align:1px}
+.tag.short{background:rgb(194 59 51/.10);color:var(--down)}
+.tag.long{background:var(--sunken);color:var(--ink-2)}
+.tag.warn{background:rgb(168 109 18/.12);color:var(--warn)}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r-ctl);padding:7px 14px;font-weight:500;font-size:13px}
+.btn.primary{background:var(--ink);color:var(--on-ink)}
+.btn.sec2{border:1px solid var(--rule-strong);background:var(--surface)}
+.btn.quiet{color:var(--ink-2)}
+.btn.danger{color:var(--down);border:1px solid rgb(194 59 51/.4);background:var(--surface)}
+.btn.sm{padding:4px 10px;font-size:12px}
+.bal{display:flex;gap:24px;margin-bottom:12px}
+.bal .l{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.bal .v{font:500 18px/1.2 var(--serif)}
+.saveb{position:sticky;bottom:0;margin:0 -28px;padding:10px 28px;background:var(--surface);border-top:1px solid var(--rule);display:flex;align-items:center;gap:10px;box-shadow:0 -6px 18px rgb(28 29 31/.06)}
+.saveb .w{flex:1;font-size:13px}
+.saveb .w b{color:var(--warn)}
+.fade{position:relative;max-height:var(--mh,none);overflow:hidden}
+.fade:after{content:"";position:absolute;left:0;right:0;bottom:0;height:60px;background:linear-gradient(transparent,var(--paper))}
+
+/* phone */
+.phone{width:360px;border:1px solid var(--rule-strong);border-radius:28px;overflow:hidden;background:var(--paper);margin:0 auto}
+.phone .pt{padding:12px 16px 8px;background:var(--surface);border-bottom:1px solid var(--rule)}
+.phone .ptabs{display:flex;gap:6px;overflow:hidden;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--rule);white-space:nowrap}
+.phone .ptabs span{padding:4px 11px;border-radius:var(--r-pill);font-size:12.5px;color:var(--ink-2);background:var(--sunken)}
+.phone .ptabs span.on{background:var(--ink);color:var(--on-ink)}
+.phone .pb{padding:12px 16px}
+.phone .sec{padding:14px}
+.phone .f2{grid-template-columns:1fr 1fr;gap:12px}
+.phone .psave{display:flex;gap:8px;align-items:center;padding:10px 16px;background:var(--surface);border-top:1px solid var(--rule)}
+.phone .psave .w{flex:1;font-size:12px}
+.phone .tabbar{display:flex;justify-content:space-around;padding:8px 0 14px;border-top:1px solid var(--rule);background:var(--surface);font-size:11px;color:var(--ink-3)}
+
+.menu{border:1px solid var(--rule);border-radius:var(--r-ctl);box-shadow:0 10px 30px rgb(28 29 31/.14);background:var(--surface);width:220px;font-size:13px}
+.menu div{padding:8px 12px}.menu div+div{border-top:1px solid var(--rule)}
+.dlg{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-box);box-shadow:0 18px 50px rgb(28 29 31/.18);padding:18px;max-width:380px}
+.dlg h4{font:500 17px var(--serif);margin:0 0 6px}
+.mini{border:1px solid var(--rule);border-radius:var(--r-box);background:var(--surface);padding:14px}
+</style></head><body><div class="wrap">
+
+<h1>Account settings as a page</h1>
+<p class="lede">Settings move out of the side panel to their own page at <b>/a/&lt;id&gt;/settings</b>, next to Activity. The page has a section list on the left and one card per topic on the right. Every card says in a line what its settings do, and the sizing and shorting cards show what your numbers mean in dollars. The page keeps one Save, in a bar that appears only when something has changed.</p>
+<p class="callout">Blue notes under a mockup are my choices for you to react to.</p>
+
+<!-- ================= 1. DESKTOP INVESTING ================= -->
+<section class="chap">
+<h2>1 · The page, investing account (1440px)</h2>
+<p class="why">The section list stays put while you scroll and highlights the card in view. Each item shows the current value, so it doubles as an overview: you can see the risk settings, whether shorting is on, and which stocks it trades without opening anything. Auto trade now sits with the strategies it acts on.</p>
+<div class="frame"><div class="cap">/a/3/settings · TFSA growth</div>
+<div class="app">
+  <div class="side">
+    <div class="brand">invstr</div>
+    <div class="acct"><b>TFSA growth</b><span class="faint small">Investing · C$52,418</span></div>
+    <div class="it">Home</div><div class="it">Activity</div><div class="it on">Account settings</div>
+    <div class="it" style="margin-top:10px">Strategies</div><div class="it">Replays</div><div class="it">Watchlists</div><div class="it">Accounts</div><div class="it">Settings</div>
+  </div>
+  <div>
+    <div class="top"><span class="faint">‹ ›</span><div class="search">Search stocks  /</div></div>
+    <div class="main">
+      <div class="back">‹ TFSA growth</div>
+      <div class="ph"><div><h2>Account settings</h2><div class="sub">Investing account · Wealthsimple · since 3 Feb 2026</div></div>
+        <span class="btn sec2">⤒ Import holdings</span></div>
+      <div class="set">
+        <nav class="snav">
+          <a class="on" href="#">General <span class="v">Wealthsimple</span></a>
+          <a href="#">Stocks <span class="v">All lists · no scan</span></a>
+          <a class="dirty" href="#">Strategies <span class="v">3 · auto</span></a>
+          <a class="dirty" href="#">Sizing <span class="v">1% · 10% · 8%</span></a>
+          <a href="#">Fees <span class="v">C$0 · 1.5%</span></a>
+          <a href="#">Shorting <span class="v">Off</span></a>
+          <hr>
+          <a href="#">Cash <span class="v">C$8,240</span></a>
+          <a class="danger" href="#">Delete account</a>
+        </nav>
+        <div>
+          <div class="sec">
+            <h3>General</h3>
+            <div class="d">The name shows in the account switcher. The platform is only a reminder of where the real account lives.</div>
+            <div class="f2">
+              <div class="fld"><label>Name</label><div class="input">TFSA growth</div></div>
+              <div class="fld"><label>Platform</label><div class="input">Wealthsimple</div></div>
+            </div>
+          </div>
+          <div class="sec">
+            <h3>Stocks it can buy</h3>
+            <div class="d">Strategies on this account only buy stocks from these sources. Selling and the stocks you hold aren't limited.</div>
+            <div class="sw"><span class="tg on"></span><div><b>Watchlists</b><span class="h">All watchlists · 41 stocks</span>
+              <div style="margin-top:8px"><span class="chip">All watchlists <span class="x">×</span></span><span class="chip add">Choose watchlists ▾</span></div></div></div>
+            <div class="sw"><span class="tg"></span><div><b>Morning scan</b><span class="h">Also add the day's top movers from the markets you pick. Off.</span></div></div>
+          </div>
+          <div class="sec">
+            <h3>Strategies</h3>
+            <div class="d">Signals from these strategies show on Home. With automatic trading on, the daily run places their orders itself.</div>
+            <div class="srow"><div><span class="n">Golden cross 50/200</span> <span class="tag long">Long</span><div class="r">Buy when the 50-day average crosses above the 200-day · stop 8%</div></div><span class="btn quiet sm">Remove</span></div>
+            <div class="srow"><div><span class="n">RSI 2 pullback</span> <span class="tag long">Long</span><div class="r">Buy when RSI(2) is under 10 and the close is above the 200-day · stop 6%</div></div><span class="btn quiet sm">Remove</span></div>
+            <div class="srow"><div><span class="n">Breakdown below 20-day low</span> <span class="tag short">Short</span> <span class="tag warn">Shorting is off</span><div class="r">Short when the close falls below the 20-day low · stop 10% above</div></div><span class="btn quiet sm">Remove</span></div>
+            <div style="margin-top:10px"><span class="chip add">+ Add strategies ▾</span></div>
+            <div class="sw" style="border-top:1px solid var(--rule);margin-top:10px"><span class="tg on"></span><div><b>Trade signals automatically</b><span class="h">Each daily run sells, then buys and shorts, as market orders for the next open.</span></div></div>
+          </div>
+          <div class="sec">
+            <h3>Sizing</h3>
+            <div class="d">How big each new position is. The smaller of the two limits wins.</div>
+            <div class="f3">
+              <div class="fld"><label>Risk per trade</label><div class="input changed num">1.5<span class="u">%</span></div><div class="h">Loss if the stop is hit</div></div>
+              <div class="fld"><label>Most in one stock</label><div class="input num">10<span class="u">%</span></div><div class="h">Concentration</div></div>
+              <div class="fld"><label>Stop</label><div class="input num">8<span class="u">% below</span></div><div class="h">For buys without a strategy stop</div></div>
+            </div>
+            <div class="ex">With this account's <b>C$52,418</b>: at most <b>C$786</b> lost per trade and <b>C$5,242</b> in one stock. A C$100 stock with an 8% stop buys <b>52 shares</b>, limited by the per-stock cap.</div>
+          </div>
+          <div class="saveb"><div class="w"><b>2 unsaved changes</b> <span class="mute">· Risk per trade, Strategies</span></div><span class="btn quiet">Discard</span><span class="btn primary">Save changes</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div>
+<p class="callout"><b>My choice:</b> one Save in a bar at the bottom that shows only when something changed, names what changed, and puts a dot on those sections. Leaving with unsaved changes asks first. The global Settings page saves each change as you make it, but these fields check each other (shorting, scan markets, day limits), so one save keeps them consistent.</p>
+<p class="callout"><b>My choice:</b> Strategies becomes a list with each strategy's rules in words and a Short tag, instead of chips in a picker. A short strategy on an account with shorting off gets a warning tag, since it would never trade there.</p>
+</section>
+
+<!-- ================= 2. SECTIONS BELOW THE FOLD ================= -->
+<section class="chap">
+<h2>2 · The rest of the investing page</h2>
+<p class="why">Scrolling on, you reach Fees and Shorting. Cash and Delete sit below a divider, because they act straight away and aren't part of Save.</p>
+<div class="grid">
+  <div>
+    <div class="sec">
+      <h3>Fees</h3>
+      <div class="d">Charged on every paper trade and currency conversion, to match the real platform.</div>
+      <div class="f2">
+        <div class="fld"><label>Commission per trade</label><div class="input num">0.00<span class="u">CAD</span></div></div>
+        <div class="fld"><label>FX fee</label><div style="display:flex;gap:8px;align-items:center"><span class="seg"><span class="on">%</span><span>Fixed</span></span><div class="input num" style="flex:1">1.5<span class="u">%</span></div></div><div class="h">Of the CAD side of each conversion</div></div>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>Shorting</h3>
+      <div class="sw" style="padding-top:0"><span class="tg"></span><div><b>Allow short selling</b><span class="h">Off. Short and Cover stay hidden on this account, and short strategies don't trade here.</span></div></div>
+    </div>
+  </div>
+  <div>
+    <div class="sec">
+      <h3>Shorting <span class="tag short" style="margin-left:6px">On</span></h3>
+      <div class="sw" style="padding-top:6px"><span class="tg on"></span><div><b>Allow short selling</b><span class="h">You can short by hand, and short strategies trade here.</span></div></div>
+      <div class="f2" style="margin-top:6px">
+        <div class="fld"><label>Extra margin</label><div class="input num">50<span class="u">% of short value</span></div><div class="h">Locked on top of the sale money</div></div>
+        <div class="fld"><label>Borrow fee</label><div class="input num">3.0<span class="u">% a year</span></div><div class="h">Charged each night a short is held</div></div>
+        <div class="fld"><label>Short stop</label><div class="input num">10<span class="u">% above</span></div><div class="h">For shorts without a strategy stop</div></div>
+        <div class="fld"><label>Most in shorts</label><div class="input num">30<span class="u">% of value</span></div><div class="h">Empty for no cap</div></div>
+      </div>
+      <div class="ex">Shorting <b>C$10,000</b> of a stock locks <b>C$15,000</b> (C$5,000 of it your own cash) and costs about <b>C$0.82 a night</b> to borrow. If its loss reaches <b>C$5,000</b>, the daily run buys it back at the next open.</div>
+    </div>
+  </div>
+</div>
+<div class="grid" style="margin-top:4px">
+  <div class="sec">
+    <h3>Cash</h3>
+    <div class="d">Takes effect straight away and shows in Activity. Not part of Save.</div>
+    <div class="bal"><div><div class="l">CAD cash</div><div class="v num">C$8,240.12</div></div><div><div class="l">USD cash</div><div class="v num">US$1,905.40</div></div><div><div class="l">Free to spend</div><div class="v num">C$7,980</div></div></div>
+    <div class="f2">
+      <div class="fld"><label>Deposit</label><div style="display:flex;gap:8px"><div class="input num" style="flex:1">2,000<span class="u">CAD</span></div><span class="btn sec2">Deposit</span></div></div>
+      <div class="fld"><label>Convert</label><div style="display:flex;gap:8px"><div class="input" style="flex:1"><span>CAD → USD</span><span class="u">▾</span></div><div class="input num" style="width:90px">500</div><span class="btn sec2">Convert</span></div><div class="h">FX fee 1.5% · about US$361</div></div>
+    </div>
+  </div>
+  <div class="sec dz">
+    <h3>Delete account</h3>
+    <div class="d">Removes its cash, holdings, orders, trades and value history for good. Signals and watchlists stay.</div>
+    <span class="btn danger">🗑 Delete TFSA growth…</span>
+  </div>
+</div>
+<p class="callout"><b>My choice:</b> Cash shows the balances you're changing, and the convert field previews the amount after the FX fee. Today the cash forms are hidden behind a button and show neither.</p>
+</section>
+
+<!-- ================= 3. DAY ACCOUNT ================= -->
+<section class="chap">
+<h2>3 · Day-trading account</h2>
+<p class="why">Same page and order. Sizing makes way for <b>Day limits</b>, grouped as Loss, Size, and Timing, because those are the questions a day account answers. Shorting adds one line about calls each minute.</p>
+<div class="frame"><div class="cap">/a/7/settings · Momentum day</div>
+<div class="main" style="padding-bottom:20px">
+  <div class="back">‹ Momentum day</div>
+  <div class="ph"><div><h2>Account settings</h2><div class="sub">Day-trading account · since 12 Nov 2026</div></div></div>
+  <div class="set">
+    <nav class="snav">
+      <a href="#">General <span class="v">IBKR</span></a>
+      <a href="#">Stocks <span class="v">Scan US · 20</span></a>
+      <a href="#">Strategies <span class="v">2 · auto</span></a>
+      <a class="on" href="#">Day limits <span class="v">−C$500 · 10</span></a>
+      <a href="#">Fees <span class="v">C$1 · 1.5%</span></a>
+      <a href="#">Shorting <span class="v">On · 50%</span></a>
+      <hr>
+      <a href="#">Cash <span class="v">C$24,880</span></a>
+      <a class="danger" href="#">Delete account</a>
+    </nav>
+    <div>
+      <div class="sec">
+        <h3>Day limits</h3>
+        <div class="d">Guard rails for each session. When one is hit, no new entries are made that day.</div>
+        <div class="small faint" style="margin:4px 0 6px;letter-spacing:.06em;text-transform:uppercase">Loss</div>
+        <div class="f2">
+          <div class="fld"><label>Max daily loss</label><div style="display:flex;gap:8px;align-items:center"><span class="seg"><span class="on">CAD</span><span>%</span></span><div class="input num" style="flex:1">500</div></div></div>
+          <div class="fld"><label>&nbsp;</label><div class="sw" style="padding:4px 0"><span class="tg on"></span><div><b>Also close everything</b><span class="h">Sell and cover all positions when it's hit</span></div></div></div>
+        </div>
+        <div class="small faint" style="margin:14px 0 6px;letter-spacing:.06em;text-transform:uppercase">Size</div>
+        <div class="f3">
+          <div class="fld"><label>Max trades a day</label><div class="input num">10</div></div>
+          <div class="fld"><label>Max open positions</label><div class="input num">3</div></div>
+          <div class="fld"><label>Max size per position</label><div class="input num">25<span class="u">%</span></div></div>
+        </div>
+        <div class="small faint" style="margin:14px 0 6px;letter-spacing:.06em;text-transform:uppercase">Timing and fills</div>
+        <div class="f3">
+          <div class="fld"><label>No new entries after</label><div class="input num">15:30<span class="u">Toronto</span></div></div>
+          <div class="fld"><label>Slippage</label><div class="input num">0.05<span class="u">%</span></div><div class="h">Works against you on every fill</div></div>
+          <div class="fld"><label>&nbsp;</label><div class="sw" style="padding:4px 0"><span class="tg on"></span><div><b>Flatten at close</b><span class="h">Sell and cover at 15:59</span></div></div></div>
+        </div>
+        <div class="ex">With <b>C$24,880</b>: at most <b>C$6,220</b> per position and 3 at once. The day stops opening trades after a <b>C$500</b> loss or 10 trades.</div>
+      </div>
+    </div>
+  </div>
+</div></div>
+<p class="callout"><b>My choice:</b> the day limits keep today's names but are grouped under three small headings, so ten fields don't read as one long list.</p>
+</section>
+
+<!-- ================= 4. PHONE ================= -->
+<section class="chap">
+<h2>4 · Phone (360px)</h2>
+<p class="why">One column. The section list becomes a row of pills under the title that scrolls sideways, like every other tab row. The Save bar sits above the tab bar.</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr))">
+  <div class="phone">
+    <div class="pt"><div class="back">‹ TFSA growth</div><div style="font:500 21px var(--serif)">Account settings</div></div>
+    <div class="ptabs"><span>General</span><span>Stocks</span><span>Strategies</span><span class="on">Sizing</span><span>Fees</span><span>Shorting</span><span>Cash</span></div>
+    <div class="pb">
+      <div class="sec">
+        <h3>Sizing</h3>
+        <div class="d">How big each new position is. The smaller of the two limits wins.</div>
+        <div class="f2">
+          <div class="fld"><label>Risk per trade</label><div class="input changed num">1.5<span class="u">%</span></div></div>
+          <div class="fld"><label>Most in one stock</label><div class="input num">10<span class="u">%</span></div></div>
+          <div class="fld"><label>Stop</label><div class="input num">8<span class="u">%</span></div></div>
+        </div>
+        <div class="ex">At most <b>C$786</b> lost per trade and <b>C$5,242</b> in one stock.</div>
+      </div>
+      <div class="sec" style="margin-bottom:0">
+        <h3>Fees</h3>
+        <div class="d">Charged on every paper trade and conversion.</div>
+        <div class="fld"><label>Commission per trade</label><div class="input num">0.00<span class="u">CAD</span></div></div>
+      </div>
+    </div>
+    <div class="psave"><div class="w"><b style="color:var(--warn)">1 unsaved change</b></div><span class="btn quiet sm">Discard</span><span class="btn primary sm">Save</span></div>
+    <div class="tabbar"><span>Home</span><span>Activity</span><span>Strategies</span><span>More</span></div>
+  </div>
+  <div>
+    <div class="mini" style="margin-bottom:16px">
+      <div class="small faint" style="text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Leaving with unsaved changes</div>
+      <div class="dlg"><h4>Save your changes?</h4><p class="small mute" style="margin:0 0 14px">You changed Risk per trade and Strategies on TFSA growth.</p>
+        <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn quiet">Leave without saving</span><span class="btn primary">Save and leave</span></div></div>
+    </div>
+    <div class="mini">
+      <div class="small faint" style="text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">After Save</div>
+      <div class="saveb" style="position:static;margin:0;border:1px solid var(--rule);border-radius:var(--r-ctl);box-shadow:none"><div class="w up">✓ Saved. New sizing applies from the next order.</div></div>
+      <div class="small faint" style="text-transform:uppercase;letter-spacing:.06em;margin:16px 0 8px">A field that won't save</div>
+      <div class="fld"><label>Most in shorts</label><div class="input num" style="border-color:var(--down)">140<span class="u">% of value</span></div><div class="h dn">Must be between 0 and 100, or empty for no cap.</div></div>
+    </div>
+    <p class="callout"><b>My choice:</b> errors appear under the field that has them, and Save scrolls to the first one. Today one error line sits at the top of the panel.</p>
+  </div>
+</div>
+</section>
+
+<!-- ================= 5. GETTING THERE ================= -->
+<section class="chap">
+<h2>5 · How you get there</h2>
+<p class="why">Each existing Settings button opens the page instead of the side panel. Messages elsewhere that say a setting blocks something link straight to that section.</p>
+<div class="grid">
+  <div class="mini">
+    <div class="small faint" style="text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Home header</div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font:500 30px var(--serif)" class="num">C$52,418</div><div class="small up">+C$312 today</div></div>
+      <div style="display:flex;gap:8px"><span class="btn sec2">⚙ Settings</span><span class="btn primary">Buy</span></div></div>
+    <p class="small mute" style="margin:10px 0 0">Goes to <b>/a/3/settings</b>. Back returns to Home.</p>
+  </div>
+  <div class="mini">
+    <div class="small faint" style="text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Accounts page row ⋯ menu</div>
+    <div style="display:flex;justify-content:space-between"><div><b>TFSA growth</b><div class="small faint">Investing · 3 strategies · auto trade</div></div><span class="faint">⋯</span></div>
+    <div class="menu" style="margin:8px 0 0 auto"><div>Open</div><div><b>Settings</b></div><div>Import holdings</div></div>
+  </div>
+  <div class="mini">
+    <div class="small faint" style="text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Deep links</div>
+    <div class="small" style="background:rgb(168 109 18/.10);color:var(--warn);border-radius:var(--r-ctl);padding:8px 10px">Shorting is off for this account. <u>Turn it on in settings</u></div>
+    <p class="small mute" style="margin:8px 0">Order ticket → <b>/a/3/settings#shorting</b></p>
+    <div class="small" style="background:var(--sunken);border-radius:var(--r-ctl);padding:8px 10px">Morning scan is off. <u>Set it up</u></div>
+    <p class="small mute" style="margin:8px 0 0">Scan strip → <b>#stocks</b>. The page scrolls there and briefly highlights the card.</p>
+  </div>
+</div>
+<p class="callout"><b>My choice:</b> creating an account stays a short side panel (name, kind, starting cash). Saving it opens the new account's settings page to finish setup.</p>
+</section>
+
+</div></body></html>
