@@ -14,7 +14,10 @@ MIN_PRICE = 5.0
 _HISTORY_DAYS = {1: 7, 5: 60}
 SPAN_DAYS = 5  # requested days per call: with a day either side Yahoo's 8-day limit holds
 WORKERS = 8
-_SCREENS = (("day_gainers", "Yahoo day gainer"), ("most_actives", "Yahoo most active"))
+_SCREENS = {
+    "UP": (("day_gainers", "Yahoo day gainer"), ("most_actives", "Yahoo most active")),
+    "DOWN": (("day_losers", "Yahoo day loser"), ("most_actives", "Yahoo most active")),
+}
 
 
 def _finite(v) -> float | None:
@@ -135,14 +138,15 @@ class YahooIntraday:
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
             return dict(pool.map(one, wants.items()))
 
-    def scan(self, market: Literal["US", "CA"], limit: int) -> list[ScanHit]:
+    def scan(self, market: Literal["US", "CA"], limit: int,
+             side: Literal["UP", "DOWN"] = "UP") -> list[ScanHit]:
         if market != "US":
             raise SourceUnavailable("yahoo: no scanner for Canadian stocks")
         import yfinance as yf
 
         screens: list[tuple[str, list[dict]]] = []
         try:
-            for name, reason in _SCREENS:
+            for name, reason in _SCREENS[side]:
                 res = yf.screen(name, count=max(limit, 25))
                 screens.append((reason, (res or {}).get("quotes") or []))
         except Exception as e:

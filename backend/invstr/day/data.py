@@ -50,8 +50,9 @@ class IntradaySource(Protocol):
         """Regular-hours bars for `day`."""
         ...
 
-    def scan(self, market: Literal["US", "CA"], limit: int) -> list[ScanHit]:
-        """Raises SourceUnavailable when the market is unsupported."""
+    def scan(self, market: Literal["US", "CA"], limit: int,
+             side: Literal["UP", "DOWN"] = "UP") -> list[ScanHit]:
+        """Gainers (UP) or losers (DOWN). Raises SourceUnavailable when the market is unsupported."""
         ...
 
     def max_history_days(self, bar_minutes: int) -> int: ...

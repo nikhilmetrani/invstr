@@ -22,7 +22,10 @@ from invstr.day.data import (
 
 _BAR_SIZES = {1: "1 min", 5: "5 mins"}
 _LOCATIONS = {"US": "STK.US.MAJOR", "CA": "STK.CA"}
-_SCAN_CODES = (("TOP_PERC_GAIN", "IBKR top % gainer"), ("HOT_BY_VOLUME", "IBKR most active"))
+_SCAN_CODES = {
+    "UP": (("TOP_PERC_GAIN", "IBKR top % gainer"), ("HOT_BY_VOLUME", "IBKR most active")),
+    "DOWN": (("TOP_PERC_LOSE", "IBKR top % loser"), ("HOT_BY_VOLUME", "IBKR most active")),
+}
 DELAYED, LIVE = 3, 1
 REQUEST_TIMEOUT = 30.0  # seconds one gateway request may take (ib_async's async calls never time out)
 SPAN_DAYS = 7  # calendar days of 1-minute bars per request (IBKR allows up to a week)
@@ -187,7 +190,8 @@ class IbkrIntraday(IbkrSource):
 
         return self._run(work)
 
-    def scan(self, market: Literal["US", "CA"], limit: int) -> list[ScanHit]:
+    def scan(self, market: Literal["US", "CA"], limit: int,
+             side: Literal["UP", "DOWN"] = "UP") -> list[ScanHit]:
         location = _LOCATIONS.get(market)
         if location is None:
             raise SourceUnavailable(f"ibkr: no scanner for market {market!r}")
@@ -196,7 +200,7 @@ class IbkrIntraday(IbkrSource):
         async def work(ib) -> list[ScanHit]:
             ib.reqMarketDataType(DELAYED)
             scans = []
-            for code, reason in _SCAN_CODES:
+            for code, reason in _SCAN_CODES[side]:
                 sub = ScannerSubscription(
                     instrument="STK", locationCode=location, scanCode=code,
                     abovePrice=5, aboveVolume=200000,

@@ -393,7 +393,7 @@ def test_live_state_shape(sf):
     assert Decimal(t["pnl"]) < 0
     assert Decimal(st_["pnl_cad"]) == Decimal(t["pnl"]) + Decimal("14.50")
     [row] = st_["scan"]
-    assert row == {"market": "US", "rank": 1, "symbol_id": aapl_id, "ticker": "AAPL",
+    assert row == {"market": "US", "side": "UP", "rank": 1, "symbol_id": aapl_id, "ticker": "AAPL",
                    "gap_pct": 4.5, "rel_volume": 3.2, "source": "ibkr",
                    "reason": "IBKR top % gainer"}
     ev = st_["events"]
@@ -621,7 +621,7 @@ def test_scan_again_for_a_market_needed_later(sf):
         set_account_strategies(s, acc.id, [us.id])
         s.commit()
         acc_id = acc.id
-    src = FakeIntraday(hits={"US": [hit("AAA")]},  # no CA scanner
+    src = FakeIntraday(hits={"US": [hit("AAA")]}, down_hits={"US": [hit("ZZZ")]},  # no CA scanner
                        bars={("AAA", MON): minutes(MON, "09:30", 30)})
     clock = Clock("09:50")
     loop = DayLive(sf, [src], clock=clock)

@@ -175,3 +175,21 @@ def test_scan_hits_and_merge_keep_the_company_name():
     assert hits[0].name == "Alpha Inc." and hits[1].name == ""
     merged = merge_scans([hits, scan_hits([r], "most active")], 10)
     assert merged[0].name == "Alpha Inc." and merged[0].reason == "top gainer, most active"
+
+
+@pytest.mark.parametrize("side, codes", [
+    ("UP", ["TOP_PERC_GAIN", "HOT_BY_VOLUME"]), ("DOWN", ["TOP_PERC_LOSE", "HOT_BY_VOLUME"])])
+def test_ibkr_scan_codes_per_side(monkeypatch, side, codes):
+    import asyncio
+    asked = []
+
+    class IB:
+        def reqMarketDataType(self, _): pass
+
+        async def reqScannerDataAsync(self, sub):
+            asked.append(sub.scanCode)
+            return []
+
+    monkeypatch.setattr(IbkrIntraday, "_run", lambda self, work: asyncio.run(work(IB())))
+    IbkrIntraday("h", 1, 21).scan("US", 5, side=side)
+    assert asked == codes

@@ -14,7 +14,7 @@ class FakeSrc:
             raise SourceUnavailable("ibkr: timeout")
         return [MinuteBar(datetime(2026, 11, 20, 14, 30), 1, 1, 1, 1, 1)]
 
-    def scan(self, market, limit):
+    def scan(self, market, limit, side="UP"):
         if market == "CA":
             return []
         return [ScanHit("AAA", "USD", "NASDAQ", None, None, "x")]

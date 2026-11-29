@@ -104,3 +104,13 @@ def test_fetch_minutes_days_chunks_and_skips_days_too_old(monkeypatch):
     got = src.fetch_minutes_days({r: days for r in refs})
     assert sorted(asked) == [("A", days[1:3]), ("A", days[3:]), ("B", days[1:3]), ("B", days[3:])]
     assert set(got[refs[0]]) == set(days[1:])  # 20 days back is beyond Yahoo's 7
+
+
+def test_yahoo_down_screens(monkeypatch):
+    import sys
+    import types
+    asked = []
+    fake = types.SimpleNamespace(screen=lambda name, count: asked.append(name) or {"quotes": []})
+    monkeypatch.setitem(sys.modules, "yfinance", fake)
+    YahooIntraday().scan("US", 10, side="DOWN")
+    assert asked == ["day_losers", "most_actives"]

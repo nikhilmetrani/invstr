@@ -587,3 +587,20 @@ def test_pick_without_any_price_and_no_prices_as_of(client):
     p = out["picks"][0]
     assert p["price"] is None and p["price_kind"] is None and p["price_at"] is None
     assert out["prices_as_of"] is None
+
+
+def test_scan_view_falling_group(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA", "BBB"])
+        down = scan_rows(s, MON, "US", ["ZZZ"])
+        s.execute(DayScan.__table__.update().where(DayScan.symbol_id == down[0].id)
+                  .values(side="DOWN"))
+        event(s, MON, 9, 50, "SCAN", "x")
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    out = get(client)
+    assert out["state"] == "RAN"
+    assert [(p["side"], p["ticker"]) for p in out["picks"]] == [
+        ("UP", "AAA"), ("UP", "BBB"), ("DOWN", "ZZZ")]
+    assert out["groups"] == [{"side": "UP", "label": "Rising", "count": 2},
+                             {"side": "DOWN", "label": "Falling", "count": 1}]

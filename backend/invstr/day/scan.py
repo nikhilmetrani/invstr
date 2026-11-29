@@ -48,6 +48,12 @@ OR_MINUTES = 5
 SCAN_HISTORY_DAYS = 5
 MINUTE = timedelta(minutes=1)
 UNAVAILABLE_TAIL = "); accounts use their watchlists only"
+SIDES = ("UP", "DOWN")
+LOSERS_TAIL = "); short strategies use their watchlists only"
+
+
+def losers_unavailable_text(market: str, err: str) -> str:
+    return f"Morning scan for {MARKET_LABEL[market]} losers unavailable ({err}{LOSERS_TAIL}"
 
 
 def unavailable_prefix(market: str) -> str:
@@ -166,13 +172,13 @@ def fetch_days(sources: list[IntradaySource], ref: SymbolRef, days: list[date]
     return out
 
 
-def _scan_market(sources: list[IntradaySource], market: str
+def _scan_market(sources: list[IntradaySource], market: str, side: str = "UP"
                  ) -> tuple[list[ScanHit], str] | str:
     """(hits, source name) from the first source with results, else the errors' text."""
     errors = []
     for src in sources:
         try:
-            hits = src.scan(market, limit=SCAN_LIMIT)
+            hits = src.scan(market, limit=SCAN_LIMIT, side=side)
         except SourceUnavailable as e:
             errors.append(str(e))
             continue
@@ -238,18 +244,23 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
     before any write; only flushes."""
     needed = needed_markets(s, day)
     markets = needed if markets is None else [m for m in needed if m in markets]
-    scanned: dict[str, tuple[list[ScanHit], str]] = {}
+    scanned: dict[tuple[str, str], tuple[list[ScanHit], str]] = {}
     failed: dict[str, str] = {}
+    failed_down: dict[str, str] = {}
     for m in markets:
-        got = _scan_market(sources, m)
-        if isinstance(got, str):
-            failed[m] = got
-        else:
-            scanned[m] = got
+        for side in SIDES:
+            got = _scan_market(sources, m, side)
+            if not isinstance(got, str):
+                scanned[m, side] = got
+            elif side == "UP":
+                failed[m] = got
+            else:
+                failed_down[m] = got
 
     rows: list[DayScan] = []
-    for m, (hits, source) in scanned.items():
-        s.execute(delete(DayScan).where(DayScan.date == day, DayScan.market == m))
+    for (m, side), (hits, source) in scanned.items():
+        s.execute(delete(DayScan).where(DayScan.date == day, DayScan.market == m,
+                                        DayScan.side == side))
         ranked = []
         for order, h in enumerate(hits):
             known = s.scalar(select(Symbol.id).where(Symbol.ticker == h.ticker,
@@ -260,7 +271,7 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
             ranked.append((rel is None, -(rel or 0.0), order, _symbol_for(s, h), h, rel))
         ranked.sort(key=lambda r: r[:3])
         for rank, (_, _, _, sym, h, rel) in enumerate(ranked, start=1):
-            row = DayScan(date=day, market=m, symbol_id=sym.id, rank=rank, gap_pct=h.gap_pct,
+            row = DayScan(date=day, market=m, symbol_id=sym.id, rank=rank, side=side, gap_pct=h.gap_pct,
                           rel_volume=rel, source=source, reason=h.reason)
             s.add(row)
             rows.append(row)
@@ -268,15 +279,28 @@ def run_scan(s: Session, sources: list[IntradaySource], *, day: date, at: dateti
 
     for m, err in failed.items():
         log(s, at=at, kind="DATA", text=unavailable_text(m, err))
+    for m, err in failed_down.items():
+        if m in failed:
+            continue  # the market's one DATA event already says no source could scan it
+        log(s, at=at, kind="DATA", text=losers_unavailable_text(m, err))
     if scanned:
-        picked = set().union(*(scan_symbols(s, acc, day) for acc in scanning_accounts(s)))
-        markets_of = {r.symbol_id: r.market for r in rows}
-        counts = ", ".join(f"{MARKET_LABEL[m]} {sum(markets_of.get(i) == m for i in picked)}"
-                           for m in scanned)
+        accounts = scanning_accounts(s)
+        picked = {side: set().union(*(scan_symbols(s, acc, day, side) for acc in accounts))
+                  for side in SIDES}
+        markets_of = {(r.symbol_id, r.side): r.market for r in rows}
+
+        def count(m: str, side: str) -> int:
+            return sum(markets_of.get((i, side)) == m for i in picked[side])
+
+        parts = []
+        for m in dict.fromkeys(m for m, _ in scanned):
+            parts.append(f"{MARKET_LABEL[m]} {count(m, 'UP')} up, {count(m, 'DOWN')} down"
+                         if (m, "DOWN") in scanned else f"{MARKET_LABEL[m]} {count(m, 'UP')}")
         names = " and ".join(dict.fromkeys(SOURCE_LABEL.get(src, src)
                                            for _, src in scanned.values()))
         log(s, at=at, kind="SCAN",
-            text=f"Morning scan: {len(picked)} stocks in play ({counts}), from {names}")
+            text=f"Morning scan: {len(picked['UP'] | picked['DOWN'])} stocks in play "
+                 f"({', '.join(parts)}), from {names}")
     return rows
 
 
@@ -292,10 +316,10 @@ def _symbol_for(s: Session, h: ScanHit) -> Symbol:
 
 
 def scan_rows(s: Session, day: date) -> list[dict]:
-    """The day's scan picks, by market (US first) and rank."""
-    return [{"market": r.market, "rank": r.rank, "symbol_id": r.symbol_id, "ticker": ticker,
+    """The day's scan picks, by market (US first), side (UP first) and rank."""
+    return [{"market": r.market, "side": r.side, "rank": r.rank, "symbol_id": r.symbol_id, "ticker": ticker,
              "gap_pct": r.gap_pct, "rel_volume": r.rel_volume, "source": r.source,
              "reason": r.reason}
             for r, ticker in s.execute(
                 select(DayScan, Symbol.ticker).join(Symbol, Symbol.id == DayScan.symbol_id)
-                .where(DayScan.date == day).order_by(DayScan.market.desc(), DayScan.rank))]
+                .where(DayScan.date == day).order_by(DayScan.market.desc(), DayScan.side.desc(), DayScan.rank))]

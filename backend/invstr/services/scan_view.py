@@ -38,6 +38,7 @@ from invstr.services import quotes
 NOT_RUN_AFTER = time(10, 30)
 NOT_RUN_REASON = "It hadn't run by 10:30 (the app may have been off)"
 HISTORY_DAYS = 30
+SIDE_LABELS = {"UP": "Rising", "DOWN": "Falling"}
 CA_HINT = ("IBKR's scanner returned nothing for TSX stocks — check the Canadian market-data "
            "subscription in IBKR (see docs/ibkr-market-data.md), or turn Canada off in this "
            "account's scan settings.")
@@ -209,14 +210,14 @@ def _tags(s: Session, acc: Account, day: date, picks: list[dict]) -> None:
 def _picks(s: Session, acc: Account, day: date, markets: list[str]) -> tuple[list[dict], list[str]]:
     picks: list[dict] = []
     sources: list[str] = []
-    for m in markets:
+    for m, side in ((m, side) for m in markets for side in ("UP", "DOWN")):
         rows = s.execute(
             select(DayScan, Symbol.ticker, Symbol.name, Symbol.currency, Symbol.exchange)
             .join(Symbol, Symbol.id == DayScan.symbol_id)
-            .where(DayScan.date == day, DayScan.market == m)
+            .where(DayScan.date == day, DayScan.market == m, DayScan.side == side)
             .order_by(DayScan.rank, DayScan.id).limit(acc.scan_top_n)).all()
         for r, ticker, name, currency, exchange in rows:
-            picks.append({"market": m, "rank": r.rank, "symbol_id": r.symbol_id,
+            picks.append({"market": m, "side": side, "rank": r.rank, "symbol_id": r.symbol_id,
                           "ticker": ticker, "name": name or "", "currency": currency, "exchange": exchange or "",
                           "gap_pct": r.gap_pct, "rel_volume": r.rel_volume})
         for src in s.scalars(select(DayScan.source).where(
@@ -225,6 +226,13 @@ def _picks(s: Session, acc: Account, day: date, markets: list[str]) -> tuple[lis
                 sources.append(src)
     _tags(s, acc, day, picks)
     return picks, sources
+
+
+def _groups(picks: list[dict]) -> list[dict]:
+    """The sides the picks fall in, Rising first: `[{side, label, count}]`."""
+    return [{"side": side, "label": SIDE_LABELS[side],
+             "count": sum(p["side"] == side for p in picks)}
+            for side in ("UP", "DOWN") if any(p["side"] == side for p in picks)]
 
 
 def _prices(s: Session, day: date, picks: list[dict], now: datetime) -> str | None:
@@ -241,7 +249,7 @@ def _prices(s: Session, day: date, picks: list[dict], now: datetime) -> str | No
 def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = False) -> dict:
     out = {"retrying": retrying, "date": day.isoformat(), "state": "OFF", "scanned_at": None, "sources": [],
            "markets": list(acc.scan_markets), "top_n": acc.scan_top_n, "failed": [],
-           "pending": [], "late": [], "picks": [], "buy_signals": 0, "prices_as_of": None}
+           "pending": [], "late": [], "picks": [], "groups": [], "buy_signals": 0, "prices_as_of": None}
     if not acc.scan_on:
         return out
     if acc.id not in {a.id for a in scanning_accounts(s)}:
@@ -254,7 +262,7 @@ def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = F
     out["markets"] = markets
     picks, sources = _picks(s, acc, day, markets)
     out["prices_as_of"] = _prices(s, day, picks, now)
-    with_rows = {p["market"] for p in picks}
+    with_rows = {p["market"] for p in picks if p["side"] == "UP"}
     reasons = _failed_reasons(s, day, markets)
     missing = [m for m in markets if m not in with_rows]
     failed = [_failure(m, reasons[m], open=_session_on(m, day, now))
@@ -266,7 +274,7 @@ def _view(s: Session, acc: Account, day: date, now: datetime, retrying: bool = F
     late = [m for m in missing if m not in failed_markets and _is_late(m, day, now)]
     scans = _events(s, day, "SCAN")
     out.update(pending=[m for m in missing if m not in failed_markets], picks=picks, sources=sources, failed=failed,
-               late=late, buy_signals=sum(p["today"] == "BUY" for p in picks))
+               late=late, groups=_groups(picks), buy_signals=sum(p["today"] == "BUY" for p in picks))
     if scans:
         out["scanned_at"] = scans[-1].ts.replace(tzinfo=UTC).isoformat()
     if with_rows:
@@ -295,7 +303,8 @@ def failed_markets_today(s: Session, now: datetime) -> list[dict]:
     markets = needed_markets(s, day)
     if not markets:
         return []
-    have = set(s.scalars(select(DayScan.market).where(DayScan.date == day).distinct()))
+    have = set(s.scalars(select(DayScan.market).where(
+        DayScan.date == day, DayScan.side == "UP").distinct()))
     events = _failed_events(s, day, markets)
     out = []
     for m in markets:

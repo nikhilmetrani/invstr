@@ -95,7 +95,7 @@ class FakeIntraday:
             raise SourceUnavailable(f"{self.name} down")
         return self._bars
 
-    def scan(self, market, limit):
+    def scan(self, market, limit, side="UP"):
         raise SourceUnavailable("no")
 
     def max_history_days(self, bar_minutes):

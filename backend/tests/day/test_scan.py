@@ -22,14 +22,16 @@ class FakeIntraday:
     """An intraday source: bars per (ticker, day), scan hits per market. `fail` makes every
     call raise; `until` (naive UTC) hides bars that haven't completed by then."""
 
-    def __init__(self, name="ibkr", bars=None, hits=None):
+    def __init__(self, name="ibkr", bars=None, hits=None, down_hits=None):
         self.name = name
+        self.down_hits = down_hits or {}
         self.bars = bars or {}
         self.hits = hits or {}
         self.fail = False
         self.until = None
         self.fetches: list[tuple[str, date]] = []
         self.scans: list[str] = []
+        self.down_scans: list[str] = []
         self.on_fetch = None
 
     def fetch_minutes(self, ref, day, bar_minutes=1):
@@ -43,13 +45,14 @@ class FakeIntraday:
             out = [b for b in out if b.ts + timedelta(minutes=1) <= self.until]
         return list(out)
 
-    def scan(self, market, limit):
-        self.scans.append(market)
+    def scan(self, market, limit, side="UP"):
+        (self.scans if side == "UP" else self.down_scans).append(market)
         if self.fail:
             raise SourceUnavailable(f"{self.name}: down")
-        if market not in self.hits:
+        hits = self.hits if side == "UP" else self.down_hits
+        if market not in hits:
             raise SourceUnavailable(f"{self.name}: no scanner for {market}")
-        return self.hits[market][:limit]
+        return hits[market][:limit]
 
     def max_history_days(self, bar_minutes):
         return 7
@@ -264,3 +267,39 @@ def test_scan_fills_empty_names_from_hits_without_overwriting(s):
     names = {x.ticker: x.name for x in s.scalars(select(Symbol)) if x.ticker in
              ("NEW", "OLD", "BLK", "NONAME")}
     assert names == {"NEW": "New Co", "OLD": "Kept Name", "BLK": "Blank Co", "NONAME": ""}
+
+
+def test_scan_stores_losers(s):
+    acc = day_account(s)
+    st = scan_strategy(s)
+    set_account_strategies(s, acc.id, [st.id])
+    src = FakeIntraday(hits={"US": [hit("AAA")]},
+                       down_hits={"US": [hit("ZZZ", reason="IBKR top % loser")]})
+    run_scan(s, [src], day=MON, at=AT)
+    got = {(s.get(Symbol, r.symbol_id).ticker, r.side, r.rank) for r in s.scalars(select(DayScan))}
+    assert got == {("AAA", "UP", 1), ("ZZZ", "DOWN", 1)}
+    [e] = s.scalars(select(DayEvent).where(DayEvent.kind == "SCAN")).all()
+    assert e.text == "Morning scan: 2 stocks in play (US 1 up, 1 down), from IBKR"
+
+
+def test_failed_losers_scan_logs_data_and_keeps_up_rows(s):
+    acc = day_account(s)
+    set_account_strategies(s, acc.id, [scan_strategy(s).id])
+    run_scan(s, [FakeIntraday(hits={"US": [hit("AAA")]}, down_hits={"US": [hit("ZZZ")]})],
+             day=MON, at=AT)
+    run_scan(s, [FakeIntraday(hits={"US": [hit("AAA")]})], day=MON, at=AT)  # no losers scanner
+    got = {(s.get(Symbol, r.symbol_id).ticker, r.side) for r in s.scalars(select(DayScan))}
+    assert got == {("AAA", "UP"), ("ZZZ", "DOWN")}  # the failed side keeps what it had
+    [e] = s.scalars(select(DayEvent).where(DayEvent.kind == "DATA")).all()
+    assert "US losers unavailable" in e.text
+
+
+def test_short_strategy_uses_losers(s):
+    from invstr.account_stocks import stocks_for
+    acc = day_account(s)
+    set_account_strategies(s, acc.id, [scan_strategy(s).id])
+    run_scan(s, [FakeIntraday(hits={"US": [hit("AAA")]}, down_hits={"US": [hit("ZZZ")]})],
+             day=MON, at=AT)
+    names = lambda ids: {s.get(Symbol, i).ticker for i in ids}
+    assert names(stocks_for(s, acc, MON, "SHORT")) == {"ZZZ"}
+    assert names(stocks_for(s, acc, MON, "LONG")) == {"AAA"}
