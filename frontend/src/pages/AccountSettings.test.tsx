@@ -201,4 +201,59 @@ describe("AccountSettings page", () => {
     await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue("Margin"));
     expect(screen.getByLabelText("Risk per trade")).toHaveValue(2);
   });
+
+  it("asks before switching to another account's settings with changes", async () => {
+    const { router } = await open("/a/1/settings");
+    await userEvent.type(screen.getByLabelText("Platform"), "!");
+    await act(() => router.navigate("/a/2/settings"));
+    expect(screen.getByRole("alertdialog", { name: "Save your changes?" })).toBeInTheDocument();
+  });
+
+  it("does not ask after a plain save", async () => {
+    const { router } = await open("/a/1/settings");
+    await userEvent.type(screen.getByLabelText("Platform"), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    await act(() => router.navigate("/a/1"));
+    expect(await screen.findByText("account home")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("a day-limit error blocks both saves and shows at the top of Day limits", async () => {
+    await open("/a/3/settings");
+    await userEvent.type(screen.getByLabelText("Platform"), "x");
+    await userEvent.clear(screen.getByLabelText("Max daily loss value"));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(within(screen.getByRole("region", { name: "Day limits" })).getByRole("alert")).toHaveTextContent("Max daily loss must be above 0");
+    expect(m.patchAccount).not.toHaveBeenCalled();
+    expect(m.patchDaySettings).not.toHaveBeenCalled();
+  });
+
+  it("flashes the live Stocks card once the watchlists arrive", async () => {
+    let done: (v: api.Watchlist[]) => void = () => {};
+    m.getWatchlists.mockReturnValue(new Promise((r) => { done = r; }));
+    renderRoutes(routes, "/a/1/settings#stocks");
+    await screen.findByRole("region", { name: "General" });
+    const card = document.getElementById("stocks")!;
+    expect(card).not.toHaveClass("flash");
+    await act(async () => done([]));
+    expect(document.getElementById("stocks")).toBe(card);
+    await waitFor(() => expect(card).toHaveClass("flash"));
+  });
+
+  it("scrolls to #delete only once the content above has loaded", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    let done: (v: api.Dashboard) => void = () => {};
+    m.getDashboard.mockReturnValue(new Promise((r) => { done = r; }));
+    renderRoutes(routes, "/a/1/settings#delete");
+    await screen.findByRole("region", { name: "General" });
+    await act(async () => {});
+    expect(scroll).not.toHaveBeenCalled();
+    await act(async () => done(dash("52418")));
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    expect(scroll.mock.contexts[0]).toBe(screen.getByRole("region", { name: "Delete account" }));
+    expect(screen.getByRole("region", { name: "Delete account" })).toHaveClass("flash");
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
 });

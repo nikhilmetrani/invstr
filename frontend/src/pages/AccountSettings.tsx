@@ -137,23 +137,26 @@ function SettingsForm({ id, kind, s, day, strategies }: {
 
   useEffect(() => { if (deleted) navigate("/"); }, [deleted, navigate]);
 
-  // Opening with a hash (or following a link to one) scrolls to that card and flashes it; the section list's own clicks don't flash.
-  const quiet = useRef(false);
+  // Opening with a hash (or following a link to one) scrolls to that card and flashes it, once the cards above it have
+  // their content (so the scroll lands); the section list's own clicks don't flash.
+  const ready = !lists.isPending && !dashboard.isPending;
+  const handled = useRef("");
   useEffect(() => {
-    if (quiet.current) { quiet.current = false; return; }
+    if (!ready || handled.current === location.hash) return;
+    handled.current = location.hash;
     const el = location.hash ? document.getElementById(location.hash.slice(1)) : null;
     if (!el || !el.classList.contains("set-sec")) return;
     el.scrollIntoView?.({ behavior: "smooth", block: "start" });
     el.classList.add("flash");
     const t = setTimeout(() => el.classList.remove("flash"), 2000);
     return () => { clearTimeout(t); el.classList.remove("flash"); };
-  }, [location.hash]);
+  }, [location.hash, ready]);
 
   // A click on the list owns the mark while the page scrolls there (the last cards can't reach the top).
   const spyPause = useRef(0);
   const go = (sid: SectionId) => {
     spyPause.current = Date.now() + 1000;
-    if (location.hash !== `#${sid}`) quiet.current = true;
+    handled.current = `#${sid}`;
     setCurrent(sid);
     navigate({ hash: `#${sid}` }, { replace: true });
     scrollTo(sid);
@@ -167,7 +170,7 @@ function SettingsForm({ id, kind, s, day, strategies }: {
       for (const e of entries) seen.set(e.target.id, e.isIntersecting);
       const top = sections.find((x) => seen.get(x));
       if (top && Date.now() > spyPause.current) setCurrent(top);
-    }, { rootMargin: "-80px 0px -60% 0px" });
+    }, { rootMargin: "-120px 0px -55% 0px" });
     for (const x of sections) { const el = document.getElementById(x); if (el) io.observe(el); }
     return () => io.disconnect();
   }, [sections]);
@@ -190,15 +193,8 @@ function SettingsForm({ id, kind, s, day, strategies }: {
         <SettingsNav sections={sections} values={values} dirty={changed} current={current} onGo={go} />
         <div className="set-cards">
           <GeneralSection {...p} dirty={dirty("general")} />
-          {lists.data ? (
-            <StocksSection {...p} lists={lists.data} dirty={dirty("stocks")}
-              todayPicks={scans.data ? pickedToday(f, scans.data) : undefined} />
-          ) : (
-            <section id="stocks" className="set-sec">
-              {lists.isError ? <p className="error" role="alert">Could not load watchlists: {lists.error.message}</p>
-                : <p className="muted">Loading stocks…</p>}
-            </section>
-          )}
+          <StocksSection {...p} lists={lists.data} listsError={lists.isError ? lists.error.message : undefined} dirty={dirty("stocks")}
+            todayPicks={scans.data ? pickedToday(f, scans.data) : undefined} />
           <StrategiesSection {...p} kind={kind} strategies={strategies} dirty={dirty("strategies")} />
           {isDay && limits ? (
             <DayLimitsSection limits={limits} setLimits={setLimits} error={checked ? limitsError : null}

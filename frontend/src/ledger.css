@@ -523,3 +523,11 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .leave-dlg-a { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: flex-end; }
 @media (max-width: 699px) { .set-sec .fld input.txt { width: 190px; } }
 @media (max-width: 699px) { .set-page .set-sec { scroll-margin-top: calc(var(--s7) * 2 + var(--s4)); } }
+/* Rows that don't fit (FX fee, day loss limit on a phone) put the control under the label instead of overflowing. */
+.set-sec .fld { flex-wrap: wrap; }
+.set-sec .fld > * { min-width: 0; }
+.set-sec .fld-ctl, .set-sec .fld > .row { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 699px) {
+  .set-sec .fld-ctl { flex-wrap: nowrap; }
+  .set-sec .fld-ctl input[type="number"] { flex: 0 1 auto; min-width: 56px; }
+}
