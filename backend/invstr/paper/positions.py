@@ -10,6 +10,8 @@ from types import EllipsisType
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from invstr.direction import CLOSE_SIDE, OPEN_SIDE, SHORT
+from invstr.direction import gain as direction_gain
 from invstr.models import (
     CashEntry,
     HoldingPlan,
@@ -56,6 +58,8 @@ def exposure_for_symbol(
     for p in rows:
         if p.stop_price is None:
             planned += p.shares * price * fx * stop_pct / 100
+        elif p.direction == SHORT:
+            planned += p.shares * (p.stop_price - p.avg_cost) * fx
         else:
             planned += p.shares * (p.avg_cost - p.stop_price) * fx
         exposure += p.shares * price * fx
@@ -76,6 +80,10 @@ def sell_shares(
 ) -> Trade:
     """Sell `shares` of the position at `price`; proceeds stay in the stock's currency.
 
+    On a SHORT position this is a cover: the trade side is COVER, the cost leaves cash
+    (never refused for cash, the balance may go negative) and the position's collateral is
+    released (all of it on a full cover, else pro rata).
+
     A partial sell leaves the position OPEN with fewer shares (avg_cost unchanged). A full
     sell closes it (its shares stay as last held) and supersedes its NEW sell signals.
     `filled_at` is the fill time of a day trade (naive UTC), None for daily trades.
@@ -94,17 +102,25 @@ def sell_shares(
     full = shares == pos.shares
     ccy = s.get(Symbol, pos.symbol_id).currency
     price = px(price)
+    short = pos.direction == SHORT
+    open_side, close_side = OPEN_SIDE[pos.direction], CLOSE_SIDE[pos.direction]
     proceeds = cash(price * shares)
-    # Never let commission drive the as-of or the all-time balance negative.
-    available = spendable(s, on, account_id=pos.account_id)[ccy] + proceeds
+    released = Decimal("0.00")
+    if short:
+        held = pos.collateral or Decimal("0.00")
+        released = held if full else cash(held * shares / pos.shares)
+    # Never let commission drive the as-of or the all-time balance negative. Computed before
+    # the collateral is reduced: spendable still counts it as locked, so the release is added.
+    available = spendable(s, on, account_id=pos.account_id)[ccy] + (
+        released - proceeds if short else proceeds)
     commission = max(Decimal("0.00"), min(cash(commission), available))
-    unallocated = _trade_sum(s, Trade.commission, pos.id, "BUY") - _trade_sum(
-        s, Trade.buy_commission_alloc, pos.id, "SELL")
+    unallocated = _trade_sum(s, Trade.commission, pos.id, open_side) - _trade_sum(
+        s, Trade.buy_commission_alloc, pos.id, close_side)
     alloc = unallocated if full else cash(unallocated * shares / pos.shares)
-    before = _cumulative_gain(s, pos.id)
-    gain = cash(before + (price - pos.avg_cost) * shares) - cash(before)
+    before = _cumulative_gain(s, pos.id, pos.direction)
+    gain = cash(before + direction_gain(pos.direction, shares, pos.avg_cost, price)) - cash(before)
     trade = Trade(
-        position_id=pos.id, side="SELL", shares=shares, price=price, currency=ccy,
+        position_id=pos.id, side=close_side, shares=shares, price=price, currency=ccy,
         fill_date=on, reason=reason, commission=commission, buy_commission_alloc=alloc,
         avg_cost=pos.avg_cost,
         # P&L net of commissions (avg_cost stays price-only for the stop).
@@ -113,8 +129,9 @@ def sell_shares(
     )
     s.add(trade)
     s.flush()
-    s.add(CashEntry(account_id=pos.account_id, date=on, currency=ccy, amount=proceeds,
-                    kind="SELL", trade_id=trade.id))
+    s.add(CashEntry(account_id=pos.account_id, date=on, currency=ccy,
+                    amount=-proceeds if short else proceeds, kind=close_side,
+                    trade_id=trade.id, position_id=pos.id if short else None))
     if commission > 0:
         s.add(CashEntry(account_id=pos.account_id, date=on, currency=ccy, amount=-commission,
                         kind="COMMISSION", trade_id=trade.id))
@@ -130,19 +147,22 @@ def sell_shares(
         )
     else:
         pos.shares = qty(pos.shares - shares)
+    if short:
+        pos.collateral = cash((pos.collateral or Decimal("0.00")) - released)
     s.flush()
     return trade
 
 
-def _cumulative_gain(s: Session, position_id: int) -> Decimal:
-    """Unrounded (price - avg_cost) x shares over the position's earlier sells."""
+def _cumulative_gain(s: Session, position_id: int, direction: str = "LONG") -> Decimal:
+    """Unrounded gain ((price - avg_cost) x shares, sign-flipped for a short) over the
+    position's earlier sells or covers."""
     total = Decimal(0)
     for t in s.scalars(select(Trade).where(Trade.position_id == position_id,
-                                           Trade.side == "SELL")):
+                                           Trade.side == CLOSE_SIDE[direction])):
         if t.avg_cost is None:  # a Plan 1 sell: only its rounded figure is known
             total += t.realized_pnl + t.commission + t.buy_commission_alloc
         else:
-            total += (t.price - t.avg_cost) * t.shares
+            total += direction_gain(direction, t.shares, t.avg_cost, t.price)
     return total
 
 
