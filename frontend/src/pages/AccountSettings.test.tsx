@@ -265,11 +265,12 @@ describe("AccountSettings page", () => {
     await open("/a/1/settings");
     const sec = within(screen.getByRole("region", { name: "Strategies" }));
     expect(await sec.findByText("RSI")).toBeInTheDocument();
+    expect(sec.getAllByRole("button", { name: /^Remove / })).toHaveLength(1);
     await userEvent.click(sec.getByRole("button", { name: /Add strategies/ }));
     const picker = within(screen.getByRole("listbox"));
-    expect(picker.queryByText("Old")).toBeNull();
     await userEvent.click(picker.getByText("SMA"));
     await userEvent.keyboard("{Escape}");
+    expect(sec.getAllByRole("button", { name: /^Remove / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Remove RSI", "Remove SMA"]);
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(m.patchAccount).toHaveBeenCalled());
     const ids = m.patchAccount.mock.calls[0][1].strategy_ids as number[];
