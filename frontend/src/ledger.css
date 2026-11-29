@@ -547,7 +547,8 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 
 /* New account page */
 .na-page { max-width: 820px; }
-.na-page .fld .sp, .na-page .fld .sp-trig { width: 260px; }
+.na-page .fld .sp { flex: 0 1 260px; width: 260px; max-width: 100%; }
+.na-page .fld .sp-trig { width: 100%; }
 .na-welcome { text-align: center; padding: var(--s5) var(--s3) var(--s2); }
 .na-welcome h3 { margin: 0 0 6px; font-family: var(--serif); font-weight: 500; font-size: 24px; }
 .na-welcome p { margin: 0 auto; max-width: 420px; color: var(--ink-2); font-size: var(--t-small); }
@@ -575,9 +576,9 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
   padding-top: var(--s3); border-top: 1px solid var(--rule); }
 .na-foot-w { flex: 1; min-width: 200px; font-size: var(--t-small); color: var(--ink-2); }
 .na-foot .chg { color: var(--warn); font-weight: 500; }
-@media (max-width: 699px) {
+@media (max-width: 700px) {
   .kind-cards { grid-template-columns: 1fr; }
-  .na-page .fld .sp, .na-page .fld .sp-trig { width: 190px; }
+  .na-page .fld .sp { flex-basis: 190px; width: 190px; }
   .copy-line { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
   .copy-v { grid-column: 1 / 2; grid-row: 2; }
   .copy-open .set-sec { padding-right: var(--s4); padding-top: calc(var(--s4) + 28px); }

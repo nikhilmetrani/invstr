@@ -79,6 +79,8 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
   const setF = (nf: Form) => setEdit({ f: nf, limits });
   const setLimits = (nl: DayLimits) => setEdit({ f: f!, limits: nl });
 
+  // A chosen source must load before Create, or the account would silently start from the defaults.
+  const waiting = sourceId !== null && !ready;
   const sections = useMemo(() => sectionsFor(kind).filter((x) => !NOT_COPIED.includes(x)), [kind]);
   const changed = ready && f ? changedSections(base, f, baseLimits, limits) : [];
   const sourceName = accounts.find((a) => a.id === sourceId)?.name ?? "";
@@ -128,6 +130,7 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
   });
 
   const submit = () => {
+    if (waiting) return;
     setChecked(true);
     const bad = new Set<SectionId>((Object.keys(copyErrors) as (keyof Form)[]).map((k) => FIELD_SECTION[k]));
     if (limitsError) bad.add("limits");
@@ -205,8 +208,13 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
               {(a) => <SinglePick id={a.id} label="Settings from" value={sourceId} options={sourceOptions} noun="accounts"
                 onChange={(v) => { if (v !== sourceId) reset(v); }} />}
             </Field>
-            {settings.isError ? <p className="error" role="alert">Could not load its settings: {settings.error.message}</p>
-              : daySettings.isError ? <p className="error" role="alert">Could not load its day limits: {daySettings.error.message}</p>
+            {settings.isError ? (
+              <p className="error" role="alert">Could not load its settings: {settings.error.message}{" "}
+                <Button size="sm" onClick={() => { void settings.refetch(); }}>Try again</Button></p>
+            ) : daySettings.isError ? (
+              <p className="error" role="alert">Could not load its day limits: {daySettings.error.message}{" "}
+                <Button size="sm" onClick={() => { void daySettings.refetch(); }}>Try again</Button></p>
+            )
               : !ready ? <p className="muted">Loading its settings…</p>
               : <CopyGroups sections={sections} values={values} changed={changed} open={open} card={card}
                   onOpen={(id) => setOpen((o) => new Set([...o, id]))}
@@ -230,7 +238,7 @@ function NewAccountForm({ accounts }: { accounts: AccountSummary[] }) {
         {firstRun
           ? <Link className="btn btn-secondary" to="/import/wealthsimple"><Icon name="upload" />Import from Wealthsimple instead</Link>
           : <Link className="btn btn-quiet" to="/all">Cancel</Link>}
-        <Button kind="primary" onClick={submit} disabled={create.isPending || created !== undefined}>
+        <Button kind="primary" onClick={submit} disabled={waiting || create.isPending || created !== undefined}>
           {create.isPending ? "Creating…" : "Create account"}
         </Button>
       </div>

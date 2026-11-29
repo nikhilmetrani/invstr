@@ -268,4 +268,27 @@ describe("NewAccount page", () => {
     await userEvent.keyboard("{ArrowLeft}");
     expect(screen.getByRole("radio", { name: /Investing/ })).toHaveAttribute("aria-checked", "true");
   });
+  it("keeps Create disabled while the source's settings load", async () => {
+    m.getAccountSettings.mockImplementation(() => new Promise(() => {}));
+    await open();
+    await userEvent.type(screen.getByLabelText("Name"), "X");
+    expect(screen.getByText("Loading its settings…")).toBeInTheDocument();
+    const btn = screen.getByRole("button", { name: "Create account" });
+    expect(btn).toBeDisabled();
+    await userEvent.click(btn);
+    expect(m.createAccount).not.toHaveBeenCalled();
+  });
+
+  it("shows a failed source load with Try again and keeps Create disabled", async () => {
+    m.getAccountSettings.mockRejectedValueOnce(new Error("down"));
+    await open();
+    expect(await screen.findByText(/Could not load its settings: down/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Name"), "X");
+    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
+    expect(m.createAccount).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(line("Sizing")).toHaveTextContent("1% · 10% · 8%"));
+    expect(screen.getByRole("button", { name: "Create account" })).toBeEnabled();
+  });
+
 });
