@@ -123,6 +123,16 @@ class Account(Base):
     scan_markets: Mapped[list] = mapped_column(JSON, default=lambda: ["US", "CA"],
                                                server_default='["US","CA"]')
     scan_top_n: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    # Short selling (off by default): margin held, borrow fee per year, stop and size caps.
+    short_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    short_margin_pct: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(50),
+                                                      server_default="50")
+    borrow_fee_pct: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal("3.0"),
+                                                    server_default="3.0")
+    short_stop_pct: Mapped[Decimal] = mapped_column(DecimalText, default=Decimal(10),
+                                                    server_default="10")
+    max_short_pct: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True,
+                                                          default=Decimal(30), server_default="30")
 
 
 class AccountStrategy(Base):
@@ -150,8 +160,9 @@ class CashEntry(Base):
     date: Mapped[date] = mapped_column(Date)
     currency: Mapped[str] = mapped_column(String)
     amount: Mapped[Decimal] = mapped_column(DecimalText)
-    kind: Mapped[str] = mapped_column(String)  # DEPOSIT|BUY|SELL|FX_CONVERT|FX_CHARGE|COMMISSION
+    kind: Mapped[str] = mapped_column(String)  # DEPOSIT|BUY|SELL|SHORT|COVER|BORROW_FEE|FX_CONVERT|FX_CHARGE|COMMISSION
     trade_id: Mapped[int | None] = mapped_column(ForeignKey("trades.id"), nullable=True)
+    position_id: Mapped[int | None] = mapped_column(ForeignKey("positions.id"), nullable=True)
     note: Mapped[str] = mapped_column(String, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -173,6 +184,9 @@ class Position(Base):
     reason: Mapped[str | None] = mapped_column(String, nullable=True)
     target_price: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # naive UTC
+    direction: Mapped[str] = mapped_column(String, default="LONG", server_default="LONG")
+    # SHORT only: margin held against the short, in the stock's currency.
+    collateral: Mapped[Decimal | None] = mapped_column(DecimalText, nullable=True)
 
 
 class Trade(Base):
@@ -199,13 +213,13 @@ class Signal(Base):
     __tablename__ = "signals"
     __table_args__ = (
         Index("uq_signals_buy", "run_date", "strategy_id", "symbol_id",
-              unique=True, sqlite_where=text("side = 'BUY' AND replay_id IS NULL")),
+              unique=True, sqlite_where=text("side IN ('BUY','SHORT') AND replay_id IS NULL")),
         Index("uq_signals_sell", "run_date", "strategy_id", "position_id",
-              unique=True, sqlite_where=text("side = 'SELL' AND replay_id IS NULL")),
+              unique=True, sqlite_where=text("side IN ('SELL','COVER') AND replay_id IS NULL")),
         Index("uq_replay_signals_buy", "replay_id", "run_date", "strategy_id", "symbol_id",
-              unique=True, sqlite_where=text("side = 'BUY' AND replay_id IS NOT NULL")),
+              unique=True, sqlite_where=text("side IN ('BUY','SHORT') AND replay_id IS NOT NULL")),
         Index("uq_replay_signals_sell", "replay_id", "run_date", "strategy_id", "position_id",
-              unique=True, sqlite_where=text("side = 'SELL' AND replay_id IS NOT NULL")),
+              unique=True, sqlite_where=text("side IN ('SELL','COVER') AND replay_id IS NOT NULL")),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     run_date: Mapped[date] = mapped_column(Date)
@@ -254,6 +268,7 @@ class Order(Base):
     plan_step_id: Mapped[int | None] = mapped_column(ForeignKey("plan_steps.id"), nullable=True)
     created_by: Mapped[str | None] = mapped_column(String, nullable=True)  # NULL = owner, "claude"
     reason: Mapped[str | None] = mapped_column(String, nullable=True)
+    trigger: Mapped[str | None] = mapped_column(String, nullable=True)  # NULL|MARGIN_CALL
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -465,6 +480,7 @@ class DayScan(Base):
     rel_volume: Mapped[float | None] = mapped_column(Float, nullable=True)
     source: Mapped[str] = mapped_column(String)
     reason: Mapped[str] = mapped_column(String, default="")
+    side: Mapped[str] = mapped_column(String, default="UP", server_default="UP")  # UP|DOWN
 
 
 class DayReplay(Base):
