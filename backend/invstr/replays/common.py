@@ -471,18 +471,24 @@ def replay_positions(s: Session, rep: DayReplay) -> list[dict]:
     return account_positions(s, rep.account_id, day=rep.kind == "DAY", last_day=_last_day(s, rep))
 
 
-def _borrow_fees_cad(s: Session, account_id: int) -> dict[int, Decimal]:
-    """The account's borrow fees per position, in CAD at each fee day's rate (negative)."""
-    rates: dict[date, Decimal] = {}
-    out: dict[int, Decimal] = {}
+def _borrow_fees_cad(s: Session, account_id: int) -> dict[int, Decimal | None]:
+    """The account's borrow fees per position, in CAD at each fee day's rate (negative);
+    None for a position with a USD fee on a day without a USD/CAD rate."""
+    rates: dict[date, Decimal | None] = {}
+    out: dict[int, Decimal | None] = {}
     for pid, ccy, on, amount in s.execute(
             select(CashEntry.position_id, CashEntry.currency, CashEntry.date, CashEntry.amount)
             .where(CashEntry.account_id == account_id, CashEntry.kind == "BORROW_FEE",
                    CashEntry.position_id.is_not(None))):
-        if ccy != "CAD" and on not in rates:
-            at = fx_on_or_before(s, on)
-            rates[on] = Decimal(1) if at is None else at.rate
-        out[pid] = out.get(pid, Decimal(0)) + amount * (Decimal(1) if ccy == "CAD" else rates[on])
+        if ccy == "CAD":
+            rate: Decimal | None = Decimal(1)
+        else:
+            if on not in rates:
+                at = fx_on_or_before(s, on)
+                rates[on] = None if at is None else at.rate
+            rate = rates[on]
+        so_far = out.get(pid, Decimal(0))
+        out[pid] = None if rate is None or so_far is None else so_far + amount * rate
     return out
 
 
@@ -493,11 +499,11 @@ def account_positions(s: Session, account_id: int, *, day: bool, last_day: date,
     still held on or after it. `direction` is LONG or SHORT; the buy/sell fields are the
     opening and closing trades in either direction. Closed: result is the closing trades'
     realized P&L in CAD. Still open after `last_day`: marked at the last close (day accounts:
-    the last minute bar) by `direction.unrealized`, plus what partial closes realized. A
-    position's borrow fees are taken off its result. Money in CAD is trade amount times the
-    trade's own FX rate (no commission). An imported holding (no buy trade) counts as bought
-    on its import date at its average cost, `imported` true; holdings a later import replaced
-    are left out. `day` gives times and minutes held."""
+    the last minute bar) by `direction.gain`, plus what partial closes realized. A
+    position's borrow fees are taken off its result (None when a fee day has no USD/CAD
+    rate). Money in CAD is trade amount times the trade's own FX rate (no commission). An
+    imported holding (no buy trade) counts as bought on its import date at its average cost,
+    `imported` true; holdings a later import replaced are left out. `day` gives times and minutes held."""
     by_pos: dict[int, list[tuple[Trade, Symbol]]] = {}
     for t, sym in replay_trades(s, account_id):
         by_pos.setdefault(t.position_id, []).append((t, sym))
@@ -532,21 +538,21 @@ def account_positions(s: Session, account_id: int, *, day: bool, last_day: date,
         cost_cad = sum((t.shares * t.price * t.fx_rate for t in opens), Decimal(0))
         sold = sum((t.shares for t in closes), Decimal(0))
         realized = sum(((t.realized_pnl or Decimal(0)) * t.fx_rate for t in closes), Decimal(0))
-        realized += fees.get(pid, Decimal(0))
+        fee = fees.get(pid, Decimal(0))
         is_open = bought - sold > 0
         last = closes[-1] if closes else None
-        result: Decimal | None = realized
+        result: Decimal | None = None if fee is None else realized + fee
         sold_at = sold_date = sell_price = None
         marked_at = None
         if is_open:
             mark, marked_at = _open_mark(s, day, sym.id, last_day)
             rate = Decimal(1) if sym.currency == "CAD" else (fx.rate if fx else None)
-            if mark is None or rate is None:
+            if mark is None or rate is None or result is None:
                 result = None
             else:
                 left = bought - sold
-                result = realized + direction.unrealized(dirn, left, cost_ccy / bought,
-                                                         mark) * rate
+                # unrounded before the rate, so a long's result is as it always was
+                result += direction.gain(dirn, left, cost_ccy / bought, mark) * rate
             held_to = last_day
         else:
             held_to = last.fill_date

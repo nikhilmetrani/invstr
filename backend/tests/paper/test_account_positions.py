@@ -78,3 +78,33 @@ def test_account_positions_short_row(s):
     assert row["sell_price"] == "40.0000" and row["result_cad"] == "98.00"  # 100 - 2 fees
     assert by["BBB"]["direction"] == "SHORT" and by["BBB"]["open"] is True
     assert by["BBB"]["result_cad"] == "10.00"  # 5 x (20 - 18)
+
+
+def test_open_long_usd_row_keeps_sub_cent_parts_before_the_rate(s):
+    """An open long USD position: (mark - average cost) x shares is not rounded to cents
+    before the rate. 3 x (10.005 - 10) = 0.015 USD x 1.37 = 0.02055 -> 0.02 CAD (rounding
+    the USD part first would give 0.02 x 1.37 = 0.0274 -> 0.03)."""
+    from invstr.models import FxRate
+    usd = symbol(s, "USDX", "USD")
+    load_bars(s, usd, [bar(MON, 10.005)])
+    s.add(FxRate(date=MON, usd_cad=D("1.37"), source="fake"))
+    pos = hold(s, usd, 3, "10", on=FRI)
+    s.add(Trade(position_id=pos.id, side="BUY", shares=D(3), price=D("10"), currency="USD",
+                fill_date=FRI, reason="MANUAL", fx_rate=D("1.37")))
+    s.flush()
+    (row,) = account_positions(s, 1, day=False, last_day=MON)
+    assert row["direction"] == "LONG" and row["result_cad"] == "0.02"
+
+
+def test_short_row_without_a_rate_for_a_usd_fee_has_no_result(s):
+    from invstr.models import CashEntry
+    usd = symbol(s, "USDS", "USD")
+    pos = hold(s, usd, 2, "50", on=date(2026, 10, 1))
+    pos.direction, pos.status, pos.shares = "SHORT", "CLOSED", D(0)
+    trade(s, pos, "SHORT", 2, "50", date(2026, 10, 1))
+    trade(s, pos, "COVER", 2, "40", date(2026, 10, 5), pnl=D("20"))
+    s.add(CashEntry(account_id=1, date=date(2026, 10, 2), currency="USD", amount=-D("0.10"),
+                    kind="BORROW_FEE", position_id=pos.id))  # no USD/CAD rate stored
+    s.flush()
+    (row,) = account_positions(s, 1, day=False, last_day=MON)
+    assert row["direction"] == "SHORT" and row["result_cad"] is None
