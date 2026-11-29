@@ -57,6 +57,23 @@ def test_list_accounts(server):
     assert (a["scan_markets"], a["scan_top_n"]) == (["US", "CA"], 10)
 
 
+def test_account_cash_leaves_out_short_collateral(app, server):
+    from tests.paper.helpers import cash_entry, short, symbol
+    with app.state.session_factory() as s:
+        cash_entry(s, "USD", "600", kind="DEPOSIT")
+        short(s, symbol(s, "SHRT", "USD"), "10", "100", "1500")  # +US$1,000 proceeds
+        s.commit()
+    err, out = call(server, "list_accounts")
+    assert not err
+    [a] = out["accounts"]
+    assert (a["cad_cash"], a["usd_cash"]) == ("99600.00", "100.00")
+    assert a["collateral"] == {"CAD": "0.00", "USD": "1500.00"}
+    err, acc = call(server, "get_account", account_id=1)
+    assert not err
+    assert (acc["cad_cash"], acc["usd_cash"]) == ("99600.00", "100.00")
+    assert acc["collateral"] == {"CAD": "0.00", "USD": "1500.00"}
+
+
 def test_get_account_has_settings_holdings_with_plan_link_and_pending_orders(server):
     err, out = call(server, "get_account", account_id=1)
     assert not err

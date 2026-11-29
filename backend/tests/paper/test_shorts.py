@@ -4,11 +4,13 @@ import pytest
 
 from invstr.accounts import update_account
 from invstr.calendar import TORONTO
-from invstr.models import CashEntry, Order, Position, Trade
+from invstr.models import Account, CashEntry, Order, Position, Trade
 from invstr.money import D, px
 from invstr.paper.cash import balances, deposit, spendable
 from invstr.paper.orders import NO_CASH, OrderRequest, fill_orders_for, place_order
 from invstr.paper.positions import sell_shares
+from invstr.paper.valuation import snapshot
+from invstr.services.strategies import _compare_row
 from tests.paper.helpers import FRI, MON, TUE, bar, fx_for, hold, load_bars, short, symbol
 
 
@@ -155,6 +157,23 @@ def test_short_refused_when_off(s):
     assert s.query(Order).count() == 0
 
 
+def test_pending_short_refused_at_fill_after_shorting_turned_off(s):
+    _shorting(s)
+    sym, held = symbol(s, "SHOP.TO"), symbol(s, "RY.TO")
+    load_bars(s, sym, [bar(FRI, 150.0), bar(MON, 152.30)])
+    load_bars(s, held, [bar(FRI, 100.0), bar(MON, 100.0)])
+    pos = short(s, held, "10", "100", "1500")
+    opening = _order(s, "SHORT", sym, "40")
+    cover = _order(s, "COVER", held, "10", position_id=pos.id)
+    update_account(s, 1, short_enabled=False)
+    by_id = {r.order_id: r for r in _fill(s, MON)}
+    assert (by_id[opening.id].status, by_id[opening.id].note) == (
+        "REJECTED", "shorting is off for this account")
+    assert by_id[cover.id].status == "FILLED"  # covers keep working
+    assert pos.status == "CLOSED"
+    assert s.query(Position).filter_by(symbol_id=sym.id).count() == 0
+
+
 def test_short_cap(s):
     _shorting(s, max_short_pct=D("10"))
     sym = symbol(s, "SHOP.TO")
@@ -283,3 +302,12 @@ def test_max_short_shares_uses_the_fills_margin(whole_shares):
                          whole_shares=whole_shares)
     step = D(1) if whole_shares else QTY_STEP
     assert short_margin(price, n, m) + 1 <= bal["CAD"] < short_margin(price, n + step, m) + 1
+
+
+def test_compare_invested_counts_gross_exposure(s):
+    deposit(s, D("10000"), FRI, account_id=1)
+    hold(s, symbol(s, "AAA"), 10, "100")  # C$1,000 long
+    short(s, symbol(s, "BBB"), "10", "100", "1500")  # C$1,000 short
+    snapshot(s, FRI, fx_for(FRI), account_id=1)
+    row = _compare_row(s, s.get(Account, 1))
+    assert row["invested_pct"] == D("20.00")  # (1,000 + 1,000) / 10,000, not the net 0

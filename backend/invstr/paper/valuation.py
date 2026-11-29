@@ -11,7 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from invstr.data.store import FxResult, last_close_on_or_before
-from invstr.direction import CLOSING_SIDES, OPENING_SIDES, SHORT, market_value
+from invstr.direction import CLOSING_SIDES, OPENING_SIDES, SHORT, sign
 from invstr.models import (
     Account,
     AccountFlow,
@@ -112,7 +112,7 @@ def holdings_value_cad(s: Session, held: list[tuple[Position, Decimal, str]], d:
             return None
         b = last_close_on_or_before(s, pos.symbol_id, d)
         price = px(b.close) if b is not None else pos.avg_cost
-        total += market_value(pos.direction, shares, price) * (rate if ccy == "USD" else 1)
+        total += sign(pos.direction) * shares * price * (rate if ccy == "USD" else 1)
     return cash(total)
 
 

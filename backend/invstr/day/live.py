@@ -113,7 +113,7 @@ from invstr.models import (
     Trade,
 )
 from invstr.money import qty_str
-from invstr.paper.cash import balances
+from invstr.paper.cash import balances, locked_collateral
 
 logger = logging.getLogger(__name__)
 
@@ -652,6 +652,12 @@ def _money(x: Decimal | None) -> str | None:
     return None if x is None else str(x)
 
 
+def _cash(s: Session, account_id: int) -> dict[str, str]:
+    """Cash per currency less the collateral open shorts lock (short proceeds are not cash)."""
+    locked = locked_collateral(s, account_id=account_id)
+    return {c: str(v - locked[c]) for c, v in balances(s, account_id=account_id).items()}
+
+
 def live_state(s: Session, account_id: int, *, now: datetime) -> dict:
     """The live page's data for a DAY account at `now` (aware). Amounts are decimal strings,
     times naive-UTC ISO with a Toronto "HH:MM" next to them; events newest first."""
@@ -677,7 +683,7 @@ def live_state(s: Session, account_id: int, *, now: datetime) -> dict:
                        "limit": settings.max_trades_per_day},
             "open": {"used": open_count(s, account_id), "limit": settings.max_open_positions},
         },
-        "cash": {c: str(v) for c, v in balances(s, account_id=account_id).items()},
+        "cash": _cash(s, account_id),
         "sell_at_close": sell_at_close_applies(settings, day),
         "positions": _positions(s, account_id, now_utc),
         "trades": _trades(s, account_id, day),

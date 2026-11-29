@@ -120,7 +120,9 @@ def _compare_row(s, acc: Account) -> dict:
     if last.total_cad > 0:
         try:
             v = account_value(s, last.date, account_id=acc.id)
-            row["invested_pct"] = pct(v.holdings_cad / last.total_cad * 100)
+            # gross exposure: longs plus the shorts' size (holdings_cad nets a short off)
+            gross = v.holdings_cad - 2 * v.short_cad
+            row["invested_pct"] = pct(gross / last.total_cad * 100)
         except RuntimeError:  # USD holdings and no stored rate
             pass
     return row

@@ -58,6 +58,7 @@ from invstr.paper import borrow
 from invstr.paper.cash import book_buy_cash, book_short_cash, spendable
 from invstr.paper.orders import (
     SHORT_CAP,
+    SHORTING_OFF,
     max_affordable_shares,
     max_short_shares,
     short_cap_room_shares,
@@ -238,6 +239,8 @@ def _fill_short(s: Session, c: _Ctx, order: DayOrder, price: Decimal,
         return _refuse(c, order, NO_RATE, sym.ticker)
     rate = c.rate if usd else Decimal(1)
     acc = account_settings(s, c.account_id)
+    if not acc.short_enabled:  # turned off after the order was placed
+        return _refuse(c, order, SHORTING_OFF, sym.ticker)
     whole_shares = order.shares == whole(order.shares)
     bal = spendable(s, c.day, account_id=c.account_id)
     by_cash = max_short_shares(price, sym.currency, bal, rate, c.fee, c.commission,

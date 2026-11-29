@@ -504,6 +504,8 @@ def _fill_short(s: Session, order: Order, sym: Symbol, price: Decimal, d: date,
                 fx: FxResult, commission: Decimal, fee: FxFee) -> FillResult:
     usd = sym.currency == "USD"
     settings = account_settings(s, order.account_id)
+    if not settings.short_enabled:  # turned off after the order was placed
+        return _finish(order, "REJECTED", SHORTING_OFF)
     margin_pct = settings.short_margin_pct
     whole_shares = order.shares == whole(order.shares)
     bal = spendable(s, d, account_id=order.account_id)

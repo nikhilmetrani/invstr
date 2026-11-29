@@ -27,7 +27,7 @@ from invstr.models import (
     Symbol,
     Trade,
 )
-from invstr.paper.cash import balances
+from invstr.paper.cash import balances, locked_collateral
 from invstr.paper.plans import attention
 from invstr.services import research, watchlists
 from invstr.services.accounts import settings_view, summary_rows
@@ -98,6 +98,15 @@ def _headline_sides(detail: dict) -> dict:
     return {**detail, "sides": short}
 
 
+def _cash_view(s, d, account_id: int) -> dict:
+    """Cash per currency less the collateral open shorts lock (as Home shows it), and that
+    collateral per currency."""
+    bal = balances(s, as_of=d, account_id=account_id)
+    locked = locked_collateral(s, account_id=account_id)
+    return {"cad_cash": bal["CAD"] - locked["CAD"], "usd_cash": bal["USD"] - locked["USD"],
+            "collateral": locked}
+
+
 def register_read_tools(server: MCPServer, state) -> None:
     def run(fn):
         return with_session(state, fn)
@@ -113,11 +122,10 @@ def register_read_tools(server: MCPServer, state) -> None:
             rows = summary_rows(s, d)[:-1]  # the last row is the total
             out = []
             for r in rows:
-                bal = balances(s, as_of=d, account_id=r["account_id"])
                 out.append({"id": r["account_id"], "name": r["name"], "platform": r["platform"],
                             "kind": r["kind"],
                             "total_cad": r["total_cad"], "change_pct": r["change_pct"],
-                            "cad_cash": bal["CAD"], "usd_cash": bal["USD"],
+                            **_cash_view(s, d, r["account_id"]),
                             **stock_setting(get_acc(s, r["account_id"]))})
             return {"accounts": jsonable(out)}
         return run(go)
@@ -140,11 +148,10 @@ def register_read_tools(server: MCPServer, state) -> None:
                 pos = extra[h["id"]]
                 holdings.append({**h, "plan_id": plan_ids.get(h["symbol_id"]),
                                  "created_by": pos.created_by, "reason": pos.reason})
-            bal = balances(s, as_of=d, account_id=account_id)
             return jsonable({
                 "id": account_id, "kind": get_acc(s, account_id).kind,
                 "settings": settings_view(s, account_id),
-                "cad_cash": bal["CAD"], "usd_cash": bal["USD"], "holdings": holdings,
+                **_cash_view(s, d, account_id), "holdings": holdings,
                 "pending_orders": pending_order_views(s, account_id=account_id)})
         return run(go)
 

@@ -1,5 +1,6 @@
 """Day short brackets: specs, stop and target maths, and placing a short."""
 
+from datetime import datetime
 from decimal import Decimal as D
 
 import pandas as pd
@@ -8,8 +9,10 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from invstr.accounts import day_settings, update_account
+from invstr.calendar import TORONTO
 from invstr.day.engine import close_session
 from invstr.day.library import DAY_LIBRARY, DAY_SHORT_LIBRARY
+from invstr.day.live import live_state
 from invstr.day.orders import (
     EXIT_REASONS,
     buy_fill_price,
@@ -236,6 +239,31 @@ def test_day_short_fills_with_collateral(s):
     [t] = s.scalars(select(Trade).where(Trade.position_id == pos.id)).all()
     assert (t.side, t.reason, t.price) == ("SHORT", "MANUAL", fill)
     assert events(s, acc)[-1] == "Shorted SHOP 10 @ 99.95, stop 100.9495, target 97.951"
+
+
+def test_day_pending_short_refused_at_fill_after_shorting_turned_off(s):
+    acc = short_account(s)
+    sym, other = symbol(s, "SHOP"), symbol(s, "RY")
+    pos = shorted(s, acc, other)
+    order = place_bracket(s, acc.id, short(sym), at=utc("10:02"))
+    update_account(s, acc.id, short_enabled=False)
+    run(s, acc, sym, mb("10:03", 100.0))
+    assert (order.status, order.note) == ("REFUSED", "shorting is off for this account")
+    assert s.scalars(select(Position).where(Position.symbol_id == sym.id)).all() == []
+    cover = sell_now(s, acc.id, pos.id, at=utc("10:03"))
+    run(s, acc, other, mb("10:04", 100.0))
+    assert cover.status == "FILLED" and pos.status == "CLOSED"  # covers keep working
+
+
+def test_live_cash_leaves_out_the_shorts_collateral(s):
+    acc = short_account(s)
+    sym = symbol(s, "SHOP")
+    pos = shorted(s, acc, sym)
+    total = sum((e.amount for e in s.scalars(select(CashEntry).where(
+        CashEntry.account_id == acc.id, CashEntry.currency == "CAD"))), D(0))
+    state = live_state(s, acc.id, now=datetime(2026, 11, 23, 10, 5, tzinfo=TORONTO))
+    assert D(state["cash"]["CAD"]) == total - pos.collateral
+    assert D(state["cash"]["CAD"]) == D(25000) - D("499.75")  # the margin, not the proceeds
 
 
 def test_day_short_limit_fills_on_high(s):

@@ -229,3 +229,20 @@ def test_value_counts_short_as_owed(s):
     assert (v.total_cad, v.short_cad, v.collateral_cad) == (D("10448.00"), D("-5644.00"), D("9138.00"))
     assert v.holdings_cad == D("-5644.00")
     assert account_value(s, FRI, fx_for(FRI), account_id=1).total_cad == D("10000.00")
+
+
+def test_long_value_rounds_once_like_before_shorts(s):
+    """Longs are summed unrounded and rounded once (per-position rounding would drift a cent)."""
+    deposit(s, D("1000"), FRI, account_id=1)
+    cash_entry(s, "USD", "100")
+    usd = symbol(s, "UUU", "USD")
+    a, b = symbol(s, "AAA", "CAD"), symbol(s, "BBB", "CAD")
+    load_bars(s, usd, [bar(FRI, 10.01)])
+    load_bars(s, a, [bar(FRI, 0.01)])
+    load_bars(s, b, [bar(FRI, 0.01)])
+    hold(s, usd, D("0.3333"), "10.01")
+    hold(s, a, D("0.5"), "0.01")
+    hold(s, b, D("0.5"), "0.01")
+    v = account_value(s, FRI, fx_for(FRI), account_id=1)
+    # 0.3333 x 10.01 x 1.40 + 2 x 0.5 x 0.01 = 4.6808662 -> 4.68 (per-position: 4.70)
+    assert v.holdings_cad == D("4.68")
