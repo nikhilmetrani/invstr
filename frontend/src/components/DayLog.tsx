@@ -14,10 +14,10 @@ function sentence(text: string): ReactNode {
 }
 
 /** "What happened": the plain-words lines of the day, newest first. */
-export default function DayLog({ events }: { events: DayEventRow[] }) {
+export default function DayLog({ events, bare = false }: { events: DayEventRow[]; bare?: boolean }) {
   return (
     <aside className="sec" aria-label="What happened">
-      <SectionHead title="What happened" />
+      {!bare && <SectionHead title="What happened" />}
       {events.length === 0
         ? <div className="row-meta day-note">Nothing yet today.</div>
         : (

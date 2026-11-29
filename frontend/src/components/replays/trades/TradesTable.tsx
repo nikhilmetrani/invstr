@@ -54,7 +54,7 @@ export default function TradesTable({ rows, filter, onFilter }: Props) {
   const tradesOf = new Map<number, number>();
   rows.forEach((p) => tradesOf.set(p.symbol_id, (tradesOf.get(p.symbol_id) ?? 0) + 1));
   const stocks = [...new Map(rows.map((p) => [p.symbol_id, p.ticker])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const segs: [SegKey, string][] = [["ALL", `All ${c.all}`], ["WIN", `Winners ${c.win}`], ["LOSS", `Losers ${c.loss}`], ["OPEN", `Still open ${c.open}`]];
+  const segs: [SegKey, string][] = [["ALL", `All ${c.all}`], ["WIN", `Winners ${c.win}`], ["LOSS", `Losers ${c.loss}`], ["OPEN", `Open ${c.open}`]];
 
   const clickHead = (col: Col) => setSort(sort?.col === col ? { col, asc: !sort.asc } : { col, asc: true });
   const sorted = sort && [...shown].sort((a, b) => {

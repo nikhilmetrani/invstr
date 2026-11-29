@@ -701,6 +701,8 @@ export const previewBracket = (a: number, req: BracketRequest) =>
   request<BracketPreview>(`${day(a)}/orders/preview`, json("POST", req));
 export const placeBracket = (a: number, req: BracketRequest) =>
   request<unknown>(`${day(a)}/orders`, json("POST", req));
+export const cancelDayOrder = (a: number, orderId: number) =>
+  request<void>(`${day(a)}/orders/${orderId}`, { method: "DELETE" });
 export const sellNow = (a: number, positionId: number) =>
   request<unknown>(`${day(a)}/positions/${positionId}/sell`, { method: "POST" });
 

@@ -40,14 +40,14 @@ function setup(rows: ReplayPosition[], r: ReplayRow = replay) {
   );
   return calls;
 }
-const openTable = async () => userEvent.click(await screen.findByRole("tab", { name: "Table" }));
+const openTable = async () => userEvent.click(await screen.findByRole("tab", { name: "All trades" }));
 
 describe("ReplayTradesSection", () => {
   it("Summary is the first tab and shows the figures", async () => {
     setup(base);
     expect(screen.getByRole("heading", { name: "Trades" })).toBeInTheDocument();
     expect(await screen.findByRole("tab", { name: "Summary" })).toHaveAttribute("aria-selected", "true");
-    for (const k of ["Closed trades", "Winners", "Losers", "Average hold", "Ended by stop", "Still open"]) expect(screen.getByText(k)).toBeInTheDocument();
+    for (const k of ["Closed trades", "Winners", "Losers", "Average hold", "Ended by stop", "Open"]) expect(screen.getByText(k)).toBeInTheDocument();
     expect(screen.getByText("Closed trades").previousSibling).toHaveTextContent("4");
     expect(screen.getByText("Average hold").previousSibling).toHaveTextContent("6 d");
     expect(screen.getByText("Ended by stop").previousSibling).toHaveTextContent("1");
@@ -68,7 +68,7 @@ describe("ReplayTradesSection", () => {
     setup(base);
     const list = await screen.findByRole("list", { name: "Result by stock" });
     await userEvent.click(within(list).getByRole("button", { name: "BBB" }));
-    expect(screen.getByRole("tab", { name: "Table" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "All trades" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: /^Stocks/ })).toHaveTextContent("Stocks · 1");
     const t = screen.getByRole("table", { name: "Trades" });
     expect(within(t).getAllByText("BBB")).toHaveLength(2);
@@ -166,11 +166,11 @@ describe("ReplayTradesSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.queryByText(/Filtered:/)).not.toBeInTheDocument();
     expect(document.querySelectorAll(".tl-lane")).toHaveLength(2);
-    await userEvent.click(screen.getByRole("tab", { name: "Table" }));
-    await userEvent.click(screen.getByRole("button", { name: "Still open 0" }));
+    await userEvent.click(screen.getByRole("tab", { name: "All trades" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open 0" }));
     await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     expect(screen.getByText("No trades match.")).toBeInTheDocument();
-    expect(screen.getByText(/Filtered: Still open/)).toBeInTheDocument();
+    expect(screen.getByText(/Filtered: Open/)).toBeInTheDocument();
   });
 
   it("best trade shows bought and sold dates", async () => {
@@ -189,7 +189,7 @@ describe("ReplayTradesSection", () => {
     expect(within(t).getAllByText("AAA").length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     expect(screen.getByText(/Filtered: AAA, BBB/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "Table" }));
+    await userEvent.click(screen.getByRole("tab", { name: "All trades" }));
     await tick("BBB");
     expect(within(screen.getByRole("table", { name: "Trades" })).queryByText("BBB")).not.toBeInTheDocument();
   });

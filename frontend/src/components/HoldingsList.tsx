@@ -36,8 +36,10 @@ function checkDot(p: PositionView): "idle" | "warn" | null {
   return checks.some((c) => c.kind === "rule") ? "idle" : null;
 }
 
-export default function HoldingsList({ positions, selectedId, planSymbolIds = [], research, onSell, onPlan, onSaveStop }: {
+export default function HoldingsList({ positions, selectedId, planSymbolIds = [], research, onSell, onPlan, onSaveStop, bare = false }: {
   positions: PositionView[]; selectedId: number | null;
+  /** No heading (the home's Open tab names it). */
+  bare?: boolean;
   /** Stocks that have a holding plan. */
   planSymbolIds?: number[];
   /** Research notes by stock; omitted = no research UI. */
@@ -58,7 +60,7 @@ export default function HoldingsList({ positions, selectedId, planSymbolIds = []
 
   return (
     <div className="sec">
-      <SectionHead title="Holdings" count={positions.length} />
+      {!bare && <SectionHead title="Holdings" count={positions.length} />}
       {positions.length === 0 && (
         <Empty title="No holdings yet">Press Buy to add a stock, or import your holdings from Accounts.</Empty>
       )}

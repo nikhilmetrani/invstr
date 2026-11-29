@@ -40,7 +40,7 @@ export default function Summary({ rows, onPickStock }: { rows: ReplayPosition[];
   const { best, worst } = bestWorst(rows);
   const figures: [string, string][] = [
     ["Closed trades", String(s.closed)], ["Winners", String(s.winners)], ["Losers", String(s.losers)],
-    ["Average hold", holdText(s)], ["Ended by stop", String(s.stopped)], ["Still open", String(s.open)],
+    ["Average hold", holdText(s)], ["Ended by stop", String(s.stopped)], ["Open", String(s.open)],
   ];
   return (
     <div>

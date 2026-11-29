@@ -57,6 +57,8 @@ function setup() {
 }
 
 describe("Home order ticket drawer", () => {
+  beforeEach(() => localStorage.clear());
+
   it("opens a dialog titled Buy NVDA, outside the page columns", async () => {
     setup();
     await userEvent.click(await screen.findByRole("button", { name: "Buy NVDA" }));
@@ -68,6 +70,7 @@ describe("Home order ticket drawer", () => {
 
   it("a holding opens Sell SHOP", async () => {
     setup();
+    await userEvent.click(await screen.findByRole("tab", { name: /^Open/ }));
     await userEvent.click(await screen.findByRole("button", { name: /^SHOP/ }));
     expect(await screen.findByRole("dialog", { name: "Sell SHOP" })).toBeInTheDocument();
   });

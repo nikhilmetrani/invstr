@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { getAccounts, getDashboard, getHistory, type DayLive, type HistoryRange } from "../api";
 import AccountPanel from "../components/AccountPanel";
 import DayLog from "../components/DayLog";
@@ -11,7 +11,9 @@ import { tone } from "../components/day/dayFormat";
 import { useDayLive } from "../components/day/useDayLive";
 import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
-import ScanStrip from "../components/ScanStrip";
+import ScanStrip, { useScanTabInfo } from "../components/ScanStrip";
+import HomeTabs, { useHomeTab } from "../components/home/HomeTabs";
+import DayNextUp, { dayNextCount } from "../components/home/DayNextUp";
 import Shell from "../components/Shell";
 import ValueChart from "../components/ValueChart";
 import { Button, Range, Tag } from "../components/ui";
@@ -33,10 +35,15 @@ export default function DayHome() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
-  const dash = useQuery({ queryKey: ["dashboard", id], queryFn: () => getDashboard(id) });
+  // Pending orders (Next up) come from the dashboard: refreshed every minute while the market is open, like the live feed.
+  const dash = useQuery({ queryKey: ["dashboard", id], queryFn: () => getDashboard(id),
+    refetchInterval: () => (marketOpen(new Date()) ? 60_000 : false) });
   const history = useQuery({ queryKey: ["history", id, range], queryFn: () => getHistory(id, range as HistoryRange), enabled: range !== "1D" });
   const live = useDayLive(id);
   const me = accounts.data?.find((x) => x.id === id);
+  const scanInfo = useScanTabInfo(id);
+  const orders = dash.data?.pending_orders ?? [];
+  const [tab, setTab] = useHomeTab(id, dayNextCount(live.data, orders), null, live.isSuccess && dash.isSuccess);
 
   if (!Number.isInteger(id)) return <Shell><p className="error" role="alert">Unknown account.</p></Shell>;
   const d = live.data;
@@ -76,14 +83,22 @@ export default function DayHome() {
         {d && (
           <>
             <DayStrip d={d} />
-            <ScanStrip accountId={id} onSettings={() => setSettingsOpen(true)} />
-            <div className="two day-two">
-              <div className="stack">
-                <DayPositions rows={d.positions} accountId={id} />
-              </div>
-              <DayLog events={d.events} />
-            </div>
-            <AccountTrades accountId={id} kind="DAY" />
+            <HomeTabs value={tab} onChange={setTab} info={{
+              open: { count: d.positions.length },
+              next: { count: dayNextCount(d, orders) },
+              scan: scanInfo,
+            }}>
+              {tab === "open" && <div className="sec"><DayPositions bare rows={d.positions} accountId={id} /></div>}
+              {tab === "next" && <DayNextUp accountId={id} live={d} orders={orders} />}
+              {tab === "activity" && (
+                <div className="sec home-activity">
+                  <DayLog bare events={d.events} />
+                  <div><Link className="small" to={`/a/${id}/activity`}>Full activity</Link></div>
+                </div>
+              )}
+              {tab === "trades" && <AccountTrades accountId={id} kind="DAY" />}
+              {tab === "scan" && <ScanStrip accountId={id} onSettings={() => setSettingsOpen(true)} empty />}
+            </HomeTabs>
           </>
         )}
       </div>

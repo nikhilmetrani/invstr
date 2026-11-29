@@ -29,13 +29,34 @@ function Chips({ picks }: { picks: ScanPick[] }) {
   );
 }
 
-/** The morning scan's state for an INVESTING account, at the top of Home's Signals column. */
-export default function ScanStrip({ accountId, onSettings, onPick }: {
+/** Why the scan needs a look (for the Scan tab's warning mark), or null: it didn't run, failed in a market, or is late. */
+export function scanNeedsLook(s: AccountScan | undefined): string | null {
+  if (!s) return null;
+  if (s.state === "FAILED" || s.state === "NOT_RUN") return "The morning scan didn't run";
+  if (s.state === "LATE" || (s.late ?? []).length > 0) return "The morning scan is running late";
+  if ((s.failed ?? []).length > 0) return "Part of the morning scan didn't run";
+  return null;
+}
+
+/** The query behind the scan strip, shared with the home's Scan tab label (same cache entry). */
+export const scanQueryKey = (accountId: number) => ["scan", accountId, "today"] as const;
+
+/** The Scan tab's label info: the picks when it ran, and a warning when it needs a look. */
+export function useScanTabInfo(accountId: number): { count?: number; warn?: string | null } {
+  const q = useQuery({ queryKey: scanQueryKey(accountId), queryFn: () => getScan(accountId) });
+  const s = q.data;
+  return { count: s?.state === "RAN" ? s.picks.length : undefined, warn: scanNeedsLook(s) };
+}
+
+/** The morning scan's state for an account: the home's Scan tab. */
+export default function ScanStrip({ accountId, onSettings, onPick, empty = false }: {
   accountId: number; onSettings: () => void; onPick?: (symbol: TicketSymbol) => void;
+  /** Say so while there is nothing to show yet (the Scan tab), instead of rendering nothing. */
+  empty?: boolean;
 }) {
   const [all, setAll] = useState(false);
   const q = useQuery({
-    queryKey: ["scan", accountId, "today"], queryFn: () => getScan(accountId),
+    queryKey: scanQueryKey(accountId), queryFn: () => getScan(accountId),
     refetchInterval: (query) => {
       const s = query.state.data;
       if (!s) return false;
@@ -47,7 +68,7 @@ export default function ScanStrip({ accountId, onSettings, onPick }: {
   });
   const retry = useRetryScan();
   const s = q.data;
-  if (!s?.state) return null;
+  if (!s?.state) return empty ? <p className="muted small">{q.isPending ? "Loading…" : "No morning scan information yet."}</p> : null;
   const busy = retry.isPending || s.retrying;
   const worthRetry = s.failed.some((f) => f.open && f.retryable !== false);
   const tryAgain = s.state === "LATE" || worthRetry ? (

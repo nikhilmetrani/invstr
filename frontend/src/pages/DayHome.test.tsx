@@ -61,13 +61,14 @@ const positions = {
 
 const statOf = (label: string) => screen.getAllByText(label).map((e) => e.closest(".stat")).find(Boolean) as HTMLElement;
 
-function setup(payload: DayLive = live()) {
+function setup(payload: DayLive = live(), dash: typeof dashboard = dashboard) {
   const calls: { url: string; method?: string }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const ok = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     calls.push({ url, method: init?.method });
     if (url === "/api/accounts") return ok(accounts);
-    if (url === "/api/accounts/7/dashboard") return ok(dashboard);
+    if (url === "/api/accounts/7/dashboard") return ok(dash);
+    if (url === "/api/day/accounts/7/orders/3" && init?.method === "DELETE") return new Response(null, { status: 204 });
     if (url.startsWith("/api/accounts/7/history")) return ok([]);
     if (url === "/api/day/accounts/7/live") return ok(payload);
     if (url === "/api/day/accounts/7/chart") return ok(chart);
@@ -97,7 +98,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("DayHome", () => {
-  it("renders a day account on /a/:id with its value, today's P&L, strip, positions, trades and log", async () => {
+  it("renders a day account on /a/:id with its value, today's P&L, strip, and the Open, Trades and Activity tabs", async () => {
     setup();
     expect(await screen.findByRole("heading", { name: /Day Test/ })).toBeInTheDocument();
     expect(await screen.findByText("$51,234.50")).toBeInTheDocument();
@@ -105,18 +106,34 @@ describe("DayHome", () => {
     expect(screen.getByText("Daily loss limit")).toBeInTheDocument();
     expect(statOf("Daily loss limit")).toHaveTextContent("$0.00 / $500.00");
     expect(statOf("Trades")).toHaveTextContent("4 / 10");
-    expect(screen.getByText("Open positions")).toBeInTheDocument();
+    expect(screen.queryByText("Sell at close")).toBeInTheDocument();
+    // Nothing waits (no orders, no limit reached), so it opens on Open.
+    expect(await screen.findByRole("tab", { name: /^Open 2/ })).toHaveAttribute("aria-selected", "true");
+    const amd = await screen.findByRole("row", { name: /AMD ORB \+ VWAP/ });
+    expect(within(amd).getByRole("img", { name: /67% of the way/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /^Trades/ }));
     const trades = await screen.findByRole("region", { name: "Trades" });
     expect(within(trades).getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(within(trades).getByRole("tab", { name: "Table" }));
-    const amd = screen.getByRole("row", { name: /AMD ORB \+ VWAP/ });
-    expect(within(amd).getByRole("img", { name: /67% of the way/ })).toBeInTheDocument();
+    await userEvent.click(within(trades).getByRole("button", { name: "All trades" }));
     const rivn = within(trades).getByRole("row", { name: /RIVN/ });
     expect(within(rivn).getByText("Stop")).toHaveClass("tag");
     expect(rivn).toHaveTextContent("09:45");
+    await userEvent.click(screen.getByRole("tab", { name: /^Activity/ }));
     const log = screen.getByRole("complementary", { name: "What happened" });
     expect(within(log).getByText("RIVN stop hit, sold at 12.80")).toBeInTheDocument();
-    expect(screen.queryByText("Sell at close")).toBeInTheDocument();
+  });
+
+  it("opens on Next up with the limits that stop new buys and the pending orders, which can be cancelled", async () => {
+    const order = { id: 3, account_id: 7, strategy_id: 2, symbol_id: 4, ticker: "RIVN", currency: "USD", side: "BUY", shares: "200",
+      order_type: "MARKET", limit_price: null, tif: "DAY", stop_mode: "PCT", stop_value: null, position_id: null, signal_id: null,
+      fill_on: "", status: "PENDING", note: "", created_at: "" };
+    const calls = setup(live({ limits: { daily_loss: { used: "420.00", limit: "500.00" }, trades: { used: 4, limit: 10 }, open: { used: 5, limit: 5 } } }),
+      { ...dashboard, pending_orders: [order] } as never);
+    expect(await screen.findByRole("tab", { name: /^Next up 3/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Daily loss is at $420.00 of $500.00")).toBeInTheDocument();
+    expect(screen.getByText("Open positions at the limit (5 of 5): no new buys until one closes")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel order RIVN" }));
+    await waitFor(() => expect(calls).toContainEqual({ url: "/api/day/accounts/7/orders/3", method: "DELETE" }));
   });
 
   it("shows the price line as the subtitle", async () => {
@@ -143,8 +160,10 @@ describe("DayHome", () => {
     expect(statOf("Cash")).toHaveTextContent("US$1,000.00");
   });
 
-  it("shows the log beside the page with no toggle", async () => {
+  it("shows the log in the Activity tab, with a link to the full activity", async () => {
     setup();
+    await userEvent.click(await screen.findByRole("tab", { name: /^Activity/ }));
+    expect(screen.getByRole("link", { name: "Full activity" })).toHaveAttribute("href", "/a/7/activity");
     const log = await screen.findByRole("complementary", { name: "What happened" });
     expect(within(log).getByText("09:52")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Hide log" })).not.toBeInTheDocument();
@@ -181,6 +200,7 @@ describe("DayHome", () => {
       { id: 3, at: "", time: "09:53", kind: "DATA", text: "IBKR did not answer in time. Using Yahoo.", symbol_id: null, strategy_id: null },
       { id: 2, at: "", time: "09:52", kind: "SELL", text: "RIVN stop hit, sold at 12.80 -US$62.50", symbol_id: 4, strategy_id: null },
     ] }));
+    await userEvent.click(await screen.findByRole("tab", { name: /^Activity/ }));
     expect(await screen.findByText("IBKR did not answer in time. Using Yahoo.")).toHaveClass("wn");
     expect(screen.getByText("-US$62.50")).toHaveClass("dn");
   });

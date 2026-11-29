@@ -154,7 +154,7 @@ describe("ReplayRun", () => {
       }
     });
     const tabs = await screen.findAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["Summary", "Table", "Timeline", "Settings used"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["Summary", "All trades", "Timeline", "Settings used"]);
     expect(screen.queryByRole("heading", { name: "Measures" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Settings used" }));
     for (const h of ["Measures", "Settings", "Rules"]) expect(screen.getByRole("heading", { name: h })).toBeInTheDocument();

@@ -88,7 +88,7 @@ export default function Timeline({ rows, span }: { rows: ReplayPosition[]; span:
     const held = isDay && p.held_minutes != null ? `${p.held_minutes} min` : `${p.held_days} ${p.held_days === 1 ? "day" : "days"}`;
     const ccy = p.currency as Ccy;
     const trade = `Bought ${priceIn(p.buy_price, ccy)}` + (p.sell_price ? ` · sold ${priceIn(p.sell_price, ccy)}` : "");
-    const res = p.result_cad == null ? "Still open" : `${gain(p.result_cad)} · ${p.result_pct == null ? "—" : pctPoints(p.result_pct)} · ${sentence(p.exit)}`;
+    const res = p.result_cad == null ? "Open" : `${gain(p.result_cad)} · ${p.result_pct == null ? "—" : pctPoints(p.result_pct)} · ${sentence(p.exit)}`;
     return { head: `${p.ticker} · ${span} · ${held}`, trade, res };
   };
   const d = pos ? describe(pos) : null;

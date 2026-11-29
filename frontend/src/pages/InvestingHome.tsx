@@ -18,7 +18,9 @@ import Drawer from "../components/Drawer";
 import PageHeader from "../components/PageHeader";
 import PlanCard, { type PlanBuy } from "../components/PlanCard";
 import PlanEditor from "../components/PlanEditor";
-import ScanStrip from "../components/ScanStrip";
+import ScanStrip, { useScanTabInfo } from "../components/ScanStrip";
+import HomeTabs, { useHomeTab } from "../components/home/HomeTabs";
+import RecentActivity from "../components/home/RecentActivity";
 import { Change } from "../components/valueBits";
 import { price, qty } from "../format";
 import AccountTrades from "../components/AccountTrades";
@@ -63,18 +65,22 @@ export default function InvestingHome() {
   const dash = useQuery({ queryKey: ["dashboard", accountId], queryFn: () => getDashboard(accountId) });
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: getAccounts });
   const history = useQuery({ queryKey: ["history", accountId, range], queryFn: () => getHistory(accountId, range) });
-  // A notification can link to #holding-<symbol_id>: scroll to the row and flash it.
+  // A notification can link to #holding-<symbol_id>: open the Open tab, scroll to the row and flash it.
   const { hash } = useLocation();
   const loaded = dash.isSuccess;
+  const scanInfo = useScanTabInfo(accountId);
+  const dd = dash.data;
+  const nextCount = dd ? dd.plan_attention.length + dd.buy_signals.length + dd.sell_signals.length + dd.pending_orders.length : 0;
+  const [tab, setTab] = useHomeTab(accountId, nextCount, !loaded ? null : hash.startsWith("#holding-") ? "open" : null, loaded);
   useEffect(() => {
-    if (!loaded || !hash.startsWith("#holding-")) return;
+    if (!loaded || tab !== "open" || !hash.startsWith("#holding-")) return;
     const el = document.getElementById(hash.slice(1));
     if (!el) return;
     el.scrollIntoView?.({ block: "center" });
     el.classList.add("flash");
     const t = setTimeout(() => el.classList.remove("flash"), 2000);
     return () => { clearTimeout(t); el.classList.remove("flash"); };
-  }, [hash, loaded]);
+  }, [hash, loaded, tab]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["dashboard", accountId] });
   const refreshAll = () => Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["history", accountId] }),
     qc.invalidateQueries({ queryKey: ["plans", accountId] })]);
@@ -155,41 +161,48 @@ export default function InvestingHome() {
 
       {notice && <p className="muted small" role="status">{notice}</p>}
       {actionError && <p className="error small" role="status">{actionError.message}</p>}
-      {(me?.kind ?? "INVESTING") === "INVESTING" && (
-        <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)}
-          onPick={(symbol) => setTicket({ symbol, side: "BUY", key: `scan-${symbol.id}` })} />
-      )}
-      {a.auto_trade && (
-        <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>
-      )}
 
-      <div className="two">
-        <div className="stack">
-          <SignalList runDate={d.last_run?.market_date} research={investing ? sigResearch.api : undefined} signals={signals}
-            heading={`${signals.length}${d.last_run ? ` · ${shortDate(d.last_run.market_date)}` : ""}`}
-            selectedId={selectedSignal} busy={skip.isPending}
-            onSkip={(s) => skip.mutate(s.id)}
-            onOpen={(s) => setTicket({
-              symbol: { id: s.symbol_id, ticker: s.ticker, currency: s.currency, exchange: s.exchange, last_close: s.close },
-              side: s.side, signalId: s.id, positionId: s.position_id, key: `sig-${s.id}`,
-            })} />
-          {d.pending_orders.length > 0 && (
-            <OpenOrders orders={d.pending_orders} busy={cancel.isPending} onCancel={(o) => cancel.mutate(o.id)} />
-          )}
-        </div>
-        <div className="stack">
-          <PlanCard accountId={accountId} items={d.plan_attention} usdCad={a.usd_cad}
-            onBuy={buyPlanStep} onSell={sellPlanStock} />
-          <HoldingsList research={investing ? holdResearch.api : undefined} positions={d.positions} selectedId={selectedPosition} planSymbolIds={d.plan_symbol_ids}
+      <HomeTabs value={tab} onChange={setTab} info={{
+        open: { count: d.positions.length },
+        next: { count: d.plan_attention.length + signals.length + d.pending_orders.length },
+        scan: scanInfo,
+      }}>
+        {tab === "open" && (
+          <HoldingsList bare research={investing ? holdResearch.api : undefined} positions={d.positions} selectedId={selectedPosition} planSymbolIds={d.plan_symbol_ids}
             onPlan={(p) => setPlanFor({ symbolId: p.symbol_id, ticker: p.ticker })}
             onSaveStop={(p, price) => stop.mutateAsync({ id: p.id, price })}
             onSell={(p) => setTicket({
               symbol: { id: p.symbol_id, ticker: p.ticker, currency: p.currency, exchange: p.exchange, last_close: p.last_price },
               side: "SELL", positionId: p.id, key: `pos-${p.id}`,
             })} />
-        </div>
-      </div>
-      {investing && <AccountTrades accountId={accountId} kind="INVESTING" />}
+        )}
+        {tab === "next" && (
+          <div className="stack">
+            <PlanCard accountId={accountId} items={d.plan_attention} usdCad={a.usd_cad}
+              onBuy={buyPlanStep} onSell={sellPlanStock} />
+            {a.auto_trade && (
+              <p className="muted small">Trades its signals automatically. Signals left here weren't bought (not enough cash or room).</p>
+            )}
+            <SignalList runDate={d.last_run?.market_date} research={investing ? sigResearch.api : undefined} signals={signals}
+              heading={`${signals.length}${d.last_run ? ` · ${shortDate(d.last_run.market_date)}` : ""}`}
+              selectedId={selectedSignal} busy={skip.isPending}
+              onSkip={(s) => skip.mutate(s.id)}
+              onOpen={(s) => setTicket({
+                symbol: { id: s.symbol_id, ticker: s.ticker, currency: s.currency, exchange: s.exchange, last_close: s.close },
+                side: s.side, signalId: s.id, positionId: s.position_id, key: `sig-${s.id}`,
+              })} />
+            {d.pending_orders.length > 0 && (
+              <OpenOrders orders={d.pending_orders} busy={cancel.isPending} onCancel={(o) => cancel.mutate(o.id)} />
+            )}
+          </div>
+        )}
+        {tab === "activity" && <RecentActivity accountId={accountId} lastRun={d.last_run} />}
+        {tab === "trades" && <AccountTrades accountId={accountId} kind="INVESTING" />}
+        {tab === "scan" && (
+          <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)} empty
+            onPick={(symbol) => setTicket({ symbol, side: "BUY", key: `scan-${symbol.id}` })} />
+        )}
+      </HomeTabs>
       </div>
       {planFor && <PlanEditor accountId={accountId} symbolId={planFor.symbolId} ticker={planFor.ticker}
         onClose={() => setPlanFor(null)}

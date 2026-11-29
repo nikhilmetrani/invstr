@@ -24,15 +24,16 @@ function StopTarget({ p }: { p: DayPosition }) {
   );
 }
 
-export default function DayPositions({ rows, accountId }: { rows: DayPosition[]; accountId: number }) {
+export default function DayPositions({ rows, accountId, bare = false }: { rows: DayPosition[]; accountId: number; bare?: boolean }) {
   const qc = useQueryClient();
   const sell = useMutation({
     mutationFn: (id: number) => sellNow(accountId, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["day-live", accountId] }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ["day-live", accountId] }),
+      qc.invalidateQueries({ queryKey: ["dashboard", accountId] })]),
   });
   return (
     <section className="sec">
-      <SectionHead title="Open positions" count={rows.length} />
+      {!bare && <SectionHead title="Open positions" count={rows.length} />}
       {sell.isError && <p className="error small" role="alert">{sell.error.message}</p>}
       {rows.length === 0 ? (
         <div className="day-empty">

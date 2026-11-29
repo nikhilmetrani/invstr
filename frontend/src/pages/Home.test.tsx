@@ -41,6 +41,15 @@ function dash(over: Partial<Dashboard> = {}): Dashboard {
   };
 }
 
+const ledger = [
+  { type: "trade", id: 4, date: "2026-11-20", currency: "USD", side: "SELL", shares: "10", price: "150.00", reason: "STOP", ticker: "MSFT",
+    strategy_name: null, realized_pnl: "-86.40" },
+  { type: "cash", id: 9, date: "2026-11-20", currency: "USD", kind: "SELL", amount: "1500.00" },
+  { type: "trade", id: 3, date: "2026-11-19", currency: "USD", side: "BUY", shares: "40", price: "142.10", reason: "SIGNAL", ticker: "AMD",
+    strategy_name: "RSI", realized_pnl: null },
+  { type: "cash", id: 2, date: "2026-11-01", currency: "CAD", kind: "DEPOSIT", amount: "1000.00" },
+];
+
 function GoTo({ to }: { to: string }) {
   const nav = useNavigate();
   return <button type="button" onClick={() => nav(to)}>{`go ${to}`}</button>;
@@ -64,6 +73,7 @@ function setup(d: Dashboard, path = "/a/1") {
     if (url === "/api/watchlists" || url.startsWith("/api/strategies")) return ok([]);
     if (url === "/api/accounts/1" && init?.method === "DELETE") return new Response(null, { status: 204 });
     if (url.includes("/history") || url.endsWith("/plans")) return ok([]);
+    if (url.includes("/ledger")) return ok(ledger);
     return ok({ id: 1 });
   }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -77,7 +87,45 @@ function setup(d: Dashboard, path = "/a/1") {
   return calls;
 }
 
+/** The home's tab row: Open (holdings), Next up (plans, signals, orders), Activity, Trades, Scan. */
+const openTab = async (name: RegExp) => userEvent.click(await screen.findByRole("tab", { name }));
+
 describe("Home", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("opens on Next up when something waits, else on Open", async () => {
+    setup(dash());
+    expect(await screen.findByRole("tab", { name: /^Next up 1/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /^Open 1/ })).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("opens on Open when nothing waits", async () => {
+    setup(dash({ buy_signals: [] }));
+    expect(await screen.findByRole("tab", { name: /^Open/ })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("button", { name: /^AAPL/ })).toBeInTheDocument();
+  });
+
+  it("remembers the last tab used on the account", async () => {
+    localStorage.setItem("invstr.homeTab.1", "activity");
+    setup(dash());
+    expect(await screen.findByRole("tab", { name: /^Activity/ })).toHaveAttribute("aria-selected", "true");
+    await openTab(/^Trades/);
+    expect(localStorage.getItem("invstr.homeTab.1")).toBe("trades");
+  });
+
+  it("shows the last run and the last week's ledger in Activity, without the trades' own cash rows", async () => {
+    setup(dash({ last_run: { ...dash().last_run!, status: "PARTIAL", message: "CRWD not bought: not enough USD cash" } }));
+    await openTab(/^Activity/);
+    const feed = await screen.findByRole("generic", { name: "Recent activity" });
+    expect(await within(feed).findByText(/Sold 10 MSFT at US\$150\.00 \(stop hit\)/)).toBeInTheDocument();
+    expect(within(feed).getByText("-$86.40")).toHaveClass("dn");
+    expect(within(feed).getByText(/Bought 40 AMD at US\$142\.10 \(RSI, signal\)/)).toBeInTheDocument();
+    expect(within(feed).getByText("Daily run ran in part: CRWD not bought: not enough USD cash")).toHaveClass("wn");
+    expect(within(feed).queryByText(/Deposit/)).toBeNull(); // older than 7 days before the newest row
+    expect(within(feed).queryByText(/^Sell/)).toBeNull();
+    expect(within(feed).getByRole("link", { name: "Full activity" })).toHaveAttribute("href", "/a/1/activity");
+  });
+
   it("routes an investing account to the investing layout", async () => {
     setup(dash());
     expect(await screen.findByRole("heading", { name: /^Signals/ })).toBeInTheDocument();
@@ -125,6 +173,7 @@ describe("Home", () => {
 
   it("links tickers to the stock page without nesting a link in a button", async () => {
     setup(dash());
+    await openTab(/^Open/);
     await screen.findByRole("button", { name: /^AAPL/ });
     expect(screen.getByRole("link", { name: "View AAPL" })).toHaveAttribute("href", "/stocks/AAPL");
     expect(document.querySelector("button a")).toBeNull();
@@ -183,6 +232,7 @@ describe("Home", () => {
   it("opens no ticket until one is chosen, and drops it on close and after an order", async () => {
     setup(dash());
     await screen.findByText("$104,320.18");
+    await openTab(/^Open/);
     expect(screen.queryByTestId("ticket")).not.toBeInTheDocument();
     expect(document.querySelector(".shell")).toHaveClass("no-aside");
     await userEvent.click(screen.getByRole("button", { name: /^AAPL/ }));
@@ -197,6 +247,7 @@ describe("Home", () => {
 
   it("shows the morning scan strip, and its Settings button opens the same drawer", async () => {
     setup(dash());
+    await openTab(/^Scan/);
     expect(await screen.findByText("Morning scan is off")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
     expect(await screen.findByRole("dialog", { name: "TFSA settings" })).toBeInTheDocument();
@@ -249,18 +300,21 @@ describe("Home", () => {
 
   it("imported holding shows no stop tag", async () => {
     setup(dash({ positions: [pos({ source: "IMPORT", stop_price: null })] }));
+    await openTab(/^Open/);
     expect(await screen.findByText(/no stop/)).toBeInTheDocument();
     expect(screen.getByText("Imported")).toBeInTheDocument();
   });
 
   it("tags a holding Claude opened, with its reason", async () => {
     setup(dash({ positions: [pos({ created_by: "claude", reason: "Dip" }), pos({ id: 6, ticker: "MSFT" })] }));
+    await openTab(/^Open/);
     expect(await screen.findByText("by Claude")).toHaveAttribute("title", "Dip");
     expect(screen.getAllByText("by Claude")).toHaveLength(1);
   });
 
   it("edit stop calls setStop", async () => {
     const calls = setup(dash());
+    await openTab(/^Open/);
     await userEvent.click(await screen.findByRole("button", { name: "Menu for AAPL" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Edit stop" }));
     const input = screen.getByLabelText("Stop price");
@@ -273,6 +327,7 @@ describe("Home", () => {
 
   it("holding opens a sell ticket", async () => {
     setup(dash());
+    await openTab(/^Open/);
     await userEvent.click(await screen.findByRole("button", { name: /^AAPL/ }));
     expect(screen.getByTestId("ticket")).toHaveTextContent("AAPL|SELL||5");
   });
@@ -321,8 +376,10 @@ describe("Home", () => {
     await userEvent.click(await screen.findByRole("button", { name: "More for AMD" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Skip today" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Buy AMD" })).not.toBeInTheDocument());
+    await openTab(/^Open/);
     await userEvent.click(screen.getByRole("button", { name: /^AAPL/ }));
     expect(screen.getByTestId("ticket")).toBeInTheDocument();
+    await openTab(/^Next up/);
 
     await userEvent.click(screen.getByRole("button", { name: "go /a/2" }));
     expect(await screen.findByRole("button", { name: "Buy AMD" })).toBeInTheDocument();  // same signal id 11
@@ -331,6 +388,7 @@ describe("Home", () => {
 
   it("tags holdings that have a plan and opens the plan editor from the row menu", async () => {
     setup(dash({ plan_symbol_ids: [9] }));
+    await openTab(/^Open/);
     await screen.findByRole("button", { name: /^AAPL/ });
     expect(screen.getByText("Plan")).toHaveClass("tag");
     await userEvent.click(screen.getByRole("button", { name: "Menu for AAPL" }));
@@ -340,7 +398,7 @@ describe("Home", () => {
 
   it("shows the Plans card only when something needs attention", async () => {
     setup(dash());
-    await screen.findByRole("button", { name: /^AAPL/ });
+    await screen.findByRole("heading", { name: /^Signals/ });
     expect(screen.queryByRole("heading", { name: "Plans" })).not.toBeInTheDocument();
   });
 

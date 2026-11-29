@@ -162,10 +162,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .feed .up { color: var(--up); } .feed .dn { color: var(--down); }
 .day-note { padding: var(--s3) 2px; }
 .day-empty { margin-top: var(--s3); }
-.two.day-two { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 /* The day's log scrolls in its column so a busy day doesn't push the Trades section far down. */
-@media (min-width: 900px) { .day-two .feed { max-height: 440px; overflow-y: auto; overscroll-behavior: contain; } }
-@media (max-width: 899.98px) { .two.day-two { grid-template-columns: minmax(0, 1fr); gap: var(--s5); } }
 .home { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
 .home .hero-head { margin-bottom: 0; }
 .mute { color: var(--ink-2); } .faint { color: var(--ink-3); }
@@ -422,3 +419,13 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 .wl-pick .sp-trig { width: 100%; max-width: none; }
 .tpl-pick .sp { max-width: 60%; }
 .tpl-pick .sp-trig { font-size: 15px; }
+
+/* Account home tabs (Open, Next up, Activity, Trades, Scan): one row under the chart, the chosen tab full width. */
+.home-tabs { display: flex; flex-direction: column; gap: var(--s4); }
+.home-tabs .tabs.tabs-l { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.home-tabs .tabs.tabs-l button { white-space: nowrap; flex: none; }
+.tab-warn { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: var(--s1); border-radius: var(--r-pill);
+  background: var(--warn); color: #fff; font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 1px; }
+.home-activity .feed > div { grid-template-columns: 52px minmax(0, 1fr); }
+.trades-tools { margin-bottom: var(--s3); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+.trades-tabs { margin-bottom: var(--s3); }
