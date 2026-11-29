@@ -24,8 +24,8 @@ from invstr.paper.orders import (
     max_short_shares,
 )
 from invstr.paper.plans import plan_figures
-from invstr.paper.positions import realized_if_closed
-from invstr.paper.valuation import account_value, fx_on_or_before, short_room_cad
+from invstr.paper.positions import realized_if_closed, released_collateral
+from invstr.paper.valuation import fx_on_or_before
 from invstr.services import quotes
 from invstr.sizing import Sizing, stop_for
 
@@ -45,7 +45,8 @@ def _holdings(s: Session, account_id: int, symbol_id: int) -> list[dict]:
 
 
 def _entry_sizing(s: Session, req: OrderRequest, basis: Decimal, account_id: int, today: date,
-                  default_stop_pct: Decimal, dirn: str) -> tuple[Sizing | None, Decimal | None, bool]:
+                  default_stop_pct: Decimal,
+                  dirn: str) -> tuple[Sizing | None, Decimal | None, bool]:
     """(sizing, effective stop, stop_ignored) for a buy or short ticket.
 
     The typed stop drives the sizing; NONE sizes from default_stop_pct but sets no
@@ -66,11 +67,16 @@ def _entry_sizing(s: Session, req: OrderRequest, basis: Decimal, account_id: int
 
 
 def _size_warnings(req: OrderRequest, sizing: Sizing, warnings: list[str]) -> None:
-    risk_max = min(sizing.by_risk, sizing.by_cap)
-    if req.shares > risk_max:
-        warnings.append(f"over your risk limit (max {qty_str(risk_max)})")
+    """Risk and concentration warnings; for a short the max shown is the ticket's max, which
+    the short cap may lower, and going past the cap warns on its own."""
+    if req.shares > min(sizing.by_risk, sizing.by_cap):
+        max_shown = sizing.shares if sizing.by_short is not None else min(sizing.by_risk,
+                                                                          sizing.by_cap)
+        warnings.append(f"over your risk limit (max {qty_str(max_shown)})")
     if req.shares > sizing.by_cap:
         warnings.append("over your concentration limit")
+    if sizing.by_short is not None and req.shares > sizing.by_short:
+        warnings.append("over the short cap")
 
 
 def _cash_out(need: Decimal, usd: bool, avail: dict[str, Decimal], rate: Decimal | None,
@@ -137,6 +143,7 @@ def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date
         if sig is not None:
             default_stop = strategy_stop_pct(s, sig.strategy_id)
     convert_cad = fee_charge = ZERO
+    released = ZERO  # collateral a cover frees, in CAD
     extra: dict = {}
 
     if req.side == "BUY":
@@ -167,10 +174,6 @@ def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date
         if sizing is not None:
             suggested = max_shares = sizing.shares  # risk, concentration and the short cap
             _size_warnings(req, sizing, warnings)
-        room = short_room_cad(account_value(s, today, account_id=account_id),
-                              settings.max_short_pct)
-        if room is not None and est * to_cad > room:
-            warnings.append("over the short cap")
         if ignored:
             warnings.append("stop is at or below the price; it will be ignored")
         margin = short_margin(basis, req.shares, settings.short_margin_pct)
@@ -207,6 +210,8 @@ def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date
             extra["cover"] = None
             if pos is not None:
                 n = min(req.shares, pos.shares)
+                released = cash(released_collateral(pos, n) * to_cad)
+                # A partial cover's profit still subtracts all the borrow fees paid so far.
                 fees = borrow_fees_paid(s, pos)
                 extra["cover"] = {
                     "cost": cash(basis * n), "borrow_fees_paid": fees, "commission": commission,
@@ -217,6 +222,6 @@ def preview_order(s: Session, account_id: int, req: OrderRequest, *, today: date
         "price_basis": basis, "price_source": source, "suggested_shares": suggested, "max_shares": max_shares,
         "stop_price": stop_price, "default_stop_pct": default_stop, "est_cost": est, "commission": commission, "currency": sym.currency,
         "convert_cad": convert_cad, "fx_fee_cad": fee_charge, "total_cad": total,
-        "buying_power_after_cad": cash(power_cad - total), "warnings": warnings,
+        "buying_power_after_cad": cash(power_cad - total + released), "warnings": warnings,
         "holdings": _holdings(s, account_id, sym.id), **extra,
     })

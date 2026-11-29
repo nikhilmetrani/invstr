@@ -577,7 +577,14 @@ def test_preview_short_numbers(client):
     big = client.post(f"{url}/orders/preview", json={
         "side": "SHORT", "symbol_id": sym_id, "shares": 60}).json()
     assert "over the short cap" in big["warnings"]
-    client.put(f"{url}/settings", json={"risk_pct": "100", "concentration_pct": "100"})
+    # a 5% cap (room for 8) below the risk limit (16): the risk warning shows the ticket's max
+    client.put(f"{url}/settings", json={"max_short_pct": "5"})
+    capped = client.post(f"{url}/orders/preview", json={
+        "side": "SHORT", "symbol_id": sym_id, "shares": 40}).json()
+    assert capped["max_shares"] == "8"
+    assert {"over your risk limit (max 8)", "over the short cap"} <= set(capped["warnings"])
+    client.put(f"{url}/settings", json={"risk_pct": "100", "concentration_pct": "100",
+                                        "max_short_pct": "30"})
     assert client.post(f"{url}/orders/preview", json={
         "side": "SHORT", "symbol_id": sym_id, "shares": 1}).json()["short"]["max_shares"] == "49"
     client.put(f"{url}/settings", json={"short_enabled": False})
@@ -601,6 +608,8 @@ def test_preview_cover_profit(client):
                           "profit": "566.52"}
     assert p["max_shares"] == "40" and p["warnings"] == []
     assert p["total_cad"] == "5521.00"
+    # 25,000 + 6,092 proceeds − 9,138 locked − 4.48 fees, then +9,138 released − 5,521
+    assert Decimal(p["buying_power_after_cad"]) == Decimal("21949.52") + Decimal("3617.00")
     high = client.post(f"{url}/orders/preview", json={**body, "limit_price": "145"}).json()
     assert high["warnings"] == ["limit is above the last close"]
 

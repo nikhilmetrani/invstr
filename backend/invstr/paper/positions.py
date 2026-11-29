@@ -105,10 +105,7 @@ def sell_shares(
     short = pos.direction == SHORT
     close_side = CLOSE_SIDE[pos.direction]
     proceeds = cash(price * shares)
-    released = Decimal("0.00")
-    if short:
-        held = pos.collateral or Decimal("0.00")
-        released = held if full else cash(held * shares / pos.shares)
+    released = released_collateral(pos, shares)
     # Never let commission drive the as-of or the all-time balance negative. Computed before
     # the collateral is reduced: spendable still counts it as locked, so the release is added.
     available = spendable(s, on, account_id=pos.account_id)[ccy] + (
@@ -147,6 +144,15 @@ def sell_shares(
         pos.collateral = cash((pos.collateral or Decimal("0.00")) - released)
     s.flush()
     return trade
+
+
+def released_collateral(pos: Position, shares: Decimal) -> Decimal:
+    """The collateral a cover of `shares` releases: all of it on a full cover, else pro
+    rata (0 for a long)."""
+    if pos.direction != SHORT:
+        return Decimal("0.00")
+    held = pos.collateral or Decimal("0.00")
+    return held if shares == pos.shares else cash(held * shares / pos.shares)
 
 
 def _close_parts(s: Session, pos: Position, shares: Decimal,

@@ -37,6 +37,7 @@ class Sizing:
     by_cap: Decimal
     limited_by: Literal["risk", "cap", "short cap"]
     cost_cad: Decimal
+    by_short: Decimal | None = None  # shares the short cap leaves room for; None: no cap
 
 
 def _floor_shares(amount: Decimal, per_share: Decimal) -> Decimal:
@@ -57,6 +58,7 @@ def size_position(i: SizingInput) -> Sizing:
     by_cap = _floor_shares(cap - i.existing_exposure_cad, i.price * i.fx_to_cad)
     shares = min(by_risk, by_cap)
     limited_by = "risk" if by_risk < by_cap else "cap"
+    by_short = None
     if i.short_room_cad is not None:
         by_short = _floor_shares(i.short_room_cad, i.price * i.fx_to_cad)
         if by_short < shares:
@@ -70,4 +72,5 @@ def size_position(i: SizingInput) -> Sizing:
         by_cap=by_cap,
         limited_by=limited_by,
         cost_cad=i.price * i.fx_to_cad * shares,
+        by_short=by_short,
     )

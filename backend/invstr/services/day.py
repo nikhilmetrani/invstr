@@ -63,8 +63,8 @@ def preview_bracket(s: Session, account_id: int, req: BracketRequest, *, at: dat
     finally:
         s.rollback()
     return {**out, "shares": qty_str(est.shares), "est_cost_cad": est.est_cost_cad,
-            "est_margin_cad": est.est_margin_cad, "stop": est.stop, "target": est.target, "risk_cad": est.risk_cad,
-            "warnings": est.warnings}
+            "est_margin_cad": est.est_margin_cad, "stop": est.stop, "target": est.target,
+            "risk_cad": est.risk_cad, "warnings": est.warnings}
 
 
 def scan_rows(s: Session, day: date) -> list[dict]:
