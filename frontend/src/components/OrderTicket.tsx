@@ -177,7 +177,10 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
 
   // No blind orders: Review needs a current, successful preview.
   const stale = !matches || preview.isError || !p;
-  const blocked = !sharesOk || !limitOk || !stopOk || (closing(side) && !selected) || overHeld;
+  // An explicit side the holdings rule out (Buy while short, Sell with only shorts, Short
+  // while long) can't be reviewed.
+  const sideOff = sideOptions.some((o) => o.value === side && o.disabled);
+  const blocked = !sharesOk || !limitOk || !stopOk || (closing(side) && !selected) || overHeld || sideOff;
   const showSummary = !!p && !stale;
   const waitingSummary = limitOk && !preview.isError && !showSummary;
   const verb = side.toLowerCase();
@@ -300,7 +303,7 @@ export default function OrderTicket({ accountId, symbol, side: initialSide, sign
                   onChange={(e) => change(() => setStopValue(e.target.value))()} /></label>
             )}
             {side === "SHORT" && showSummary && p?.short?.stop_price && (
-              <div className="hint">{price(p.short.stop_price, p.currency)}{stopChoice === "DEFAULT" ? ` · +${defaultPct} · from ${signalId != null ? "strategy" : "account"}` : ""}</div>
+              <div className="hint">{price(p.short.stop_price, p.currency)}{stopChoice === "DEFAULT" && stopPct != null ? ` · +${defaultPct} · from ${signalId != null ? "strategy" : "account"}` : ""}</div>
             )}
           </>
         )}

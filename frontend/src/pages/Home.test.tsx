@@ -448,4 +448,12 @@ describe("Home", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Exit now AAPL" }));
     expect(await screen.findByText(/no longer hold/)).toBeInTheDocument();
   });
+
+  it("never opens a sell for a short from a plan exit (plans are long only)", async () => {
+    setup(dash({ positions: [pos({ id: 6, direction: "SHORT", collateral: "8730.00" })], plan_attention: [
+      { kind: "EXIT", plan_id: 3, symbol_id: 9, ticker: "AAPL", exit_id: 5, text: "x", hit_on: "2026-11-20" }] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Exit now AAPL" }));
+    expect(await screen.findByText(/no longer hold/)).toBeInTheDocument();
+    expect(screen.queryByTestId("ticket")).toBeNull();
+  });
 });

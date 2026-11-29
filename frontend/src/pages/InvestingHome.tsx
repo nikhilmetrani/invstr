@@ -119,7 +119,8 @@ export default function InvestingHome() {
     side: "BUY", key: `plan-step-${b.stepId}`, initialShares: b.shares, initialStop: b.stop, planStepId: b.stepId,
   });
   const sellPlanStock = (symbolId: number) => {
-    const held = d.positions.filter((p) => p.symbol_id === symbolId);
+    // Plans are long only: a short in the stock is never sold from a plan exit.
+    const held = d.positions.filter((p) => p.symbol_id === symbolId && p.direction === "LONG");
     if (held.length === 0) { setNotice("You no longer hold that stock, so there is nothing to sell."); return; }
     setNotice(null);
     const p = held[0];

@@ -24,7 +24,7 @@ export default function DayStrip({ d }: { d: DayLive }) {
       <Stat label="Open" value={<>{open.used} <Of>{String(open.limit)}</Of></>}
         meter={{ pct: pctOf(open.used, open.limit) }} />
       <Stat label="Cash" value={cash[0] ?? "n/a"} sub={cash[1]} />
-      <Stat label="Sell at close" value={d.sell_at_close ? "On" : "Off"} />
+      <Stat label="Flatten at close" value={d.sell_at_close ? "On" : "Off"} />
     </StatStrip>
   );
 }

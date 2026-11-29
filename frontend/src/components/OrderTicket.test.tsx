@@ -531,6 +531,30 @@ describe("OrderTicket short and cover", () => {
     expect(placed.body).toMatchObject({ side: "COVER", shares: "40", position_id: 21, stop_mode: "NONE", limit_price: "138" });
   });
 
+  it("an explicit side the holdings rule out blocks review", async () => {
+    setup({ currency: "CAD", ...shortHeld }, { side: "BUY" }, shop, () => null, shortsOn);
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    await screen.findByText("Total in CAD", {}, { timeout: 3000 });
+    expect(screen.getByRole("button", { name: "Buy" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Review buy" })).toBeDisabled();
+  });
+
+  it("an explicit Short while holding shares blocks review", async () => {
+    setup({ currency: "CAD", short: shortBlock, ...held([{ id: 11, source: "APP", strategy_name: null, shares: "30", direction: "LONG" }]) },
+      { side: "SHORT" }, shop, () => null, shortsOn);
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    await screen.findByText("$167.53 CAD · +10% · from account", {}, { timeout: 3000 });
+    expect(screen.getByRole("button", { name: "Short 40 SHOP" })).toBeDisabled();
+  });
+
+  it("the short stop hint leaves out the % when no default stop is known", async () => {
+    const { stop_pct: _, ...noStop } = shortsOn;
+    setup({ currency: "CAD", short: shortBlock, default_stop_pct: undefined }, { side: "SHORT" }, shop, () => null, noStop);
+    await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));
+    expect(await screen.findByText("$167.53 CAD", {}, { timeout: 3000 })).toHaveClass("hint");
+    expect(screen.queryByText(/\+Default/)).toBeNull();
+  });
+
   it("cover above the short's shares warns and blocks", async () => {
     setup({ currency: "CAD", ...shortHeld }, { side: "COVER", positionId: 21 }, shop, () => null, shortsOn);
     await waitFor(() => expect(screen.getByLabelText("Shares")).toHaveValue(40));

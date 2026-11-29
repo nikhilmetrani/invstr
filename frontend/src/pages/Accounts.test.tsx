@@ -273,6 +273,16 @@ describe("Accounts", () => {
       expect(dayPatch()!.body).toMatchObject({ max_trades_per_day: 6, sell_at_close: false, no_buys_after: "15:30" });
     });
 
+    it("a day account's shorting note says the margin call covers at the next minute", async () => {
+      setupDay();
+      await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[1]);
+      const form = await screen.findByRole("form", { name: "Settings for ORB live" });
+      await userEvent.click(within(form).getByRole("checkbox", { name: "Allow short selling" }));
+      expect(within(form).getByText(/it is bought back at the next minute's open/)).toBeInTheDocument();
+      expect(within(form).queryByText(/daily run/)).not.toBeInTheDocument();
+      expect(within(form).getByRole("checkbox", { name: /Also close everything/ })).toBeInTheDocument();
+    });
+
     it("an investing account has no day settings and lists investing strategies", async () => {
       const calls = setupDay();
       await userEvent.click((await screen.findAllByRole("button", { name: /Settings/ }))[0]);

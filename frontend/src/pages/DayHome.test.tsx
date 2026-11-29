@@ -106,7 +106,7 @@ describe("DayHome", () => {
     expect(screen.getByText("Daily loss limit")).toBeInTheDocument();
     expect(statOf("Daily loss limit")).toHaveTextContent("$0.00 / $500.00");
     expect(statOf("Trades")).toHaveTextContent("4 / 10");
-    expect(screen.queryByText("Sell at close")).toBeInTheDocument();
+    expect(screen.queryByText("Flatten at close")).toBeInTheDocument();
     // Nothing waits (no orders, no limit reached), so it opens on Open.
     expect(await screen.findByRole("tab", { name: /^Open 2/ })).toHaveAttribute("aria-selected", "true");
     const amd = await screen.findByRole("row", { name: /AMD ORB \+ VWAP/ });

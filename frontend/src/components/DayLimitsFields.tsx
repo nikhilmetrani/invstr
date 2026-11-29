@@ -52,7 +52,7 @@ export default function DayLimitsFields({ value: l, onChange }: { value: DayLimi
       </div>
       <div className="fld">
         <span>When the limit is hit</span>
-        <label><input type="checkbox" checked={l.alsoSell} onChange={(e) => set({ alsoSell: e.target.checked })} /> Also sell everything</label>
+        <label><input type="checkbox" checked={l.alsoSell} onChange={(e) => set({ alsoSell: e.target.checked })} /> Also close everything</label>
       </div>
       <label className="fld">Max trades per day
         <input type="number" min="1" step="1" value={l.trades} onChange={(e) => set({ trades: e.target.value })} /></label>

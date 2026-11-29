@@ -132,8 +132,9 @@ function SettingsPanel({ id, s, strategies, day }: { id: number; s: AccountSetti
               <input type="number" step="any" min="0" placeholder="No cap" value={f.max_short_pct ?? ""}
                 onChange={(e) => setF({ ...f, max_short_pct: e.target.value === "" ? null : e.target.value })} />
             </label>
-            <Notice title="Margin call:">{" "}if a short's loss uses up its extra margin, the daily run buys it back at the next open and
-              notes it in the run.</Notice>
+            <Notice title="Margin call:">{" "}{day
+              ? "if a short's loss uses up its extra margin, it is bought back at the next minute's open."
+              : "if a short's loss uses up its extra margin, the daily run buys it back at the next open and notes it in the run."}</Notice>
           </>
         )}
       </div>
