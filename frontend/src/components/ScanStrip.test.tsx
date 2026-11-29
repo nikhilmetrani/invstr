@@ -11,6 +11,7 @@ const renderR = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRou
 
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()), getScan: vi.fn(), retryScan: vi.fn(), getLatestResearch: vi.fn().mockResolvedValue({}),
+  getAccountSettings: vi.fn().mockResolvedValue({ short_enabled: false }),
 }));
 
 const pick = (o: Partial<ScanPick>): ScanPick => ({
@@ -133,6 +134,15 @@ describe("RAN", () => {
       picks: [...picks, pick({ symbol_id: 30, ticker: "DROP", side: "DOWN" })], buy_signals: 1 }));
     expect(await screen.findByText("12 picks (US 11, Canada 1; 1 falling) from IBKR · 1 gave buy signals today")).toBeInTheDocument();
   });
+  it("falling picks sit in their own Falling chip group", async () => {
+    wrap(<ScanStrip accountId={1} onSettings={() => {}} />, scan({ state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"],
+      picks: [pick({ ticker: "UPP" }), pick({ symbol_id: 30, ticker: "DROP", side: "DOWN" })], buy_signals: 0 }));
+    const falling = await screen.findByRole("group", { name: "Falling" });
+    expect(within(falling).getByRole("link", { name: "DROP" })).toBeInTheDocument();
+    const rising = screen.getByRole("group", { name: "Rising" });
+    expect(within(rising).getByRole("link", { name: "UPP" })).toBeInTheDocument();
+    expect(within(rising).queryByRole("link", { name: "DROP" })).toBeNull();
+  });
   it("a scan after 10:30 reads as late", async () => {
     wrap(<ScanStrip accountId={1} onSettings={() => {}} />, { ...ran, scanned_at: "2026-11-25T18:53:00Z" });
     expect(await screen.findByText("Today's morning scan (25 Nov) · ran late at 13:53")).toBeInTheDocument();
@@ -188,6 +198,22 @@ describe("ScanPicks", () => {
     expect(within(falling).getByRole("link", { name: "RIVN" })).toBeInTheDocument();
     expect(within(rising).queryByRole("link", { name: "RIVN" })).toBeNull();
     expect(within(rising).getByRole("link", { name: "NVDA" })).toBeInTheDocument();
+  });
+  it("a falling pick opens a Short ticket when shorting is on, a Buy one when off", async () => {
+    const both = [pick({ ticker: "NVDA", side: "UP" }), pick({ symbol_id: 9, ticker: "RIVN", side: "DOWN" })];
+    const onPick = vi.fn();
+    vi.mocked(api.getAccountSettings).mockResolvedValueOnce({ short_enabled: true } as api.AccountSettings);
+    wrap(<ScanPicks accountId={1} onClose={() => {}} onPick={onPick} />, ran({ picks: both }));
+    await userEvent.click(await screen.findByRole("button", { name: "Short RIVN" }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ ticker: "RIVN" }), "SHORT");
+    await userEvent.click(screen.getByRole("button", { name: "Buy NVDA" }));
+    expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: "NVDA" }), "BUY");
+  });
+  it("a falling pick stays a Buy while shorting is off", async () => {
+    const onPick = vi.fn();
+    wrap(<ScanPicks accountId={1} onClose={() => {}} onPick={onPick} />, ran({ picks: [pick({ symbol_id: 9, ticker: "RIVN", side: "DOWN" })] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Buy RIVN" }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ ticker: "RIVN" }), "BUY");
   });
   it("no group headings without falling picks", async () => {
     wrap(<ScanPicks accountId={1} onClose={() => {}} />, ran());
@@ -300,7 +326,7 @@ describe("ScanPicks", () => {
     wrap(<ScanPicks accountId={1} withResearch onClose={() => {}} onPick={onPick} />, ran());
     const row = await screen.findByRole("button", { name: "Buy NVDA" });
     await userEvent.click(row);
-    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: 1, ticker: "NVDA", currency: "USD" }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: 1, ticker: "NVDA", currency: "USD" }), "BUY");
     onPick.mockClear();
     row.focus();
     await userEvent.keyboard("{Enter}");
@@ -308,7 +334,7 @@ describe("ScanPicks", () => {
     onPick.mockClear();
     await userEvent.keyboard(" ");
     expect(onPick).toHaveBeenCalledTimes(1);
-    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ last_close: "120.5000", price_label: "price at 14:59" }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ last_close: "120.5000", price_label: "price at 14:59" }), "BUY");
     onPick.mockClear();
     await userEvent.click(screen.getAllByRole("button", { name: "Copy research request" })[0]);
     expect(onPick).not.toHaveBeenCalled();
@@ -328,7 +354,7 @@ describe("ScanStrip picks", () => {
       state: "RAN", scanned_at: "2026-11-25T14:51:00Z", sources: ["ibkr"], picks: [pick({ ticker: "NVDA", currency: "USD" })] }));
     await userEvent.click(await screen.findByRole("button", { name: "See all picks" }));
     await userEvent.click(await screen.findByRole("button", { name: /NVDA/ }));
-    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ ticker: "NVDA" }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ ticker: "NVDA" }), "BUY");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("marketHours is true on a weekday session only", () => {

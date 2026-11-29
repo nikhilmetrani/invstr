@@ -771,6 +771,8 @@ export const getScan = (a: number, date?: string) =>
 export interface ScanHistoryRow {
   date: string; state: ScanState; count: number; sources: string[]; buy_signals: number;
   checked: boolean; failed: { market: "US" | "CA"; reason: string; open: boolean; retryable?: boolean; hint?: string | null }[];
+  /** The sides the picks fall in, Rising first (absent on older servers). */
+  groups?: { side: "UP" | "DOWN"; label: string; count: number }[];
 }
 export const getScans = (a: number) => request<ScanHistoryRow[]>(`${acct(a)}/scans`);
 /** `busy`: the day-trading loop holds its lock; it scans the missing markets by itself once free. */

@@ -5,7 +5,7 @@ import { useRetryScan } from "./useRetryScan";
 import type { TicketSymbol } from "./OrderTicket";
 import { Button, Notice, Tag } from "./ui";
 import TickerLink from "./TickerLink";
-import ScanPicks, { dayMonth, marketName, scanIsLate, scanTime, sourceName } from "./ScanPicks";
+import ScanPicks, { dayMonth, marketName, scanIsLate, scanTime, sourceName, type ScanTicketSide } from "./ScanPicks";
 
 const MAX_CHIPS = 8;
 const sentence = (r: string) => (r.endsWith(".") ? r : `${r}.`);
@@ -16,11 +16,25 @@ function chipOrder(picks: ScanPick[]): ScanPick[] {
   return picks.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
 }
 
+/** The picks as chips; with falling picks (losers, for short strategies) they sit in their own "Falling" group. */
 function Chips({ picks }: { picks: ScanPick[] }) {
+  const down = picks.filter((p) => p.side === "DOWN");
+  if (down.length === 0) return <ChipRow picks={picks} />;
+  return (
+    <>
+      <ChipRow picks={picks.filter((p) => p.side !== "DOWN")} label="Rising" />
+      <ChipRow picks={down} label="Falling" />
+    </>
+  );
+}
+
+function ChipRow({ picks, label }: { picks: ScanPick[]; label?: string }) {
   const sorted = chipOrder(picks);
   const shown = sorted.slice(0, MAX_CHIPS);
+  if (sorted.length === 0) return null;
   return (
-    <div className="chips">
+    <div className="chips" {...(label ? { role: "group", "aria-label": label } : {})}>
+      {label && <span className="chips-label">{label}</span>}
       {shown.map((p) => (
         <Tag key={p.symbol_id} tone={p.today === "BUY" ? "up" : p.held ? "line" : "neutral"}><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} /></Tag>
       ))}
@@ -50,7 +64,7 @@ export function useScanTabInfo(accountId: number): { count?: number; warn?: stri
 
 /** The morning scan's state for an account: the home's Scan tab. */
 export default function ScanStrip({ accountId, onSettings, onPick, empty = false }: {
-  accountId: number; onSettings: () => void; onPick?: (symbol: TicketSymbol) => void;
+  accountId: number; onSettings: () => void; onPick?: (symbol: TicketSymbol, side: ScanTicketSide) => void;
   /** Say so while there is nothing to show yet (the Scan tab), instead of rendering nothing. */
   empty?: boolean;
 }) {
@@ -86,7 +100,7 @@ export default function ScanStrip({ accountId, onSettings, onPick, empty = false
       {note}
       {err}
       {all && <ScanPicks accountId={accountId} withResearch onClose={() => setAll(false)}
-        onPick={onPick && ((sym) => { setAll(false); onPick(sym); })} />}
+        onPick={onPick && ((sym, side) => { setAll(false); onPick(sym, side); })} />}
     </>
   );
 }

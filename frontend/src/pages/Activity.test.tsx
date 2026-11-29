@@ -149,6 +149,20 @@ it("lists morning scans and opens the picks for a date", async () => {
   expect(await screen.findByText("Picks · 24 Nov")).toBeInTheDocument();
 });
 
+it("a morning scan with losers names its Falling group", async () => {
+  setup({
+    "/api/accounts/3/ledger": [],
+    "/api/accounts/3/scans": [
+      { date: "2026-11-26", state: "RAN", count: 12, sources: ["ibkr"], buy_signals: 0, checked: true, failed: [],
+        groups: [{ side: "UP", label: "Rising", count: 10 }, { side: "DOWN", label: "Falling", count: 2 }] },
+      { date: "2026-11-25", state: "RAN", count: 3, sources: ["ibkr"], buy_signals: 0, checked: true, failed: [],
+        groups: [{ side: "UP", label: "Rising", count: 3 }] },
+    ],
+  });
+  expect(await screen.findByText("Rising 10 · Falling 2")).toBeInTheDocument();
+  expect(screen.queryByText("Rising 3")).toBeNull();
+});
+
 it("reads shorts, covers, margin calls and weekly borrow fees, counting fees under Cash", async () => {
   const fee = (id: number, date: string) => ({ type: "cash", id, date, currency: "CAD", kind: "BORROW_FEE",
     amount: "-0.50", note: "1 night", position_id: 5, ticker: "SHOP.TO" });

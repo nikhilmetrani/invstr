@@ -57,7 +57,7 @@ export default function DayPositions({ rows, accountId, bare = false }: { rows: 
         </div>
       ) : (
         <div className="scroll"><table>
-          <thead><tr><th>Stock</th><th>Strategy</th><th>Shares</th><th>Entry</th><th>Now</th><th>Stop → Target</th><th>P&amp;L</th><th><span className="sr-only">Close</span></th></tr></thead>
+          <thead><tr><th>Stock</th><th>Strategy</th><th>Shares</th><th>Entry</th><th>Now</th><th>Stop and target</th><th>P&amp;L</th><th><span className="sr-only">Close</span></th></tr></thead>
           <tbody>{rows.map((p) => (
             <tr key={p.id}>
               <td><b><TickerLink symbolId={p.symbol_id} ticker={p.ticker} currency={p.currency} /></b>

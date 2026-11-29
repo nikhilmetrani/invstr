@@ -372,6 +372,7 @@ td.up { color: var(--up); } td.dn { color: var(--down); }
 .notice .meta { color: var(--ink-2); font-size: var(--t-meta); }
 .notice .meta.warn { color: var(--warn); }
 .notice .chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s2); align-items: center; }
+.notice .chips-label { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin-right: var(--s1); }
 .picks-meta { margin: 2px 0; }
 .picks-list { margin-top: var(--s2); }
 .picks-group { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); padding: var(--s2) var(--s2) 0; }

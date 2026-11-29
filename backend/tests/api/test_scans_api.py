@@ -606,6 +606,21 @@ def test_scan_view_falling_group(client):
                              {"side": "DOWN", "label": "Falling", "count": 1}]
 
 
+def test_history_rows_carry_groups(client):
+    with db(client) as s:
+        scan_rows(s, MON, "US", ["AAA", "BBB"])
+        down = scan_rows(s, MON, "US", ["ZZZ"])
+        s.execute(DayScan.__table__.update().where(DayScan.symbol_id == down[0].id)
+                  .values(side="DOWN"))
+        event(s, MON, 9, 50, "SCAN", "x")
+        s.commit()
+    set_now(client, at(MON, 11, 0))
+    row = get(client, "/api/accounts/1/scans")[0]
+    assert row["count"] == 3
+    assert row["groups"] == [{"side": "UP", "label": "Rising", "count": 2},
+                             {"side": "DOWN", "label": "Falling", "count": 1}]
+
+
 def test_retry_works_with_losers_only_rows(client):
     src = FakeIntraday(hits={"US": [hit("AAA")], "CA": [hit("DDD", "CAD", "TSX")]},
                        down_hits={"US": [hit("ZZZ")], "CA": [hit("YYY", "CAD", "TSX")]})

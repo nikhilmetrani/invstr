@@ -132,10 +132,13 @@ function ScanRow({ r, onOpen }: { r: ScanHistoryRow; onOpen: () => void }) {
   const ran = r.state === "RAN";
   const k = r.buy_signals;
   const hit = ran && r.checked && k > 0;
+  // Losers (for short strategies) are their own Falling group: "Rising 10 · Falling 2".
+  const falling = ran && (r.groups ?? []).some((g) => g.side === "DOWN");
   return (
     <Row lead={<Ico name="scan" />} selected={hit}
       title={`Morning scan${ran ? ` · ${r.count} ${r.count === 1 ? "pick" : "picks"}` : ""}`}
-      meta={[<span key="s" className={l.warn ? "warn" : undefined}>
+      meta={[...(falling ? [<span key="g">{r.groups!.map((g) => `${g.label} ${g.count}`).join(" · ")}</span>] : []),
+        <span key="s" className={l.warn ? "warn" : undefined}>
         {l.text}{hit && <>{l.text ? " · " : ""}<b className="up">{k} {k === 1 ? "buy signal" : "buy signals"}</b></>}
       </span>]}
       actions={ran ? <Button size="sm" onClick={onOpen}>See picks</Button> : undefined} />

@@ -38,6 +38,11 @@ describe("DayPositions", () => {
     expect(leftOf(screen.getByText("stop $248.50"))).toBeLessThan(leftOf(screen.getByText("target $256.06")));
   });
 
+  it("the bar column reads Stop and target for either direction", () => {
+    setup([short]);
+    expect(screen.getByRole("columnheader", { name: "Stop and target" })).toBeInTheDocument();
+  });
+
   it("a short has a Short tag and Cover now", async () => {
     const calls = setup([short, long]);
     expect(screen.getByText("Short")).toHaveClass("tag-down");

@@ -348,6 +348,7 @@ def scan_history(s: Session, account_id: int, today: date, days: int = HISTORY_D
                 break
             out.append({"date": v["date"], "state": v["state"], "count": len(v["picks"]),
                         "sources": v["sources"], "buy_signals": v["buy_signals"],
-                        "checked": _daily_run_done(s, d), "failed": v["failed"]})
+                        "checked": _daily_run_done(s, d), "failed": v["failed"],
+                        "groups": v["groups"]})
         d -= timedelta(days=1)
     return out

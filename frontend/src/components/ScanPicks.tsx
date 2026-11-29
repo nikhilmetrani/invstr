@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Seg } from "./ui";
 import TickerLink from "./TickerLink";
 import { useQuery } from "@tanstack/react-query";
-import { getScan, type ScanPick, type ScanToday } from "../api";
+import { getAccountSettings, getScan, type ScanPick, type ScanToday } from "../api";
 import Drawer from "./Drawer";
 import ResearchBadge from "./ResearchBadge";
 import { priceIn, type Ccy } from "../format";
@@ -11,6 +11,9 @@ import { useResearch } from "./useResearch";
 import { asOf, marketHours, moveClass, scanTime, signedPct, useFlash } from "./quoteBits";
 
 export { marketHours, scanTime };
+
+/** The ticket a scan pick opens. */
+export type ScanTicketSide = "BUY" | "SHORT";
 
 export const marketName = (m: string) => (m === "CA" ? "Canada" : m);
 
@@ -65,10 +68,12 @@ function CopyIcon() {
 }
 
 /** The day's picks for an account, two lines each, with a switch between markets, in a drawer. `date` omitted = today.
- * `withResearch` (INVESTING accounts only) shows research badges and copy icons. `onPick` makes a row open an order ticket. */
+ * `withResearch` (INVESTING accounts only) shows research badges and copy icons. `onPick` makes a row open an order ticket: a Short ticket for a falling pick when the account allows shorting, else Buy. */
 export default function ScanPicks({ accountId, date, withResearch = false, onClose, onPick }: {
-  accountId: number; date?: string; withResearch?: boolean; onClose: () => void; onPick?: (symbol: TicketSymbol) => void;
+  accountId: number; date?: string; withResearch?: boolean; onClose: () => void; onPick?: (symbol: TicketSymbol, side: ScanTicketSide) => void;
 }) {
+  const settings = useQuery({ queryKey: ["account-settings", accountId], queryFn: () => getAccountSettings(accountId), enabled: onPick != null });
+  const ticketSide = (p: ScanPick): ScanTicketSide => (p.side === "DOWN" && settings.data?.short_enabled === true ? "SHORT" : "BUY");
   const q = useQuery({
     queryKey: ["scan", accountId, date ?? "today"], queryFn: () => getScan(accountId, date),
     // Prices change every minute while the market is open; look every 15 s.
@@ -101,7 +106,7 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
     id: p.symbol_id, ticker: p.ticker, currency: (p.currency ?? "USD") as Ccy, exchange: p.exchange ?? "",
     last_close: p.price ?? null,
     ...(p.price_kind === "minute" && p.price_at ? { price_label: `price at ${scanTime(p.price_at)}` } : {}),
-  });
+  }, ticketSide(p));
   return (
     <>
     <Drawer title={title} onClose={onClose}>
@@ -133,8 +138,9 @@ export default function ScanPicks({ accountId, date, withResearch = false, onClo
                 const click = onPick ? {
                   onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest("button, a, [role=button]")) pick(p); },
                 } : {};
+                const verb = ticketSide(p) === "SHORT" ? "Short" : "Buy";
                 const hit = onPick ? {
-                  role: "button" as const, tabIndex: 0, title: `Buy ${p.ticker}`, "aria-label": `Buy ${p.ticker}`,
+                  role: "button" as const, tabIndex: 0, title: `${verb} ${p.ticker}`, "aria-label": `${verb} ${p.ticker}`,
                   onClick: () => pick(p),
                   onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p); } },
                 } : {};

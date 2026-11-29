@@ -209,7 +209,7 @@ export default function InvestingHome() {
         {tab === "trades" && <AccountTrades accountId={accountId} kind="INVESTING" />}
         {tab === "scan" && (
           <ScanStrip accountId={accountId} onSettings={() => setSettingsOpen(true)} empty
-            onPick={(symbol) => setTicket({ symbol, side: "BUY", key: `scan-${symbol.id}` })} />
+            onPick={(symbol, side) => setTicket({ symbol, side, key: `scan-${symbol.id}` })} />
         )}
       </HomeTabs>
       </div>

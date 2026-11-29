@@ -72,11 +72,13 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
   const narrow = useNarrow();
   const settings = useQuery({ queryKey: ["account-settings", accountId], queryFn: () => getAccountSettings(accountId) });
   const actions = tradeActions(s, settings.data?.short_enabled === true);
+  // A DAY account holding a short with shorting off has nothing to trade here: no empty bar.
+  const bar = narrow && actions.length > 0;
   const trade = (side: OrderSide) => { setSellId(null); setTicket(side); };
   const closing = ticket === "SELL" || ticket === "COVER";
   const closable = s.positions.filter((p) => (p.direction === "SHORT") === (ticket === "COVER"));
   return (
-    <div className={`stock-page${narrow ? " has-bar" : ""}`}>
+    <div className={`stock-page${bar ? " has-bar" : ""}`}>
       <StockHeader s={s} accountId={accountId} hideTrade={narrow} actions={actions} onTrade={trade} />
       <section className="stock-price" aria-label="Price"><PriceBlock quote={quote} currency={sym.currency} /></section>
       <section className="stock-chart" aria-label="Chart"><StockChart symbolId={sym.id} currency={sym.currency} closeDate={quote.close_at} /></section>
@@ -94,7 +96,7 @@ function StockBody({ s, accountId, accountName, all, onAll }: {
           {tab === "company" && <CompanyTab symbolId={sym.id} currency={sym.currency} />}
         </div>
       </section>
-      {narrow && (
+      {bar && (
         <div className="stock-bar" role="group" aria-label="Trade">
           <TradeButtons actions={actions} onTrade={trade} />
         </div>
