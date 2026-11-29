@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Icon, { type IconName } from "../Icon";
 import { IconButton } from "./Button";
 import { usePopover } from "./usePopover";
@@ -11,6 +11,25 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
   const wrap = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>();
+
+  // The menu is fixed to the viewport so a scrolling table wrapper never clips it; it opens upward near the bottom.
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !menu.current) { setPos(undefined); return; }
+    const t = trigger.current.getBoundingClientRect();
+    const h = menu.current.offsetHeight;
+    const up = t.bottom + 4 + h > window.innerHeight && t.top - 4 - h > 0;
+    setPos({ position: "fixed", right: Math.max(8, window.innerWidth - t.right), left: "auto",
+      top: up ? t.top - 4 - h : t.bottom + 4 });
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = () => setOpen(false);
+    window.addEventListener("scroll", away, true);
+    window.addEventListener("resize", away);
+    return () => { window.removeEventListener("scroll", away, true); window.removeEventListener("resize", away); };
+  }, [open]);
 
   useEffect(() => {
     if (open) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus();
@@ -40,7 +59,7 @@ export function OverflowMenu({ label, items }: { label: string; items: (MenuItem
       <IconButton ref={trigger} icon="more" label={label} aria-haspopup="menu" aria-expanded={open}
         aria-controls={open ? menuId : undefined} onClick={() => setOpen((o) => !o)} />
       {open && (
-        <div className="menu" role="menu" id={menuId} aria-label={label}>
+        <div className="menu" role="menu" id={menuId} aria-label={label} ref={menu} style={pos}>
           {items.map((it, i) => it === "sep"
             ? <hr key={i} role="separator" />
             : it.href ? (

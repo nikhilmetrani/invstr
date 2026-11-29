@@ -205,11 +205,14 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
   /* Accounts: each row is two lines, the name with the value, then today's change under the value. Roles stay explicit in the markup. */
   .accounts-tbl .hide-phone { display: none; }
   .accounts-tbl, .accounts-tbl thead, .accounts-tbl tbody { display: block; }
-  .accounts-tbl tr { display: grid; grid-template-columns: 1fr 110px; align-items: baseline; border-bottom: 1px solid var(--rule); }
-  .accounts-tbl th, .accounts-tbl td { border-bottom: 0; white-space: normal; }
-  .accounts-tbl tr > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .accounts-tbl tr { display: grid; grid-template-columns: 1fr 110px auto; align-items: baseline; border-bottom: 1px solid var(--rule); }
+  .accounts-tbl th, .accounts-tbl td, .accounts-tbl tbody th, .accounts-tbl tbody td { border-bottom: 0; white-space: normal; }
+  .accounts-tbl tr > :nth-child(1) { grid-column: 1; grid-row: 1; min-width: 0; }
+  .accounts-tbl .acct-setup { white-space: normal; }
   .accounts-tbl tr > .col-total { grid-column: 2; grid-row: 1; }
   .accounts-tbl tr > .col-today { grid-column: 2; grid-row: 2; font-size: var(--t-meta); padding-top: 0; }
+  .accounts-tbl tr > .acts-col { width: auto; grid-column: 3; grid-row: 1 / span 2; align-self: center; padding-left: 0; }
+  .accounts-tbl thead .acts-col { display: none; }
 }
 
 /* Strategies */
@@ -534,7 +537,7 @@ button.tag-btn { border: 0; cursor: pointer; font-family: inherit; }
 
 /* All accounts: row actions and setup line */
 .accounts-tbl .acct-setup { font-weight: 400; font-size: var(--t-meta); }
-.accounts-tbl .acts-col { width: 1%; white-space: nowrap; text-align: right; }
+.accounts-tbl .acts-col { position: relative; width: 1%; white-space: nowrap; text-align: right; }
 .accounts-tbl .row-acts { display: inline-flex; align-items: center; gap: var(--s2); }
 .menu .phone-only { display: none; }
 @media (max-width: 700px) {
